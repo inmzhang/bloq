@@ -28,7 +28,6 @@ use crate::zx::{StabilizerGenerator, fill_ports_auto as fill_ports_auto_impl};
 use crate::{
     Action, ActionDag, Block, BlockGraphError, BlockKind, CubeHeight, CubeKind, Direction,
     MeasureTarget, MeasurementObservable, PatchRotationKind, Pipe, WalkingBoundaryKind,
-    WalkingKind,
 };
 
 #[cfg(feature = "gltf")]
@@ -138,6 +137,22 @@ impl Default for BlockGraph {
             definitions: Vec::new(),
             interface_declared: false,
         }
+    }
+}
+
+/// The error for two blocks that may not both reserve `occupied`. Two walks
+/// kept apart by their step words alone get the error that says so.
+fn reserved_overlap_error(
+    kind: BlockKind,
+    pos: IVec3,
+    existing_kind: BlockKind,
+    existing_pos: IVec3,
+    occupied: IVec3,
+) -> BlockGraphError {
+    if kind.corridor_needs_equal_step_words(pos, existing_kind, existing_pos) {
+        BlockGraphError::WalkingCorridorNotShared(occupied)
+    } else {
+        BlockGraphError::BlockPositionOccupied(occupied)
     }
 }
 
@@ -1746,7 +1761,9 @@ impl BlockGraph {
     /// # Errors
     ///
     /// Returns [`BlockGraphError::BlockPositionOccupied`] if a reserved cell
-    /// collides with an existing block that does not permit the overlap.
+    /// collides with an existing block that does not permit the overlap, or
+    /// [`BlockGraphError::WalkingCorridorNotShared`] if only the step words
+    /// of two walking blocks keep them from sharing the cell.
     pub fn can_place_block(&self, block: &Block) -> Result<(), BlockGraphError> {
         self.can_place_block_except(block, None)
     }
@@ -1781,7 +1798,16 @@ impl BlockGraph {
                                 occupied,
                             ))
                     {
-                        return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                        if edited_region.is_some() {
+                            return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                        }
+                        return Err(reserved_overlap_error(
+                            block.kind,
+                            block.pos,
+                            existing.kind(),
+                            existing.pos(),
+                            occupied,
+                        ));
                     }
                 }
             }
@@ -1809,7 +1835,13 @@ impl BlockGraph {
                 .kind
                 .allows_reserved_overlap(block.pos, existing.kind, existing.pos, occupied)
             {
-                return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                return Err(reserved_overlap_error(
+                    block.kind,
+                    block.pos,
+                    existing.kind,
+                    existing.pos,
+                    occupied,
+                ));
             }
         }
         Ok(())
@@ -2090,7 +2122,13 @@ impl BlockGraph {
                     existing_pos,
                     occupied,
                 ) {
-                    return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                    return Err(reserved_overlap_error(
+                        block.kind,
+                        block.pos,
+                        existing_kind,
+                        existing_pos,
+                        occupied,
+                    ));
                 }
             }
         }
@@ -3147,10 +3185,19 @@ fn oriented_block_kind(kind: BlockKind, orientation: crate::ModuleOrientation) -
                 CubeKind::try_from(orientation.rotate_axis_values(kind.boundary().bases()))
                     .and_then(WalkingBoundaryKind::try_from)
                     .expect("a time-preserving orientation keeps walking boundaries temporal");
-            BlockKind::Walking(
-                WalkingKind::new(boundary, movement.truncate())
-                    .expect("a time-preserving orientation keeps walking movement valid"),
-            )
+            // A walk in place has no movement to read the turn from, so the
+            // turn comes from the image of `+x`.
+            let turns = match orientation.rotate_direction(Direction::XPLUS) {
+                Direction::YPLUS => 1,
+                Direction::XMINUS => 2,
+                Direction::YMINUS => 3,
+                _ => 0,
+            };
+            // A `step=` shorthand stays the shorthand of the new movement.
+            // Every letter of any other step word turns with the movement.
+            let turned = kind.with_boundary(boundary).quarter_turned(turns);
+            debug_assert_eq!(turned.movement(), movement.truncate());
+            BlockKind::Walking(turned)
         }
         BlockKind::PatchRotation(kind) => {
             let movement = orientation
@@ -3227,7 +3274,7 @@ fn normalize_action_z(action: &Action, min_z: i32, max_z: i32) -> Result<Action,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BranchArm, Expr, GalleryItem, SelectiveKind, StabilizerError};
+    use crate::{BranchArm, Expr, GalleryItem, SelectiveKind, StabilizerError, WalkingKind};
 
     #[test]
     fn cube_height_edits_preserve_connected_endpoints() {
@@ -4709,6 +4756,73 @@ module main {
             ))
         );
         assert!(rotated.has_pipe_between(IVec3::new(0, 0, 0), IVec3::new(0, 0, 1)));
+    }
+
+    #[test]
+    fn rotate_about_origin_turns_every_letter_of_a_walk_step_word() {
+        use crate::StepLetter::{Down, DownLeft, Left, Right, Up, UpLeft, UpRight};
+        use glam::IVec2;
+        let walk = |movement: IVec2, head: [crate::StepLetter; 2], fill: crate::StepLetter| {
+            WalkingKind::new(WalkingBoundaryKind::ZXZ, movement)
+                .unwrap()
+                .with_steps(crate::StepWord::new(&head, &[fill], &[]).unwrap())
+                .unwrap()
+        };
+        let mut graph = BlockGraph::new();
+        graph.add_block(Block::new(
+            IVec3::ZERO,
+            BlockKind::Walking(walk(IVec2::Y, [UpRight, UpLeft], Up)),
+        ));
+        let axial = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::Y)
+            .and_then(|kind| kind.with_step_style(crate::WalkStepStyle::Axial))
+            .unwrap();
+        graph.add_block(Block::new(IVec3::new(0, 0, 4), BlockKind::Walking(axial)));
+        // A walk in place has no movement to turn, only its letters.
+        let wiggle = |first, second| {
+            WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::ZERO)
+                .unwrap()
+                .with_steps(crate::StepWord::new(&[], &[first, second], &[]).unwrap())
+                .unwrap()
+        };
+        let down_right = crate::StepLetter::DownRight;
+        graph.add_block(Block::new(
+            IVec3::new(0, 0, 8),
+            BlockKind::Walking(wiggle(UpLeft, down_right)),
+        ));
+        let turned_wiggles = [
+            wiggle(DownLeft, UpRight),
+            wiggle(down_right, UpLeft),
+            wiggle(UpRight, DownLeft),
+        ];
+
+        // Quarter turns about the time axis carry +y to -x, -y and +x.
+        for (turns, movement, head, fill) in [
+            (1, IVec2::NEG_X, [UpLeft, DownLeft], Left),
+            (
+                2,
+                IVec2::NEG_Y,
+                [DownLeft, crate::StepLetter::DownRight],
+                Down,
+            ),
+            (3, IVec2::X, [crate::StepLetter::DownRight, UpRight], Right),
+        ] {
+            let rotated = graph.rotate_about_origin(UDirection::Z, turns).unwrap();
+            let kind = |z: i32| match rotated.get_block(IVec3::new(0, 0, z)).map(Block::kind) {
+                Some(BlockKind::Walking(kind)) => kind,
+                other => panic!("expected a walk, got {other:?}"),
+            };
+            assert_eq!(
+                kind(0),
+                walk(movement, head, fill).with_boundary(kind(0).boundary())
+            );
+            // A shorthand word stays the shorthand of the new movement.
+            assert_eq!(kind(4).movement(), movement);
+            assert_eq!(kind(4).step_style(), Some(crate::WalkStepStyle::Axial));
+            assert_eq!(
+                kind(8),
+                turned_wiggles[turns as usize - 1].with_boundary(kind(8).boundary())
+            );
+        }
     }
 
     #[test]

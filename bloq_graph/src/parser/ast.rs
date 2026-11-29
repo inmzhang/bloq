@@ -5,7 +5,10 @@
 //! or position literals) and every node carries a source [`Span`] for
 //! diagnostics.
 
-use crate::{Basis, BlockKind, CubeHeight, Direction, UDirection, WalkingBoundaryKind};
+use crate::{
+    Basis, BlockKind, CubeHeight, Direction, StepWord, UDirection, WalkStepStyle,
+    WalkingBoundaryKind,
+};
 use bloq_utils::PauliBasis;
 use glam::IVec3;
 
@@ -257,6 +260,10 @@ pub struct BlockDef {
     pub pos: Spanned<IVec3>,
     /// Explicit symbolic cube height, if written.
     pub height: Option<Spanned<CubeHeight>>,
+    /// Explicit walk step style, if written.
+    pub step: Option<Spanned<WalkStepStyle>>,
+    /// Explicit walk step word, if written.
+    pub steps: Option<Spanned<StepWord>>,
     /// Explicit port display color, if written.
     pub color: Option<Spanned<[u8; 3]>>,
     /// Explicit port role, if written.

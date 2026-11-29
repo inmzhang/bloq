@@ -134,7 +134,8 @@ patch in the Y basis.
 
 **Moving blocks.** Walking (`walk`) and patch rotation (`rotate`) are the two
 moving block families. Walking moves one spatial cell by sliding along a
-spatial axis or gliding diagonally along both axes. Patch rotation turns the
+spatial axis or gliding diagonally along both axes; a walk in place keeps
+its cell and is a memory. Patch rotation turns the
 patch orientation by $90^\circ$ and moves one cell along a spatial axis.
 Both advance one graph time layer and connect to temporal pipes at their
 start and end positions.

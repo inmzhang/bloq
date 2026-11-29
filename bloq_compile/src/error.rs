@@ -468,6 +468,18 @@ impl From<InvalidDistance> for CompileError {
 #[derive(Debug, Clone, Error)]
 #[non_exhaustive]
 pub enum WalkError {
+    /// The walk's step word is valid, with a letter the step compiler does
+    /// not build yet.
+    #[error(
+        "the step word is valid, but it has the axial full step {step} and this compiler builds only words of diagonal half steps so far"
+    )]
+    UnsupportedStep {
+        /// Unsupported letter.
+        step: bloq_graph::StepLetter,
+    },
+    /// The step word does not end at the cell of its walk at this distance.
+    #[error(transparent)]
+    StepWordMissesCell(#[from] bloq_graph::StepWordMissesCell),
     /// A step reintroduces a qubit outside its active frame.
     #[error("reinclude qubit {qubit} is outside the step frame")]
     ReincludeOutsideFrame {
