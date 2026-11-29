@@ -1,5 +1,6 @@
 //! Five-slot scheduling of ordinary plaquettes and multi-branch wall checks.
 use super::{Basis, Cat, FxMap, IVec2, Pipe, SLOTS, Star, UDirection, cat};
+use bloq_graph::CancellationToken;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -200,11 +201,15 @@ impl Clock {
         stars: &[Star],
         pipes: &[Pipe],
         cubes: impl Iterator<Item = (Basis, &'a [usize])>,
+        cancellation: Option<&CancellationToken>,
     ) -> Option<(Vec<usize>, Vec<Cat>)> {
         let cubes: Vec<_> = cubes.collect();
         // A closed network can force opposing ends on a flagged check. Keep
         // the full uncompute and each ordinary hook orientation in every pass.
         for (flexible, aligned) in [(false, true), (true, true), (false, false), (true, false)] {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                return None;
+            }
             let mut checks: Vec<Check> = cubes
                 .iter()
                 .map(|&(b, ids)| Check {
@@ -236,7 +241,7 @@ impl Clock {
                     }),
                 });
             }
-            if let Some(solution) = solve_checks(self, &checks, cubes.len()) {
+            if let Some(solution) = solve_checks(self, &checks, cubes.len(), cancellation) {
                 let mut times = vec![0; self.data.len()];
                 let mut cats = Vec::new();
                 for (check, index) in checks.iter().zip(solution) {
@@ -255,7 +260,12 @@ impl Clock {
     }
 }
 
-fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<usize>> {
+fn solve_checks(
+    clock: &Clock,
+    checks: &[Check],
+    ordinary: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Option<Vec<usize>> {
     let mut data = FxMap::<IVec2, Vec<(usize, usize, Basis)>>::default();
     let mut pairs = BTreeMap::<(usize, usize), Vec<Intersection>>::new();
     for (b, check) in checks.iter().enumerate() {
@@ -309,10 +319,15 @@ fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<
     let mut trail = Vec::<(usize, Vec<usize>)>::new();
     let mut pending: VecDeque<_> = (0..edges.len()).collect();
     // Keep choice points and an undo trail on the heap even for large patches.
+    let mut queued = vec![true; edges.len()];
     let mut decisions = Vec::<(usize, usize, usize)>::new();
     loop {
         let mut valid = true;
         while let Some(i) = pending.pop_front() {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                return None;
+            }
+            queued[i] = false;
             let e = &edges[i];
             for (q, r) in [(e.a, e.b), (e.b, e.a)] {
                 let next: Vec<_> = domains[q]
@@ -334,7 +349,12 @@ fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<
                 }
                 change(&mut unresolved, q, domains[q].len(), next.len());
                 trail.push((q, std::mem::replace(&mut domains[q], next)));
-                pending.extend(incident[q].iter().copied().filter(|&j| j != i));
+                for &j in &incident[q] {
+                    if j != i && !queued[j] {
+                        pending.push_back(j);
+                        queued[j] = true;
+                    }
+                }
             }
             if !valid {
                 break;
@@ -346,7 +366,9 @@ fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<
             };
             decisions.push((q, 0, trail.len()));
         }
-        pending.clear();
+        for j in pending.drain(..) {
+            queued[j] = false;
+        }
         loop {
             let (q, index, start) = decisions.last_mut()?;
             while trail.len() > *start {
@@ -358,12 +380,15 @@ fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<
                 *index += 1;
                 change(&mut unresolved, *q, domains[*q].len(), 1);
                 trail.push((*q, std::mem::replace(&mut domains[*q], vec![chosen])));
-                pending.extend(incident[*q].iter().copied());
+                for &j in &incident[*q] {
+                    pending.push_back(j);
+                    queued[j] = true;
+                }
                 break;
             }
             decisions.pop();
             if backtracks == 0 {
-                return solve_intersections(checks, &edges);
+                return solve_intersections(checks, &edges, cancellation);
             }
             backtracks -= 1;
         }
@@ -372,18 +397,30 @@ fn solve_checks(clock: &Clock, checks: &[Check], ordinary: usize) -> Option<Vec<
 
 /// Learn conflicts across distant junctions when local propagation alone stalls.
 /// On an edge, candidates with the same overlap slots impose identical constraints.
-fn solve_intersections(checks: &[Check], edges: &[Edge]) -> Option<Vec<usize>> {
-    use batsat::{BasicSolver, Lit, SolverInterface, lbool};
-    let mut solver = BasicSolver::default();
+fn solve_intersections(
+    checks: &[Check],
+    edges: &[Edge],
+    cancellation: Option<&CancellationToken>,
+) -> Option<Vec<usize>> {
+    use batsat::{BasicCallbacks, BasicSolver, Lit, SolverInterface, lbool};
+    let mut callbacks = BasicCallbacks::new();
+    if let Some(token) = cancellation.cloned() {
+        callbacks.set_stop(move || token.is_cancelled());
+    }
+    let mut solver = BasicSolver::new(Default::default(), callbacks);
     let mut selectors = Vec::with_capacity(checks.len());
     for check in checks {
         let candidates = (0..check.choices.len())
             .map(|_| Lit::new(solver.new_var_default(), true))
             .collect::<Vec<_>>();
+        // Every true selector must agree with all its neighbors, so any one suffices.
         solver.add_clause_reuse(&mut candidates.clone());
         selectors.push(candidates);
     }
     for edge in edges {
+        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            return None;
+        }
         let mut classes = |q: usize| {
             let mut groups = BTreeMap::<Vec<u8>, (Lit, usize)>::new();
             for (i, c) in checks[q].choices.iter().enumerate() {

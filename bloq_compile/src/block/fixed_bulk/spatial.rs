@@ -167,9 +167,8 @@ impl<T: Copy> PerEdge<T> {
 type SpatialArms = PerEdge<bool>;
 type SpatialHooks = PerEdge<bool>;
 
-/// A ceded (spatial Hadamard) edge has no arm: the wall replaces the cube's
-/// boundary there rather than continuing its lattice, so the corner, edge and
-/// quadrant-hook rules all treat it as closed.
+/// A wall owns the boundary tiles on its edge. Plaquette hook orientation
+/// still takes the incident pipe into account in `SpatialClassifier::new`.
 fn spatial_arms(connectivity: Connectivity) -> SpatialArms {
     PerEdge {
         up: connectivity.has_open_edge(Direction::YPLUS),
@@ -419,8 +418,7 @@ mod tests {
 
     /// The CZ gallery's far endpoint: a spatial cube whose `-X` edge carries the
     /// wall and whose `±Y` arms merge on. The ceded column is gone and the
-    /// `-X` direction counts as armless for the corner, edge and quadrant-hook
-    /// rules, so the shape differs from the plain `±Y`-only cube below.
+    /// `-X` pipe still sets the hook orientation of neighboring plaquettes.
     #[test]
     fn spatial_xxz_d3_hadamard_xminus_with_y_arms_patch() {
         let connectivity = Connectivity::ISOLATED

@@ -90,6 +90,7 @@ pub(crate) fn compile(
     distance: u32,
     cubes: &[Cube],
     pipes: &[Pipe],
+    cancellation: Option<&bloq_graph::CancellationToken>,
 ) -> Result<Templates, CompileError> {
     let mut clock = Clock::default();
     let mut patches = Vec::new();
@@ -122,12 +123,13 @@ pub(crate) fn compile(
             .zip(events)
             .map(|(tile, ids)| (tile.basis(), ids.as_slice()))
     });
-    let (times, cats) =
-        clock
-            .solve(stars, pipes, checks)
-            .ok_or(CompileError::SpatialWallSchedule {
-                pos: cubes[0].position,
-            })?;
+    let solution = clock.solve(stars, pipes, checks, cancellation);
+    if let Some(token) = cancellation {
+        token.check()?;
+    }
+    let (times, cats) = solution.ok_or_else(|| CompileError::SpatialWallSchedule {
+        pos: cubes[0].position,
+    })?;
     let mut compiled = Templates {
         cubes: Vec::new(),
         pipes: Vec::new(),
@@ -364,7 +366,7 @@ impl PipeRound<'_> {
         meas: &FxMap<IVec2, Basis>,
     ) -> Result<CompiledTemplate, CompileError> {
         let empty = FxMap::default();
-        let (first, index, _) = self.chunk(init, &empty)?;
+        let (first, index, frames) = self.chunk(init, &empty)?;
         let key = self.pipe.key;
         let mut gateway = ObservableGateway::new();
         let syndrome = |star: &Star, cat: &Cat| {
@@ -402,11 +404,11 @@ impl PipeRound<'_> {
             }
             gateway.insert(crossing_key(key.axis, Pauli::from(basis)), entry);
         }
-        let (bulk, _, frames) = self.chunk(&empty, &empty)?;
         let (last, _, _) = self.chunk(&empty, meas)?;
         let mut chunks = vec![ChunkOrLoop::Single(Box::new(first))];
         let repetitions = cube_bulk_repetitions(key.rounds);
         if repetitions > 0 {
+            let (bulk, _, _) = self.chunk(&empty, &empty)?;
             chunks.push(ChunkOrLoop::Loop {
                 body: vec![bulk],
                 repetitions,

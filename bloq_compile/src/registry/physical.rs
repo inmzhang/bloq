@@ -156,52 +156,84 @@ impl ScheduledFamily {
         // A wall changes the clock of every cube in its spatial component. Resolve
         // its guarded geometry once for all member sites, including the two ends
         // that independently register the same pipe in the physical assembly.
-        let mut joint_sites = crate::FxSet::default();
+        let wall_group: crate::FxMap<_, _> = envelope
+            .wall_groups
+            .iter()
+            .enumerate()
+            .flat_map(|(i, group)| group.iter().map(move |&p| (p, i)))
+            .collect();
         let mut variants = Vec::new();
-        for group in &envelope.wall_groups {
-            if group.iter().all(|p| {
-                topology.sites[&p.to_array()]
-                    .iter()
-                    .all(|v| Arc::ptr_eq(&v.graph, &source))
-            }) {
+        let ordinary = topology
+            .sites
+            .keys()
+            .map(|&p| IVec3::from_array(p))
+            .filter(|p| !wall_group.contains_key(p))
+            .collect::<Vec<_>>();
+        for owners in envelope
+            .wall_groups
+            .iter()
+            .map(Vec::as_slice)
+            .chain(ordinary.iter().map(std::slice::from_ref))
+        {
+            // A temporal seam registers the template at both endpoints.
+            // Select the whole neighboring wall component under the same guard
+            // to obtain exactly the template that its own projection registers.
+            let mut groups = BTreeSet::new();
+            for &p in owners {
+                if let Some(&group) = wall_group.get(&p) {
+                    groups.insert(group);
+                }
+                for arm in &topology.sites[&p.to_array()] {
+                    for neighbor in arm.graph.neighbors(p) {
+                        if let Some(&group) = wall_group.get(&neighbor.pos()) {
+                            groups.insert(group);
+                        }
+                    }
+                }
+            }
+            if groups.is_empty() {
+                let p = owners[0];
+                for arm in &topology.sites[&p.to_array()] {
+                    let local = geometry(&mut expanded, &arm.graph, p, &source, &reference)?;
+                    variants.push((vec![p], arm.guard, local));
+                }
                 continue;
             }
-            joint_sites.extend(group.iter().copied());
-            let roots = group
+            let context: BTreeSet<_> = owners
                 .iter()
-                .flat_map(|p| topology.sites[&p.to_array()].iter().map(|v| v.guard))
+                .chain(groups.iter().flat_map(|&i| &envelope.wall_groups[i]))
+                .map(IVec3::to_array)
+                .collect();
+            let roots = context
+                .iter()
+                .flat_map(|p| topology.sites[p].iter().map(|v| v.guard))
                 .filter(|&r| r != ONE)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect::<Vec<_>>();
             for (values, guard) in topology.cases(&roots, ONE)? {
-                let selected = group
+                let selected: BTreeMap<_, _> = context
                     .iter()
-                    .filter_map(|&p| {
-                        topology.sites[&p.to_array()]
+                    .filter_map(|p| {
+                        topology.sites[p]
                             .iter()
                             .find(|v| {
                                 v.guard == ONE
                                     || values
                                         [roots.binary_search(&v.guard).expect("component guard")]
                             })
-                            .map(|v| (p, &v.graph))
+                            .map(|v| (*p, &v.graph))
                     })
-                    .collect::<Vec<_>>();
-                if !selected.is_empty() {
-                    let geometry = wall_geometry(&selected, &source, &reference)?;
-                    variants.push((selected.iter().map(|&(p, _)| p).collect(), guard, geometry));
+                    .collect();
+                let active: Vec<_> = owners
+                    .iter()
+                    .copied()
+                    .filter(|p| selected.contains_key(&p.to_array()))
+                    .collect();
+                if !active.is_empty() {
+                    let geometry = wall_geometry(&active, selected, &source, &reference)?;
+                    variants.push((active, guard, geometry));
                 }
-            }
-        }
-        for (&position, arms) in &topology.sites {
-            let position = IVec3::from_array(position);
-            if joint_sites.contains(&position) {
-                continue;
-            }
-            for arm in arms {
-                let geometry = geometry(&mut expanded, &arm.graph, position, &source, &reference)?;
-                variants.push((vec![position], arm.guard, geometry));
             }
         }
         for (positions, guard, geometry) in variants {
@@ -254,28 +286,25 @@ impl ScheduledFamily {
 
 /// Join the complete incidence of each selected site and its immediate neighbors.
 fn wall_geometry(
-    selected: &[(IVec3, &Arc<BlockGraph>)],
+    owners: &[IVec3],
+    selected: BTreeMap<[i32; 3], &Arc<BlockGraph>>,
     source: &Arc<BlockGraph>,
     reference: &PhysicalGeometry,
 ) -> Result<Arc<PhysicalGeometry>, CompileError> {
     let mut complete = BTreeMap::new();
-    for &(center, local) in selected {
+    for &center in owners {
+        let local = selected[&center.to_array()];
         for p in local.neighbors(center).into_iter().map(Block::pos) {
             complete.entry(p.to_array()).or_insert(local);
         }
     }
-    for &(center, local) in selected {
-        complete.insert(center.to_array(), local);
-    }
+    complete.extend(selected);
     let positions = complete
         .keys()
         .copied()
         .map(IVec3::from_array)
         .collect::<Vec<_>>();
-    if selected
-        .iter()
-        .all(|&(_, local)| Arc::ptr_eq(local, source))
-    {
+    if complete.values().all(|local| Arc::ptr_eq(local, source)) {
         let ports = positions
             .iter()
             .filter_map(|p| reference.ports.get(p).map(|v| (*p, *v)))
@@ -290,7 +319,8 @@ fn wall_geometry(
     let mut pipes = BTreeMap::new();
     for (&pos, local) in &complete {
         for pipe in local.pipes_at(IVec3::from_array(pos)) {
-            pipes.insert((pipe.src().to_array(), pipe.dst().to_array()), pipe);
+            let (a, b) = (pipe.src().to_array(), pipe.dst().to_array());
+            pipes.insert((a.min(b), a.max(b)), pipe);
             for q in [pipe.src(), pipe.dst()] {
                 let block = local.get_endpoint_block(q).expect("incident endpoint");
                 blocks.entry(block.pos().to_array()).or_insert(block);
@@ -744,6 +774,29 @@ mod tests {
     use bloq_graph::ModuleCertificationLimits;
 
     use super::*;
+
+    #[test]
+    fn opposite_authored_directions_share_one_physical_pipe() {
+        use bloq_graph::{CubeKind, Direction, Pipe};
+        let local = |pos, dir| {
+            let mut graph = BlockGraph::new();
+            for p in [IVec3::ZERO, IVec3::X] {
+                graph.add_block(Block::new(p, BlockKind::Cube(CubeKind::ZXZ)));
+            }
+            graph.add_pipe(Pipe::new(pos, dir));
+            Arc::new(graph)
+        };
+        let a = local(IVec3::ZERO, Direction::XPLUS);
+        let b = local(IVec3::X, Direction::XMINUS);
+        let reference = PhysicalGeometry {
+            graph: a.clone(),
+            ports: Default::default(),
+            positions: vec![IVec3::ZERO, IVec3::X],
+        };
+        let selected = BTreeMap::from([(IVec3::ZERO.to_array(), &a), (IVec3::X.to_array(), &b)]);
+        let joined = wall_geometry(&reference.positions, selected, &a, &reference).unwrap();
+        assert_eq!(joined.graph.pipes().count(), 1);
+    }
 
     #[test]
     fn independent_branches_keep_only_one_full_physical_context() {

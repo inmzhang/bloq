@@ -416,6 +416,30 @@ fn component_corner_readout_follows_the_wall_guard() {
 }
 
 #[test]
+fn independent_guarded_wall_layers_transmit_the_bell_input() {
+    let source =
+        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-rings.blog");
+    for lower in ["m", "!m"] {
+        for upper in ["n", "!n"] {
+            let source = source
+                .replace("if m", &format!("if {lower}"))
+                .replace("if n", &format!("if {upper}"));
+            let graph = bloq_graph::BlockGraph::from_blog_text(&source)
+                .unwrap()
+                .fix_shadowed_faces();
+            let program = CompileContext::new(CompileConfig::new(3))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            ExactChoi::new(&[glam::ivec3(-1, 0, 2)], &[glam::ivec3(-1, 0, 5)], |_| {
+                Ok(())
+            })
+            .run(&program, 2, SEED, |_, _| Ok(()));
+        }
+    }
+}
+
+#[test]
 fn guarded_corner_switches_between_plain_and_concurrent_walls() {
     let source = "BLOG 1.0
 module main {

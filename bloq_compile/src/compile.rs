@@ -1749,7 +1749,7 @@ fn wall_component_templates(
             let mut component = walls
                 .iter()
                 .copied()
-                .filter(|p| members_set.contains(&p.src))
+                .filter(|p| members_set.contains(&p.src) || members_set.contains(&p.dst))
                 .collect::<Vec<_>>();
             if component.is_empty() || !members.iter().any(|p| wall_sites.contains(p)) {
                 continue;
@@ -1792,7 +1792,8 @@ fn wall_component_templates(
                 })
                 .collect::<Result<Vec<_>, CompileError>>()?;
             context.check_cancellation()?;
-            let templates = spatial_hadamard::compile(distance, &cubes, &pipes)?;
+            let templates =
+                spatial_hadamard::compile(distance, &cubes, &pipes, context.cancellation.as_ref())?;
             result.cubes.extend(templates.cubes);
             result.pipes.extend(templates.pipes);
         }

@@ -761,6 +761,9 @@ fn published_spatial_hadamard_circuits_recompile_from_blog() {
             std::fs::read_dir(root.join(category)).expect("extract the spatial wall corpus")
         {
             let directory = entry.unwrap().path();
+            if !directory.is_dir() {
+                continue;
+            }
             let source = std::fs::read_to_string(directory.join("source.blog")).unwrap();
             let graph = BlockGraph::from_blog_text(&source).unwrap();
             for d in [3, 5, 7, 9] {

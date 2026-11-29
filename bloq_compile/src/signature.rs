@@ -557,7 +557,7 @@ pub(crate) fn layer_schedule_at(schedules: &LayerScheduleMap, pos: IVec3) -> Lay
 /// Per-cube CX-slot depth, derived per z-layer spatial component.
 ///
 /// Only the components that demand more than [`LayerSchedule::Compact`] are
-/// recorded, so the map stays empty for the common case. Components with both wall axes
+/// recorded, so the map stays empty for the common case. Components with a spatial Hadamard pipe
 /// request a jointly scheduled set of cube and pipe templates.
 pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerScheduleMap {
     // Without a spatial cube or Hadamard wall, every component is compact.
@@ -582,8 +582,7 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
             .flat_map(|members| members.iter().map(|&pos| (pos, members[0])))
             .collect();
 
-        // A spatial Hadamard wall outranks a spatial cube: its extended
-        // stabilizers need the GHZ bracket the padded depth lacks.
+        // A wall requires joint scheduling of the cube tiles and wall checks.
         let mut demanded = crate::FxMap::<IVec3, LayerSchedule>::default();
         let mut demand = |component: IVec3, schedule: LayerSchedule| {
             let slot = demanded.entry(component).or_default();

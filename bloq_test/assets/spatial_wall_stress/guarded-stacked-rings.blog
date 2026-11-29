@@ -1,0 +1,68 @@
+BLOG 1.0
+
+module main {
+  in q_in: data = 5
+  out q_out: data = 17
+
+  0: XXZ [0,0,3]
+  3: XXZ [1,1,3]
+  4: ZXZ [-1,0,3]
+  5: Port [-1,0,2]
+  6: ZXZ [2,1,3]
+  8: ZXZ [4,0,0]
+  4 -> 0
+  5 -> 4
+  3 -> 6
+
+  branch walls {
+    false {
+      1: XXZ [1,0,3]
+      2: XXZ [0,1,3]
+      0 -> 1
+      0 -> 2
+      1 -> 3
+      2 -> 3
+    }
+    true {
+      9: ZZX [1,0,3]
+      10: ZZX [0,1,3]
+      0 -H> 9
+      0 -H> 10
+      9 -H> 3
+      10 -H> 3
+    }
+  }
+  m = measure 8
+  resolve walls if m
+
+  11: XXZ [0,0,4]
+  14: XXZ [1,1,4]
+  15: ZXZ [2,1,4]
+  16: ZXZ [-1,0,4]
+  17: Port [-1,0,5]
+  18: ZXZ [6,0,0]
+  6 -> 15
+  14 -> 15
+  16 -> 11
+  16 -> 17
+  branch upper {
+    false {
+      19: XXZ [1,0,4]
+      20: XXZ [0,1,4]
+      11 -> 19
+      11 -> 20
+      19 -> 14
+      20 -> 14
+    }
+    true {
+      21: ZZX [1,0,4]
+      22: ZZX [0,1,4]
+      11 -H> 21
+      11 -H> 22
+      21 -H> 14
+      22 -H> 14
+    }
+  }
+  n = measure 18
+  resolve upper if n
+}
