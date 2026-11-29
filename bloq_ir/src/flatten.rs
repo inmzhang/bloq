@@ -165,6 +165,7 @@ impl BloqTemplate {
         work.charge(self.repeat_states.len())?;
         work.charge(self.detectors.len())?;
         work.charge(self.restarts.len())?;
+        work.charge(self.readout_frames.len())?;
         work.charge(self.boundary_flows.len())?;
         for flow in &self.boundary_flows {
             work.charge(
@@ -314,6 +315,9 @@ impl BloqTemplate {
         if !self.readout_frames.is_empty() {
             let mut by_flag = FxMap::<_, Vec<_>>::default();
             for frame in &self.readout_frames {
+                if !latest.contains_key(&frame.flag) {
+                    return Err(CircuitError::InvalidMeasurementId(frame.flag).into());
+                }
                 by_flag.entry(frame.flag).or_default().push(*frame);
             }
             for &event in &trace {
@@ -693,6 +697,33 @@ mod tests {
             Vec::new(),
         );
         (template, body, seed, repeated)
+    }
+
+    #[test]
+    fn repeated_readout_frame_follows_every_emitted_flag() {
+        let (mut template, _, _, repeated) = looped_template();
+        template.readout_frames.push(crate::ReadoutFrame {
+            flag: repeated,
+            ancilla: ivec2(0, 0),
+            target: ivec2(1, 0),
+            pauli: PauliBasis::X,
+        });
+        let flat = template.flatten().unwrap();
+        let flags: Vec<_> = flat.readout_frames.iter().map(|f| f.flag).collect();
+        let expected: Vec<_> = flat
+            .circuit
+            .body(flat.circuit.entry_body())
+            .unwrap()
+            .ops()
+            .iter()
+            .filter_map(|op| match op {
+                Op::Measure { measurements, .. } => Some(measurements[0]),
+                _ => None,
+            })
+            .skip(1)
+            .collect();
+        assert_eq!(flags, expected);
+        assert_eq!(flags.len(), 3);
     }
 
     #[test]

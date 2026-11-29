@@ -70,7 +70,16 @@ A line such as `readout_frame m4 (0,0) (1,1) Z` associates flag `m4`
 with a Z correction just after the last interaction of those two qubits in
 the extraction round. The emitter propagates the correction through the
 remaining gates of the merged component. It reads the flag and applies the
-classical frame in the existing readout moment.
+classical frame in the existing readout moment. Aliases of the same flag and
+interaction contribute the correction once. Distinct corrections controlled
+by that flag compose by Pauli multiplication.
+
+Frame propagation follows ordered two-qubit controlled-Pauli interactions.
+An intervening measurement, single-qubit gate, product measurement, repeat or
+explicit feedback ends the usable history. At readout, all flags are measured
+before feedback. Validation rejects a correction that would flip any of those
+records. For a guarded component it checks the gate stream of each reachable
+combination of physical instances against the configured Boolean work budget.
 
 An **instance** places a template at a qubit offset and records its source
 block. Instances share circuit data and own separate measurement records.

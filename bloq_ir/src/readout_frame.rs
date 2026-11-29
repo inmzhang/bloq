@@ -10,8 +10,11 @@ type Layer = FxMap<IVec2, (Pauli, IVec2, Pauli)>;
 
 pub(crate) fn resolve(circuit: &mut CoordCircuit, frames: &[ReadoutFrame]) -> Result<(), Error> {
     let mut controls = FxMap::<_, Vec<_>>::default();
+    let mut seen = crate::FxSet::default();
     for frame in frames {
-        controls.entry(frame.flag).or_default().push(*frame);
+        if seen.insert((frame.flag, frame.ancilla, frame.target, frame.pauli)) {
+            controls.entry(frame.flag).or_default().push(*frame);
+        }
     }
     let mut unresolved: crate::FxSet<_> = controls.keys().copied().collect();
     for i in 0..circuit.body_count() {
@@ -27,17 +30,22 @@ pub(crate) fn resolve(circuit: &mut CoordCircuit, frames: &[ReadoutFrame]) -> Re
                 out.push(Op::Tick);
             }
             let mut layer = Layer::default();
+            let mut barrier = false;
             let mut flags = Vec::new();
             for op in moment {
                 match op {
                     Op::Gate { gate, qubits } => {
                         if let Some((a, b)) = gate.two_qubit_bases() {
                             for pair in qubits.as_chunks::<2>().0 {
+                                if layer.contains_key(&pair[0]) || layer.contains_key(&pair[1]) {
+                                    // The IR preserves sequential operations within a tick.
+                                    history.push(std::mem::take(&mut layer));
+                                }
                                 layer.insert(pair[0], (Pauli::from(a), pair[1], Pauli::from(b)));
                                 layer.insert(pair[1], (Pauli::from(b), pair[0], Pauli::from(a)));
                             }
                         } else {
-                            history.clear();
+                            barrier = true;
                         }
                     }
                     Op::Measure { measurements, .. } => {
@@ -48,9 +56,13 @@ pub(crate) fn resolve(circuit: &mut CoordCircuit, frames: &[ReadoutFrame]) -> Re
                                 .copied(),
                         );
                     }
-                    Op::Repeat { .. } | Op::MPP { .. } | Op::ConditionalPauli(_) => history.clear(),
+                    Op::Repeat { .. } | Op::MPP { .. } | Op::ConditionalPauli(_) => barrier = true,
                     _ => {}
                 }
+            }
+            if barrier {
+                history.clear();
+                layer.clear();
             }
             if flags.is_empty() {
                 out.extend_from_slice(moment);
@@ -58,21 +70,24 @@ pub(crate) fn resolve(circuit: &mut CoordCircuit, frames: &[ReadoutFrame]) -> Re
                 let mut corrections = Vec::new();
                 for id in flags {
                     unresolved.remove(&id);
-                    for frame in &controls[&id] {
-                        let propagated = propagate(frame, &history)?;
-                        for (&target, &pauli) in propagated.iter() {
-                            let pauli = match pauli {
-                                Pauli::X => PauliBasis::X,
-                                Pauli::Y => PauliBasis::Y,
-                                Pauli::Z => PauliBasis::Z,
-                                Pauli::I => continue,
-                            };
-                            corrections.push(ConditionalCorrection {
-                                control: id,
-                                target,
-                                pauli,
-                            });
-                        }
+                    let mut frames = controls[&id].iter();
+                    let mut propagated =
+                        propagate(frames.next().expect("flag has a frame"), &history)?;
+                    for frame in frames {
+                        propagated = &propagated ^ &propagate(frame, &history)?;
+                    }
+                    for (&target, &pauli) in propagated.iter() {
+                        let pauli = match pauli {
+                            Pauli::X => PauliBasis::X,
+                            Pauli::Y => PauliBasis::Y,
+                            Pauli::Z => PauliBasis::Z,
+                            Pauli::I => continue,
+                        };
+                        corrections.push(ConditionalCorrection {
+                            control: id,
+                            target,
+                            pauli,
+                        });
                     }
                 }
                 write_readout(moment, &controls, corrections, out)?;
@@ -151,6 +166,7 @@ fn write_readout(
     let mut before = Vec::new();
     let mut after = Vec::new();
     let mut required = crate::FxSet::default();
+    let mut late_feedback = crate::FxSet::default();
     // Starting from the flags, find the noise operations that must precede
     // them. Correlated noise keeps all of its targets on the same side.
     for op in moment[first..].iter().rev() {
@@ -163,6 +179,11 @@ fn write_readout(
             } => {
                 for (&q, &id) in qubits.iter().zip(measurements).rev() {
                     let destination = if controls.contains_key(&id) {
+                        for pauli in [PauliBasis::X, PauliBasis::Y, PauliBasis::Z] {
+                            if pauli != *basis {
+                                late_feedback.insert((q, pauli));
+                            }
+                        }
                         required.insert(q);
                         &mut before
                     } else if required.contains(&q) {
@@ -197,8 +218,132 @@ fn write_readout(
             }
         }
     }
+    // A commuting Pauli changes neither the flag record nor its projected state.
+    if corrections
+        .iter()
+        .any(|c| late_feedback.contains(&(c.target, c.pauli)))
+    {
+        return Err(Error::InvalidReadoutFrame(
+            "correction targets a flag measured before feedback".into(),
+        ));
+    }
     out.extend(before.into_iter().rev());
-    out.push(Op::ConditionalPauli(corrections));
+    if !corrections.is_empty() {
+        out.push(Op::ConditionalPauli(corrections));
+    }
     out.extend(after.into_iter().rev());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bloq_circuit::GateType;
+
+    fn frame(flag: u32) -> ReadoutFrame {
+        ReadoutFrame {
+            flag,
+            ancilla: IVec2::ZERO,
+            target: IVec2::X,
+            pauli: PauliBasis::X,
+        }
+    }
+
+    #[test]
+    fn sequential_couplings_in_one_tick_propagate_an_aliased_frame_once() {
+        let mut c = CoordCircuit::new();
+        c.do_gate(GateType::CX, [IVec2::ZERO, IVec2::X, IVec2::X, IVec2::Y])
+            .unwrap();
+        c.tick();
+        let flag = c.measure(PauliBasis::Z, [IVec2::ONE])[0];
+        resolve(&mut c, &[frame(flag), frame(flag)]).unwrap();
+        let corrections = c
+            .body(c.entry_body())
+            .unwrap()
+            .ops()
+            .iter()
+            .find_map(|op| {
+                if let Op::ConditionalPauli(cs) = op {
+                    Some(cs)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        assert_eq!(corrections.len(), 2);
+        for target in [IVec2::X, IVec2::Y] {
+            assert!(corrections.contains(&ConditionalCorrection {
+                control: flag,
+                target,
+                pauli: PauliBasis::X
+            }));
+        }
+    }
+
+    #[test]
+    fn mixed_gate_segment_cannot_supply_partial_frame_history() {
+        for reversed in [false, true] {
+            let mut c = CoordCircuit::new();
+            if reversed {
+                c.do_gate(GateType::H, [IVec2::Y]).unwrap();
+            }
+            c.do_gate(GateType::CX, [IVec2::ZERO, IVec2::X]).unwrap();
+            if !reversed {
+                c.do_gate(GateType::H, [IVec2::Y]).unwrap();
+            }
+            c.tick();
+            let flag = c.measure(PauliBasis::Z, [IVec2::ONE])[0];
+            assert!(matches!(
+                resolve(&mut c, &[frame(flag)]),
+                Err(Error::InvalidReadoutFrame(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_flag_cannot_flip_its_own_already_consumed_record() {
+        let mut c = CoordCircuit::new();
+        c.do_gate(GateType::CX, [IVec2::ZERO, IVec2::X]).unwrap();
+        c.tick();
+        let flag = c.measure(PauliBasis::Z, [IVec2::X])[0];
+        assert!(matches!(
+            resolve(&mut c, &[frame(flag)]),
+            Err(Error::InvalidReadoutFrame(_))
+        ));
+    }
+
+    #[test]
+    fn a_product_measurement_cannot_supply_a_flag() {
+        let mut c = CoordCircuit::new();
+        let flag = c
+            .measure_pauli_products([PauliMap::from_unique_entries([(IVec2::ZERO, Pauli::Z)])])
+            .unwrap()[0];
+        assert!(
+            matches!(resolve(&mut c, &[frame(flag)]), Err(Error::InvalidReadoutFrame(reason)) if reason.contains("single-qubit measurement"))
+        );
+    }
+
+    #[test]
+    fn an_earlier_record_on_the_flag_qubit_cannot_move_past_its_flag() {
+        let mut c = CoordCircuit::new();
+        c.do_gate(GateType::CX, [IVec2::ZERO, IVec2::X]).unwrap();
+        c.tick();
+        c.measure(PauliBasis::X, [IVec2::ZERO]);
+        let flag = c.measure(PauliBasis::Z, [IVec2::ZERO])[0];
+        assert!(
+            matches!(resolve(&mut c, &[frame(flag)]), Err(Error::InvalidReadoutFrame(reason)) if reason.contains("ordering"))
+        );
+    }
+
+    #[test]
+    fn flatten_rejects_an_unproduced_flag() {
+        let mut template = crate::BloqTemplate::new(CoordCircuit::new());
+        template.readout_frames.push(frame(5));
+        assert!(matches!(
+            template.flatten(),
+            Err(crate::FlattenError::Circuit(
+                bloq_circuit::CircuitError::InvalidMeasurementId(5)
+            ))
+        ));
+    }
 }

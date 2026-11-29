@@ -549,11 +549,12 @@ impl BloqNode {
                             instance: instance.id,
                             measurement: frame.flag,
                         })
-                        .ok_or(
-                            NodeTemplateInstanceMergeError::ControlReferencesUnknownMeasurement(
-                                frame.flag,
-                            ),
-                        )?;
+                        .ok_or_else(|| {
+                            NodeTemplateInstanceMergeError::InvalidReadoutFrame(format!(
+                                "unknown flag measurement m{}",
+                                frame.flag
+                            ))
+                        })?;
                     let translate =
                         |q| bloq_circuit::checked_translate_coordinate(q, instance.offset);
                     frames.push(crate::ReadoutFrame {
