@@ -138,6 +138,7 @@ pub(super) fn handle_element_click(
         editor_state.last_element_click = (!double).then_some((element, now));
         if double {
             editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
             open_target_editor(element, graph_state, target_state, notifications);
             return;
         }
@@ -229,6 +230,7 @@ pub(crate) fn on_preview_endpoint_click(
             return;
         }
         editor_state.pipe_start = None;
+        editor_state.clear_preview_hover();
         return;
     }
     editor_state.last_element_click = None;
@@ -264,6 +266,7 @@ pub(super) fn open_pipe_start_editor_if_double_clicked(
     }
 
     editor_state.pipe_start = None;
+    editor_state.clear_preview_hover();
     open_target_editor(element, graph_state, target_state, notifications);
     true
 }
@@ -278,7 +281,10 @@ pub(crate) fn on_preview_endpoint_over(
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    editor_state.hovered_preview_endpoint = editor_state.pipe_start.and(endpoint.target_pos);
+    editor_state.hovered_preview_endpoint = editor_state
+        .pipe_start
+        .or(editor_state.walking_start)
+        .and(endpoint.target_pos);
     editor_state.hovered_preview_source = editor_state
         .hovered_preview_endpoint
         .and(endpoint.source_pos);
@@ -293,9 +299,10 @@ pub(crate) fn on_preview_endpoint_out(
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    if endpoint.target_pos == editor_state.hovered_preview_endpoint {
-        editor_state.hovered_preview_source = None;
-        editor_state.hovered_preview_endpoint = None;
+    if endpoint.target_pos == editor_state.hovered_preview_endpoint
+        || (editor_state.pipe_start.is_none() && editor_state.walking_start.is_none())
+    {
+        editor_state.clear_preview_hover();
     }
 }
 
@@ -470,6 +477,80 @@ mod observer_tests {
             *app.world_mut().resource_mut::<TargetState>() = TargetState::default();
             click(&mut app, element, window, PointerButton::Primary);
             assert_eq!(app.world().resource::<EditorState>().selection_count(), 1);
+        }
+    }
+
+    #[test]
+    fn next_rotation_starts_at_the_grid_after_preview_finish_or_cancel() {
+        let start = IVec3::new(5, 0, 0);
+        for endpoint in [start, start + IVec3::new(1, 1, 0)] {
+            let (mut app, window) = observer_app();
+            let world = app.world_mut();
+            let kind = crate::resources::placement_block_kinds()
+                .find(BlockKind::is_planar_rotation)
+                .unwrap();
+            let mut editor = world.resource_mut::<EditorState>();
+            editor.select_block_kind(kind);
+            editor.walking_start = Some(start);
+            let preview = world
+                .spawn(PreviewEndpointMesh {
+                    endpoint: PreviewEndpoint::End,
+                    source_pos: Some(start),
+                    target_pos: Some(endpoint),
+                })
+                .observe(on_preview_endpoint_over)
+                .observe(on_preview_endpoint_out)
+                .id();
+            let pointer = Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::Window(
+                        WindowRef::Entity(window).normalize(Some(window)).unwrap(),
+                    ),
+                    position: Vec2::ZERO,
+                },
+            );
+            world.trigger(PointerOver {
+                entity: preview,
+                pointer: pointer.clone(),
+                hit: HitData::new(window, 0.0, None, None),
+            });
+            let next = start + 4 * IVec3::X;
+            let place = |world: &mut World, grid| {
+                world.resource_scope::<EditorState, _>(|world, mut editor| {
+                    world.resource_scope::<GraphState, _>(|world, mut graph| {
+                        let pos = editor.moving_click_position(grid).unwrap();
+                        place_moving_block_click(
+                            pos,
+                            &mut editor,
+                            &mut graph,
+                            &mut world.resource_mut::<Notifications>(),
+                        );
+                    });
+                });
+            };
+            place(world, None); // A sphere hit can be the only hit on this ray.
+            assert_eq!(
+                world.resource::<GraphState>().graph.has_endpoint_at(start),
+                endpoint != start
+            );
+            // A hidden marker loses its target before the delayed pointer-out arrives.
+            world
+                .get_mut::<PreviewEndpointMesh>(preview)
+                .unwrap()
+                .target_pos = None;
+            world.trigger(PointerOut {
+                entity: preview,
+                pointer,
+                hit: HitData::new(window, 0.0, None, None),
+            });
+            assert_eq!(world.resource::<EditorState>().hovered_preview_source, None);
+            assert_eq!(
+                world.resource::<EditorState>().hovered_preview_endpoint,
+                None
+            );
+            place(world, Some(next));
+            assert_eq!(world.resource::<EditorState>().walking_start, Some(next));
         }
     }
 
