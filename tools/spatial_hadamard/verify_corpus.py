@@ -13,12 +13,13 @@ from pathlib import Path
 import bloq
 import stim
 from certify import certificate, masks
-from simulate import DISTANCES, LAYOUTS, RESULTS, SHOTS, SOURCES
+from simulate import DECODERS, DISTANCES, LAYOUTS, RESULTS, SHOTS, SOURCES
 
 
 def check_rounds(circuit, distance):
     coords = circuit.get_final_qubit_coordinates()
     used, resets, gates, readouts = set(), set(), set(), set()
+    port_mpps = set()
     tick = 0
     for op in circuit.flattened():
         if op.name == "TICK":
@@ -42,17 +43,26 @@ def check_rounds(circuit, distance):
                     raise ValueError("Nonlocal physical gate")
             if qubits:
                 gates.add(tick)
-        elif op.name in {"R", "RX", "RY", "M", "MX", "MY"}:
+        elif op.name in {"R", "RX", "M", "MX"}:
             (resets if op.name.startswith("R") else readouts).add(tick)
             qubits = [t.value for t in targets]
-        else:
+        elif op.name == "MPP":
+            port_mpps.add(tick)
             continue
+        elif op.name in {
+            "QUBIT_COORDS", "DETECTOR", "OBSERVABLE_INCLUDE", "SHIFT_COORDS",
+            "DEPOLARIZE1", "DEPOLARIZE2", "X_ERROR", "Y_ERROR", "Z_ERROR",
+        }:
+            continue
+        else:
+            raise ValueError(f"Unexpected gate {op.name} at physical tick {tick}")
         for q in qubits:
             if q in used:
                 raise ValueError(f"Qubit {q} used twice at physical tick {tick}")
             used.add(q)
     if (
         len(resets) != distance
+        or any(min(resets) <= t <= max(readouts) for t in port_mpps)
         or readouts != {t + 6 for t in resets}
         or gates != {t + k for t in resets for k in range(1, 6)}
     ):
@@ -135,12 +145,20 @@ def main():
             tasks = [(layout, d, archive.read(f"{layout}-d{d}.json")) for layout, d in inputs]
     sweeps = {key: [] for key in inputs}
     if args.sweep:
+        hashes = {}
         with args.sweep.open() as source:
             for row in csv.DictReader(source):
-                if row["decoder"] == "correlated":
-                    sweeps[row["layout"], int(row["distance"])].append((float(row["p"]), row["circuit_sha256"]))
-        if any(sorted(p for p, _ in rows) != sorted(SHOTS) for rows in sweeps.values()):
+                key = (row["layout"], int(row["distance"]), float(row["p"]), row["decoder"])
+                if key in hashes:
+                    raise ValueError(f"Duplicate sweep row {key}")
+                hashes[key] = row["circuit_sha256"]
+        if hashes.keys() != set(product(LAYOUTS, DISTANCES, SHOTS, DECODERS)):
             raise ValueError("Incomplete Monte Carlo sweep")
+        for layout, d, p in product(LAYOUTS, DISTANCES, SHOTS):
+            digests = {hashes[layout, d, p, decoder] for decoder in DECODERS}
+            if len(digests) != 1:
+                raise ValueError(f"Decoder circuit hashes disagree for {layout}, d={d}, p={p}")
+            sweeps[layout, d].append((p, digests.pop()))
     tasks = [(layout, d, record, sweeps[layout, d]) for layout, d, record in tasks]
     with ProcessPoolExecutor(args.jobs) as pool:
         results = list(pool.map(check, tasks))

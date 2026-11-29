@@ -77,13 +77,15 @@ PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 
 ### Closed wall networks
 
 The [network certificates and sampling results](../../docs/assets/experiments/spatial-hadamard-networks.tar.xz)
-cover 128 two-cycle ladders at distances 3 and 5, plus five fixed networks at
+cover 128 two-cycle ladders at distances 3 and 5, plus seven fixed networks at
 distances 3, 5 and 7. Each ladder contains six independently colored hubs.
 Neighboring cubes of opposite colors have an H wall. The two terminal
 configurations have two or four ports. The fixed networks cover a ring, two
 adjacent four-way junctions, a mixed ladder, a staircase, and two staircases
-joined in time. The Rust VM tests also exercise a guarded ring and two linked
-instances of the same ring module.
+joined in time, and two three-arm corners with branch widths 1, 2 and 2.
+These last two use regular cube endpoints with temporal or spatial ports.
+Rust VM tests also exercise independently guarded rings joined across time
+and two linked instances of the same ring module.
 
 Extract the archive and replay the proofs against freshly compiled circuits.
 Every circuit uses uniform noise at 0.001. A closed-surface observable can equal

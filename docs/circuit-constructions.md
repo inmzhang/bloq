@@ -597,6 +597,11 @@ sit directly above the measurement label.
 :alt: All seven moments in each of five rounds of the XXZ elbow. Each row shows both spatial Hadamard pipes.
 ```
 
+The [straight X wall](assets/spatial-hadamard-x-zxz-rounds.svg) and
+[ZZX elbow](assets/spatial-hadamard-elbow-zzx-rounds.svg) show the corresponding
+rounds for the other geometries. The [hook comparison](assets/spatial-hadamard-hook.svg)
+traces a single fault across the patch in the old and flagged schedules.
+
 ### Distance boundary
 
 The two single-wall channels and the two concurrent X/Y elbows shown below were
@@ -617,8 +622,11 @@ XXZ or ZZX to its six hubs were compiled with both two and four temporal ports.
 All 128 layouts attained exact distance 3 and 5 in seven-moment rounds, and
 strict Stim decomposition succeeded with new remnant edges blocked. Before
 decomposition, a single fault fired up to six detectors. The corpus also
-certifies five fixed networks, including a closed ring, adjacent four-way
-junctions, and two staircases joined across time, at distances 3, 5 and 7.
+certifies seven fixed networks at distances 3, 5 and 7. Two exercise a
+three-arm corner where the branches touch one, two and two data qubits.
+Both the temporal-port and spatial-port versions attained the requested distance.
+The other networks include a closed ring, adjacent four-way junctions and two
+staircases joined across time.
 With 2,048 shots per ladder layout and distance at `p = 0.001`, correlated
 matching failed on 11,286 of 262,144 shots at distance 3 (4.31%) and on
 1,494 of 262,144 at distance 5 (0.57%). A failure counts any incorrect

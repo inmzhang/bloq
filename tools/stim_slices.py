@@ -117,7 +117,7 @@ def compose(
                     element.set(key, f"p{i}-{value}")
                 else:
                     value = re.sub(r"url\(#([^)]+)\)",
-                                   lambda m: f"url(#p{i}-{m[1]})" if m[1] in ids else m[0], value)
+                                   lambda m, i=i, ids=ids: f"url(#p{i}-{m[1]})" if m[1] in ids else m[0], value)
                     if value.startswith("#") and value[1:] in ids:
                         value = f"#p{i}-{value[1:]}"
                     element.set(key, value)

@@ -63,6 +63,8 @@ def layouts(fixtures):
             ("mixed-ladder", 6, 1),
             ("staircase", 2, 1),
             ("stacked-staircase", 2, 2),
+            ("wide-corner-regular", 3, 1),
+            ("wide-corner-spatial-port", 3, 1),
         ]:
             yield name, (root / f"{name}.blog").read_text(), observables, layers
     else:
@@ -129,7 +131,7 @@ def main():
     parser.add_argument("--distances", type=int, nargs="+", default=[3])
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument(
-        "--output", type=Path, default=Path("target/spatial-wall-stress/ladder")
+        "--output", type=Path, default=Path(__file__).resolve().parents[2] / "target/spatial-wall-stress/ladder"
     )
     parser.add_argument(
         "--verify",
@@ -139,7 +141,7 @@ def main():
     parser.add_argument(
         "--fixtures",
         action="store_true",
-        help="use the five fixed networks instead of the two-cycle ladder sweep",
+        help="use the seven fixed networks instead of the two-cycle ladder sweep",
     )
     parser.add_argument(
         "--shots",

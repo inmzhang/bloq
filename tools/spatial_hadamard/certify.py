@@ -195,6 +195,12 @@ def lower_bound(full, bit, record):
 
 
 def discover_bound(circuit, full, bit, distance, labels, logicals):
+    if distance == 1:
+        # A single physical fault already witnesses the universal lower bound.
+        # The zero-row projection lets the same Tropidist verifier check it.
+        if any(value & (1 << bit) for value in full.l):
+            return {"groups": [], "add_to_observable": [], "order": "natural"}
+        return {"detector_parity": []}
     initial = proposed_reduction(full, bit, labels, logicals)
     if initial is None:
         return {"detector_parity": detector_parity(full, bit)}
@@ -218,7 +224,7 @@ def discover_bound(circuit, full, bit, distance, labels, logicals):
             groups = defaultdict(list)
             for layer, rows in enumerate(initial["groups"]):
                 for i in rows:
-                    x, y = (coords[i] + [0, 0])[:2]
+                    x, y = (coords.get(i, []) + [0, 0])[:2]
                     cross = {
                         "base": 0,
                         "x": x,
@@ -318,6 +324,9 @@ def certificate(path, output, verify):
         lower_bound(full, i, reduction)
         for i, reduction in enumerate(record["reductions"])
     ]
+    finite = [bound for bound in lower if bound is not None]
+    if not finite:
+        raise ValueError("Certificate supplies no finite logical-distance bound for its witness")
     raw = record["raw_dem_indices"]
     if len(set(raw)) != len(raw) or any(
         i < 0 or i >= full.notes["raw_mechanisms"] for i in raw
@@ -354,7 +363,7 @@ def certificate(path, output, verify):
             b is None and "detector_parity" not in r
             for b, r in zip(lower, record["reductions"], strict=True)
         )
-        or min((b for b in lower if b is not None), default=None) != len(raw)
+        or min(finite) != len(raw)
     ):
         raise ValueError(
             f"Bounds or physical replay failed: {lower}, {len(raw)}, {fired}, {flipped}"

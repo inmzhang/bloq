@@ -5617,7 +5617,7 @@ def compile_to_stim(graph: BlockGraph, distance: builtins.int = 3, *, noise: typ
         StimEmissionError: If the static backend cannot emit the program.
 
     Emits:
-        CompileWarning: Once per advisory the compile recorded.
+        CompileWarning: Once per advisory recorded by the compiler.
 
     Examples:
         >>> import bloq

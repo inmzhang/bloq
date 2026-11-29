@@ -1124,7 +1124,7 @@ fn emit_isolated_t_attempts(
 ///     StimEmissionError: If the static backend cannot emit the program.
 ///
 /// Emits:
-///     CompileWarning: Once per advisory the compile recorded.
+///     CompileWarning: Once per advisory recorded by the compiler.
 ///
 /// Examples:
 ///     >>> import bloq

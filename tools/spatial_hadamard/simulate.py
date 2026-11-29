@@ -78,6 +78,9 @@ def sample(task):
 
 
 def plot(rows, path):
+    import matplotlib
+
+    matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
     from matplotlib.ticker import FuncFormatter
@@ -128,7 +131,9 @@ def main():
         with ProcessPoolExecutor(args.jobs) as pool:
             rows = [r for pair in pool.map(sample, tasks) for r in pair]
         with table.open("w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
+            writer = csv.DictWriter(f, fieldnames=("layout", "distance", "p", "decoder", "shots", "errors",
+                                                  "only_L0", "only_L1", "both", "rate", "low95",
+                                                  "high95", "seed", "circuit_sha256"), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
     plot(rows, args.output / "spatial-hadamard-rates.png")
