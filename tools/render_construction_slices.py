@@ -327,7 +327,7 @@ def main() -> int:
         try:
             distance = case.distance if case.distance is not None else args.distance
             circuit, stages, limitations, edits = compiled_stages(case, distance)
-            svg = compose(circuit, stages, case.name)
+            svg = compose(circuit, stages, case.name, pin_wall_readouts=case.family in {"spatial-h", "mixed-h"})
             ET.fromstring(svg)
             source = args.output_dir / f"{case.name}.blog"
             output = args.output_dir / f"{case.name}.stim"

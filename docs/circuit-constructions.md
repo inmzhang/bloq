@@ -588,6 +588,11 @@ contains 38 Stim ticks and each distance-13 example contains 94. The panel shows
 the full component, including the simultaneous
 operations on both pipes.
 
+Black measurement labels are centered on the qubits being measured. Gray
+`X` or `Z` labels with a `rec` superscript show record-controlled Pauli
+corrections. If a qubit also has a measurement in that tick, its corrections
+sit directly above the measurement label.
+
 ```{figure} assets/spatial-hadamard-elbow-xxz-rounds.svg
 :alt: All seven moments in each of five rounds of the XXZ elbow. Each row shows both spatial Hadamard pipes.
 ```

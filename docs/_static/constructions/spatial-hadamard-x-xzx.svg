@@ -4223,142 +4223,142 @@
 <circle cx="3120.14" cy="799.058" r="12" stroke="none" fill="black" />
 <circle cx="3165.39" cy="844.313" r="12" stroke="black" fill="white" />
 <path d="M3153.39,844.313 L3177.39,844.313 M3165.39,832.313 L3165.39,856.313 " stroke="black" />
-<rect x="561.803" y="1728.39" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="53" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1744.39" fill="white">M</text>
-<rect x="516.548" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="49" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1699.14" fill="white">M</text>
-<rect x="607.058" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="59" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1699.14" fill="white">M</text>
-<rect x="561.803" y="1547.37" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="55" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1563.37" fill="white">M</text>
-<rect x="516.548" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="51" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1518.12" fill="white">M</text>
-<rect x="607.058" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="61" data-tick="7" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1518.12" fill="white">M</text>
-<rect x="471.293" y="1818.9" width="32" height="32" stroke="black" fill="lightgray" />
+<rect x="474.293" y="1826.900" width="26" height="16" stroke="black" fill="lightgray" data-qubit="42" data-tick="7" data-op="Xrec" data-rec="-6" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1834.9">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="426.039" y="1683.14" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1699.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="471.293" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1653.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="516.548" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="607.058" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="652.313" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
+<rect x="429.039" y="1667.140" width="26" height="16" stroke="black" fill="lightgray" data-qubit="38" data-tick="7" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1675.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="461.293" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="7" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="474.293" y="1653.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="519.548" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="50" data-tick="7" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="610.058" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="60" data-tick="7" data-op="Zrec" data-rec="-4" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="64" data-tick="7" data-op="Xrec" data-rec="-4" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1653.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1653.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1669.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1488.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="666.313" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="682.313" y="1488.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="168.51" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1896.15" fill="white">M</text>
-<rect x="349.529" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1896.15" fill="white">M</text>
-<rect x="259.019" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1805.65" fill="white">M</text>
-<rect x="440.039" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1805.65" fill="white">M</text>
-<rect x="168.51" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1715.14" fill="white">M</text>
-<rect x="349.529" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1715.14" fill="white">M</text>
-<rect x="259.019" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1624.63" fill="white">M</text>
-<rect x="440.039" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1624.63" fill="white">M</text>
-<rect x="168.51" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1534.12" fill="white">M</text>
-<rect x="349.529" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1534.12" fill="white">M</text>
-<rect x="259.019" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1443.61" fill="white">M</text>
-<rect x="440.039" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1443.61" fill="white">M</text>
-<rect x="168.51" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="168.51" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="818.077" y="1805.65" fill="white">M</text>
-<rect x="983.097" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="999.097" y="1805.65" fill="white">M</text>
-<rect x="711.568" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="727.568" y="1715.14" fill="white">M</text>
-<rect x="892.587" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="908.587" y="1715.14" fill="white">M</text>
-<rect x="1073.61" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1089.61" y="1715.14" fill="white">M</text>
-<rect x="802.077" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="818.077" y="1624.63" fill="white">M</text>
-<rect x="983.097" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="999.097" y="1624.63" fill="white">M</text>
-<rect x="711.568" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="727.568" y="1534.12" fill="white">M</text>
-<rect x="892.587" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="908.587" y="1534.12" fill="white">M</text>
-<rect x="1073.61" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1089.61" y="1534.12" fill="white">M</text>
-<rect x="802.077" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1443.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1443.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="637.058" y="1896.15" fill="white">M</text>
-<rect x="575.803" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="637.058" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="575.803" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="637.058" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="575.803" y="1472.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1488.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="487.293" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="7" data-op="Xrec" data-rec="-3" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="500.293" y="1653.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="474.293" y="1464.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="46" data-tick="7" data-op="Zrec" data-rec="-2" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1472.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1464.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="66" data-tick="7" data-op="Xrec" data-rec="-1" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1472.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="154.510" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="7" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1880.15" fill="white">M</text>
+<rect x="335.529" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="27" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1880.15" fill="white">M</text>
+<rect x="245.019" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="17" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1789.65" fill="white">M</text>
+<rect x="426.039" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="37" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1789.65" fill="white">M</text>
+<rect x="154.510" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="9" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1699.14" fill="white">M</text>
+<rect x="335.529" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="29" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1699.14" fill="white">M</text>
+<rect x="245.019" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="19" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1608.63" fill="white">M</text>
+<rect x="426.039" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="39" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1608.63" fill="white">M</text>
+<rect x="154.510" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="11" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1518.12" fill="white">M</text>
+<rect x="335.529" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="31" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1518.12" fill="white">M</text>
+<rect x="245.019" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="21" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1427.61" fill="white">M</text>
+<rect x="426.039" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="41" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1427.61" fill="white">M</text>
+<rect x="154.510" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="8" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="28" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="0" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="18" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="38" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="154.510" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="10" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="30" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="1" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="20" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="40" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="78" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1789.65" fill="white">M</text>
+<rect x="969.097" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="98" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1789.65" fill="white">M</text>
+<rect x="697.568" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="68" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1699.14" fill="white">M</text>
+<rect x="878.587" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="88" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1699.14" fill="white">M</text>
+<rect x="1059.610" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="107" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1699.14" fill="white">M</text>
+<rect x="788.077" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="80" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1608.63" fill="white">M</text>
+<rect x="969.097" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="100" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1608.63" fill="white">M</text>
+<rect x="697.568" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="70" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1518.12" fill="white">M</text>
+<rect x="878.587" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="90" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1518.12" fill="white">M</text>
+<rect x="1059.610" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="108" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1518.12" fill="white">M</text>
+<rect x="788.077" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="77" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="97" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="67" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="87" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="79" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="99" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="69" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="89" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="81" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="101" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="71" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="91" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="47" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="57" data-tick="7" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1880.15" fill="white">M</text>
+<rect x="561.803" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="52" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="48" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="58" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="54" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="50" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="60" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="56" data-tick="7" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
 <g id="p0-tick_borders">
 
 <rect id="p0-tick_border:0:0_0:1" x="0" y="0" width="1155.61" height="612.548" stroke="black" fill="none" />
@@ -8974,142 +8974,142 @@
 <circle cx="3120.14" cy="799.058" r="12" stroke="none" fill="black" />
 <circle cx="3165.39" cy="844.313" r="12" stroke="black" fill="white" />
 <path d="M3153.39,844.313 L3177.39,844.313 M3165.39,832.313 L3165.39,856.313 " stroke="black" />
-<rect x="561.803" y="1728.39" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="53" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1744.39" fill="white">M</text>
-<rect x="516.548" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="49" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1699.14" fill="white">M</text>
-<rect x="607.058" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="59" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1699.14" fill="white">M</text>
-<rect x="561.803" y="1547.37" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="55" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1563.37" fill="white">M</text>
-<rect x="516.548" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="51" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1518.12" fill="white">M</text>
-<rect x="607.058" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="61" data-tick="14" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1518.12" fill="white">M</text>
-<rect x="471.293" y="1818.9" width="32" height="32" stroke="black" fill="lightgray" />
+<rect x="474.293" y="1826.900" width="26" height="16" stroke="black" fill="lightgray" data-qubit="42" data-tick="14" data-op="Xrec" data-rec="-6" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1834.9">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="426.039" y="1683.14" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1699.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="471.293" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1653.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="516.548" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="607.058" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="652.313" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
+<rect x="429.039" y="1667.140" width="26" height="16" stroke="black" fill="lightgray" data-qubit="38" data-tick="14" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1675.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="461.293" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="14" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="474.293" y="1653.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="519.548" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="50" data-tick="14" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="610.058" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="60" data-tick="14" data-op="Zrec" data-rec="-4" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="64" data-tick="14" data-op="Xrec" data-rec="-4" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1653.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1653.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1669.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1488.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="666.313" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="682.313" y="1488.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="168.51" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1896.15" fill="white">M</text>
-<rect x="349.529" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1896.15" fill="white">M</text>
-<rect x="259.019" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1805.65" fill="white">M</text>
-<rect x="440.039" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1805.65" fill="white">M</text>
-<rect x="168.51" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1715.14" fill="white">M</text>
-<rect x="349.529" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1715.14" fill="white">M</text>
-<rect x="259.019" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1624.63" fill="white">M</text>
-<rect x="440.039" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1624.63" fill="white">M</text>
-<rect x="168.51" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1534.12" fill="white">M</text>
-<rect x="349.529" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1534.12" fill="white">M</text>
-<rect x="259.019" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1443.61" fill="white">M</text>
-<rect x="440.039" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1443.61" fill="white">M</text>
-<rect x="168.51" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="168.51" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="818.077" y="1805.65" fill="white">M</text>
-<rect x="983.097" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="999.097" y="1805.65" fill="white">M</text>
-<rect x="711.568" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="727.568" y="1715.14" fill="white">M</text>
-<rect x="892.587" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="908.587" y="1715.14" fill="white">M</text>
-<rect x="1073.61" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1089.61" y="1715.14" fill="white">M</text>
-<rect x="802.077" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="818.077" y="1624.63" fill="white">M</text>
-<rect x="983.097" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="999.097" y="1624.63" fill="white">M</text>
-<rect x="711.568" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="727.568" y="1534.12" fill="white">M</text>
-<rect x="892.587" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="908.587" y="1534.12" fill="white">M</text>
-<rect x="1073.61" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1089.61" y="1534.12" fill="white">M</text>
-<rect x="802.077" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="802.077" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="818.077" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="983.097" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="999.097" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="711.568" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="727.568" y="1443.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="892.587" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="908.587" y="1443.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1896.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="637.058" y="1896.15" fill="white">M</text>
-<rect x="575.803" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="637.058" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="575.803" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="530.548" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="546.548" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="621.058" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="637.058" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="575.803" y="1472.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="591.803" y="1488.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="487.293" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="14" data-op="Xrec" data-rec="-3" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="500.293" y="1653.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="474.293" y="1464.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="46" data-tick="14" data-op="Zrec" data-rec="-2" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1472.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1464.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="66" data-tick="14" data-op="Xrec" data-rec="-1" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1472.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="154.510" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="7" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1880.15" fill="white">M</text>
+<rect x="335.529" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="27" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1880.15" fill="white">M</text>
+<rect x="245.019" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="17" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1789.65" fill="white">M</text>
+<rect x="426.039" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="37" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1789.65" fill="white">M</text>
+<rect x="154.510" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="9" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1699.14" fill="white">M</text>
+<rect x="335.529" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="29" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1699.14" fill="white">M</text>
+<rect x="245.019" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="19" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1608.63" fill="white">M</text>
+<rect x="426.039" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="39" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1608.63" fill="white">M</text>
+<rect x="154.510" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="11" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1518.12" fill="white">M</text>
+<rect x="335.529" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="31" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1518.12" fill="white">M</text>
+<rect x="245.019" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="21" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1427.61" fill="white">M</text>
+<rect x="426.039" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="41" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1427.61" fill="white">M</text>
+<rect x="154.510" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="8" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="28" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="0" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="18" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="38" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="154.510" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="10" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="30" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="1" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="20" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="40" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="78" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1789.65" fill="white">M</text>
+<rect x="969.097" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="98" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1789.65" fill="white">M</text>
+<rect x="697.568" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="68" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1699.14" fill="white">M</text>
+<rect x="878.587" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="88" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1699.14" fill="white">M</text>
+<rect x="1059.610" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="107" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1699.14" fill="white">M</text>
+<rect x="788.077" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="80" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1608.63" fill="white">M</text>
+<rect x="969.097" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="100" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1608.63" fill="white">M</text>
+<rect x="697.568" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="70" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1518.12" fill="white">M</text>
+<rect x="878.587" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="90" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1518.12" fill="white">M</text>
+<rect x="1059.610" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="108" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1518.12" fill="white">M</text>
+<rect x="788.077" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="77" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="97" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="67" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="87" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="79" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="99" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="69" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="89" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="81" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="101" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="71" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="91" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="47" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="57" data-tick="14" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1880.15" fill="white">M</text>
+<rect x="561.803" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="52" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="48" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="58" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="54" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="50" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="60" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="56" data-tick="14" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
 <g id="p1-tick_borders">
 
 <rect id="p1-tick_border:0:0_0:8" x="0" y="0" width="1155.61" height="612.548" stroke="black" fill="none" />
@@ -13117,192 +13117,192 @@
 <circle cx="3120.14" cy="799.058" r="12" stroke="none" fill="black" />
 <circle cx="3165.39" cy="844.313" r="12" stroke="black" fill="white" />
 <path d="M3153.39,844.313 L3177.39,844.313 M3165.39,832.313 L3165.39,856.313 " stroke="black" />
-<rect x="561.803" y="1728.39" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="53" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1744.39" fill="white">M</text>
-<rect x="516.548" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="49" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1699.14" fill="white">M</text>
-<rect x="607.058" y="1683.14" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="59" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1699.14" fill="white">M</text>
-<rect x="561.803" y="1547.37" width="32" height="32" stroke="black" fill="black" />
+<rect x="561.803" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="55" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="577.803" y="1563.37" fill="white">M</text>
-<rect x="516.548" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="516.548" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="51" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="532.548" y="1518.12" fill="white">M</text>
-<rect x="607.058" y="1502.12" width="32" height="32" stroke="black" fill="black" />
+<rect x="607.058" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="61" data-tick="36" data-op="M" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1518.12" fill="white">M</text>
-<rect x="471.293" y="1818.9" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1834.9">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="426.039" y="1683.14" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1699.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="471.293" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1653.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="516.548" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="607.058" y="1592.63" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1608.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="652.313" y="1637.88" width="32" height="32" stroke="black" fill="lightgray" />
+<rect x="474.293" y="1802.900" width="26" height="16" stroke="black" fill="lightgray" data-qubit="42" data-tick="36" data-op="Xrec" data-rec="-6" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1810.9">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="429.039" y="1667.140" width="26" height="16" stroke="black" fill="lightgray" data-qubit="38" data-tick="36" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="442.039" y="1675.14">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="461.293" y="1621.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="36" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="474.293" y="1629.88">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="519.548" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="50" data-tick="36" data-op="Zrec" data-rec="-5" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="532.548" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="610.058" y="1576.630" width="26" height="16" stroke="black" fill="lightgray" data-qubit="60" data-tick="36" data-op="Zrec" data-rec="-4" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="623.058" y="1584.63">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1645.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="64" data-tick="36" data-op="Xrec" data-rec="-4" />
 <text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1653.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1653.88" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1669.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="485.293" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="501.293" y="1488.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="666.313" y="1472.86" width="32" height="32" stroke="black" fill="lightgray" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="682.313" y="1488.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
-<rect x="168.51" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1896.15" fill="white">M</text>
-<rect x="349.529" y="1880.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1896.15" fill="white">M</text>
-<rect x="259.019" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1805.65" fill="white">M</text>
-<rect x="440.039" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1805.65" fill="white">M</text>
-<rect x="168.51" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1715.14" fill="white">M</text>
-<rect x="349.529" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1715.14" fill="white">M</text>
-<rect x="259.019" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1624.63" fill="white">M</text>
-<rect x="440.039" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1624.63" fill="white">M</text>
-<rect x="168.51" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="184.51" y="1534.12" fill="white">M</text>
-<rect x="349.529" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="365.529" y="1534.12" fill="white">M</text>
-<rect x="259.019" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="275.019" y="1443.61" fill="white">M</text>
-<rect x="440.039" y="1427.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="456.039" y="1443.61" fill="white">M</text>
-<rect x="168.51" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1789.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1805.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1699.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1715.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="168.51" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="184.51" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="349.529" y="1608.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="365.529" y="1624.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="78" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="94" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="259.019" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="275.019" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="440.039" y="1518.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="456.039" y="1534.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="123.255" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="139.255" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="213.764" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="229.764" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="304.274" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="320.274" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="394.784" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="410.784" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="485.293" y="1834.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="501.293" y="1850.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="123.255" y="1744.39" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="139.255" y="1760.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="213.764" y="1744.39" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="229.764" y="1760.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="304.274" y="1744.39" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="320.274" y="1760.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="394.784" y="1744.39" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="410.784" y="1760.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="485.293" y="1744.39" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="501.293" y="1760.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="123.255" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="139.255" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="213.764" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="229.764" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="304.274" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="320.274" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="394.784" y="1653.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="410.784" y="1669.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="499.293" y="1669.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="515.293" y="1685.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="137.255" y="1579.37" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="153.255" y="1595.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="227.764" y="1579.37" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="243.764" y="1595.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="318.274" y="1579.37" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="334.274" y="1595.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="408.784" y="1579.37" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="424.784" y="1595.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="499.293" y="1579.37" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="515.293" y="1595.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="137.255" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="153.255" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="227.764" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="243.764" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="318.274" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="334.274" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="408.784" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="424.784" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="499.293" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="515.293" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="816.077" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="832.077" y="1821.65" fill="white">M</text>
-<rect x="997.097" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1013.1" y="1821.65" fill="white">M</text>
-<rect x="725.568" y="1715.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="741.568" y="1731.14" fill="white">M</text>
-<rect x="906.587" y="1715.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="922.587" y="1731.14" fill="white">M</text>
-<rect x="1087.61" y="1715.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1103.61" y="1731.14" fill="white">M</text>
-<rect x="816.077" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="832.077" y="1640.63" fill="white">M</text>
-<rect x="997.097" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1013.1" y="1640.63" fill="white">M</text>
-<rect x="725.568" y="1534.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="741.568" y="1550.12" fill="white">M</text>
-<rect x="906.587" y="1534.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="922.587" y="1550.12" fill="white">M</text>
-<rect x="1087.61" y="1534.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1103.61" y="1550.12" fill="white">M</text>
-<rect x="816.077" y="1896.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="832.077" y="1912.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="997.097" y="1896.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="1013.1" y="1912.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="725.568" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="741.568" y="1821.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="906.587" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="922.587" y="1821.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="816.077" y="1715.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="832.077" y="1731.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="997.097" y="1715.14" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="1013.1" y="1731.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="725.568" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="741.568" y="1640.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="906.587" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="922.587" y="1640.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="816.077" y="1534.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="832.077" y="1550.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="997.097" y="1534.12" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="1013.1" y="1550.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="725.568" y="1443.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="741.568" y="1459.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="906.587" y="1443.61" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="922.587" y="1459.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="544.548" y="1896.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="560.548" y="1912.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="635.058" y="1896.15" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="651.058" y="1912.15" fill="white">M</text>
-<rect x="589.803" y="1850.9" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="605.803" y="1866.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="544.548" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="560.548" y="1821.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="635.058" y="1805.65" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="651.058" y="1821.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="589.803" y="1669.88" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="605.803" y="1685.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="544.548" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="560.548" y="1640.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="635.058" y="1624.63" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="651.058" y="1640.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
-<rect x="589.803" y="1488.86" width="32" height="32" stroke="black" fill="black" />
-<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="605.803" y="1504.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="487.293" y="1621.880" width="26" height="16" stroke="black" fill="lightgray" data-qubit="44" data-tick="36" data-op="Xrec" data-rec="-3" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="500.293" y="1629.88">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="474.293" y="1440.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="46" data-tick="36" data-op="Zrec" data-rec="-2" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="487.293" y="1448.86">Z<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="655.313" y="1464.860" width="26" height="16" stroke="black" fill="lightgray" data-qubit="66" data-tick="36" data-op="Xrec" data-rec="-1" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="12" x="668.313" y="1472.86">X<tspan baseline-shift="super" font-size="10">rec</tspan></text>
+<rect x="154.510" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="7" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1880.15" fill="white">M</text>
+<rect x="335.529" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="27" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1880.15" fill="white">M</text>
+<rect x="245.019" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="17" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1789.65" fill="white">M</text>
+<rect x="426.039" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="37" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1789.65" fill="white">M</text>
+<rect x="154.510" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="9" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1699.14" fill="white">M</text>
+<rect x="335.529" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="29" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1699.14" fill="white">M</text>
+<rect x="245.019" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="19" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1608.63" fill="white">M</text>
+<rect x="426.039" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="39" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1608.63" fill="white">M</text>
+<rect x="154.510" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="11" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="170.51" y="1518.12" fill="white">M</text>
+<rect x="335.529" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="31" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="351.529" y="1518.12" fill="white">M</text>
+<rect x="245.019" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="21" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="261.019" y="1427.61" fill="white">M</text>
+<rect x="426.039" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="41" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="442.039" y="1427.61" fill="white">M</text>
+<rect x="154.510" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="8" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="28" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="0" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="18" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="38" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="154.510" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="10" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="170.51" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="335.529" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="30" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="351.529" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="64.000" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="1" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="80.0" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="245.019" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="20" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="261.019" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="426.039" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="40" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="442.039" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="109.255" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="2" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="125.255" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="199.764" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="12" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="215.764" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="290.274" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="22" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="306.274" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="380.784" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="32" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="396.784" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="471.293" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="42" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="487.293" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="109.255" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="3" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="125.255" y="1744.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="199.764" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="13" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="215.764" y="1744.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="290.274" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="23" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="306.274" y="1744.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="380.784" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="33" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="396.784" y="1744.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="471.293" y="1728.390" width="32" height="32" stroke="black" fill="black" data-qubit="43" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="487.293" y="1744.39" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="109.255" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="4" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="125.255" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="199.764" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="14" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="215.764" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="290.274" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="24" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="306.274" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="380.784" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="34" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="396.784" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="471.293" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="44" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="487.293" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="109.255" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="5" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="125.255" y="1563.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="199.764" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="15" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="215.764" y="1563.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="290.274" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="25" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="306.274" y="1563.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="380.784" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="35" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="396.784" y="1563.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="471.293" y="1547.370" width="32" height="32" stroke="black" fill="black" data-qubit="45" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="487.293" y="1563.37" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="109.255" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="6" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="125.255" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="199.764" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="16" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="215.764" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="290.274" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="26" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="306.274" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="380.784" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="36" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="396.784" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="471.293" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="46" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="487.293" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="78" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1789.65" fill="white">M</text>
+<rect x="969.097" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="98" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1789.65" fill="white">M</text>
+<rect x="697.568" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="68" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1699.14" fill="white">M</text>
+<rect x="878.587" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="88" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1699.14" fill="white">M</text>
+<rect x="1059.610" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="107" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1699.14" fill="white">M</text>
+<rect x="788.077" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="80" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="804.077" y="1608.63" fill="white">M</text>
+<rect x="969.097" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="100" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="985.097" y="1608.63" fill="white">M</text>
+<rect x="697.568" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="70" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="713.568" y="1518.12" fill="white">M</text>
+<rect x="878.587" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="90" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="894.587" y="1518.12" fill="white">M</text>
+<rect x="1059.610" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="108" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="1075.61" y="1518.12" fill="white">M</text>
+<rect x="788.077" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="77" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="97" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="67" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="87" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="79" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1683.140" width="32" height="32" stroke="black" fill="black" data-qubit="99" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1699.14" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="69" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="89" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="788.077" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="81" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="804.077" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="969.097" y="1502.120" width="32" height="32" stroke="black" fill="black" data-qubit="101" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="985.097" y="1518.12" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="697.568" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="71" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="713.568" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="878.587" y="1411.610" width="32" height="32" stroke="black" fill="black" data-qubit="91" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="894.587" y="1427.61" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="47" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1880.15" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1864.150" width="32" height="32" stroke="black" fill="black" data-qubit="57" data-tick="36" data-op="M" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="30" x="623.058" y="1880.15" fill="white">M</text>
+<rect x="561.803" y="1818.900" width="32" height="32" stroke="black" fill="black" data-qubit="52" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1834.9" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="48" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1773.650" width="32" height="32" stroke="black" fill="black" data-qubit="58" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1789.65" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1637.880" width="32" height="32" stroke="black" fill="black" data-qubit="54" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1653.88" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="516.548" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="50" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="532.548" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="607.058" y="1592.630" width="32" height="32" stroke="black" fill="black" data-qubit="60" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="623.058" y="1608.63" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
+<rect x="561.803" y="1456.860" width="32" height="32" stroke="black" fill="black" data-qubit="56" data-tick="36" data-op="MX" />
+<text dominant-baseline="central" text-anchor="middle" font-family="monospace" font-size="26" x="577.803" y="1472.86" fill="white">M<tspan baseline-shift="sub" font-size="16">X</tspan></text>
 <g id="p2-tick_borders">
 
 <rect id="p2-tick_border:0:0_0:30" x="0" y="0" width="1155.61" height="612.548" stroke="black" fill="none" />

@@ -34,7 +34,7 @@ def render(name, title, record):
         label = "Initialization" if r == 0 else "Final data readout" if r == d - 1 else "Bulk"
         rows.append(stage(f"Round {r + 1} · {label}", start, start + 7))
     columns = ("Prepare", *(f"CX/CZ {i}" for i in range(1, 6)), "Read out")
-    svg = compose(circuit, rows, title, column_labels=columns)
+    svg = compose(circuit, rows, title, column_labels=columns, pin_wall_readouts=True)
     (ROOT / "docs/assets" / f"{name}-rounds.svg").write_text(svg)
 
 

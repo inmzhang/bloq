@@ -41,6 +41,38 @@ def test_construction_subset_retains_other_diagrams_and_checks_settings(monkeypa
             renderer["retain_unselected"](manifest, changed, selected)
 
 
+@pytest.mark.parametrize("columns", [3, 7])
+def test_wall_readout_glyphs_are_centered_on_measured_qubits(monkeypatch, columns):
+    stim = pytest.importorskip("stim")
+    monkeypatch.syspath_prepend(str(API_RST.parents[2] / "tools"))
+    from stim_slices import compose, stage
+
+    circuit = stim.Circuit.from_file(API_RST.parents[1] / "_static/constructions/spatial-hadamard-elbow-xxz.stim")
+    readouts = []
+    tick = 0
+    for op in circuit.flattened():
+        if op.name == "TICK":
+            tick += 1
+        elif tick == 7 and op.name in {"M", "MX"}:
+            readouts.extend((q.value, op.name) for q in op.targets_copy())
+    panel = ET.fromstring(compose(circuit, [stage("First round", 1, 8)], "XXZ elbow",
+                                  column_labels=("slot",) * columns, pin_wall_readouts=True)).find("{*}svg")
+    border = panel.find(".//{*}rect[@id='p0-tick_border:6:%d_%d:7']" % divmod(6, columns))
+    left, top, width, height = (float(border.get(k)) for k in ("x", "y", "width", "height"))
+    dots = {}
+    for dot in panel.find("{*}g[@id='p0-qubit_dots']"):
+        x, y = float(dot.get("cx")), float(dot.get("cy"))
+        if left <= x <= left + width and top <= y <= top + height:
+            dots[int(dot.get("id").split(":")[1])] = (x, y)
+    boxes = [r for r in panel.findall("{*}rect[@data-tick='7']") if r.get("data-rec") is None]
+    assert readouts
+    assert [(int(r.get("data-qubit")), r.get("data-op")) for r in boxes] == readouts
+    for box, (q, _) in zip(boxes, readouts, strict=True):
+        center = (float(box.get("x")) + float(box.get("width")) / 2,
+                  float(box.get("y")) + float(box.get("height")) / 2)
+        assert center == pytest.approx(dots[q], abs=0.001)
+
+
 def _run_doctests(module):
     result = doctest.testmod(
         module,

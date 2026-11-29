@@ -113,7 +113,9 @@ both decoders per layout and distance.
 
 The panels use Stim's detector slices with operations on the complete noiseless
 distance-five circuits. Each row shows one syndrome round from preparation through
-readout. The mixed circuit has an empty loop-boundary tick before its final round.
+readout. Black measurement labels sit on their physical targets. Gray feedback
+labels sit at the target or directly above its measurement. The mixed circuit
+has an empty loop-boundary tick before its final round.
 
 ```sh
 uv run --project bloq_py --with stim==1.16.0 python tools/render_construction_slices.py --only spatial-h

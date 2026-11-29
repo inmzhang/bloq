@@ -3,6 +3,7 @@
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
 
 import stim
 
@@ -28,12 +29,76 @@ def y_up(circuit: stim.Circuit) -> stim.Circuit:
     return out
 
 
+def readout_events(circuit: stim.Circuit) -> dict:
+    """Index a flattened circuit's measurements and record-controlled Paulis in instruction order."""
+    events = defaultdict(list)
+    tick = 0
+    for op in circuit:
+        if op.name == "TICK":
+            tick += 1
+        elif op.name in {"M", "MX", "MY"}:
+            events[tick].extend((q.value, op.name, None) for q in op.targets_copy())
+        elif op.name in {"CX", "CY", "CZ"}:
+            targets = op.targets_copy()
+            for a, b in zip(targets[::2], targets[1::2], strict=True):
+                if a.is_measurement_record_target:
+                    events[tick].append((b.value, op.name[1] + "rec", a.value))
+                elif b.is_measurement_record_target and op.name == "CZ":
+                    events[tick].append((a.value, "Zrec", b.value))
+    return events
+
+
+def pin_readout_labels(panel: ET.Element, ticks: range, events: dict) -> None:
+    """Place readouts on the native qubit dots. Give each feedback control its own label."""
+    operations = [(tick, q, label, record) for tick in ticks for q, label, record in events.get(tick, ())]
+    if not operations:
+        return
+    # Stim 1.16 reuses a dot's tick suffix across rows of a multirow diagram.
+    # The panels themselves are chronological in reading order.
+    dots = defaultdict(list)
+    for dot in panel.find(f"{{{SVG}}}g[@id='qubit_dots']"):
+        q = int(dot.attrib["id"].split(":")[1])
+        dots[q].append((float(dot.attrib["cx"]), float(dot.attrib["cy"])))
+    for positions in dots.values():
+        positions.sort(key=lambda xy: (xy[1], xy[0]))
+
+    labels = {"M", "MX", "MY", "Xrec", "Yrec", "Zrec"}
+    children = list(panel)
+    glyphs = [(children[i-1], node) for i, node in enumerate(children)
+              if node.tag == f"{{{SVG}}}text" and "".join(node.itertext()) in labels]
+    measured = {(t, q) for t, q, _, record in operations if record is None}
+    counts = Counter((t, q) for t, q, _, record in operations if record is not None)
+    used = Counter()
+    for (rect, text), (tick, q, label, record) in zip(glyphs, operations, strict=True):
+        if rect.tag != f"{{{SVG}}}rect" or "".join(text.itertext()) != label:
+            raise ValueError("Unexpected Stim readout glyph")
+        site = tick, q
+        x, y = dots[q][tick - ticks.start]
+        width, height = float(rect.attrib["width"]), float(rect.attrib["height"])
+        if record is not None:
+            width, height = 26, 16
+            x += (used[site] - (counts[site] - 1) / 2) * width
+            used[site] += 1
+            if site in measured:
+                y -= 24  # The feedback strip touches the top of the centered measurement box.
+        rect.attrib.update(x=f"{x - width / 2:.3f}", y=f"{y - height / 2:.3f}",
+                           width=f"{width:g}", height=f"{height:g}")
+        text.attrib.update(x=str(x), y=str(y))
+        rect.set("data-qubit", str(q))
+        rect.set("data-tick", str(tick))
+        rect.set("data-op", label)
+        if record is not None:
+            rect.set("data-rec", str(record))
+
+
 def compose(
-    circuit: stim.Circuit, stages: list[dict], title: str, *, column_labels: tuple[str, ...] = ()
+    circuit: stim.Circuit, stages: list[dict], title: str, *, column_labels: tuple[str, ...] = (),
+    pin_wall_readouts: bool = False,
 ) -> str:
     """Stack native Stim diagrams, each with a visible stage/repetition label."""
     panels = []
     reflected = y_up(circuit)
+    events = readout_events(reflected) if pin_wall_readouts else {}
     columns = len(column_labels) or 3
     for i, item in enumerate(stages):
         assert item["tick_stop"] <= circuit.num_ticks + 1
@@ -43,6 +108,8 @@ def compose(
         # Native Stim uses repeated ids (qubit_dots, tick_borders, clip paths).
         # Prefix them so combining panels cannot change another panel's references.
         root = ET.fromstring(raw)
+        if events:
+            pin_readout_labels(root, ticks, events)
         ids = {element.attrib["id"] for element in root.iter() if "id" in element.attrib}
         for element in root.iter():
             for key, value in list(element.attrib.items()):
