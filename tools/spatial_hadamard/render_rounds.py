@@ -8,7 +8,7 @@ import stim
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from stim_slices import compose, stage
+from stim_slices import compose, stage  # noqa: E402 (standalone sibling tool)
 
 ASSETS = ROOT / "docs/_static/constructions"
 

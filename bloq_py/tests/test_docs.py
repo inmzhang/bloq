@@ -19,9 +19,11 @@ import pytest
 API_RST = Path(__file__).parents[2] / "docs" / "api" / "python.rst"
 
 
-def test_construction_subset_retains_other_diagrams_and_checks_settings():
+def test_construction_subset_retains_other_diagrams_and_checks_settings(monkeypatch):
     pytest.importorskip("stim")
-    renderer = runpy.run_path(str(API_RST.parents[2] / "tools/render_construction_slices.py"))
+    tools = API_RST.parents[2] / "tools"
+    monkeypatch.syspath_prepend(str(tools))  # Match direct execution of the renderer.
+    renderer = runpy.run_path(str(tools / "render_construction_slices.py"))
     settings = {"distance": 5, "stim_version": "test", "bloq_version": "test"}
     previous = dict(settings, examples=[{"name": "regular-zxz"}, {"name": "regular-xzx"}],
                     errors=[{"name": "regular-zxz"}, {"name": "other"}])
