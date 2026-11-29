@@ -369,7 +369,7 @@ fn block_component_timeline(
         .get_block(first.pos)
         .expect("lower-plan block members come from the source graph");
     let layer_round_ends = match block.kind() {
-        BlockKind::Walking(_) => vec![distance + 1, 2 * (distance + 1)],
+        BlockKind::Walking(kind) => walking_layer_round_ends(kind, distance)?,
         BlockKind::PatchRotation(_) => vec![distance, 2 * distance],
         BlockKind::Cube(_) if block.height_cells() > 1 => {
             let rounds = crate::signature::cube_rounds(block, distance)?;
@@ -429,6 +429,33 @@ fn induce_detector_order_edges(body: &mut SubGraph) {
     }
 }
 
+/// The round cuts of a walking block: one round per letter of its step word.
+///
+/// A walking block occupies two time layers of the graph, the layer of its
+/// start cell and the layer of its end cell, and holds its whole footprint
+/// in both. Its circuit is one run of rounds with no seam of its own, so the
+/// cut between the two layers is a choice. Half of the rounds, rounded up,
+/// go to the first layer: the shorthand walks of diagonal half steps
+/// (`2d + 2` rounds) then give each layer `d + 1` rounds, close to the `d`
+/// rounds of a cube in the same layer.
+///
+/// A walk of `d + 1` rounds (axial full steps, or a walk in place) gives
+/// each layer `(d + 1) / 2` rounds, fewer than `d`. The cuts add no rounds
+/// and remove none. Aligned emission places each slice of a block in its
+/// layer and lets shorter slices idle beside longer ones, so a neighbour in
+/// the same two layers that runs more rounds does so while this patch
+/// idles. Blocks that must step together round
+/// by round need equal round counts; nothing here pads one to the other.
+fn walking_layer_round_ends(
+    kind: bloq_graph::WalkingKind,
+    distance: u32,
+) -> Result<Vec<u32>, CompileError> {
+    let rounds = kind
+        .step_count(distance)
+        .map_err(|error| CompileError::WalkingConstruction(error.into()))?;
+    Ok(vec![rounds.div_ceil(2), rounds])
+}
+
 /// Split a tall cube's rounds across its occupied source layers. All layers on
 /// the anchored side receive at most `distance` rounds; any residual (including
 /// overflow beyond that cap) belongs to the far layer.
@@ -461,6 +488,57 @@ mod tests {
             .instances
             .push(TemplateInstance::new(instance, TemplateId(0), IVec2::ZERO));
         node
+    }
+
+    #[test]
+    fn walking_layers_end_at_half_and_at_the_whole_step_word() {
+        use bloq_graph::{StepLetter, StepWord, WalkStepStyle, WalkingBoundaryKind, WalkingKind};
+        let up = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::Y).unwrap();
+        let word = |head: &[StepLetter], fill: &[StepLetter]| {
+            up.with_steps(StepWord::new(head, fill, &[]).unwrap())
+                .unwrap()
+        };
+        for d in [3, 5, 7] {
+            let ends = |kind| walking_layer_round_ends(kind, d).unwrap();
+            // A cell is 2d + 2 units: the fill of diagonal half steps takes
+            // 2d + 2 rounds to cross it and the fill of axial full steps
+            // d + 1 (see `bloq_graph::StepWord`, "Rounds").
+            assert_eq!(ends(up), [d + 1, 2 * d + 2]);
+            assert_eq!(
+                ends(up.with_step_style(WalkStepStyle::Axial).unwrap()),
+                [d.div_ceil(2) + 1 - d % 2, d + 1]
+            );
+            // An odd number of rounds, which only a word of both kinds of
+            // step has: the first layer takes the round in the middle.
+            assert_eq!(
+                ends(word(
+                    &[StepLetter::UpRight, StepLetter::UpLeft],
+                    &[StepLetter::Up]
+                )),
+                [(d + 2).div_ceil(2), d + 2]
+            );
+            assert_eq!(
+                ends(word(
+                    &[
+                        StepLetter::UpRight,
+                        StepLetter::UpRight,
+                        StepLetter::DownLeft,
+                        StepLetter::DownLeft
+                    ],
+                    &[StepLetter::UpRight, StepLetter::UpLeft]
+                )),
+                [d + 3, 2 * d + 6]
+            );
+            // A walk in place takes d + c rounds: d + 1 for the wiggle.
+            let wiggle = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::ZERO).unwrap();
+            assert_eq!(ends(wiggle), [d.div_ceil(2) + 1 - d % 2, d + 1]);
+            assert!(matches!(
+                walking_layer_round_ends(word(&[], &[StepLetter::Down]), d),
+                Err(CompileError::WalkingConstruction(
+                    crate::WalkError::StepWordMissesCell(_)
+                ))
+            ));
+        }
     }
 
     #[test]
