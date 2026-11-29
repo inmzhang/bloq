@@ -125,10 +125,10 @@ def calibrate(program: bloq.Bloq, shots: int) -> None:
     totals = np.zeros(len(thresholds))
     squares = np.zeros(len(thresholds))
     attempts = 0
-    clifft.set_num_threads(1)
     for start in range(0, shots, 1024):
         sample = clifft.sample_survivors(
             simulator, shots=min(1024, shots - start), seed=7 + start, keep_records=True,
+            threads=1,
         )
         attempts += sample.total_shots
         if sample.passed_shots == 0:
