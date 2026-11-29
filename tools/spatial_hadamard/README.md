@@ -83,5 +83,5 @@ readout. The mixed circuit has an empty loop-boundary tick before its final roun
 ```sh
 uv run --project bloq_py --with stim==1.16.0 python tools/render_construction_slices.py --only spatial-h
 uv run --project bloq_py --with stim==1.16.0 python tools/render_construction_slices.py --only mixed-h
-uv run --no-project --python 3.13 --with resvg-py --with pillow --with stim==1.16.0 python tools/spatial_hadamard/render_rounds.py
+uv run --no-project --python 3.13 --with stim==1.16.0 python tools/spatial_hadamard/render_rounds.py
 ```

@@ -581,7 +581,7 @@ contains 38 Stim ticks and each distance-13 example contains 94. The panel shows
 the full component, including the simultaneous
 operations on both pipes.
 
-```{figure} assets/spatial-hadamard-elbow-xxz-rounds.png
+```{figure} assets/spatial-hadamard-elbow-xxz-rounds.svg
 :alt: All seven moments in each of five rounds of the XXZ elbow. Each row shows both spatial Hadamard pipes.
 ```
 
