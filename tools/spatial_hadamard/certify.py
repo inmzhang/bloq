@@ -114,11 +114,14 @@ def proposed_reduction(full, bit, labels, logicals):
             if neighbor not in distances:
                 distances[neighbor] = distances[node] + 1
                 todo.append(neighbor)
-    length = min(
+    paths = [
         distances[n] + 1
         for n, logical in boundary
         if n in distances and signs.get(n, 0) != logical
-    )
+    ]
+    if not paths:
+        return None
+    length = min(paths)
     groups = [[] for _ in range(length - 1)]
     for node in active:
         groups[min(distances.get(node, length - 1), length - 1) - 1].append(node)
@@ -128,7 +131,45 @@ def proposed_reduction(full, bit, labels, logicals):
     }
 
 
+def detector_parity(full, bit):
+    """Solve H^T s = L for a closed surface whose logical bit is fixed by the syndrome."""
+    pivots = {}
+    for row, logicals in zip(full.h, full.l, strict=True):
+        value = (logicals >> bit) & 1
+        while row:
+            pivot = row.bit_length() - 1
+            if pivot not in pivots:
+                pivots[pivot] = row, value
+                break
+            other, rhs = pivots[pivot]
+            row ^= other
+            value ^= rhs
+        else:
+            if value:
+                raise ValueError(
+                    f"Observable {bit} has no boundary path or detector-parity proof"
+                )
+    solution = 0
+    for pivot, (row, rhs) in sorted(pivots.items()):
+        if ((row & solution).bit_count() & 1) != rhs:
+            solution |= 1 << pivot
+    return list(detector_ids(solution))
+
+
 def lower_bound(full, bit, record):
+    if "detector_parity" in record:
+        rows = record["detector_parity"]
+        if len(set(rows)) != len(rows) or any(i < 0 or i >= full.nrows for i in rows):
+            raise ValueError("Invalid detector-parity proof")
+        mask = sum(1 << i for i in rows)
+        if any(
+            ((h & mask).bit_count() ^ (logical >> bit)) & 1
+            for h, logical in zip(full.h, full.l, strict=True)
+        ):
+            raise ValueError(
+                "Detector parity differs from the observable on a physical fault"
+            )
+        return None  # No undetected set of faults can flip this bit.
     groups = record["groups"]
     ids = [i for group in groups for i in group]
     add = record["add_to_observable"]
@@ -155,6 +196,8 @@ def lower_bound(full, bit, record):
 
 def discover_bound(circuit, full, bit, distance, labels, logicals):
     initial = proposed_reduction(full, bit, labels, logicals)
+    if initial is None:
+        return {"detector_parity": detector_parity(full, bit)}
     coords = circuit.get_detector_coordinates()
     # Distinguish transverse positions within a graph-distance layer when a
     # hyperedge could otherwise cancel there. The exact DP decides whether
@@ -307,8 +350,11 @@ def certificate(path, output, verify):
         or fired
         or not flipped
         or flipped != logicals
-        or any(b is None for b in lower)
-        or min(lower) != len(raw)
+        or any(
+            b is None and "detector_parity" not in r
+            for b, r in zip(lower, record["reductions"], strict=True)
+        )
+        or min((b for b in lower if b is not None), default=None) != len(raw)
     ):
         raise ValueError(
             f"Bounds or physical replay failed: {lower}, {len(raw)}, {fired}, {flipped}"

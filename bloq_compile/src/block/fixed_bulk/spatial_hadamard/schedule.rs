@@ -31,6 +31,7 @@ enum Shape {
     Wall {
         widths: Vec<usize>,
         protected: bool,
+        require_aligned: bool,
         axis: UDirection,
     },
 }
@@ -50,7 +51,7 @@ fn choices(shape: Shape) -> Choices {
         branch.extend(std::iter::repeat_n(i, w));
     }
     let mut result = Vec::new();
-    // Each check sees at most four ordinary data or three wall branches.
+    // A wall check can have a branch on each of the four surrounding cubes.
     let mut slots = vec![0u8; branch.len()];
     let mut cats = FxMap::<Vec<u8>, Option<Cat>>::default();
     for index in 0..SLOTS.pow(slots.len() as u32) {
@@ -83,10 +84,14 @@ fn choices(shape: Shape) -> Choices {
                 }
                 None
             }
-            Shape::Wall { protected, .. } => {
+            Shape::Wall {
+                protected,
+                require_aligned,
+                ..
+            } => {
                 // Align the flagged corrections across the seam: the neighboring
                 // wall syndrome shared by the final data pair then cancels.
-                if *protected && (slots[0] < slots[1]) != (slots[2] < slots[3]) {
+                if *require_aligned && (slots[0] < slots[1]) != (slots[2] < slots[3]) {
                     continue;
                 }
 
@@ -119,6 +124,7 @@ fn choices(shape: Shape) -> Choices {
                 widths,
                 protected,
                 axis,
+                ..
             } => {
                 let prefer = if *protected {
                     if *axis == UDirection::Y {
@@ -134,7 +140,9 @@ fn choices(shape: Shape) -> Choices {
                     .enumerate()
                     .flat_map(|(i, &len)| prefer[i.min(1)].into_iter().take(len))
                     .collect();
-                (0, target)
+                let misaligned =
+                    *protected && (v.slots[0] < v.slots[1]) != (v.slots[2] < v.slots[3]);
+                (usize::from(misaligned), target)
             }
         };
         (
@@ -194,7 +202,9 @@ impl Clock {
         cubes: impl Iterator<Item = (Basis, &'a [usize])>,
     ) -> Option<(Vec<usize>, Vec<Cat>)> {
         let cubes: Vec<_> = cubes.collect();
-        for flexible in [false, true] {
+        // A closed network can force opposing ends on a flagged check. Keep
+        // the full uncompute and each ordinary hook orientation in every pass.
+        for (flexible, aligned) in [(false, true), (true, true), (false, false), (true, false)] {
             let mut checks: Vec<Check> = cubes
                 .iter()
                 .map(|&(b, ids)| Check {
@@ -221,6 +231,7 @@ impl Clock {
                     choices: choices(Shape::Wall {
                         widths,
                         protected,
+                        require_aligned: aligned && protected,
                         axis: pipes[pipe].key.axis,
                     }),
                 });

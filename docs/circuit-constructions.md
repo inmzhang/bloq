@@ -554,12 +554,19 @@ The compiler schedules every pipe and cube in the connected spatial component
 together. Couplings that share a qubit occupy different slots. At each overlap
 between checks, the order of anticommuting couplings preserves the measured
 stabilizers. The schedule also preserves the orientation of ordinary
-weight-four plaquette hooks. On seam checks where a two-data fault could follow
-a logical string, the two flagged branches finish on the same end of the check.
-Their common neighboring syndrome cancels when both flags fire.
-At a perpendicular junction the pipes share a
-single corner check. A logical surface turning through both walls uses its
-syndrome once.
+weight-four plaquette hooks. On a straight seam check where a hook could follow
+a logical string, both two-data branches are uncomputed and flagged. The scheduler
+prefers to finish them at the same end of the check, so their common neighboring
+syndrome cancels when both flags fire. If the component cannot fit this ordering
+into five slots, the branches can finish at opposite ends. Both flags still update
+their respective last data sites.
+
+At an elbow, the two pipes share a corner check and their common cube binds its
+syndrome. Four walls around one square also share a check, but touch four
+different cubes. One pipe measures that check on behalf of the component. A
+logical surface crossing any of its participating arms includes the first-round
+syndrome exactly once, even if the surface crosses several arms. In a guarded
+circuit the same rule is evaluated on the active branch.
 
 The distance-five XXZ elbow below has three branches A, B, C at (10, 10),
 (12, 10), (10, 12) and a link L at (11, 11). This is the corner's complete
@@ -599,13 +606,26 @@ contains exact certificates for 117 inputs at distances 3, 5, 7 and 9,
 including three-arm junctions and four simultaneous walls. The certificates
 apply to the archived circuits and noise models.
 
+A {download}`connected-network corpus <assets/experiments/spatial-hadamard-networks.tar.xz>`
+covers a two-by-three ladder with two adjacent loops. All 64 assignments of
+XXZ or ZZX to its six hubs were compiled with both two and four temporal ports.
+All 128 layouts attained exact distance 3 and 5 in seven-moment rounds, and
+strict Stim decomposition succeeded with new remnant edges blocked. Before
+decomposition, a single fault fired up to six detectors. The corpus also
+certifies five fixed networks, including a closed ring, adjacent four-way
+junctions, and two staircases joined across time, at distances 3, 5 and 7.
+With 2,048 shots per ladder layout and distance at `p = 0.001`, correlated
+matching failed on 11,286 of 262,144 shots at distance 3 (4.31%) and on
+1,494 of 262,144 at distance 5 (0.57%). A failure counts any incorrect
+observable across the ports and loops.
+
 ### Logical failure under circuit noise
 
 We sampled the same four circuits at nine physical error probabilities from
 0.05% to 1%, for a total of 13,197,312 shots. A shot fails if either port
 observable is decoded incorrectly. Both ordinary and correlated PyMatching
 decoded the same shots after strict graphlike decomposition. Every physical fault
-in the certified models fires at most four detectors, and every component after
+in these four port-to-port layouts fires at most four detectors, and every component after
 decomposition has at most two. The figure shows
 correlated matching with pointwise 95% Wilson intervals. Open triangles mark
 the upper limit when no failure was observed.

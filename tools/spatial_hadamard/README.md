@@ -74,6 +74,41 @@ PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 
   python tools/spatial_hadamard/verify_corpus.py --junctions target/spatial-wall-junctions
 ```
 
+### Closed wall networks
+
+The [network certificates and sampling results](../../docs/assets/experiments/spatial-hadamard-networks.tar.xz)
+cover 128 two-cycle ladders at distances 3 and 5, plus five fixed networks at
+distances 3, 5 and 7. Each ladder contains six independently colored hubs.
+Neighboring cubes of opposite colors have an H wall. The two terminal
+configurations have two or four ports. The fixed networks cover a ring, two
+adjacent four-way junctions, a mixed ladder, a staircase, and two staircases
+joined in time. The Rust VM tests also exercise a guarded ring and two linked
+instances of the same ring module.
+
+Extract the archive and replay the proofs against freshly compiled circuits.
+Every circuit uses uniform noise at 0.001. A closed-surface observable can equal
+a parity of detectors on every elementary fault. For such a row the certificate
+lists those detectors, and the verifier checks their parity against **every**
+column. This proves that no undetected fault can flip that observable. For the
+remaining observables it verifies the Tropidist bounds and replays a physical
+witness for the circuit distance.
+
+```sh
+mkdir -p target/spatial-wall-stress
+tar -xJf docs/assets/experiments/spatial-hadamard-networks.tar.xz -C target/spatial-wall-stress
+PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 \
+  python tools/spatial_hadamard/stress.py --verify --distances 3 5 --jobs 4
+PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 \
+  python tools/spatial_hadamard/stress.py --verify --fixtures --distances 3 5 7 --jobs 4 --output target/spatial-wall-stress/named
+```
+
+Omit `--verify` to discover fresh certificates. For the ladder Monte Carlo
+run, add `--shots 2048` and the pinned PyMatching dependency from the
+Monte Carlo command. Both decoders process the same detector samples. A shot fails
+when any decoded observable differs from the sampled value. The archive's
+`ladder/sampled-results.csv` records the shot count, seed, and failures for
+both decoders per layout and distance.
+
 ## Detector slices
 
 The panels use Stim's detector slices with operations on the complete noiseless

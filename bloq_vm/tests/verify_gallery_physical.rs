@@ -331,6 +331,90 @@ fn seven_moment_wall_channels_on_bell_inputs() {
     }
 }
 
+/// A closed wall loop adds an internal parity. The opposite ports still
+/// transmit both Paulis; the five crossings of the staircase implement H.
+#[test]
+fn connected_wall_networks_on_bell_inputs() {
+    let input = glam::ivec3(-1, 0, 0);
+    for (source, output, hadamard) in [
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog"),
+            glam::ivec3(2, 1, 2),
+            false,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/staircase.blog"),
+            glam::ivec3(4, 2, 2),
+            true,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/stacked-staircase.blog"),
+            glam::ivec3(-1, 0, 3),
+            false,
+        ),
+    ] {
+        let graph = bloq_graph::BlockGraph::from_blog_text(source).unwrap();
+        let choi = ExactChoi::new(&[input], &[output], |sim| {
+            if hadamard {
+                sim.h(0);
+            }
+            Ok(())
+        });
+        for distance in [3, 5] {
+            let program = CompileContext::new(CompileConfig::new(distance))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            choi.run(&program, 8, SEED, |_, _| Ok(()));
+        }
+    }
+}
+
+/// The same four-way readout is instantiated twice, in different positions.
+#[test]
+fn linked_wall_rings_have_distinct_corner_records() {
+    let ring = include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog");
+    let source = ring.replace("module main", "module Ring")
+        + r#"
+module main {
+  in q_in: data = 0
+  out q_out: data = 1
+  0: Port [-1,0,0] role=input
+  1: Port [5,2,3] role=output
+  a: Ring @ [0,0,0]
+  b: Ring @ [3,1,1]
+  0 -> a.p0
+  a.p1 -> b.p0
+  b.p1 -> 1
+}"#;
+    let graph = bloq_graph::BlockGraph::from_text(&source).unwrap();
+    for distance in [3, 5] {
+        let program = CompileContext::new(CompileConfig::new(distance))
+            .compile_and_validate(&graph)
+            .unwrap()
+            .bloq;
+        let report = ExactChoi::new(
+            &[glam::ivec3(-1, 0, 0)],
+            &[glam::ivec3(5, 2, 3)],
+            |_| Ok(()),
+        )
+        .run(&program, 8, SEED, |_, _| Ok(()));
+        assert!(report.all_detectors_constant());
+    }
+}
+
+#[test]
+fn component_corner_readout_follows_the_wall_guard() {
+    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-ring.blog");
+    for condition in ["m", "!m"] {
+        assert_identity_choi(
+            &source.replace("if m", &format!("if {condition}")),
+            glam::ivec3(-1, 0, 2),
+            glam::ivec3(2, 1, 4),
+        );
+    }
+}
+
 #[test]
 fn guarded_corner_switches_between_plain_and_concurrent_walls() {
     let source = "BLOG 1.0

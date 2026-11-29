@@ -704,6 +704,51 @@ fn two_wall_pipes_at_a_three_arm_junction() {
     }
 }
 
+/// Multiple junctions constrain the same cube schedule. Each enclosed cell
+/// also contributes a closed-surface observable in the native Stim circuit.
+#[test]
+fn wall_networks_share_five_slots_and_close_their_cycle_observables() {
+    for (source, pipes, observables) in [
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog"),
+            4,
+            3,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/double-cross.blog"),
+            4,
+            6,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/mixed-ladder.blog"),
+            7,
+            6,
+        ),
+    ] {
+        let graph = BlockGraph::from_blog_text(source).unwrap();
+        graph.validate().unwrap();
+        for d in [3, 5] {
+            let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+            assert_shared_wall_clock(&program, pipes);
+            let proxy = bloq_compile::compile_clifford_proxy(CompileConfig::new(d), &graph, &[])
+                .unwrap()
+                .bloq;
+            for program in [&program, &proxy] {
+                let circuit: Circuit =
+                    emit_bloq_stim_with_stim_noise(program, &uniform_depolarizing())
+                        .unwrap()
+                        .parse()
+                        .unwrap();
+                assert_eq!(circuit.num_observables(), observables);
+                circuit
+                    .detector_error_model_with_options(true, false, false, 0.0, false, true)
+                    .unwrap();
+                assert_eq!(common::graphlike_distance(&circuit).unwrap(), d as usize);
+            }
+        }
+    }
+}
+
 /// The downloadable proof corpus also pins the compiler's emitted noisy circuits.
 #[test]
 #[ignore = "requires the extracted corpus in target/spatial-wall-junctions"]

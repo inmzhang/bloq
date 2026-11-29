@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::utils::{reset_gate, sorted_batches};
 use super::{build_cube_patch, compile_scheduled_cube, cube_bulk_repetitions};
-use crate::block::gateway::{ChunkMeasurements, GatewayEntry};
+use crate::block::gateway::{ChunkMeasurements, ComponentCorner, GatewayEntry};
 use crate::block::measurements::MeasurementIndex;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate, ObservableGateway};
@@ -56,6 +56,9 @@ struct Star {
     // One entry per incident wall, in that wall's crossing basis.
     pipes: Vec<(usize, Basis)>,
     link: IVec2,
+    hub: Option<IVec3>,
+    // Walls whose first-round seam parity contributes to a crossing surface.
+    crossings: Vec<(SpatialPipeRef, Pauli)>,
 }
 
 impl Star {
@@ -151,7 +154,7 @@ pub(crate) fn compile(
         )?;
         compiled.cubes.push((cube.position, template));
     }
-    bind_shared_corners(&geometry, &cats, cubes, pipes, &mut compiled)?;
+    bind_shared_corners(&geometry, &cats, cubes, &mut compiled);
     for (p, pipe) in pipes.iter().enumerate() {
         let round = PipeRound {
             p,
@@ -159,7 +162,6 @@ pub(crate) fn compile(
             stars,
             cats: &cats,
             times: &times,
-            joint_checks: geometry.joint_checks[p],
         };
         compiled
             .pipes
@@ -172,7 +174,6 @@ struct WallGeometry {
     stars: Vec<Star>,
     init: FxMap<IVec2, Basis>,
     meas: FxMap<IVec2, Basis>,
-    joint_checks: Vec<bool>,
 }
 
 /// Merge tile halves that share a corner ancilla and establish a compatible
@@ -220,6 +221,8 @@ fn wall_geometry(
             arms: Vec::new(),
             pipes: Vec::new(),
             link: IVec2::ZERO,
+            hub: None,
+            crossings: Vec::new(),
         };
         for (owner, tile) in group {
             star.pipes.push((owner, tile.basis));
@@ -261,14 +264,26 @@ fn wall_geometry(
             arm.data.sort_by_key(|q| (std::cmp::Reverse(q.y), q.x));
             arm.events = arm.data.iter().map(|&q| clock.add(q)).collect();
         }
+        let first = pipes[star.pipes[0].0].id;
+        star.hub = [first.src, first.dst].into_iter().find(|pos| {
+            star.pipes.iter().all(|&(p, _)| {
+                let id = pipes[p].id;
+                *pos == id.src || *pos == id.dst
+            })
+        });
+        let open = star.boundary(&init).is_none();
+        star.crossings = star
+            .pipes
+            .iter()
+            .filter_map(|&(p, b)| {
+                let pipe = &pipes[p];
+                (open || (joint_checks[p] && b == pipe.key.boundary_basis))
+                    .then_some((pipe.id, Pauli::from(b)))
+            })
+            .collect();
         stars.push(star);
     }
-    Ok(WallGeometry {
-        stars,
-        init,
-        meas,
-        joint_checks,
-    })
+    Ok(WallGeometry { stars, init, meas })
 }
 
 /// Attach the physical corner record to the hub's first-round observable gateway.
@@ -276,9 +291,8 @@ fn bind_shared_corners(
     geometry: &WallGeometry,
     cats: &[Cat],
     cubes: &[Cube],
-    pipes: &[Pipe],
     compiled: &mut Templates,
-) -> Result<(), CompileError> {
+) {
     for (star, cat) in geometry
         .stars
         .iter()
@@ -287,30 +301,18 @@ fn bind_shared_corners(
     {
         // The hub sees both arms even when the compiler binds one source
         // position at a time (guarded readouts, module linking and proxies).
-        let first = pipes[star.pipes[0].0].id;
-        let hub = [first.src, first.dst]
-            .into_iter()
-            .find(|&pos| {
-                star.pipes.iter().all(|&(p, _)| {
-                    let id = pipes[p].id;
-                    id.src == pos || id.dst == pos
-                })
-            })
-            .ok_or(CompileError::SpatialWallSchedule { pos: first.src })?;
+        let Some(hub) = star.hub else {
+            // A square of walls has no single incident cube. Its primary pipe
+            // exposes one readout to the complete component surface.
+            continue;
+        };
         let mut arms = Vec::new();
-        for &(p, basis) in &star.pipes {
-            let pipe = &pipes[p];
-            let joint = geometry.joint_checks[p];
-            if star.boundary(&geometry.init).is_some()
-                && !(joint && basis == pipe.key.boundary_basis)
-            {
-                continue;
-            }
-            let (minus, plus) = pipe.id.arm_directions();
-            arms.push(if hub == pipe.id.src {
-                (plus, Pauli::from(basis))
+        for &(wall, basis) in &star.crossings {
+            let (minus, plus) = wall.arm_directions();
+            arms.push(if hub == wall.src {
+                (plus, basis)
             } else {
-                (minus, Pauli::from(basis.flip()))
+                (minus, basis.flip())
             });
         }
         if arms.is_empty() {
@@ -342,7 +344,6 @@ fn bind_shared_corners(
             t.observable_gateway.bind_wall_corner(&arms, id);
         }
     }
-    Ok(())
 }
 
 struct PipeRound<'a> {
@@ -351,7 +352,6 @@ struct PipeRound<'a> {
     stars: &'a [Star],
     cats: &'a [Cat],
     times: &'a [usize],
-    joint_checks: bool,
 }
 
 /// Flag wire to the last data interaction on its branch.
@@ -367,20 +367,31 @@ impl PipeRound<'_> {
         let (first, index, _) = self.chunk(init, &empty)?;
         let key = self.pipe.key;
         let mut gateway = ObservableGateway::new();
+        let syndrome = |star: &Star, cat: &Cat| {
+            (0..=star.arms.len())
+                .filter(|&i| cat.final_mask & (1 << i) != 0)
+                .map(|i| index.expect_measurement(self.wire(star, i)))
+                .collect::<Vec<_>>()
+        };
+        for (star, cat) in self.stars.iter().zip(self.cats) {
+            if star.hub.is_none() && star.pipes[0].0 == self.p && !star.crossings.is_empty() {
+                gateway.component_corners.push(ComponentCorner {
+                    crossings: star.crossings.clone(),
+                    readout: ChunkMeasurements {
+                        chunk_index: 0,
+                        measurements: syndrome(star, cat),
+                    },
+                });
+            }
+        }
         for basis in [Basis::X, Basis::Z] {
             let mut entry = GatewayEntry::default();
             let mut records = Vec::new();
             for (star, cat) in self.stars.iter().zip(self.cats) {
                 if star.pipes.len() == 1
-                    && star.pipes.contains(&(self.p, basis))
-                    && ((self.joint_checks && basis == key.boundary_basis)
-                        || star.boundary(init).is_none())
+                    && star.crossings.contains(&(self.pipe.id, Pauli::from(basis)))
                 {
-                    records.extend(
-                        (0..=star.arms.len())
-                            .filter(|&i| cat.final_mask & (1 << i) != 0)
-                            .map(|i| index.expect_measurement(self.wire(star, i))),
-                    );
+                    records.extend(syndrome(star, cat));
                 }
             }
             if !records.is_empty() {
