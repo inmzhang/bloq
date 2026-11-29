@@ -136,7 +136,7 @@ patch in the Y basis.
 axis or gliding diagonally. Its endpoints are one graph time layer apart.
 Patch rotation (`rotate`) turns the patch boundary orientation by $90^\circ$.
 An axial rotation moves to an adjacent spatial cell in the next layer and
-connects to temporal pipes. A diagonal rotation reserves a $2\times2$ square
+connects to temporal pipes. A planar rotation reserves a $2\times2$ square
 in one layer and connects opposite corners. Each corner accepts one spatial
 pipe through either outward face. The choices at the two corners are independent.
 

@@ -437,10 +437,8 @@ impl BlockGraph {
     /// the layer the cube is *anchored* in, each component sorted and the
     /// components ordered by their lowest member.
     ///
-    /// Spatial connectivity is the unit of shared time: merged patches drive the
-    /// same data qubits, so anything schedule-like belongs to a whole component
-    /// — the height propagated here, the CX-slot depth `bloq_compile` derives.
-    /// `+Z` pipes are temporal and do not join components.
+    /// Use [`Self::spatial_layer_components`] to include planar rotations when
+    /// sharing a height or extraction schedule across connected patches.
     pub fn cube_layer_components(&self) -> BTreeMap<i32, Vec<Vec<IVec3>>> {
         self.layer_components(BlockKind::is_cube)
     }

@@ -754,8 +754,7 @@ fn pipe_ref_face_error(
             Some("spatial pipes attach to a cube's anchor")
         }
         BlockKind::PatchRotation(kind)
-            if kind.is_planar()
-                && kind.planar_endpoint_offset(direction) != Some(endpoint - block.pos()) =>
+            if kind.is_planar() && !kind.planar_exposes_face(block.pos(), endpoint, direction) =>
         {
             Some("the planar rotation does not expose that face at this corner")
         }
@@ -892,8 +891,16 @@ fn action_error_span(
         InvalidActionError::InvalidFeedbackTarget(position) => {
             find_action_span(statements, 0, |action| match action {
                 ActionStmt::Feedback(feedback) => feedback.targets.iter().any(|target| {
-                    resolve_ref(&target.target.node, target.target.span, i2p).ok()
-                        == Some(*position)
+                    let result = match &target.direction {
+                        Some(dir) => resolve_edge_src_ref(
+                            &target.target.node,
+                            target.target.span,
+                            dir.node,
+                            i2p,
+                        ),
+                        None => resolve_ref(&target.target.node, target.target.span, i2p),
+                    };
+                    result.ok() == Some(*position)
                 }),
                 _ => false,
             })
@@ -1197,6 +1204,18 @@ mod tests {
         assert_eq!(
             &source[span.start as usize..span.end as usize],
             "bad = missing"
+        );
+    }
+
+    #[test]
+    fn invalid_feedback_at_rotation_far_corner_points_to_its_statement() {
+        let source = "BLOG 1.0\n0: Z [3,0,-1]\n1: rotate Z [0,0,0] -> [1,1,0]\nm = measure 0\nfeedback X 1 -> +Y if m";
+        let err = parse_blog_to_graph(source).unwrap_err();
+        let span = err.span().unwrap();
+        assert!(matches!(err, ParseError::Graph { .. }), "{err:?}");
+        assert_eq!(
+            &source[span.start as usize..span.end as usize],
+            "feedback X 1 -> +Y if m"
         );
     }
 

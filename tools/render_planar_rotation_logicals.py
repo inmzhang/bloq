@@ -10,8 +10,9 @@ import xml.etree.ElementTree as ET
 
 import stim
 
-SOURCE = Path("docs/_static/constructions/planar-rotation.stim")
-OUTPUT = Path("docs/assets/planar-rotation-logicals.png")
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "docs/_static/constructions/planar-rotation.stim"
+OUTPUT = ROOT / "docs/assets/planar-rotation-logicals.png"
 CUTS = (0, 12, 31)  # Stim detecting_regions cuts, after the indicated moment.
 
 

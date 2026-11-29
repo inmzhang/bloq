@@ -129,6 +129,7 @@ def main():
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     cases = [
         (FIRST_SEED + i, *case)
         for i, case in enumerate(product(INPUT_PORTS, OUTPUT_PORTS, DISTANCES, SHOTS))
@@ -139,13 +140,15 @@ def main():
         max_workers=args.workers, mp_context=get_context("spawn")
     ) as pool:
         rows = sorted(pool.map(simulate, cases), key=lambda row: row["seed"])
-    with NamedTemporaryFile(
-        "w", newline="", dir=args.output.parent, delete=False
-    ) as tmp:
-        writer = csv.DictWriter(tmp, fieldnames=rows[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-    Path(tmp.name).replace(args.output)
+    tmp = NamedTemporaryFile("w", newline="", dir=args.output.parent, delete=False)
+    try:
+        with tmp:
+            writer = csv.DictWriter(tmp, fieldnames=rows[0], lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        Path(tmp.name).replace(args.output)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     print(
         f"Wrote {len(rows)} cases ({sum(row['shots'] for row in rows):,} shots) to {args.output}"
     )

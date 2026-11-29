@@ -1634,7 +1634,7 @@ fn validate_bind_faces(
         if let BlockKind::PatchRotation(kind) = block.kind()
             && kind.is_planar()
         {
-            if kind.planar_endpoint_offset(direction) != Some(bind.endpoint - bind.block) {
+            if !kind.planar_exposes_face(bind.block, bind.endpoint, direction) {
                 return Err(invalid(
                     &module.name,
                     "bind reaches a closed face of a planar rotation",
@@ -1653,6 +1653,16 @@ fn validate_bind_faces(
                 && (block.kind().is_walking() || block.kind().is_patch_rotation()))
         {
             return Err(invalid(&module.name, "bind reaches a closed block face"));
+        }
+        if block.kind().is_patch_rotation()
+            && !block.kind().is_planar_rotation()
+            && bind.endpoint == bind.block
+            && bind.signature.hadamard
+        {
+            return Err(invalid(
+                &module.name,
+                "Hadamard bind at axial rotation start",
+            ));
         }
         let neighbor =
             checked_add_position(bind.endpoint, direction.to_ivec3()).map_err(|source| {
@@ -1741,11 +1751,9 @@ fn port_signature(
     let pipe = body
         .get_pipe(position, *neighbor)
         .expect("neighbor position names the incident pipe");
-    let direction = if pipe.src() == position {
-        pipe.dir()
-    } else {
-        pipe.dir().negate()
-    };
+    let direction = pipe
+        .direction_from(position)
+        .expect("incident pipe endpoint");
     Ok(ModulePortSignature {
         direction,
         hadamard: pipe.is_hadamard(),
@@ -1783,6 +1791,49 @@ fn invalid(module: &str, message: &str) -> ModuleCertificationError {
 mod certificate_tests {
     use super::*;
     use crate::GalleryItem;
+
+    #[test]
+    fn rotation_binds_respect_exposed_faces_and_corner_ownership() {
+        let seam = |endpoint, direction, hadamard| BindSeam {
+            block: IVec3::ZERO,
+            endpoint,
+            signature: ModulePortSignature {
+                direction,
+                hadamard,
+                interior_bases: [None; 3],
+                spatial_height: None,
+            },
+        };
+        let mut graph = BlockGraph::new();
+        let planar = crate::PatchRotationKind::new(Basis::Z, glam::IVec2::ONE).unwrap();
+        graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(planar)));
+        let left = seam(IVec3::ZERO, Direction::XMINUS, false);
+        let bottom = seam(IVec3::ZERO, Direction::YMINUS, false);
+        validate_bind_faces(&graph, std::slice::from_ref(&left)).unwrap();
+        assert!(
+            validate_bind_faces(&graph, &[seam(IVec3::ZERO, Direction::XPLUS, false)]).is_err()
+        );
+        assert!(validate_bind_faces(&graph, &[bottom.clone(), left]).is_err());
+        graph.add_block(Block::new(IVec3::NEG_X, BlockKind::Port));
+        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XMINUS));
+        assert!(validate_bind_faces(&graph, &[bottom]).is_err());
+
+        let mut graph = BlockGraph::new();
+        let axial = crate::PatchRotationKind::new(Basis::Z, glam::IVec2::X).unwrap();
+        graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(axial)));
+        assert!(
+            validate_bind_faces(&graph, &[seam(IVec3::ZERO, Direction::ZMINUS, true)]).is_err()
+        );
+        validate_bind_faces(
+            &graph,
+            &[seam(
+                axial.end_position(IVec3::ZERO),
+                Direction::ZPLUS,
+                true,
+            )],
+        )
+        .unwrap();
+    }
 
     #[test]
     fn flat_source_limit_counts_cube_height_before_geometry_work() {

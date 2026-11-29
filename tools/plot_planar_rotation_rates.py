@@ -29,19 +29,20 @@ def main():
              fontweight="bold", color="#172e3c")
     fig.text(.105, .906, "Failure of either logical observable per rotation  ·  95% Wilson intervals",
              fontsize=12, color="#475e6c")
+    assert len(distances) <= min(len(COLORS), len(MARKERS))
+    x = 100 * np.array(rates)
     for ax, inp, out in zip(axes.flat, ("W", "W", "S", "S"), ("N", "E", "N", "E")):
         for d, color, marker in zip(distances, COLORS, MARKERS):
             sample = sorted((r for r in rows if r["input_face"] == inp and
                              r["output_face"] == out and int(r["distance"]) == d),
                             key=lambda r: float(r["p"]))
             assert [float(r["p"]) for r in sample] == rates
-            x = 100 * np.array(rates)
             y, low, high = (np.array([float(r[k]) for r in sample])
                             for k in ("any_rate", "any_low", "any_high"))
             positive = y > 0
             ax.plot(x, np.where(positive, y, np.nan), color=color, linewidth=1.5)
-            ax.errorbar(x[positive], y[positive], yerr=(y[positive] - low[positive],
-                        high[positive] - y[positive]), fmt=marker, color=color,
+            ax.errorbar(x[positive], y[positive], yerr=np.maximum(0, [y[positive] - low[positive],
+                        high[positive] - y[positive]]), fmt=marker, color=color,
                         markersize=5, elinewidth=1, capsize=2)
             if not positive.all():
                 ax.plot(x[~positive], high[~positive], "v", markerfacecolor="none",
@@ -50,7 +51,7 @@ def main():
                      fontsize=12, fontweight="bold")
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xticks(100 * np.array(rates), [f"{100 * p:g}" for p in rates])
+        ax.set_xticks(x, [f"{100 * p:g}" for p in rates])
         ax.xaxis.set_minor_locator(NullLocator())
         ax.grid(axis="y", which="major", color="#d7e0e5", linewidth=.7)
         ax.spines[["top", "right"]].set_visible(False)

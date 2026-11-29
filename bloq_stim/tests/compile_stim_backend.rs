@@ -564,6 +564,10 @@ fn planar_rotation_with_a_spatial_junction_uses_five_cnot_layers() {
         .unwrap();
     assert_eq!(noisy.num_observables(), 3);
     noisy.detector_error_model().unwrap();
+    assert_eq!(
+        common::graphlike_distance(&noisy).unwrap(),
+        distance as usize
+    );
 }
 
 #[test]

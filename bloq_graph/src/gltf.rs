@@ -1856,16 +1856,16 @@ fn add_planar_rotation_node_surface(
     stride: f32,
     data: &mut GltfData,
 ) {
-    let end = kind.end_position(pos);
+    let Ok(end) = kind.try_end_position(pos) else {
+        return;
+    };
     let direction = |corner| {
         graph
             .neighbor_positions(corner)
             .into_iter()
             .find_map(|neighbor| {
                 let d = Direction::try_from(checked_position_delta(neighbor, corner)?).ok()?;
-                (d.is_spatial()
-                    && kind.planar_endpoint_offset(d) == checked_position_delta(corner, pos))
-                .then_some(d)
+                kind.planar_exposes_face(pos, corner, d).then_some(d)
             })
     };
     let (Some(input), Some(output)) = (direction(pos), direction(end)) else {

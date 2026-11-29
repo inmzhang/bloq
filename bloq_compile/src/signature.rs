@@ -739,7 +739,9 @@ pub(crate) fn join_component_layer_schedules(
                 .get_block(pos)
                 .expect("component contains source blocks")
                 .kind();
-            if let BlockKind::PatchRotation(rotation) = kind {
+            if let BlockKind::PatchRotation(rotation) = kind
+                && rotation.is_planar()
+            {
                 planar.entry(component).or_default().include(rotation);
             }
             if needs_padded_schedule(kind) {

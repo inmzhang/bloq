@@ -172,7 +172,9 @@ def compiled_stages(case: Example, distance: int):
         # Align the enlarged patch and its neighbors on their shared clock.
         circuit = bloq.emit_stim(program, align_moments=True)
         assert circuit.num_ticks == 6 * distance + 2
-        return circuit, [stage("Round 3, from ancilla reset to readout", 13, 19)], [], {}
+        middle = (distance + 1) // 2
+        start = 1 + 6 * (middle - 1)
+        return circuit, [stage(f"Round {middle}, from ancilla reset to readout", start, start + 6)], [], {}
     if case.family == "t":
         artifact = bloq.emit_isolated_t_attempts(program, noise=0)
         circuit = stim.Circuit(artifact.companion)

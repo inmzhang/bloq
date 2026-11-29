@@ -558,7 +558,7 @@ The 112 combinations of pipe layout, distance and noise probability used
 pointwise 95% Wilson intervals and can be smaller than the markers.
 {download}`Download the counts, seeds, and per-observable rates (CSV) <assets/experiments/planar-rotation-rates.csv>`.
 
-### Examples
+### Axial rotation examples
 
 ::::{md-tab-set}
 :::{md-tab-item} rotate X · east

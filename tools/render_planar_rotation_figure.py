@@ -14,8 +14,9 @@ import stim
 
 from render_construction_slices import SVG, y_up
 
-SOURCE = Path("docs/_static/constructions/planar-rotation-temporal-ports.stim")
-OUTPUT = Path("docs/assets/planar-rotation-detectors.png")
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "docs/_static/constructions/planar-rotation-temporal-ports.stim"
+OUTPUT = ROOT / "docs/assets/planar-rotation-detectors.png"
 
 
 def syndrome_rounds(circuit):

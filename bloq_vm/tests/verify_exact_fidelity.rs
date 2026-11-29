@@ -337,6 +337,28 @@ fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
 }
 
 #[test]
+fn opposite_chirality_joined_rotations_preserve_the_bell_input() {
+    let graph = bloq_graph::BlockGraph::from_blog_text(
+        "BLOG 1.0
+        0: Port [-1,0,0] role=input
+        1: rotate Z [0,0,0] -> [1,1,0]
+        2: rotate X [2,1,0] -> [3,0,0]
+        3: Port [4,0,0] role=output
+        0 -> 1
+        1 -> 2
+        2 -> 3",
+    )
+    .unwrap();
+    let program = bloq_compile::compile(&graph, 3).unwrap();
+    ExactChoi::new(&[ivec3(-1, 0, 0)], &[ivec3(4, 0, 0)], |_| Ok(())).run(
+        &program,
+        SHOTS,
+        SEEDS[0],
+        |_, _| Ok(()),
+    );
+}
+
+#[test]
 fn feedback_on_a_consumed_rotation_port_survives_the_module_seam() {
     let turn = |name, basis, feedback| {
         format!(

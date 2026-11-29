@@ -1140,8 +1140,12 @@ impl CompileContext {
                 // This is the linked definition, including its descendants. A spatial
                 // public port can later join a rotation in any parent. Both projections
                 // of a branch must also support the common component schedule.
-                let may_join_planar = !graph.branch_definitions().is_empty()
-                    || ports.values().any(|port| port.is_spatial())
+                let may_join_planar = graph.branch_definitions().iter().any(|region| {
+                    region
+                        .arm(!region.shown_true())
+                        .blocks()
+                        .any(|b| b.kind().is_planar_rotation())
+                }) || ports.values().any(|port| port.is_spatial())
                     || graph
                         .blocks()
                         .any(|block| block.kind().is_planar_rotation());

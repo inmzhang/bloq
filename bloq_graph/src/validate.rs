@@ -627,12 +627,10 @@ fn collect_patch_rotation_errors(
         }
         let pipe = pipes[0];
         if kind.is_planar() {
-            let direction = if pipe.src() == endpoint {
-                pipe.dir()
-            } else {
-                pipe.dir().negate()
-            };
-            if kind.planar_endpoint_offset(direction) != Some(endpoint - start) {
+            let direction = pipe
+                .direction_from(endpoint)
+                .expect("incident pipe endpoint");
+            if !kind.planar_exposes_face(start, endpoint, direction) {
                 errors.push(
                     InvalidBlockGraphError::PatchRotationInvalidFace {
                         pos: start,
@@ -1203,6 +1201,25 @@ mod tests {
                 count: 0
             }) if pos == IVec3::ZERO && endpoint == IVec3::ZERO
         ));
+    }
+
+    #[test]
+    fn planar_rotation_requires_one_pipe_per_corner() {
+        for count in [0, 2] {
+            let kind = PatchRotationKind::new(Basis::Z, IVec2::ONE).unwrap();
+            let mut graph = BlockGraph::new();
+            graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind)));
+            for direction in [Direction::XMINUS, Direction::YMINUS]
+                .into_iter()
+                .take(count)
+            {
+                graph.add_block(Block::new(direction.to_ivec3(), BlockKind::Port));
+                graph.add_pipe(Pipe::new(IVec3::ZERO, direction));
+            }
+            assert!(matches!(validate(&graph), Err(BlockGraphError::Invalid(
+                InvalidBlockGraphError::PatchRotationEndpointPipeCount {endpoint, count: actual, ..}
+            )) if endpoint == IVec3::ZERO && actual == count));
+        }
     }
 
     #[test]

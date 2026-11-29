@@ -81,6 +81,7 @@ def port_tops(image):
     # Leaders terminate on the light grey Port caps, independent of screenshot resolution.
     r, g, b = image.split()
     chroma = ImageChops.lighter(ImageChops.difference(r, g), ImageChops.difference(r, b))
+    chroma = ImageChops.lighter(chroma, ImageChops.difference(g, b))
     grey = ImageChops.multiply(chroma.point(lambda c: 255 if c <= 5 else 0),
                                image.convert("L").point(lambda v: 255 if 150 <= v <= 240 else 0))
     # Reject isolated grey antialiasing pixels along the colored pipe edges.
@@ -102,6 +103,7 @@ def draw(images):
     bounds = [box[1] for box in boxes]
     crop = (min(b[0] for b in bounds) - 2, min(b[1] for b in bounds) - 2,
             max(b[2] for b in bounds) + 2, max(b[3] for b in bounds) + 2)
+    crop = (max(0, crop[0]), max(0, crop[1]), min(images[0].width, crop[2]), min(images[0].height, crop[3]))
     images = [image.crop(crop) for image in images]
     root = ET.Element(f"{{{SVG}}}svg", width="1100", height="670", viewBox="0 0 1100 670")
     element(root, "rect", width=1100, height=670, fill="white")

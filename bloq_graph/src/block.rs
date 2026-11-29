@@ -436,6 +436,13 @@ impl PatchRotationKind {
         })
     }
 
+    /// Whether the planar footprint exposes this face at the given endpoint.
+    pub fn planar_exposes_face(self, start: IVec3, endpoint: IVec3, dir: Direction) -> bool {
+        self.planar_endpoint_offset(dir)
+            .and_then(|offset| crate::checked_add_position(start, offset).ok())
+            == Some(endpoint)
+    }
+
     /// Returns the displacement between the input and output cells.
     pub const fn movement_3d(self) -> IVec3 {
         self.movement.extend(if self.is_planar() { 0 } else { 1 })
@@ -598,7 +605,7 @@ pub enum BlockKind {
     /// A patch that walks diagonally by one cell over one time layer.
     #[strum(to_string = "Walking")]
     Walking(WalkingKind),
-    /// A patch that rotates 90 degrees over one time layer.
+    /// A 90-degree axial or planar patch rotation.
     #[strum(to_string = "PatchRotation")]
     PatchRotation(PatchRotationKind),
     /// A Y-basis state injection block.
@@ -1349,6 +1356,15 @@ impl Pipe {
     /// Returns the direction from source to destination.
     pub fn dir(&self) -> Direction {
         self.dir
+    }
+
+    /// Outgoing direction viewed from either incident endpoint.
+    pub(crate) fn direction_from(&self, endpoint: IVec3) -> Option<Direction> {
+        if endpoint == self.src {
+            Some(self.dir)
+        } else {
+            (self.try_dst().ok() == Some(endpoint)).then(|| self.dir.negate())
+        }
     }
 
     /// Returns whether the pipe carries a Hadamard basis change.

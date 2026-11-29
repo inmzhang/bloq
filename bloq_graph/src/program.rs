@@ -1560,11 +1560,10 @@ fn link_module_definition_with(
                         .filter(|target| target.target == position)
                     {
                         target.target = neighbor;
-                        target.direction = Some(if pipe.src == neighbor {
-                            pipe.dir()
-                        } else {
-                            pipe.dir().negate()
-                        });
+                        target.direction = Some(
+                            pipe.direction_from(neighbor)
+                                .expect("incident pipe endpoint"),
+                        );
                         if pipe.hadamard {
                             target.pauli = match target.pauli {
                                 crate::PauliBasis::X => crate::PauliBasis::Z,
