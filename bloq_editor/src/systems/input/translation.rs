@@ -397,6 +397,7 @@ pub(crate) fn translation_drag_system(
         if current.active {
             editor.replace_selection(current.elements.iter().copied());
             editor.pipe_start = None;
+            editor.clear_preview_hover();
             editor.last_element_click = None;
             let raw = drag_delta(current.hit_start, hit, current.axis, editor.pipe_length);
             let delta = match &current.target {

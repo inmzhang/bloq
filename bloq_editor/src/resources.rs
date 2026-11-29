@@ -866,12 +866,24 @@ pub(crate) struct EditorState {
 }
 
 impl EditorState {
+    pub(crate) fn clear_preview_hover(&mut self) {
+        self.hovered_preview_endpoint = None;
+        self.hovered_preview_source = None;
+    }
+
+    pub(crate) fn moving_click_position(&self, grid: Option<IVec3>) -> Option<IVec3> {
+        self.walking_start
+            .and(self.hovered_preview_endpoint)
+            .or(grid)
+    }
+
     /// Switches the placement tool, discarding any in-progress pipe/walking
     /// start when the tool actually changes.
     pub(crate) fn set_placement_tool(&mut self, tool: PlacementTool) {
         if self.placement_tool != tool {
             self.pipe_start = None;
             self.walking_start = None;
+            self.clear_preview_hover();
             self.last_element_click = None;
         }
         self.placement_tool = tool;
@@ -888,8 +900,7 @@ impl EditorState {
     pub(crate) fn select_block_kind(&mut self, kind: BlockKind) {
         if self.block_kind != kind {
             self.walking_start = None;
-            self.hovered_preview_endpoint = None;
-            self.hovered_preview_source = None;
+            self.clear_preview_hover();
         }
         self.block_kind = kind;
         self.set_placement_tool(PlacementTool::Block);
@@ -990,8 +1001,7 @@ impl EditorState {
         self.hovered_grid_pos = None;
         self.hovered_element = None;
         self.last_element_click = None;
-        self.hovered_preview_source = None;
-        self.hovered_preview_endpoint = None;
+        self.clear_preview_hover();
         self.blog_hovered_elements.clear();
         self.zx_hovered_elements.clear();
         self.pipe_start = None;
@@ -1077,12 +1087,13 @@ impl EditorState {
             .is_some_and(|pos| !graph_state.graph.has_endpoint_at(pos))
         {
             self.pipe_start = None;
+            self.clear_preview_hover();
         }
-        if self
-            .walking_start
-            .is_some_and(|pos| graph_state.graph.has_endpoint_at(pos))
-        {
+        if self.walking_start.is_some_and(|pos| {
+            !crate::systems::input::moving_block_start_has_candidate(self, &graph_state.graph, pos)
+        }) {
             self.walking_start = None;
+            self.clear_preview_hover();
         }
     }
 

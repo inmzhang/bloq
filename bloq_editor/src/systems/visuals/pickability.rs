@@ -205,12 +205,6 @@ pub(super) fn add_block_preview_system(
     let (mut transform, mut vis) = preview_query.into_inner();
     let (walking_preview_entity, mut walking_preview_transform, mut walking_preview_visibility) =
         walking_preview_query.into_inner();
-    if set_visibility_if_changed(&mut walking_preview_visibility, Visibility::Hidden) {
-        commands
-            .entity(walking_preview_entity)
-            .despawn_related::<Children>();
-    }
-
     for (_, mut endpoint_visibility, mut pickable, mut endpoint, mut endpoint_material) in
         endpoint_query.iter_mut()
     {
@@ -224,12 +218,34 @@ pub(super) fn add_block_preview_system(
         );
     }
 
-    let mut show_moving_preview = |start: IVec3, kind: BlockKind| {
+    let mut update_moving_preview = |candidate: Option<(IVec3, BlockKind)>| {
+        let Some((start, kind)) = candidate else {
+            if set_visibility_if_changed(&mut walking_preview_visibility, Visibility::Hidden) {
+                commands
+                    .entity(walking_preview_entity)
+                    .despawn_related::<Children>();
+            }
+            preview_cache.moving_mesh = None;
+            return;
+        };
         set_visibility_if_changed(&mut walking_preview_visibility, Visibility::Inherited);
         set_transform_if_changed(
             &mut walking_preview_transform,
             Transform::from_translation(graph_to_world(start.as_vec3(), editor_state.pipe_length)),
         );
+        let key = (
+            start,
+            kind,
+            editor_state.pipe_length.to_bits(),
+            graph_state.revision,
+        );
+        if preview_cache.moving_mesh == Some(key) {
+            return;
+        }
+        preview_cache.moving_mesh = Some(key);
+        commands
+            .entity(walking_preview_entity)
+            .despawn_related::<Children>();
         let data = block_as_gltf_data_with_pipe_length(
             &Block::new(start, kind),
             &graph_state.graph,
@@ -265,9 +281,7 @@ pub(super) fn add_block_preview_system(
                 moving_block_candidate_kind(&editor_state, &graph_state.graph, end)
                     .map(|kind| (end, kind))
             });
-        if let Some((_, kind)) = hovered_end {
-            show_moving_preview(start, kind);
-        }
+        update_moving_preview(hovered_end.map(|(_, kind)| (start, kind)));
         for (
             mut endpoint_transform,
             mut endpoint_visibility,
@@ -316,6 +330,7 @@ pub(super) fn add_block_preview_system(
         && editor_state.hovered_element.is_none()
         && let Some(pos) = editor_state.hovered_grid_pos
     {
+        update_moving_preview(None);
         let can_place = if (editor_state.block_kind.is_walking()
             || editor_state.block_kind.is_patch_rotation())
             && editor_state.walking_start.is_none()
@@ -402,9 +417,9 @@ pub(super) fn add_block_preview_system(
             } else {
                 set_visibility_if_changed(&mut vis, Visibility::Hidden);
             }
-            if let Some(walking_kind) = hovered_walking_kind {
-                show_moving_preview(start, BlockKind::Walking(walking_kind));
-            }
+            update_moving_preview(
+                hovered_walking_kind.map(|kind| (start, BlockKind::Walking(kind))),
+            );
             for (
                 mut endpoint_transform,
                 mut endpoint_visibility,
@@ -457,6 +472,7 @@ pub(super) fn add_block_preview_system(
         }
     }
 
+    update_moving_preview(None);
     set_visibility_if_changed(&mut vis, Visibility::Hidden);
 }
 
@@ -522,6 +538,7 @@ impl PlacementPreviewSyncState {
 pub(super) struct PlacementPreviewCache {
     tab_id: Option<crate::resources::EditorTabId>,
     applied: Option<PlacementPreviewSyncState>,
+    moving_mesh: Option<(IVec3, BlockKind, u32, u64)>,
 }
 
 /// Inputs the pipe/walking endpoint hint markers depend on.

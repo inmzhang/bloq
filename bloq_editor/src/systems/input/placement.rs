@@ -48,6 +48,7 @@ pub(super) fn place_moving_block_click(
     if let Some(start) = editor_state.walking_start {
         if start == pos {
             editor_state.walking_start = None;
+            editor_state.clear_preview_hover();
             notifications.push_info(format!("Cancelled {name} placement"));
             return;
         }
@@ -71,6 +72,7 @@ pub(super) fn place_moving_block_click(
             Ok(_) => {
                 graph_state.commit();
                 editor_state.walking_start = None;
+                editor_state.clear_preview_hover();
                 editor_state.sync_after_graph_edit(graph_state);
                 notifications.push_info(format!("Added {name} block from {start} to {pos}"));
             }
@@ -117,6 +119,7 @@ fn promote_port_to_walking_block(
         Ok(()) => {
             graph_state.commit();
             editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
             editor_state.sync_after_graph_edit(graph_state);
             notifications.push_info(format!(
                 "Promoted port at {start} to walking block ending at {}",
@@ -125,6 +128,7 @@ fn promote_port_to_walking_block(
         }
         Err(err) => {
             editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
             notifications.push_error(format!("Failed to promote port to walking block: {err}"));
         }
     }
@@ -205,6 +209,7 @@ fn place_pipe_between(
         editor_state.sync_after_graph_edit(graph_state);
     }
     editor_state.pipe_start = None;
+    editor_state.clear_preview_hover();
 }
 
 pub(super) fn place_pipe(

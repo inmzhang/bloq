@@ -387,6 +387,7 @@ fn edit_system(
         };
         if let Some(element) = single {
             editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
             open_target_editor(element, &graph_state, &mut target_state, &mut notifications);
         } else {
             notifications.push_info("Select one element to inspect its attributes");
@@ -557,15 +558,10 @@ fn edit_system(
         && block_placement_modifiers_available(&keys)
         && editor_state.is_block_tool_active()
         && editor_state.hovered_element.is_none()
-        && let Some(pos) = pick_grid_pos
+        && let Some(pos) = editor_state.moving_click_position(pick_grid_pos)
     {
         if editor_state.block_kind.is_walking() || editor_state.block_kind.is_patch_rotation() {
-            place_moving_block_click(
-                editor_state.hovered_preview_endpoint.unwrap_or(pos),
-                &mut editor_state,
-                &mut graph_state,
-                &mut notifications,
-            );
+            place_moving_block_click(pos, &mut editor_state, &mut graph_state, &mut notifications);
         } else {
             place_single_block(pos, &mut editor_state, &mut graph_state, &mut notifications);
         }

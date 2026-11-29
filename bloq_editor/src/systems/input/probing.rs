@@ -1,16 +1,25 @@
 //! Pipe-candidate probing and hint-target queries.
 use super::*;
 
-pub(crate) const WALKING_MOVEMENTS: [IVec3; 8] = [
+const AXIAL_ROTATION_MOVEMENTS: [IVec3; 4] = [
     IVec3::new(1, 0, 1),
     IVec3::new(-1, 0, 1),
     IVec3::new(0, 1, 1),
     IVec3::new(0, -1, 1),
-    IVec3::new(1, 1, 1),
-    IVec3::new(1, -1, 1),
-    IVec3::new(-1, 1, 1),
-    IVec3::new(-1, -1, 1),
 ];
+pub(crate) const WALKING_MOVEMENTS: [IVec3; 8] = {
+    let [east, west, north, south] = AXIAL_ROTATION_MOVEMENTS;
+    [
+        east,
+        west,
+        north,
+        south,
+        IVec3::new(1, 1, 1),
+        IVec3::new(1, -1, 1),
+        IVec3::new(-1, 1, 1),
+        IVec3::new(-1, -1, 1),
+    ]
+};
 
 const PLANAR_ROTATION_MOVEMENTS: [IVec3; 4] = [
     IVec3::new(1, 1, 0),
@@ -342,7 +351,7 @@ pub(crate) fn moving_block_movements(kind: BlockKind) -> &'static [IVec3] {
     match kind {
         BlockKind::Walking(_) => &WALKING_MOVEMENTS,
         BlockKind::PatchRotation(rotation) if rotation.is_planar() => &PLANAR_ROTATION_MOVEMENTS,
-        BlockKind::PatchRotation(_) => &WALKING_MOVEMENTS[..4],
+        BlockKind::PatchRotation(_) => &AXIAL_ROTATION_MOVEMENTS,
         _ => &[],
     }
 }

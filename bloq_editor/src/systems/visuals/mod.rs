@@ -2243,7 +2243,12 @@ mod tests {
             app.world().get::<Visibility>(preview),
             Some(&Visibility::Inherited)
         );
-        assert!(app.world().get::<Children>(preview).is_some());
+        let mesh = app.world().get::<Children>(preview).unwrap()[0];
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .hovered_preview_endpoint = Some(end);
+        app.update();
+        assert_eq!(app.world().get::<Children>(preview).unwrap()[0], mesh);
         let mut graph = app.world_mut().resource_mut::<GraphState>();
         graph.graph.add_block(Block::new(IVec3::X, BlockKind::Port));
         graph.commit();
