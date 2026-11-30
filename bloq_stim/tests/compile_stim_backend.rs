@@ -394,6 +394,269 @@ fn ghz_walks_emit_deterministic_aligned_stim() {
     }
 }
 
+/// A memory experiment whose middle block walks by an explicit step word.
+fn step_word_memory_stim(distance: u32, modifiers: &str) -> String {
+    let blog = format!(
+        "BLOG 1.0\n\
+         0: ZXZ [0,0,0]\n\
+         1: walk ZXZ [0,0,1] -> [0,1,2] {modifiers}\n\
+         2: ZXZ [0,1,3]\n\
+         [0,0,0] -> +Z\n\
+         [0,1,2] -> +Z\n"
+    );
+    let graph = bloq_graph::parse_blog_to_graph(&blog).expect("valid BLOG");
+    let program = make_context(distance)
+        .compile(&graph)
+        .expect("the walk compiles")
+        .bloq;
+    emit_bloq_stim(&program).expect("the program emits Stim")
+}
+
+/// Words of diagonal half steps with a head or a tail compile to
+/// deterministic circuits, and a word that spells out the default compiles
+/// to the default's circuit.
+#[test]
+fn explicit_step_words_emit_deterministic_memory_stim() {
+    for distance in [3, 5] {
+        let default = step_word_memory_stim(distance, "");
+        for (modifiers, same_as_default) in [
+            ("steps=[UR,UL]", true),
+            ("steps=UR,UL,[UR,UL]", true),
+            ("steps=UR,[UL,UR],UL", true),
+            // At d = 3 the head and the tail are the whole walk and the
+            // fill never repeats; at d = 5 it repeats once.
+            ("steps=UR,UL,UR,UL,[UR,UL],UR,UL,UR,UL", true),
+            ("steps=[UL,UR]", false),
+            ("steps=UR,UR,[UL,UR],UL,UL", false),
+            ("steps=UR,UR,DL,DL,[UR,UL]", false),
+        ] {
+            let text = step_word_memory_stim(distance, modifiers);
+            assert_eq!(text == default, same_as_default, "{modifiers} d{distance}");
+            let circuit: Circuit = text.parse().unwrap();
+            assert_eq!(circuit.num_observables(), 1, "{modifiers} d{distance}");
+            circuit.detector_error_model().unwrap();
+        }
+    }
+}
+
+/// The step word `modifiers` of a walk in `+y`, turned to `movement` and
+/// written back as BLOG.
+fn turned_step_word(modifiers: &str, movement: (i32, i32)) -> String {
+    let blog = format!("BLOG 1.0\n0: walk ZXZ [0,0,0] -> [0,1,1] {modifiers}\n");
+    let graph = bloq_graph::parse_blog_to_graph(&blog).expect("valid BLOG");
+    let Some(bloq_graph::BlockKind::Walking(kind)) =
+        graph.get_block(ivec3(0, 0, 0)).map(bloq_graph::Block::kind)
+    else {
+        panic!("expected a walk");
+    };
+    let turned = kind
+        .turned_to(glam::ivec2(movement.0, movement.1))
+        .expect("a word turns by quarter turns");
+    format!("steps={}", turned.steps())
+}
+
+/// A memory experiment whose middle block walks by a word with a head or a
+/// tail, for a top boundary and a memory of either basis and every direction
+/// of motion. Every detector and the observable must be deterministic.
+#[test]
+fn step_words_with_a_head_or_a_tail_emit_deterministic_memory_stim() {
+    for distance in [3, 5] {
+        let ctx = make_context(distance);
+        // The word in `+y`.
+        for modifiers in [
+            "steps=UR,[UL,UR],UL",
+            "steps=UL,UL,[UR,UL],UR,UR",
+            "steps=UR,UL,UR,[UL,UR],UL,UR,UL",
+        ] {
+            for kind in ["ZXZ", "ZXX", "XZZ", "XZX"] {
+                for (x, y) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+                    let word = turned_step_word(modifiers, (x, y));
+                    let blog = format!(
+                        "BLOG 1.0\n\
+                         0: {kind} [0,0,0]\n\
+                         1: walk {kind} [0,0,1] -> [{x},{y},2] {word}\n\
+                         2: {kind} [{x},{y},3]\n\
+                         [0,0,0] -> +Z\n\
+                         [{x},{y},2] -> +Z\n"
+                    );
+                    let case = format!("{kind} ({x},{y}) {word} d{distance}");
+                    let graph = bloq_graph::parse_blog_to_graph(&blog).expect(&case);
+                    let program = ctx.compile(&graph).expect(&case).bloq;
+                    let circuit: Circuit = emit_bloq_stim(&program).unwrap().parse().unwrap();
+                    assert_eq!(circuit.num_observables(), 1, "{case}");
+                    circuit.detector_error_model().expect(&case);
+                }
+            }
+        }
+    }
+}
+
+/// A memory experiment whose middle block walks in `+y` by the step word
+/// `modifiers`, under uniform depolarizing noise.
+fn noisy_step_word_memory_stim(distance: u32, kind: &str, modifiers: &str) -> String {
+    let program = walk_memory_program(distance, kind, (0, 1), modifiers);
+    emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing()).expect(modifiers)
+}
+
+/// A memory experiment whose middle block walks to the cell at `movement` by
+/// the step word `modifiers`; `(0, 0)` is a walk in place.
+fn walk_memory_program(distance: u32, kind: &str, movement: (i32, i32), modifiers: &str) -> Bloq {
+    let (x, y) = movement;
+    let blog = format!(
+        "BLOG 1.0\n\
+         0: {kind} [0,0,0]\n\
+         1: walk {kind} [0,0,1] -> [{x},{y},2] {modifiers}\n\
+         2: {kind} [{x},{y},3]\n\
+         [0,0,0] -> +Z\n\
+         [{x},{y},2] -> +Z\n"
+    );
+    let case = format!("{kind} ({x},{y}) {modifiers} d{distance}");
+    let graph = bloq_graph::parse_blog_to_graph(&blog).expect(&case);
+    make_context(distance).compile(&graph).expect(&case).bloq
+}
+
+/// The number of rounds the walk of [`walk_memory_program`] takes.
+fn walk_rounds(distance: u32, movement: (i32, i32), modifiers: &str) -> u32 {
+    let (x, y) = movement;
+    let blog = format!("BLOG 1.0\n0: walk ZXZ [0,0,0] -> [{x},{y},1] {modifiers}\n");
+    let graph = bloq_graph::parse_blog_to_graph(&blog).expect("valid BLOG");
+    let Some(bloq_graph::BlockKind::Walking(kind)) =
+        graph.get_block(ivec3(0, 0, 0)).map(bloq_graph::Block::kind)
+    else {
+        panic!("expected a walk");
+    };
+    kind.step_count(distance)
+        .expect("the word ends at its cell")
+}
+
+/// The documented example words of diagonal half steps keep the code
+/// distance between two cubes, for the X and the Z memory and a top boundary
+/// of either basis: gliding and the slow slide in `2d + 2` rounds, and the
+/// wiggle, a walk in place that is a memory (arXiv:2302.02192, section 5.4,
+/// Fig. 16), in `d + 1` rounds.
+fn assert_example_words_keep_the_distance(distance: u32) {
+    let two_cells = 2 * distance + 2;
+    for (name, movement, modifiers, rounds) in [
+        ("gliding", (1, 1), "steps=[UR]", two_cells),
+        ("slow slide", (0, 1), "steps=[UR,UL]", two_cells),
+        ("wiggle", (0, 0), "steps=[UR,DL]", distance + 1),
+        ("wiggle", (0, 0), "steps=[UL,DR]", distance + 1),
+        ("wiggle", (0, 0), "", distance + 1),
+    ] {
+        assert_eq!(walk_rounds(distance, movement, modifiers), rounds, "{name}");
+        for kind in ["ZXZ", "ZXX", "XZZ", "XZX"] {
+            let case = format!("{name} {kind} {modifiers} d{distance}");
+            let program = walk_memory_program(distance, kind, movement, modifiers);
+            let quiet: Circuit = emit_bloq_stim(&program).expect(&case).parse().expect(&case);
+            assert_eq!(quiet.num_observables(), 1, "{case}");
+            quiet.detector_error_model().expect(&case);
+            let noisy: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
+                .expect(&case)
+                .parse()
+                .expect(&case);
+            let measured = common::graphlike_distance(&noisy).expect(&case);
+            assert_eq!(measured, distance as usize, "{case}");
+        }
+    }
+}
+
+#[test]
+fn example_words_keep_the_distance_d3() {
+    assert_example_words_keep_the_distance(3);
+}
+
+#[test]
+fn example_words_keep_the_distance_d5() {
+    assert_example_words_keep_the_distance(5);
+}
+
+/// A walk in place of `d + 1` rounds runs in the same two time layers as a
+/// slow slide of `2d + 2` rounds, two cells away. Nothing pads the shorter
+/// walk; the circuit is deterministic with and without aligned moments.
+#[test]
+fn a_walk_in_place_beside_a_longer_walk_emits_deterministic_stim() {
+    let blog = "BLOG 1.0\n\
+                0: ZXZ [0,0,0]\n\
+                1: walk ZXZ [0,0,1] -> [0,0,2] steps=[UR,DL]\n\
+                2: ZXZ [0,0,3]\n\
+                3: ZXZ [2,0,0]\n\
+                4: walk ZXZ [2,0,1] -> [2,1,2] steps=[UR,UL]\n\
+                5: ZXZ [2,1,3]\n\
+                [0,0,0] -> +Z\n\
+                [0,0,2] -> +Z\n\
+                [2,0,0] -> +Z\n\
+                [2,1,2] -> +Z\n";
+    let graph = bloq_graph::parse_blog_to_graph(blog).expect("valid BLOG");
+    for distance in [3, 5] {
+        let program = make_context(distance)
+            .compile(&graph)
+            .expect("both walks compile")
+            .bloq;
+        let rounds = |align| {
+            let options = BloqStimOptions::new().with_align_moments(align);
+            let circuit: Circuit = emit_bloq_stim_with(&program, &options)
+                .expect("the program emits Stim")
+                .parse()
+                .unwrap();
+            assert_eq!(circuit.num_observables(), 2, "d{distance}");
+            circuit.detector_error_model().unwrap();
+            circuit.num_measurements()
+        };
+        // Aligned emission moves moments; it adds no round to the wiggle.
+        assert_eq!(rounds(true), rounds(false), "d{distance}");
+    }
+}
+
+/// Each step word listed here keeps the code distance: the X and the Z
+/// memory, with a top boundary of either basis. Each word is listed with
+/// whether its circuit is its own or the one of the shorthand. The distance
+/// is measured once for the shorthand and once for each circuit of its own;
+/// a word with the circuit of the shorthand is only compared with it. The
+/// fill of some words never repeats at d = 3.
+fn assert_step_words_keep_the_distance(distance: u32) {
+    const DIAGONAL: [(&str, bool); 7] = [
+        ("steps=UR,[UL,UR],UL", false),
+        ("steps=UR,UL,UR,UL,[UR,UL],UR,UL,UR,UL", false),
+        ("steps=UR,UL,UR,[UL,UR],UL,UR,UL", false),
+        ("steps=[UL,UR]", true),
+        ("steps=UR,UR,[UL,UR],UL,UL", true),
+        ("steps=UR,UR,DL,DL,[UR,UL]", true),
+        ("steps=UL,UL,[UR,UL],UR,UR", true),
+    ];
+    let assert_distance = |text: &str, case: &str| {
+        let noisy: Circuit = text.parse().expect(case);
+        assert!(noisy.num_observables() > 0, "{case}: no observable");
+        let measured = common::graphlike_distance(&noisy).expect(case);
+        assert_eq!(measured, distance as usize, "{case}");
+    };
+    for kind in ["ZXZ", "ZXX", "XZZ", "XZX"] {
+        for (shorthand, words) in [("", &DIAGONAL[..])] {
+            let reference = noisy_step_word_memory_stim(distance, kind, shorthand);
+            assert_distance(&reference, &format!("{kind} {shorthand} d{distance}"));
+            for &(modifiers, own_circuit) in words {
+                let case = format!("{kind} {modifiers} d{distance}");
+                let text = noisy_step_word_memory_stim(distance, kind, modifiers);
+                if own_circuit {
+                    assert_ne!(text, reference, "{case}: the circuit of the shorthand");
+                    assert_distance(&text, &case);
+                } else {
+                    assert_eq!(text, reference, "{case}: a circuit of its own");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn step_words_keep_the_distance_d3() {
+    assert_step_words_keep_the_distance(3);
+}
+
+#[test]
+fn step_words_keep_the_distance_d5() {
+    assert_step_words_keep_the_distance(5);
+}
+
 #[test]
 #[ignore = "slow d5 Stim corpus distance sweep; run via just test-full"]
 fn all_clifford_fixtures_d5() {

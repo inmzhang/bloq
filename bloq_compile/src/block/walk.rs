@@ -31,7 +31,7 @@ use bloq_circuit::{
     Chunk, ChunkOrLoop, CoordCircuit, Flow, FlowMeasurements, GateType, MeasRecord, Op, PauliBasis,
     PauliMap,
 };
-use bloq_graph::{Basis, Direction, Pauli, StepLetter, WalkingKind};
+use bloq_graph::{Basis, Direction, Pauli, StepLetter, StepWord, WalkingKind};
 use glam::IVec2;
 use smallvec::SmallVec;
 
@@ -54,7 +54,10 @@ pub(super) fn compile_walking(
 ) -> Result<CompiledTemplate, CompileError> {
     let top_basis = kind.boundary().y();
     let endpoint_basis = kind.boundary().z();
-    let steps = walking_steps(kind, distance)?;
+    check_step_word(kind.steps())?;
+    let steps = kind
+        .step_word(distance)
+        .map_err(|error| walking_error(error.into()))?;
     let chunks = make_step_chunks(top_basis, distance, &steps, |index| {
         walking_step_mode(connectivity, endpoint_basis, index, steps.len())
     })?;
@@ -81,7 +84,7 @@ pub(super) fn compile_walking(
         // the basis differs from `top_basis`, matching the neighbouring cubes.
         let pauli = Pauli::from(basis);
         let line = line_qubits(distance, basis != top_basis);
-        let total: IVec2 = steps.iter().copied().sum();
+        let total: IVec2 = steps.iter().map(|step| step.vector()).sum();
         let face = |present: bool, shift: IVec2| -> PauliMap {
             if !present {
                 return PauliMap::empty();
@@ -103,20 +106,14 @@ pub(super) fn compile_walking(
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
 }
 
-/// The step vectors of a walk at `distance`, one per round, in doubled
-/// coordinates.
-///
 /// A word with an axial full step is valid, and not built yet: only words of
 /// diagonal half steps are compiled. The check reads the head, the fill and
 /// the tail, so a letter counts wherever it stands.
-fn walking_steps(kind: WalkingKind, distance: u32) -> Result<Vec<IVec2>, CompileError> {
-    if let Some(step) = kind.steps().letters().find(|step| step.is_axial()) {
-        return Err(walking_error(WalkError::UnsupportedStep { step }));
+fn check_step_word(word: StepWord) -> Result<(), CompileError> {
+    match word.letters().find(|step| step.is_axial()) {
+        Some(step) => Err(walking_error(WalkError::UnsupportedStep { step })),
+        None => Ok(()),
     }
-    let steps = kind
-        .step_word(distance)
-        .map_err(|error| walking_error(error.into()))?;
-    Ok(steps.into_iter().map(StepLetter::vector).collect())
 }
 
 fn walking_step_mode(
@@ -169,7 +166,7 @@ fn walking_gateway_connectivity(connectivity: Connectivity) -> Connectivity {
 fn make_step_chunks(
     top_basis: Basis,
     distance: u32,
-    steps: &[IVec2],
+    steps: &[StepLetter],
     mode_at: impl Fn(usize) -> StepMode,
 ) -> Result<Vec<ChunkOrLoop>, CompileError> {
     let initial = CarriedState::initial(make_normal_surface_code_patch(distance, top_basis));
@@ -189,7 +186,7 @@ fn make_step_chunks(
             && mode_at(index - 2) == StepMode::Bulk;
 
         if translatable {
-            let cycle = steps[index - 1] + step;
+            let cycle = steps[index - 1].vector() + step.vector();
             let chunk = translate_chunk(step_chunk(&chunks[index - 2]), cycle);
             states[index % 2].defer(cycle);
             chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
@@ -218,7 +215,7 @@ fn make_step_chunks(
 /// and follow the same letter. A fill of one letter (`[UR]`) and a fill of
 /// two (`[UR,UL]`) both pass from their fourth repeated letter on; the
 /// letters of a head or a tail pass only where they happen to repeat so.
-fn repeats_two_steps_back(steps: &[IVec2], index: usize) -> bool {
+fn repeats_two_steps_back(steps: &[StepLetter], index: usize) -> bool {
     index >= 3 && steps[index - 2] == steps[index] && steps[index - 3] == steps[index - 1]
 }
 
@@ -336,7 +333,7 @@ fn midline_observable_refs(
     top_basis: Basis,
     observable_basis: Basis,
     distance: u32,
-    steps: &[IVec2],
+    steps: &[StepLetter],
     include_final_data: bool,
 ) -> Vec<ChunkMeasurements> {
     let mut selected = Vec::with_capacity(steps.len());
@@ -344,7 +341,8 @@ fn midline_observable_refs(
     // Pair each step with its staged chunk in one pass (walking emits one
     // `Single` chunk per step); resolving every stage index from the front
     // via `stage_chunk` made this loop quadratic in the step count.
-    for (chunk_index, (&step, chunk)) in steps.iter().zip(stage_chunks(chunks)).enumerate() {
+    for (chunk_index, (step, chunk)) in steps.iter().zip(stage_chunks(chunks)).enumerate() {
+        let step = step.vector();
         let final_patch_offset =
             (include_final_data && chunk_index + 1 == steps.len()).then_some(patch_offset + step);
         let measurements = midline_measurement_refs(
@@ -440,10 +438,14 @@ struct StepBuild {
 fn make_step_chunk(
     old_patch: &Patch,
     old_regions: &[Region],
-    step: IVec2,
+    step: StepLetter,
     top_basis: Basis,
     mode: StepMode,
 ) -> Result<StepBuild, CompileError> {
+    if step.is_axial() {
+        return Err(walking_error(WalkError::UnsupportedStep { step }));
+    }
+    let step = step.vector();
     let geometry = StepGeometry::new(step, top_basis);
     let frame = StepFrame::covering(old_patch);
     let new_patch = translate_patch(old_patch, step);
@@ -1477,7 +1479,12 @@ mod tests {
     ) {
         let kind = WalkingKind::new(bloq_graph::WalkingBoundaryKind::ZXZ, movement)
             .expect("valid walking kind");
-        let steps = walking_steps(kind, distance).expect("the shorthand word spans one cell");
+        let steps: Vec<IVec2> = kind
+            .step_word(distance)
+            .expect("the shorthand word spans one cell")
+            .into_iter()
+            .map(StepLetter::vector)
+            .collect();
 
         // Cells are `2 * distance + 2` units apart and a diagonal half step
         // moves one unit along each axis, so the fill of two letters repeats
@@ -1574,9 +1581,9 @@ mod tests {
         boundary: bloq_graph::WalkingBoundaryKind,
     ) {
         let kind = walk_to_from_blog(movement, modifiers).with_boundary(boundary);
-        let steps = walking_steps(kind, distance).expect("the word ends at its cell");
+        let steps = kind.step_word(distance).expect("the word ends at its cell");
         assert_eq!(steps.len(), (cells * (distance + 1)) as usize);
-        let total: IVec2 = steps.iter().copied().sum();
+        let total: IVec2 = steps.iter().map(|step| step.vector()).sum();
         assert_eq!(total, movement * (2 * distance as i32 + 2));
         let chunks = make_step_chunks(kind.boundary().y(), distance, &steps, |index| {
             walking_step_mode(
@@ -1638,7 +1645,7 @@ mod tests {
     ) {
         let kind = walk_to_from_blog(movement, modifiers);
         let top_basis = kind.boundary().y();
-        let steps = walking_steps(kind, distance).expect("the word ends at its cell");
+        let steps = kind.step_word(distance).expect("the word ends at its cell");
         let reused: Vec<usize> = (1..steps.len() - 1)
             .filter(|&index| repeats_two_steps_back(&steps, index))
             .collect();
@@ -1760,7 +1767,7 @@ mod tests {
     ) {
         let (modifiers, extra_rounds) = word;
         let kind = walk_from_blog(modifiers).with_boundary(boundary);
-        let steps = walking_steps(kind, distance).expect("the word spans one cell");
+        let steps = kind.step_word(distance).expect("the word spans one cell");
         assert_eq!(steps.len(), 2 * distance as usize + 2 + extra_rounds);
         let chunks = make_step_chunks(kind.boundary().y(), distance, &steps, |index| {
             walking_step_mode(

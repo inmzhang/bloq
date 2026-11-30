@@ -516,7 +516,8 @@ fn block_components(
         }
     }
 
-    // Parallel walks share transit qubits and therefore one set of common rounds.
+    // Parallel walks share transit qubits and therefore one set of common rounds,
+    // which they only have when their step words are equal.
     for (index, &position) in block_positions.iter().enumerate() {
         let Some(kind) = walking.get(&position) else {
             continue;
@@ -527,9 +528,9 @@ fn block_components(
             .filter(|offset| offset.z == 0 && *offset != IVec3::ZERO)
         {
             if let Ok(neighbor) = bloq_graph::checked_add_position(position, offset)
-                && walking
-                    .get(&neighbor)
-                    .is_some_and(|other| other.movement() == kind.movement())
+                && walking.get(&neighbor).is_some_and(|other| {
+                    other.movement() == kind.movement() && other.steps() == kind.steps()
+                })
                 && let Some(&neighbor_index) = position_index.get(&neighbor)
             {
                 components.union(index, neighbor_index);

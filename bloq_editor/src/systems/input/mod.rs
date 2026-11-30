@@ -759,15 +759,15 @@ pub(crate) fn is_hadamard_pipe_modifier_pressed(keys: &ButtonInput<KeyCode>) -> 
 #[cfg(test)]
 mod tests {
     use super::{
-        GraphRotationAvailability, advance_box_selection_drag,
+        GraphRotationAvailability, WALKING_MOVEMENTS, advance_box_selection_drag,
         collect_changed_interaction_elements, copy_selected_subgraph, handle_element_click,
         handle_pipe_keyboard_placement, insert_graph_without_overlap,
         is_hadamard_pipe_modifier_pressed, is_unmodified_box_select_input,
-        moving_block_candidate_kind, moving_block_start_has_candidate,
-        open_pipe_start_editor_if_double_clicked, open_target_editor,
-        patch_rotation_endpoint_for_pipe_click, patch_rotation_pipe_hint_target,
-        picked_graph_element, pipe_endpoint_for_block_click, pipe_hint_target,
-        pipe_mode_selected_elements, place_moving_block_click, place_pipe,
+        moving_block_candidate_kind, moving_block_kind, moving_block_movements,
+        moving_block_start_has_candidate, open_pipe_start_editor_if_double_clicked,
+        open_target_editor, patch_rotation_endpoint_for_pipe_click,
+        patch_rotation_pipe_hint_target, picked_graph_element, pipe_endpoint_for_block_click,
+        pipe_hint_target, pipe_mode_selected_elements, place_moving_block_click, place_pipe,
         place_pipe_or_walking_target, plain_key_shortcuts_available, rotate_selected_elements,
         screen_rect_contains_point, tall_cube_pipe_hint_target, translate_graph,
         translate_selected_elements, view_translation_shortcut, walking_pipe_hint_target,
@@ -1821,6 +1821,60 @@ mod tests {
         assert_eq!(editor_state.selection_count(), 0);
         assert!(action_edit.picking().is_none());
         assert!(action_edit.draft.is_some());
+    }
+
+    #[test]
+    fn walks_are_offered_only_the_movements_their_word_can_turn_to() {
+        let diagonal = WalkingKind::new(WalkingBoundaryKind::XZX, IVec2::X).unwrap();
+        let axial = diagonal
+            .with_step_style(bloq_graph::WalkStepStyle::Axial)
+            .unwrap();
+        assert_eq!(
+            moving_block_movements(BlockKind::Walking(diagonal)).len(),
+            WALKING_MOVEMENTS.len()
+        );
+        use bloq_graph::StepLetter::{DownLeft, DownRight, Right, UpLeft, UpRight};
+        let word = bloq_graph::StepWord::new(&[UpRight, DownRight], &[Right], &[]).unwrap();
+        // A word written out for a diagonal movement turns to the other
+        // diagonal movements, and to no axis movement.
+        let oblique = WalkingKind::new(WalkingBoundaryKind::XZX, IVec2::ONE)
+            .unwrap()
+            .with_steps(bloq_graph::StepWord::new(&[UpRight, DownLeft], &[UpRight], &[]).unwrap())
+            .unwrap();
+        // A walk in place with the shorthand word becomes the shorthand walk
+        // of any movement; with a written word it turns to no movement.
+        let in_place = WalkingKind::new(WalkingBoundaryKind::XZX, IVec2::ZERO).unwrap();
+        let movements = moving_block_movements(BlockKind::Walking(in_place));
+        assert_eq!(movements, &WALKING_MOVEMENTS[..]);
+        for &movement in movements {
+            assert_eq!(
+                moving_block_kind(BlockKind::Walking(in_place), movement).unwrap(),
+                BlockKind::Walking(WalkingKind::new(WalkingBoundaryKind::XZX, movement).unwrap())
+            );
+        }
+        let written = in_place
+            .with_steps(bloq_graph::StepWord::new(&[], &[DownRight, UpLeft], &[]).unwrap())
+            .unwrap();
+        assert_eq!(written.step_style(), None);
+        assert!(moving_block_movements(BlockKind::Walking(written)).is_empty());
+        for (walk, offered) in [
+            (axial, &WALKING_MOVEMENTS[..4]),
+            (diagonal.with_steps(word).unwrap(), &WALKING_MOVEMENTS[..4]),
+            (oblique, &WALKING_MOVEMENTS[4..]),
+        ] {
+            let movements = moving_block_movements(BlockKind::Walking(walk));
+            assert_eq!(movements, offered);
+            for &movement in movements {
+                let BlockKind::Walking(moved) =
+                    moving_block_kind(BlockKind::Walking(walk), movement).unwrap()
+                else {
+                    panic!("a walk stays a walk");
+                };
+                // The word still ends one cell away after the turn.
+                assert_eq!(moved.movement(), movement);
+                assert_eq!(moved.step_count(5).unwrap(), walk.step_count(5).unwrap());
+            }
+        }
     }
 
     #[test]

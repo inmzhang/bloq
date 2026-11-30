@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bloq_graph::{GuardedTopology, GuardedVariable, WalkingKind};
+use bloq_graph::{GuardedTopology, GuardedVariable, StepWord, WalkingKind};
 use bloq_ir::lowering::{TemplateInstance, TemplateInstanceId};
 use bloq_ir::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, BloqNodeKind, ClassicalExpr, ClassicalNode,
@@ -635,6 +635,8 @@ impl Assembly {
     }
 
     /// Walks sharing a transit corridor execute in one node's common rounds.
+    /// They need the same movement and the same step word, which fixes the
+    /// rounds.
     /// Only registered sites participate, not imported context neighbors.
     pub(super) fn group_walking_choreography(
         &mut self,
@@ -642,15 +644,16 @@ impl Assembly {
     ) -> Result<(), CompileError> {
         topology.diagram.charge(self.walking.len())?;
         let mut sites =
-            HashMap::<(IVec3, glam::IVec2), (WalkingKind, crate::FxSet<usize>)>::default();
+            HashMap::<(IVec3, glam::IVec2, StepWord), (WalkingKind, crate::FxSet<usize>)>::default(
+            );
         for (position, kind, instance) in std::mem::take(&mut self.walking) {
             let (_, variants) = sites
-                .entry((position, kind.movement()))
+                .entry((position, kind.movement(), kind.steps()))
                 .or_insert_with(|| (kind, crate::FxSet::default()));
             variants.insert(instance.0 as usize);
         }
         let mut joins = Vec::new();
-        for (&(position, movement), (kind, variants)) in &sites {
+        for (&(position, movement, steps), (kind, variants)) in &sites {
             for offset in kind
                 .reserved_offsets()
                 .into_iter()
@@ -658,7 +661,7 @@ impl Assembly {
             {
                 topology.diagram.charge(1)?;
                 let neighbor = bloq_graph::checked_add_position(position, offset)?;
-                let Some((_, neighbors)) = sites.get(&(neighbor, movement)) else {
+                let Some((_, neighbors)) = sites.get(&(neighbor, movement, steps)) else {
                     continue;
                 };
                 for &member in variants {
@@ -1555,6 +1558,34 @@ mod tests {
                     assert!(!assembly.owners.contains_key(&TemplateInstanceId(1)));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn walking_choreography_keeps_walks_of_different_step_words_apart() {
+        use bloq_graph::StepLetter::{DownRight, UpRight};
+        let axial = WalkingKind::DEFAULT
+            .with_step_style(bloq_graph::WalkStepStyle::Axial)
+            .unwrap();
+        // The same letters as the default word, split into a head and a fill.
+        let split = WalkingKind::DEFAULT
+            .with_steps(StepWord::new(&[UpRight, DownRight], &[UpRight, DownRight], &[]).unwrap())
+            .unwrap();
+        for (other, nodes) in [(WalkingKind::DEFAULT, 1), (axial, 2), (split, 2)] {
+            let mut topology = GuardedTopology::new(
+                &BlockGraph::new(),
+                bloq_graph::ModuleCertificationLimits::DEFAULT,
+            )
+            .unwrap();
+            let mut assembly = walking_assembly(&[
+                (IVec3::ZERO, WalkingKind::DEFAULT, ONE),
+                (IVec3::X, other, ONE),
+            ]);
+            assembly.group_walking_choreography(&mut topology).unwrap();
+            assembly.build(&mut topology).unwrap();
+            // Only equal words are sure to take the same rounds, so only
+            // they share one node's timeline.
+            assert_eq!(assembly.bloq.quantum_nodes().count(), nodes);
         }
     }
 
