@@ -633,7 +633,8 @@ staircases joined across time.
 Two open ports at `z=0` connect through temporal pipes to adjacent cubes at
 `z=1`. The spatial pipe joins the cubes along X. Each shot tests both port
 parities, XX and ZZ for the regular pipe and XZ and ZX for the Hadamard pipe.
-A logical failure means either parity decoded incorrectly.
+The left port names the observable. Each curve counts failures of that observable,
+including shots on which both predictions are wrong.
 
 The experiment uses BSD+MWPM throughout, with the same uniform circuit and idle
 noise over the complete construction. In the Hadamard circuit, the decoder
@@ -642,14 +643,21 @@ regular control splits its fourth CNOT layer across two slots on alternating
 ancilla rows and applies idle noise in each slot. The three schedules use the
 same qubit footprint at each distance.
 
-```{figure} assets/experiments/ported-pipes/logical-error.png
-:alt: Logical failure per circuit versus physical error probability for the four-slot regular, five-slot regular, and five-slot Hadamard schedules at five distances.
+```{figure} assets/experiments/ported-pipes/observable-x.png
+:alt: X-basis logical error rate across five distances for regular four-slot, regular five-slot, and Hadamard five-slot extraction.
 
-At distance eleven and physical error probability 0.001, the four-slot regular,
-five-slot regular, and five-slot Hadamard circuits had 53, 179, and 194 failures,
-respectively, in 268,435,456 shots each. The equal-depth Hadamard-to-regular
-ratio was 1.08 with a conservative pointwise 95% interval of 0.78–1.51.
-Open triangles give upper bounds where the simulation observed zero failures.
+Left-X observable (XX for regular pipes, XZ for the Hadamard pipe). At distance
+eleven and p = 0.001, the three schedules recorded 4, 14, and 8 failures,
+respectively, in 268,435,456 shots each.
+```
+
+```{figure} assets/experiments/ported-pipes/observable-z.png
+:alt: Z-basis logical error rate across five distances for regular four-slot, regular five-slot, and Hadamard five-slot extraction.
+
+Left-Z observable (ZZ for regular pipes, ZX for the Hadamard pipe). The same
+shots yielded 49, 165, and 186 failures, respectively. In both figures, bars
+show pointwise 95% binomial intervals and open triangles show the upper
+endpoint when zero failures were observed.
 ```
 
 The {download}`failure counts <assets/experiments/ported-pipes/rates.csv>`

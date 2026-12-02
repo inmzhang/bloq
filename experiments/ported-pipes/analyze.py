@@ -180,77 +180,31 @@ limit = Line2D(
     color="0.35",
     label="95% upper endpoint · zero failures",
 )
-for name, metrics in [("logical-error", ["word"]), ("observables", ["x", "z"])]:
-    fig, axes = plt.subplots(
-        len(metrics),
-        3,
-        squeeze=False,
-        sharex=True,
-        sharey=True,
-        figsize=(13, 4.8 * len(metrics)),
-        layout="constrained",
-    )
-    for pair, metric in zip(axes, metrics):
-        for ax, layout in zip(pair, ("regular", "regular5", "hadamard")):
-            rates_panel(ax, layout, metric)
-            label = {
-                "word": "Either parity",
-                "x": "Left X parity",
-                "z": "Left Z parity",
-            }[metric]
-            ax.set_title(f"{titles[layout]}\n{label}")
-    fig.legend(
-        handles=[*handles, limit], loc="outside upper center", ncols=3, frameon=False
-    )
-    fig.supxlabel("Physical error probability, p")
-    fig.supylabel("Logical failure probability per circuit")
-    fig.savefig(name + ".png", dpi=180)
-    plt.close(fig)
-fig, axes = plt.subplots(1, 3, figsize=(14, 4.7), sharey=True, layout="constrained")
-for ax, (num, den) in zip(axes, pairs):
-    for d, c in zip(DISTANCES, colors):
-        sel = [
-            r
-            for r in ratios
-            if r["d"] == d
-            and r["observable"] == "word"
-            and (r["numerator"], r["denominator"]) == (num, den)
-        ]
-        x = np.array([r["p"] for r in sel])
-        y = np.array(
-            [
-                r["ratio"]
-                if min(r["numerator_errors"], r["denominator_errors"]) >= 10
-                else np.nan
-                for r in sel
-            ]
-        )
-        lo = np.array([r["lo95"] for r in sel])
-        hi = np.array([float(r["hi95"]) for r in sel])
-        mask = np.isfinite(y)
-        ax.plot(x, y, color=c, lw=1.4)
-        ax.errorbar(
-            x[mask],
-            y[mask],
-            yerr=[y[mask] - lo[mask], hi[mask] - y[mask]],
-            fmt="o",
-            ms=4,
-            capsize=2,
-            color=c,
-        )
-    ax.axhline(1, color=".3", ls="--", lw=1)
-    ax.set(
-        xscale="log",
-        yscale="log",
-        xlabel="Physical error probability, p",
-        title=f"{titles[num]} / {titles[den]}",
-    )
-
-    ax.grid(True, alpha=0.2)
-fig.supylabel("Ratio of word-error probabilities")
-fig.supxlabel(
-    "Points shown with at least 10 failures per arm · conservative pointwise 95% intervals",
-    fontsize=10,
+# Use the same probability scale for comparing both observables across figures.
+lowest = min(
+    r[metric + "_lo95"]
+    for r in rates
+    if r["layout"] in titles
+    for metric in ("x", "z")
+    if r[metric + "_failures"]
 )
-fig.legend(handles=handles, ncols=5, frameon=False, loc="outside upper center")
-fig.savefig("ratio.png", dpi=180)
+for metric in ("x", "z"):
+    basis = metric.upper()
+    fig, axes = plt.subplots(
+        1, 3, sharex=True, sharey=True, figsize=(12.8, 4.9), layout="constrained"
+    )
+    fig.suptitle(
+        f"{basis}-basis logical observable", fontsize=16, fontweight="bold"
+    )
+    for ax, (layout, title) in zip(axes, titles.items(), strict=True):
+        other = ("Z" if basis == "X" else "X") if layout == "hadamard" else basis
+        rates_panel(ax, layout, metric)
+        ax.set_title(f"{title}  ({basis}{other})", fontsize=12)
+        ax.set_ylim(lowest * 0.7, 1)
+    axes[1].set_xlabel("Physical error probability, p")
+    fig.supylabel(f"Probability of a left-{basis} parity error per circuit")
+    fig.legend(
+        handles=[*handles, limit], loc="outside lower center", ncols=6, frameon=False
+    )
+    fig.savefig(f"observable-{metric}.png", dpi=180)
+    plt.close(fig)

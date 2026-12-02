@@ -11,8 +11,8 @@ Bloq Python API. The construction and detector slices are in
 The [two-port BSD+MWPM experiment](../../experiments/ported-pipes/README.md)
 compares regular four-slot, regular five-slot and flagged Hadamard five-slot
 extraction at distances 3, 5, 7, 9 and 11. The
-[results](../../docs/assets/experiments/ported-pipes/) include the joint and
-individual parity curves, rate ratios, sampled circuits and raw counts.
+[results](../../docs/assets/experiments/ported-pipes/) include the X- and
+Z-basis parity curves, rate ratios, sampled circuits and raw counts.
 
 ## Exact circuit distance
 

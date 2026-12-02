@@ -36,8 +36,8 @@ At p=0.003 we also ran 4,194,304 shots per arm at d=5,7,9 for three versions of 
 
 ## Data and figures
 
-- `logical-error.png` gives the three word-error panels, and `observables.png` gives the two marginal parity-error curves.
-- `ratio.png` gives all three pairwise word-error ratios where each arm has at least ten failures. The dashed line marks equal error rates.
+- [X-basis observable](../../docs/assets/experiments/ported-pipes/observable-x.png) shows the XX failure rate for both regular schedules and the XZ failure rate for the Hadamard schedule.
+- [Z-basis observable](../../docs/assets/experiments/ported-pipes/observable-z.png) shows the ZZ failure rate for both regular schedules and the ZX failure rate for the Hadamard schedule. Both figures use the same probability axes and distance colors.
 - `rates.csv` contains the four mutually exclusive outcome counts, marginal and word failure rates, and pointwise two-sided 95% Clopper–Pearson intervals. Open triangles show the upper endpoint at zero observed failures, offset slightly in x by distance so overlapping bounds stay visible.
 - `ratios.csv` gives the numerator / denominator for the word and both parities. Bounds divide opposite endpoints of two 97.5% exact binomial intervals, giving conservative pointwise coverage of at least 95%. An empty estimate with infinite upper endpoint indicates zero denominator failures.
 - `shards*/` contains the source counts in 64 count partitions per cell. The refined d=11, p=0.001 cells and the five-slot regular d=9, p=0.001 cell use 1024 streams packed 16 per partition. Their original counts are in the eight .group files per arm. The run manifests record circuit hashes, budgets, and distances. The second run uses independent seeds and replaces the first for the prespecified refinement grid (all d ≥ 5 and p ≤ 0.002). Its fixed budgets were chosen after the initial sweep. All other cells use the initial sweep.
