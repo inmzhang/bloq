@@ -983,11 +983,7 @@ impl ZXGraph {
                     {
                         return None;
                     }
-                    sign ^= center == Pauli::Y
-                        && self
-                            .neighbor_ids(node.id)
-                            .iter()
-                            .all(|&neighbor| self.nodes[neighbor].pos.z < node.pos.z);
+                    sign ^= center == Pauli::Y && !self.is_state_boundary(node.id);
                 }
             }
         }
@@ -1168,10 +1164,7 @@ impl ZXGraph {
                             .count()
                             % 2
                             == 1;
-                        let y_effect = kind == NodeKind::Y
-                            && self.neighbor_ids(node_id).iter().all(|&neighbor| {
-                                self.nodes[neighbor].pos.z < self.nodes[node_id].pos.z
-                            });
+                        let y_effect = kind == NodeKind::Y && !self.is_state_boundary(node_id);
                         SourceRow {
                             anchor: node_id,
                             terms,

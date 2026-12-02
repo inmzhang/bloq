@@ -23,6 +23,16 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
     }
     let past = connectivity.has_pipe(Direction::ZMINUS);
     let future = connectivity.has_pipe(Direction::ZPLUS);
+    if signature.kind == BlockKind::Y
+        && !past
+        && !future
+        && connectivity.spatial_pipes().count() == 1
+        && !connectivity.has_spatial_hadamard()
+        && signature.rounds.is_some_and(|rounds| rounds >= 2)
+        && signature.layer_schedule.is_some()
+    {
+        return Ok(());
+    }
     let valid_temporal = match signature.kind {
         BlockKind::Cube(_) | BlockKind::Walking(_) => return Ok(()),
         // Rotations use only temporal pipes; realignment owns any Hadamard flip.
@@ -52,6 +62,7 @@ pub(crate) fn compile_fixed_bulk(
     signature: BlockSignature,
     distance: u32,
 ) -> Result<CompiledTemplate, CompileError> {
+    validate_fixed_bulk(signature)?;
     match signature.kind {
         BlockKind::Cube(kind) => compile_cube(
             kind,
@@ -68,6 +79,19 @@ pub(crate) fn compile_fixed_bulk(
             let boundary_basis = signature
                 .boundary_basis
                 .expect("fixed-bulk validation requires a Y boundary basis");
+            if let Some(dir) = signature.connectivity.spatial_pipes().next() {
+                return super::spatial_y::compile(
+                    dir,
+                    boundary_basis,
+                    distance,
+                    signature
+                        .rounds
+                        .expect("spatial Y signatures include round count"),
+                    signature
+                        .layer_schedule
+                        .expect("spatial Y signatures include a layer schedule"),
+                );
+            }
             compile_y(boundary_basis, signature.connectivity, distance)
         }
         BlockKind::Measurement(basis) => {

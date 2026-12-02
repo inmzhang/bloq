@@ -394,6 +394,16 @@ impl ZXGraph {
             .expect("ZX node ids are dense")
     }
 
+    /// A cap is a state when its wires all lead to later layers.
+    /// A cap on a spatial face contracts as an effect.
+    pub(crate) fn is_state_boundary(&self, node: usize) -> bool {
+        let neighbors = self.neighbor_ids(node);
+        !neighbors.is_empty()
+            && neighbors
+                .iter()
+                .all(|&other| self.nodes[other].pos.z > self.nodes[node].pos.z)
+    }
+
     pub(super) fn edge_by_id(&self, edge_id: usize) -> &ZXEdge {
         &self.edges[edge_id - self.nodes.len()]
     }

@@ -541,7 +541,7 @@ pub(crate) fn make_cube_tile(
         )
     };
     match layer_schedule {
-        LayerSchedule::Compact => from_slots(&cx.compact().map(Some)),
+        LayerSchedule::Compact | LayerSchedule::SpatialY(_) => from_slots(&cx.compact().map(Some)),
         LayerSchedule::Padded | LayerSchedule::Wall => from_slots(&cx.schedule()),
     }
 }

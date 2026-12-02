@@ -1,7 +1,9 @@
 //! Resolve delayed flag records on the merged component, after physical noise has
 //! been assigned. The correction is a classical Pauli frame and adds no tick.
 
-use bloq_circuit::{BodyId, ConditionalCorrection, CoordCircuit, Op, Pauli, PauliBasis, PauliMap};
+use bloq_circuit::{
+    BodyId, ConditionalCorrection, CoordCircuit, GateType, Op, Pauli, PauliBasis, PauliMap,
+};
 use glam::IVec2;
 
 use crate::{FxMap, ReadoutFrame, instantiation::NodeTemplateInstanceMergeError as Error};
@@ -44,7 +46,11 @@ pub(crate) fn resolve(circuit: &mut CoordCircuit, frames: &[ReadoutFrame]) -> Re
                                 layer.insert(pair[0], (Pauli::from(a), pair[1], Pauli::from(b)));
                                 layer.insert(pair[1], (Pauli::from(b), pair[0], Pauli::from(a)));
                             }
-                        } else {
+                        } else if !matches!(
+                            gate,
+                            GateType::I | GateType::X | GateType::Y | GateType::Z
+                        ) {
+                            // Pauli conjugation preserves a correction up to a branch-global phase.
                             barrier = true;
                         }
                     }
@@ -238,7 +244,6 @@ fn write_readout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloq_circuit::GateType;
 
     fn frame(flag: u32) -> ReadoutFrame {
         ReadoutFrame {
@@ -257,6 +262,40 @@ mod tests {
         c.tick();
         let flag = c.measure(PauliBasis::Z, [IVec2::ONE])[0];
         resolve(&mut c, &[frame(flag), frame(flag)]).unwrap();
+        let corrections = c
+            .body(c.entry_body())
+            .unwrap()
+            .ops()
+            .iter()
+            .find_map(|op| {
+                if let Op::ConditionalPauli(cs) = op {
+                    Some(cs)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        assert_eq!(corrections.len(), 2);
+        for target in [IVec2::X, IVec2::Y] {
+            assert!(corrections.contains(&ConditionalCorrection {
+                control: flag,
+                target,
+                pauli: PauliBasis::X
+            }));
+        }
+    }
+
+    #[test]
+    fn local_pauli_preserves_the_flag_correction_through_the_next_coupling() {
+        let mut c = CoordCircuit::new();
+        c.do_gate(GateType::CX, [IVec2::ZERO, IVec2::X]).unwrap();
+        c.tick();
+        c.do_gate(GateType::Z, [IVec2::X]).unwrap();
+        c.tick();
+        c.do_gate(GateType::CX, [IVec2::X, IVec2::Y]).unwrap();
+        c.tick();
+        let flag = c.measure(PauliBasis::Z, [IVec2::ONE])[0];
+        resolve(&mut c, &[frame(flag)]).unwrap();
         let corrections = c
             .body(c.entry_body())
             .unwrap()

@@ -9,6 +9,9 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CompileError {
+    /// The spatial Y extraction failed to transport its correlation surface.
+    #[error("spatial Y gateway has no deterministic transport")]
+    SpatialYRelation,
     /// The caller cancelled compilation at a safe checkpoint.
     #[error("{0}")]
     Cancelled(#[from] bloq_graph::ComputationCancelled),
