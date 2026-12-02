@@ -8,25 +8,11 @@ Bloq Python API. The construction and detector slices are in
 
 ## Monte Carlo
 
-Run from the repository root. The published sweep used Python 3.13.18, Stim
-1.16.0, NumPy 2.5.1, SciPy 1.18.0, Matplotlib 3.11.1, and the PyMatching 2.4.0
-revision pinned below. The tools and their dependencies are only needed to
-reproduce the figures and certificates.
-
-```sh
-just py-develop
-uv run --project bloq_py --with stim==1.16.0 --with numpy==2.5.1 --with scipy==1.18.0 --with matplotlib==3.11.1 \
-  --with 'pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb' \
-  python tools/spatial_hadamard/simulate.py --jobs 4
-```
-
-The command samples 216 circuits and writes
-[the CSV and figure](../../docs/assets/experiments). Both ordinary and correlated
-matching score the same shots. The CSV records the failure mask counts for both
-port observables, fixed shot budget, seed, 95% Wilson limits and SHA-256 of the
-native Stim text. Stim sampling can depend on the version, CPU instruction set,
-and batch size. Use `--plot-only` to redraw the published data and `--output` to
-choose another results directory.
+The [two-port BSD+MWPM experiment](../../experiments/ported-pipes/README.md)
+compares regular four-slot, regular five-slot and flagged Hadamard five-slot
+extraction at distances 3, 5, 7, 9 and 11. The
+[results](../../docs/assets/experiments/ported-pipes/) include the joint and
+individual parity curves, rate ratios, sampled circuits and raw counts.
 
 ## Exact circuit distance
 
@@ -39,7 +25,7 @@ and distances at physical noise 0.001 and replays the committed
 git clone https://github.com/Fanerst/tropidist.git target/tropidist
 git -C target/tropidist checkout b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58
 PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 --with numpy==2.5.1 \
-  python tools/spatial_hadamard/verify_corpus.py --jobs 4 --sweep docs/assets/experiments/spatial-hadamard-rates.csv
+  python tools/spatial_hadamard/verify_corpus.py --jobs 4
 ```
 
 The verifier also checks the physical resets, five entangling moments, nearest-neighbor
@@ -104,12 +90,7 @@ PYTHONPATH="$PWD/target/tropidist" uv run --project bloq_py --with stim==1.16.0 
   python tools/spatial_hadamard/stress.py --verify --fixtures --distances 3 5 7 --jobs 4 --output target/spatial-wall-stress/named
 ```
 
-Omit `--verify` to discover fresh certificates. For the ladder Monte Carlo
-run, add `--shots 2048` and the pinned PyMatching dependency from the
-Monte Carlo command. Both decoders process the same detector samples. A shot fails
-when any decoded observable differs from the sampled value. The archive's
-`ladder/sampled-results.csv` records the shot count, seed, and failures for
-both decoders per layout and distance.
+Omit `--verify` to discover fresh certificates.
 
 ## Detector slices
 

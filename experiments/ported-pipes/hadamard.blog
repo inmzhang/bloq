@@ -1,0 +1,13 @@
+BLOG 1.0
+
+module main {
+  in left: data = 0
+  in right: data = 3
+  0: Port [0,0,0]
+  1: ZXZ [0,0,1]
+  2: XZX [1,0,1]
+  3: Port [1,0,0]
+  0 -> +Z
+  1 -H> 2
+  3 -> +Z
+}

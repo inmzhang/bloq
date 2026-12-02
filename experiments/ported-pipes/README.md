@@ -1,0 +1,69 @@
+# Regular and Hadamard spatial pipes with two input ports
+
+Each BLOG graph has open input ports at (0,0,0) and (1,0,0). Temporal pipes end at two adjacent cubes at z=1, joined along +x. The left cube is ZXZ in both graphs. The right cube is ZXZ for the regular pipe and XZX for the Hadamard pipe, which exchanges the boundary bases. The gray blocks in the native 3D rendering are the open ports. The glTF files are the exported meshes.
+
+Both commuting logical parities are sampled in each circuit execution. In left-to-right port order they are XX and ZZ for the regular pipe, XZ and ZX for the Hadamard pipe. “X” and “Z” in the data refer to the left port. A word failure counts a shot once when either or both predictions disagree with the two Stim observable flips. The rate is per complete circuit.
+
+## Findings
+
+At d=11 and p=0.001, the four-slot regular, five-slot regular, and flagged five-slot Hadamard circuits produced 53, 179, and 194 word errors respectively in 268,435,456 shots each. The Hadamard-to-regular ratio falls from 3.66 against the native schedule to 1.08 against the equal-depth schedule (conservative pointwise 95% interval 0.78–1.51). At p=0.003 these counts were 78, 301, and 300 in 262,144 shots each. The equal-depth ratio was 1.00 (0.77–1.30).
+
+| Distance | H / four-slot regular at p=0.001 | H / five-slot regular at p=0.001 | H / five-slot regular at p=0.003 |
+| ---: | ---: | ---: | ---: |
+| 3 | 1.31 | 0.92 | 0.91 |
+| 5 | 1.84 | 1.03 | 1.03 |
+| 7 | 2.46 | 1.06 | 1.06 |
+| 9 | 2.87 | 1.11 | 1.09 |
+| 11 | 3.66 | 1.08 | 1.00 |
+
+For this geometry the fifth extraction slot accounts for most of the observed difference at these operating points. The finite sampling depth leaves several large-distance ratios unresolved at the lowest noise levels. A compiler comparing routes should count the latency of each candidate. These data support using a straight spatial Hadamard when its enclosing schedule already pays for the fifth slot. Comparing a concrete alternative route requires its circuit and latency.
+
+## Circuits and decoder
+
+The experiment uses the Bloq PR #65 compiler at 51116760c8bd5176f865a5dc1d4d9eba6cedd4be, two ideal open-port boundaries, and the default segmented emitter with uniform circuit and idle noise (`compile_to_stim(..., noise=p)`). Supported gates, idles, resets, and physical readouts are noisy throughout the construction. Appendix B of the BSD paper used interface-only noise on a different circuit family. [PR #65](https://github.com/inmzhang/bloq/pull/65) · [BSD paper and Appendix B](https://arxiv.org/html/2612.01694v1)
+
+Bloq applies frame updates controlled by uncomputed seam ancillas. For the main Hadamard arm, each Z measurement of these ancillas is also declared as a one-record detector. The number of extra flag detectors is 15, 35, 70, 117, and 176 in order of increasing distance. These additions leave the gates, feedback, noise, logical observables, and original detectors intact. Stim validates the determinism of the augmented detectors. A control in the rates table (`hadamard_frame_only`) uses the emitted circuit with its native frame updates alone.
+
+The sector probe in the paper's software finds two logical-bearing components on the native detectors. For each bit independently we keep its component as primary and place all remaining detectors, including every exposed flag, in its witness graph. We retain the full undecomposed fault mechanisms with the selected logical label. The BSD+MWPM constructor checks that no witness-only mechanism flips that label and that the projected matching graph is graphlike. Both passes receive the same sampled detector row. Every nonzero syndrome is decoded by both BSDMWPM instances. The all-zero syndrome uses the prediction verified from both instances during setup. Every sampled shot contributes to the outcome histogram. BSD uses ten iterations, damping 0.5, calibration 1, and dirty threshold 0.05. The published Python backend and patched matching implementation provide the per-shot predictions. [BSD software](https://github.com/inmzhang/bsd-paper/tree/59faa849b79e157d804cff6da9cfe4d6936e03da)
+
+## Equal-depth control
+
+The native regular round uses four entangling slots and the native Hadamard round uses five. The five-slot regular control uses the same regular BLOG graph and moves the fourth-layer CNOTs on alternating ancilla rows into a fifth slot. Both cubes participate in both halves of the split. This keeps the four-slot circuit’s CNOT count, qubit footprint, per-qubit gate order, reset/readout errors, and two-qubit noise. Each qubit that idles in either of the two slots receives the same per-slot depolarizing channel as in the native circuit. Each of the d rounds gains exactly one tick. The script checks the noiseless Stim flow generators, reference measurements, detector determinism, and observable count. This is one concrete five-slot regular schedule. The added time represents a hardware cost when the regular connector would otherwise run in four slots.
+
+## Hadamard schedule variants
+
+At p=0.003 we also ran 4,194,304 shots per arm at d=5,7,9 for three versions of the flagged Hadamard circuit. We scheduled disjoint couplings as early or as late as their per-qubit dependencies allow within the original five slots. Preparation, readout, cat construction, flag handling, and every gate on each qubit retain their order. The experiment verifies identical noiseless stabilizer flows and identical sets of single-fault detector and logical signatures including flag bits. It recomputes the idle noise per slot. The rates table labels this independent test as original, early, and late. The retiming.csv file compares the variants to their original schedule. Word-error point estimates changed by −0.3% to +2.0% across the six comparisons, and every conservative 95% ratio interval included one. These changes did not establish an improvement.
+
+## Data and figures
+
+- `logical-error.png` gives the three word-error panels, and `observables.png` gives the two marginal parity-error curves.
+- `ratio.png` gives all three pairwise word-error ratios where each arm has at least ten failures. The dashed line marks equal error rates.
+- `rates.csv` contains the four mutually exclusive outcome counts, marginal and word failure rates, and pointwise two-sided 95% Clopper–Pearson intervals. Open triangles show the upper endpoint at zero observed failures, offset slightly in x by distance so overlapping bounds stay visible.
+- `ratios.csv` gives the numerator / denominator for the word and both parities. Bounds divide opposite endpoints of two 97.5% exact binomial intervals, giving conservative pointwise coverage of at least 95%. An empty estimate with infinite upper endpoint indicates zero denominator failures.
+- `shards*/` contains the source counts in 64 count partitions per cell. The refined d=11, p=0.001 cells and the five-slot regular d=9, p=0.001 cell use 1024 streams packed 16 per partition. Their original counts are in the eight .group files per arm. The run manifests record circuit hashes, budgets, and distances. The second run uses independent seeds and replaces the first for the prespecified refinement grid (all d ≥ 5 and p ≤ 0.002). Its fixed budgets were chosen after the initial sweep. All other cells use the initial sweep.
+
+## Reproduction
+
+The [published figures and tables](../../docs/assets/experiments/ported-pipes/) accompany a [sample archive](../../docs/assets/experiments/ported-pipes/samples.zip) with the native 3D meshes, Stim circuits, run manifests, and raw counts. Run the commands below from this directory. Sampling used Python 3.12.16, Stim 1.16.0, NumPy 2.5.5, PyMatching 2.4.0, and BSD 0.1.0 with the paper’s patched matching backend. Stim bitstreams can depend on the CPU architecture and version.
+
+To verify the archived counts and regenerate the figures, install NumPy, SciPy and Matplotlib, then run the commands below.
+
+```sh
+unzip -q ../../docs/assets/experiments/ported-pipes/samples.zip
+python pack_groups.py
+python analyze.py
+```
+
+To regenerate the circuits, use the Bloq and BSD revisions listed above. The native-circuit generator checks both port Pauli products and verifies a noiseless batch. The circuit transformations check detector determinism. Use these commands.
+
+```sh
+python prepare.py
+python refine.py
+python flag_manifest.py
+python five_slots.py
+python retime.py
+```
+
+To repeat a sampling cell on Linux, run `python sample.py INDEX MANIFEST` for its zero-based row in `manifest.json`, `refinement.json`, `flags.json`, `flags2.json`, `five.json`, `five2.json`, or `retime.json`. For rows 0 and 1 of `refinement.json`, row 0 of `flags2.json`, and rows 0 and 5 of `five2.json`, run `python sample.py INDEX MANIFEST GROUP` once for each group from 0 through 7. Run `pack_groups.py` after all groups finish. Pin the BLAS and Rayon thread pools to one thread per worker. The worker count defaults to four and follows `SLURM_CPUS_PER_TASK` on Slurm.
+
+To regenerate the paired 3D rendering from the BLOG graphs, run `python render.py` with Bloq, Matplotlib, Pillow and resvg-py.

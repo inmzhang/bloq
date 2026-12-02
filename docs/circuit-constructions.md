@@ -627,32 +627,37 @@ three-arm corner where the branches touch one, two and two data qubits.
 Both the temporal-port and spatial-port versions attained the requested distance.
 The other networks include a closed ring, adjacent four-way junctions and two
 staircases joined across time.
-With 2,048 shots per ladder layout and distance at `p = 0.001`, correlated
-matching failed on 11,286 of 262,144 shots at distance 3 (4.31%) and on
-1,494 of 262,144 at distance 5 (0.57%). A failure counts any incorrect
-observable across the ports and loops.
 
 ### Logical failure under circuit noise
 
-We sampled the same four circuits at nine physical error probabilities from
-0.05% to 1%, for a total of 13,197,312 shots. A shot fails if either port
-observable is decoded incorrectly. Both ordinary and correlated PyMatching
-decoded the same shots after strict graphlike decomposition. Every physical fault
-in these four port-to-port layouts fires at most four detectors, and every component after
-decomposition has at most two. The figure shows
-correlated matching with pointwise 95% Wilson intervals. Open triangles mark
-the upper limit when no failure was observed.
+Two open ports at `z=0` connect through temporal pipes to adjacent cubes at
+`z=1`. The spatial pipe joins the cubes along X. Each shot tests both port
+parities, XX and ZZ for the regular pipe and XZ and ZX for the Hadamard pipe.
+A logical failure means either parity decoded incorrectly.
 
-```{figure} assets/experiments/spatial-hadamard-rates.png
-:alt: Logical failure versus physical error probability for both single walls and both concurrent elbows, with curves for distances three through thirteen.
+The experiment uses BSD+MWPM throughout, with the same uniform circuit and idle
+noise over the complete construction. In the Hadamard circuit, the decoder
+also receives the measured seam flags as witness detectors. The equal-depth
+regular control splits its fourth CNOT layer across two slots on alternating
+ancilla rows and applies idle noise in each slot. The three schedules use the
+same qubit footprint at each distance.
 
-At 0.3% physical error, the ZZX elbow's logical failure rate falls from
-10.65% at distance 3 to 0.150% at distance 13. At 0.05%, each distance-13
-layout had zero failures in 262,144 shots, giving a 95% upper limit of 0.00147%.
+```{figure} assets/experiments/ported-pipes/logical-error.png
+:alt: Logical failure per circuit versus physical error probability for the four-slot regular, five-slot regular, and five-slot Hadamard schedules at five distances.
+
+At distance eleven and physical error probability 0.001, the four-slot regular,
+five-slot regular, and five-slot Hadamard circuits had 53, 179, and 194 failures,
+respectively, in 268,435,456 shots each. The equal-depth Hadamard-to-regular
+ratio was 1.08 with a conservative pointwise 95% interval of 0.78–1.51.
+Open triangles give upper bounds where the simulation observed zero failures.
 ```
 
-The {download}`Monte Carlo data <assets/experiments/spatial-hadamard-rates.csv>`
-include both decoders, per-observable failure counts, seeds, and circuit hashes.
+The {download}`failure counts <assets/experiments/ported-pipes/rates.csv>`
+include both parity marginals and their joint outcomes.
+The {download}`rate ratios <assets/experiments/ported-pipes/ratios.csv>`
+include uncertainty for each comparison. The
+{download}`sample archive <assets/experiments/ported-pipes/samples.zip>`
+contains the circuits, manifests, raw counts and 3D meshes.
 
 ### Examples
 
