@@ -6,25 +6,29 @@ Both commuting logical parities are sampled in each circuit execution. In left-t
 
 ## Findings
 
-At d=11 and p=0.001, the four-slot regular, five-slot regular, and flagged five-slot Hadamard circuits produced 53, 179, and 194 word errors respectively in 268,435,456 shots each. The Hadamard-to-regular ratio falls from 3.66 against the native schedule to 1.08 against the equal-depth schedule (conservative pointwise 95% interval 0.78–1.51). At p=0.003 these counts were 78, 301, and 300 in 262,144 shots each. The equal-depth ratio was 1.00 (0.77–1.30).
+At d = 11 and p = 0.001, each circuit and decoder contributed 268,435,456 shots. Counts below include every failure of the indicated observable, including shots on which both observables failed.
 
-| Distance | H / four-slot regular at p=0.001 | H / five-slot regular at p=0.001 | H / five-slot regular at p=0.003 |
-| ---: | ---: | ---: | ---: |
-| 3 | 1.31 | 0.92 | 0.91 |
-| 5 | 1.84 | 1.03 | 1.03 |
-| 7 | 2.46 | 1.06 | 1.06 |
-| 9 | 2.87 | 1.11 | 1.09 |
-| 11 | 3.66 | 1.08 | 1.00 |
+| Schedule | Ordinary MWPM X | BSD+MWPM X | Ordinary MWPM Z | BSD+MWPM Z |
+| --- | ---: | ---: | ---: | ---: |
+| Regular, four slots | 47 | 4 | 622 | 49 |
+| Regular, five slots | 135 | 14 | 2,059 | 165 |
+| Hadamard, five slots | 197 | 8 | 2,822 | 186 |
 
-For this geometry the fifth extraction slot accounts for most of the observed difference at these operating points. The finite sampling depth leaves several large-distance ratios unresolved at the lowest noise levels. A compiler comparing routes should count the latency of each candidate. These data support using a straight spatial Hadamard when its enclosing schedule already pays for the fifth slot. Comparing a concrete alternative route requires its circuit and latency.
+At equal depth, the Hadamard-to-regular Z error-rate ratio is 1.37× (conservative pointwise 95% interval 1.25–1.50) with ordinary MWPM and 1.13× (0.80–1.59) with BSD+MWPM. The corresponding X ratios are 1.46× (1.02–2.09) and 0.57× (0.12–2.44). At p = 0.003, the Z ratios are 1.35× (1.21–1.50) and 0.95× (0.72–1.26). Both the extraction schedule and the decoder affect the measured cost of a straight spatial Hadamard.
 
-## Circuits and decoder
+## Circuit feedback and decoding
+
+On a two-data seam branch, a hook can put the same Pauli on two neighboring data sites along a logical string. The uncomputed branch ancilla's Z readout controls an X or Z frame update on the last site touched. Bloq propagates the update into the subsequent syndrome and logical parities. Ordinary MWPM sees those corrected parities using the native detector graph. For both open-port observables the shortest undetected logical chain in this graph has exactly d edges at d = 3, 5, 7, 9, 11. At d = 9, removing just the record-controlled Pauli gates changes the ZX length from nine to five while XZ stays at nine. Graph length counts matching edges. The plots measure the probability that a decoder returns the wrong parity. [Per-observable graph distances](../../docs/assets/experiments/ported-pipes/feedback-distance.csv)
+
+The all-flag spatial Hadamard of Gilad Kishony and Austin Fowler, as used in BSD Appendix B, supplies seam flags to the decoder and omits Bloq's flag-controlled last-site Pauli update. In that circuit ordinary matching can use shortcuts when it decomposes correlated flag events. Under interface-only noise at d = 9, Appendix B finds an effective distance near five for ordinary MWPM and 9.50 for BSD+MWPM. The latter uses the flags to condition matching weights. [Kishony and Fowler](https://arxiv.org/abs/2602.09099) · [Appendix B](https://arxiv.org/html/2612.01694v1#A2)
 
 The experiment uses the Bloq PR #65 compiler at 51116760c8bd5176f865a5dc1d4d9eba6cedd4be, two ideal open-port boundaries, and the default segmented emitter with uniform circuit and idle noise (`compile_to_stim(..., noise=p)`). Supported gates, idles, resets, and physical readouts are noisy throughout the construction. Appendix B of the BSD paper used interface-only noise on a different circuit family. [PR #65](https://github.com/inmzhang/bloq/pull/65) · [BSD paper and Appendix B](https://arxiv.org/html/2612.01694v1)
 
-Bloq applies frame updates controlled by uncomputed seam ancillas. For the main Hadamard arm, each Z measurement of these ancillas is also declared as a one-record detector. The number of extra flag detectors is 15, 35, 70, 117, and 176 in order of increasing distance. These additions leave the gates, feedback, noise, logical observables, and original detectors intact. Stim validates the determinism of the augmented detectors. A control in the rates table (`hadamard_frame_only`) uses the emitted circuit with its native frame updates alone.
+Bloq applies frame updates controlled by uncomputed seam ancillas. For Hadamard BSD+MWPM, each Z measurement of these ancillas is also declared as a one-record detector. The number of extra flag detectors is 15, 35, 70, 117, and 176 in order of increasing distance. These additions leave the gates, feedback, noise, logical observables, and original detectors intact. Stim validates the determinism of the augmented detectors. A control in the rates table (`hadamard_frame_only`) uses the emitted circuit with its native frame updates alone.
 
 The sector probe in the paper's software finds two logical-bearing components on the native detectors. For each bit independently we keep its component as primary and place all remaining detectors, including every exposed flag, in its witness graph. We retain the full undecomposed fault mechanisms with the selected logical label. The BSD+MWPM constructor checks that no witness-only mechanism flips that label and that the projected matching graph is graphlike. Both passes receive the same sampled detector row. Every nonzero syndrome is decoded by both BSDMWPM instances. The all-zero syndrome uses the prediction verified from both instances during setup. Every sampled shot contributes to the outcome histogram. BSD uses ten iterations, damping 0.5, calibration 1, and dirty threshold 0.05. The published Python backend and patched matching implementation provide the per-shot predictions. [BSD software](https://github.com/inmzhang/bsd-paper/tree/59faa849b79e157d804cff6da9cfe4d6936e03da)
+
+Ordinary MWPM uses PyMatching on the native Stim detector error model with strict graphlike decomposition. On Hadamard shots, the sampler records both native and flag detectors and only native detector columns enter ordinary matching. Both decoders retain circuit feedback. The two decoder series use independently seeded circuit samples.
 
 ## Equal-depth control
 
@@ -38,9 +42,11 @@ At p=0.003 we also ran 4,194,304 shots per arm at d=5,7,9 for three versions of 
 
 - [X-basis observable](../../docs/assets/experiments/ported-pipes/observable-x.png) shows the XX failure rate for both regular schedules and the XZ failure rate for the Hadamard schedule.
 - [Z-basis observable](../../docs/assets/experiments/ported-pipes/observable-z.png) shows the ZZ failure rate for both regular schedules and the ZX failure rate for the Hadamard schedule. Both figures use the same probability axes and distance colors.
-- `rates.csv` contains the four mutually exclusive outcome counts, marginal and word failure rates, and pointwise two-sided 95% Clopper–Pearson intervals. Open triangles show the upper endpoint at zero observed failures, offset slightly in x by distance so overlapping bounds stay visible.
-- `ratios.csv` gives the numerator / denominator for the word and both parities. Bounds divide opposite endpoints of two 97.5% exact binomial intervals, giving conservative pointwise coverage of at least 95%. An empty estimate with infinite upper endpoint indicates zero denominator failures.
-- `shards*/` contains the source counts in 64 count partitions per cell. The refined d=11, p=0.001 cells and the five-slot regular d=9, p=0.001 cell use 1024 streams packed 16 per partition. Their original counts are in the eight .group files per arm. The run manifests record circuit hashes, budgets, and distances. The second run uses independent seeds and replaces the first for the prespecified refinement grid (all d ≥ 5 and p ≤ 0.002). Its fixed budgets were chosen after the initial sweep. All other cells use the initial sweep.
+- Dashed lines with open squares show ordinary MWPM in every panel. Solid lines with filled circles show BSD+MWPM.
+- `rates.csv` (BSD+MWPM) and `mwpm-rates.csv` (ordinary MWPM) contain the four mutually exclusive outcome counts, marginal and word failure rates, and pointwise two-sided 95% Clopper–Pearson intervals. Open triangles show the upper endpoint at zero observed failures, offset slightly in x by distance so overlapping bounds stay visible.
+- `ratios.csv` and `mwpm-ratios.csv` give the numerator / denominator for the word and both parities. Bounds divide opposite endpoints of two 97.5% exact binomial intervals, giving conservative pointwise coverage of at least 95%. An empty estimate with infinite upper endpoint indicates zero denominator failures.
+- `mwpm-shards.json` stores the four outcome counts for each ordinary-MWPM shard and the hashes of its matching and sampling circuits. The order is neither, X only, Z only, both.
+- For BSD+MWPM, `shards*/` contains the source counts in 64 count partitions per cell. The refined d=11, p=0.001 cells and the five-slot regular d=9, p=0.001 cell use 1024 streams packed 16 per partition. Their original counts are in the eight .group files per arm. The run manifests record circuit hashes, budgets, and distances. The second run uses independent seeds and replaces the first for the prespecified refinement grid (all d ≥ 5 and p ≤ 0.002). Its fixed budgets were chosen after the initial sweep. All other cells use the initial sweep.
 
 ## Reproduction
 
@@ -53,6 +59,8 @@ unzip -q ../../docs/assets/experiments/ported-pipes/samples.zip
 python pack_groups.py
 python analyze.py
 ```
+
+To repeat an ordinary-MWPM shard on Linux, run `python sample_mwpm.py LAYOUT DISTANCE PPM SHARD CELL_SHOTS`. Use the shot count from `mwpm-rates.csv`. Shard indices start at zero. For example, `python sample_mwpm.py regular 3 10000 0 65536` prints the four counts for the four-slot circuit at p = 0.01. With the experiment dependencies installed, `python feedback_distance.py` reproduces the feedback control table.
 
 To regenerate the circuits, use the Bloq and BSD revisions listed above. The native-circuit generator checks both port Pauli products and verifies a noiseless batch. The circuit transformations check detector determinism. Use these commands.
 
