@@ -19,6 +19,7 @@ use std::path::PathBuf;
 #[derive(Resource)]
 pub(crate) struct AutomatedScreenshot {
     output: PathBuf,
+    target: Option<Handle<Image>>,
     frames_before_request: u8,
     azimuth: Option<f32>,
     elevation: Option<f32>,
@@ -29,6 +30,7 @@ impl AutomatedScreenshot {
     pub(crate) fn new(output: PathBuf, azimuth: Option<f32>, elevation: Option<f32>) -> Self {
         Self {
             output,
+            target: None,
             frames_before_request: 8,
             azimuth,
             elevation,
@@ -162,11 +164,13 @@ impl Plugin for ScreenshotPlugin {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_automated_screenshot(
-    capture: Res<AutomatedScreenshot>,
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut capture: ResMut<AutomatedScreenshot>,
     graph_state: Res<GraphState>,
     mut editor_state: ResMut<EditorState>,
     mut clear_color: ResMut<ClearColor>,
-    camera: Single<(&mut Transform, &mut CameraSettings), With<EditorCamera>>,
+    camera: Single<(&mut Transform, &mut CameraSettings, &Projection), With<EditorCamera>>,
     mut axes: Query<&mut Visibility, With<AxisHelper>>,
 ) {
     editor_state.show_axis = false;
@@ -176,7 +180,7 @@ fn prepare_automated_screenshot(
     for mut visibility in &mut axes {
         *visibility = Visibility::Hidden;
     }
-    let (mut camera_transform, mut camera_settings) = camera.into_inner();
+    let (mut camera_transform, mut camera_settings, projection) = camera.into_inner();
     crate::systems::camera::reset_camera_to_graph(
         &mut camera_transform,
         &mut camera_settings,
@@ -190,6 +194,25 @@ fn prepare_automated_screenshot(
         camera_settings.beta = std::f32::consts::FRAC_PI_2 - elevation;
     }
     crate::systems::camera::apply_camera_setting(&mut camera_transform, &camera_settings);
+
+    // Render the editor scene directly to a fixed-size image. Reading the window
+    // swapchain can yield a black frame on Metal and depends on desktop size.
+    use bevy::render::render_resource::TextureFormat;
+    let target = images.add(Image::new_target_texture(
+        1600,
+        1200,
+        TextureFormat::Rgba8Unorm,
+        Some(TextureFormat::Rgba8UnormSrgb),
+    ));
+    commands.spawn((
+        Name::new("BLOG export camera"),
+        Camera3d::default(),
+        bevy::render::view::Tonemapping::Linear,
+        projection.clone(),
+        *camera_transform,
+        bevy::camera::RenderTarget::Image(target.clone().into()),
+    ));
+    capture.target = Some(target);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -215,15 +238,22 @@ fn screenshot_system(
 ) {
     editor_state.taking_screenshot = true;
     #[cfg(not(target_arch = "wasm32"))]
-    let (path, exit_after_capture) = if let Some(automated) = automated {
-        (automated.output.display().to_string(), true)
+    let (path, exit_after_capture, capture_target) = if let Some(automated) = automated {
+        (
+            automated.output.display().to_string(),
+            true,
+            automated
+                .target
+                .clone()
+                .map_or_else(Screenshot::primary_window, Screenshot::image),
+        )
     } else {
         // Resume numbering past any screenshots a prior session left on disk so
         // a manual capture never overwrites one from an earlier session.
         let index = next_index.get_or_insert_with(next_screenshot_index);
         let path = format!("screenshot-{}.png", *index);
         *index += 1;
-        (path, false)
+        (path, false, Screenshot::primary_window())
     };
     #[cfg(target_arch = "wasm32")]
     let path = {
@@ -235,7 +265,9 @@ fn screenshot_system(
     commands
         .entity(*window)
         .insert(CursorIcon::from(SystemCursorIcon::Progress));
-    let mut screenshot = commands.spawn(Screenshot::primary_window());
+    #[cfg(target_arch = "wasm32")]
+    let capture_target = Screenshot::primary_window();
+    let mut screenshot = commands.spawn(capture_target);
 
     #[cfg(not(target_arch = "wasm32"))]
     screenshot.observe(
@@ -368,10 +400,12 @@ mod tests {
             (directory.clone(), false),
         ] {
             let mut app = App::new();
+            let mut request = AutomatedScreenshot::new(path.clone(), None, None);
+            request.target = Some(Handle::default());
             app.init_resource::<EditorState>()
                 .init_resource::<Notifications>()
                 .add_message::<AppExit>()
-                .insert_resource(AutomatedScreenshot::new(path.clone(), None, None))
+                .insert_resource(request)
                 .add_systems(Update, screenshot_system);
             app.world_mut().spawn(PrimaryWindow);
             app.update();
@@ -380,6 +414,10 @@ mod tests {
                 .query_filtered::<Entity, With<Screenshot>>()
                 .single(app.world())
                 .unwrap();
+            assert!(matches!(
+                app.world().get::<Screenshot>(entity).unwrap().0,
+                bevy::camera::RenderTarget::Image(_)
+            ));
             app.world_mut().trigger(ScreenshotCaptured {
                 entity,
                 image: Image::default(),

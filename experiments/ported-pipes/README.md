@@ -1,6 +1,6 @@
 # Regular and Hadamard spatial pipes with two input ports
 
-Each BLOG graph has open input ports at (0,0,0) and (1,0,0). Temporal pipes end at two adjacent cubes at z=1, joined along +x. The left cube is ZXZ in both graphs. The right cube is ZXZ for the regular pipe and XZX for the Hadamard pipe, which exchanges the boundary bases. The gray blocks in the native 3D rendering are the open ports. The glTF files are the exported meshes.
+Each BLOG graph has open input ports at (0,0,0) and (1,0,0). Temporal pipes end at two adjacent cubes at z=1, joined along +x. The left cube is ZXZ in both graphs. The right cube is ZXZ for the regular pipe and XZX for the Hadamard pipe, which exchanges the boundary bases. The two translucent gray blocks at the base of each editor rendering are the open ports. The glTF files are the exported meshes.
 
 Both commuting logical parities are sampled in each circuit execution. In left-to-right port order they are XX and ZZ for the regular pipe, XZ and ZX for the Hadamard pipe. “X” and “Z” in the data refer to the left port. A word failure counts a shot once when either or both predictions disagree with the two Stim observable flips. The rate is per complete circuit.
 
@@ -66,4 +66,4 @@ python retime.py
 
 To repeat a sampling cell on Linux, run `python sample.py INDEX MANIFEST` for its zero-based row in `manifest.json`, `refinement.json`, `flags.json`, `flags2.json`, `five.json`, `five2.json`, or `retime.json`. For rows 0 and 1 of `refinement.json`, row 0 of `flags2.json`, and rows 0 and 5 of `five2.json`, run `python sample.py INDEX MANIFEST GROUP` once for each group from 0 through 7. Run `pack_groups.py` after all groups finish. Pin the BLAS and Rayon thread pools to one thread per worker. The worker count defaults to four and follows `SLURM_CPUS_PER_TASK` on Slurm.
 
-To regenerate the paired 3D rendering from the BLOG graphs, run `python render.py` with Bloq, Matplotlib, Pillow and resvg-py.
+To regenerate the paired figure, build the native editor with `cargo build --locked -p bloq_editor` at the repository root. From this directory, run `python render.py` with Pillow 10.1 or later. It captures each BLOG graph with the editor’s `--render-blog` command and places the two views side by side at the same scale.
