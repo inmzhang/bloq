@@ -16,7 +16,7 @@ pub(crate) type BlockSignatureMap = crate::FxMap<IVec3, BlockSignature>;
 /// [`BlockGraph`] and [`bloq_graph::Pipe`]; the compiler derives this diagnostic.
 // Each face uses two bits in Direction::index() order: pipe, then Hadamard.
 // A Hadamard wall always implies a pipe.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Connectivity(u16);
 
 impl Connectivity {
@@ -115,6 +115,8 @@ pub(crate) enum LayerSchedule {
     Compact,
     /// 5 slots — the padded schedule a spatial cube's quadrant hooks need.
     Padded,
+    /// Component clock oriented toward a spatial Y cap.
+    SpatialY(Connectivity),
     /// Five slots assigned jointly to cube checks and all spatial Hadamard pipes.
     Wall,
 }
@@ -286,7 +288,45 @@ pub(crate) fn derive_block_signature(
     surgery_side: Option<Direction>,
 ) -> Result<BlockSignature, CompileError> {
     let kind = block.kind();
+    let cap_clock = |cube: &Block| {
+        let faces = Direction::iter().fold(Connectivity::ISOLATED, |faces, dir| {
+            if checked_add_position(cube.pos(), dir.to_ivec3()).is_ok_and(|p| {
+                graph.get_pipe(cube.pos(), p).is_some()
+                    && (!dir.is_spatial()
+                        || graph.get_block(p).is_some_and(|b| b.kind() == BlockKind::Y))
+            }) {
+                faces.with_pipe(dir)
+            } else {
+                faces
+            }
+        });
+        faces
+            .spatial_pipes()
+            .next()
+            .map(|_| LayerSchedule::SpatialY(faces))
+    };
+    let connectivity = BlockSignature::template_connectivity(block, graph);
+    if kind == BlockKind::Y
+        && let Some(dir) = connectivity.spatial_pipes().next()
+        && let Ok(pos) = checked_add_position(block.pos(), dir.to_ivec3())
+        && let Some(cube) = graph.get_endpoint_block(pos)
+        && let BlockKind::Cube(ck) = cube.kind()
+    {
+        return Ok(BlockSignature {
+            kind,
+            rounds: Some(cube_rounds(cube, distance)? + 1),
+            connectivity,
+            boundary_basis: Some(ck.z()),
+            layer_schedule: Some(cap_clock(cube).unwrap_or(layer_schedule)),
+            surgery_side: None,
+        });
+    }
     let is_cube = matches!(kind, BlockKind::Cube(_));
+    let layer_schedule = if is_cube {
+        cap_clock(block).unwrap_or(layer_schedule)
+    } else {
+        layer_schedule
+    };
     let boundary_basis = matches!(
         kind,
         BlockKind::Y
@@ -297,9 +337,19 @@ pub(crate) fn derive_block_signature(
     )
     .then(|| BlockSignature::temporal_neighbor_boundary_basis(block, graph))
     .flatten();
+    let rounds = is_cube
+        .then(|| -> Result<u32, CompileError> {
+            let base = cube_rounds(block, distance)?;
+            Ok(if matches!(layer_schedule, LayerSchedule::SpatialY(_)) {
+                base + 1
+            } else {
+                base
+            })
+        })
+        .transpose()?;
     Ok(BlockSignature {
         kind,
-        rounds: is_cube.then(|| cube_rounds(block, distance)).transpose()?,
+        rounds,
         connectivity: BlockSignature::template_connectivity(block, graph),
         boundary_basis,
         layer_schedule: is_cube.then_some(layer_schedule),
@@ -352,6 +402,11 @@ pub(crate) fn relocatable_block_signatures(
                     .then_some(crate::block::fixed_bulk::t::SurgeryLayout::SIDE_PRIORITY[0]),
             )?;
             signature.layer_schedule = match kind {
+                BlockKind::Cube(_)
+                    if matches!(signature.layer_schedule, Some(LayerSchedule::SpatialY(_))) =>
+                {
+                    signature.layer_schedule
+                }
                 BlockKind::Cube(cube) => Some(if signature.connectivity.has_spatial_hadamard() {
                     LayerSchedule::Wall
                 } else if cube.is_spatial() {
@@ -359,7 +414,7 @@ pub(crate) fn relocatable_block_signatures(
                 } else {
                     LayerSchedule::Compact
                 }),
-                _ => None,
+                _ => signature.layer_schedule,
             };
             Ok((block.pos(), signature))
         })

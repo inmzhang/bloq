@@ -1632,6 +1632,49 @@ impl CompileContext {
                 info.template = TemplateRef::Fixed(pool.insert(template));
             }
         }
+        let layout = BlockLayout::new(self.config.code_distance());
+        for block in graph
+            .blocks()
+            .filter(|b| matches!(b.kind(), BlockKind::Cube(_)))
+        {
+            let mut sites: Vec<_> = graph
+                .neighbors(block.pos())
+                .into_iter()
+                .filter(|b| b.kind() == BlockKind::Y && b.pos().z == block.pos().z)
+                .map(Block::pos)
+                .collect();
+            if sites.len() < 2 {
+                continue;
+            }
+            sites.push(block.pos());
+            sites.sort_by_key(glam::IVec3::to_array);
+            let mut parts = Vec::with_capacity(sites.len());
+            for pos in &sites {
+                let Some(id) = compiled
+                    .get(pos)
+                    .and_then(|c| c.template.observable_template())
+                else {
+                    continue;
+                };
+                parts.push((
+                    layout.offset(*pos)?,
+                    pool.get(id)
+                        .expect("compiled template id exists in lowering pool")
+                        .clone(),
+                ));
+            }
+            if parts.len() != sites.len() {
+                continue;
+            }
+            crate::block::fixed_bulk::spatial_y::align(&mut parts)
+                .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
+            for (pos, (_, template)) in sites.into_iter().zip(parts) {
+                compiled
+                    .get_mut(&pos)
+                    .expect("aligned spatial Y site exists in compiled map")
+                    .template = TemplateRef::Fixed(pool.insert(Arc::new(template)));
+            }
+        }
         Ok((walls_by_site, pool))
     }
 

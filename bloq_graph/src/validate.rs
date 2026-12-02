@@ -449,7 +449,14 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
                         continue;
                     }
                 }
-                let spatial_allowed = block.kind == BlockKind::Port;
+                let spatial_allowed = block.kind == BlockKind::Port
+                    || (block.kind == BlockKind::Y
+                        && graph
+                            .get_endpoint_block(neighbors[0])
+                            .is_some_and(|b| b.kind().is_cube())
+                        && incident
+                            .iter()
+                            .all(|(_, _, _, _, pipe)| !pipe.is_hadamard()));
                 if has_spatial_pipe && !spatial_allowed {
                     errors.push(InvalidBlockGraphError::SpatialPipeNotAllowed(block.pos()).into());
                     continue;

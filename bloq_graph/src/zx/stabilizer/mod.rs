@@ -828,6 +828,27 @@ mod tests {
     }
 
     #[test]
+    fn spatial_y_has_the_signed_port_flow_of_a_temporal_effect() {
+        let graph = |cap, direction| {
+            BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0\n\n0: Port [0,0,0]\n1: XZX [0,0,1]\n2: Y {cap}\n\
+                 [0,0,0] -> +Z\n[0,0,1] -> {direction}\n"
+            ))
+            .unwrap()
+        };
+        let reference = graph("[0,0,2]", "+Z").stabilizers().unwrap();
+        assert_eq!(reference.len(), 1);
+        for (cap, direction) in [("[1,0,1]", "+X"), ("[-1,0,1]", "-X")] {
+            let spatial = graph(cap, direction);
+            let zx = ZXGraph::try_from(&spatial).unwrap();
+            BlockGraph::try_from(&zx).unwrap();
+            let result = spatial.stabilizers().unwrap();
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].stabilizer.sign, reference[0].stabilizer.sign);
+        }
+    }
+
+    #[test]
     fn test_closed_cnot() {
         let mut cnot = GalleryItem::CNOT
             .build()

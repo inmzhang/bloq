@@ -320,7 +320,7 @@ impl ZXGraph {
                     }
                     if let Some(&neighbor) = self.neighbor_ids(node.id).first() {
                         let direction = self.direction_between(node.id, neighbor)?;
-                        if direction.as_udirection() != UDirection::Z {
+                        if node.kind != NodeKind::Y && direction.is_spatial() {
                             return Err(ZXError::SpecialNodeNotTimeLike {
                                 pos: node.pos,
                                 kind: node.kind,
