@@ -388,11 +388,7 @@ fn ordered(a: IVec2, b: IVec2) -> [Wire; 2] {
 
 /// The cap's reset, readout, flag and detector records are already fixed.
 /// Retiming affects only the native gates between two measurement barriers.
-pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> Option<()> {
-    let origin = parts.first()?.0;
-    let narrow_corner = super::cap_width(distance as i32) == 4
-        && parts.iter().any(|(p, _)| p.x != origin.x)
-        && parts.iter().any(|(p, _)| p.y != origin.y);
+pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
     let mut circuits: Vec<Vec<Vec<Op>>> = parts
         .iter()
         .map(|(_, part)| {
@@ -422,7 +418,6 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> O
             })
         })
         .collect();
-    let mut unused = vec![false; len];
     let mut start = 1;
     while start < len {
         let mut end = start;
@@ -451,7 +446,6 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> O
                 }
             }
         }
-        let target_width = width.min(5);
         let times = [
             (0, 2, true),
             (0, 1, true),
@@ -464,19 +458,8 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> O
             (i32::MAX, 0, false),
         ]
         .into_iter()
-        .find_map(|(relax, lock, sweep)| {
-            schedule(&events, target_width, relax, lock, sweep, true).or_else(|| {
-                // Prefer swapping commuting arm gates to relaxing cube hooks
-                // where both narrow seams meet.
-                if narrow_corner {
-                    schedule(&events, target_width, relax, lock, sweep, false)
-                } else {
-                    None
-                }
-            })
-        })
-        .or_else(|| schedule(&events, target_width, i32::MAX, 0, false, false))?;
-        unused[start + target_width..end].fill(true);
+        .find_map(|(relax, lock, sweep)| schedule(&events, width, relax, lock, sweep, true))
+        .or_else(|| schedule(&events, width, i32::MAX, 0, false, false))?;
         for (e, s) in events.into_iter().zip(times) {
             let offset = parts[e.owner].0;
             circuits[e.owner][start + s].push(Op::Gate {
@@ -492,9 +475,6 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> O
         let output = c.body_mut(entry)?.ops_mut();
         output.clear();
         for (i, layer) in layers.into_iter().enumerate() {
-            if unused[i] {
-                continue;
-            }
             if i != 0 {
                 output.push(Op::Tick);
             }

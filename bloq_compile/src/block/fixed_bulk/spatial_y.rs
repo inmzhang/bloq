@@ -5,7 +5,7 @@ mod clock;
 mod relation;
 pub(crate) use clock::align;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap};
@@ -78,21 +78,10 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-// Include the seam column that is converted into wall meters.
-fn cap_width(d: i32) -> i32 {
-    d / 2 + 2
-}
-
-// On a four-column strip, taper the lower corner on a straight seam
-// and both corners where two seams share the cube.
-fn clipped_corner(d: i32, (x, y): Point, orthogonal: bool) -> bool {
-    let width = cap_width(d);
-    width == 4 && x == d + width - 1 && (y == 0 || (orthogonal && y == d - 1))
-}
-
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
     let g = d;
-    let end = d + cap_width(d);
+    // Keep a full-width extension with separate interior and outer check meters.
+    let end = 2 * d;
     let mut checks = BTreeMap::new();
     for x in 0..=end {
         for y in 0..=d {
@@ -195,50 +184,13 @@ fn pack_round(
     is_orth_hub: bool,
 ) -> PackedRound {
     let k = tip_height(d, t, rounds);
+    let f = d - k;
     let next = if t + 1 < rounds {
         tip_height(d, t + 1, rounds)
     } else {
         0
     };
-    let narrow = cap_width(d) == 4;
-    let f = if narrow { d - k } else { d - next };
-    let mut checks = geometry(d, k, f);
-    let end = d + cap_width(d);
-    // The two rightmost check columns share one column of meters. Near
-    // the moving boundary switch sample the outer check. Elsewhere keep
-    // the interior plaquette, including when the outer parity is already
-    // fixed by preparation or will be measured by the terminal Z readout.
-    let boundary_rows: BTreeSet<_> = checks
-        .iter()
-        .filter_map(|check| {
-            let (x, y) = check.pos;
-            (x == end
-                && t > 0
-                && (y - f).abs() <= 3
-                // At the short orthogonal corner, stagger outer checks by
-                // row and round to keep sampling the interior plaquettes.
-                && (!narrow || !is_orth_hub || (t as i32 + y) % 2 != 0)
-                && !(t + 1 == rounds && checker(x, y) == Basis::Z))
-                .then_some(y)
-        })
-        .collect();
-    checks.retain(|check| {
-        let (x, y) = check.pos;
-        (x != end || boundary_rows.contains(&y)) && (x != end - 1 || !boundary_rows.contains(&y))
-    });
-    for (row, basis) in [(0, Pauli::Z), (d - 1, Pauli::X)] {
-        let corner = (end - 1, row);
-        if clipped_corner(d, corner, is_orth_hub) {
-            // If two opposite checks meet at the cut, keep the one matching
-            // the adjacent horizontal boundary. Their truncated supports
-            // would otherwise anticommute.
-            let on_boundary = checks.iter().any(|c| c.terms.get(&corner) == Some(&basis));
-            checks.retain_mut(|c| match c.terms.remove(&corner) {
-                Some(p) => (!on_boundary || p == basis) && !c.terms.is_empty(),
-                None => true,
-            });
-        }
-    }
+    let checks = geometry(d, k, f);
     let has_wall = k < d;
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 10] = std::array::from_fn(|_| Vec::new());
 
@@ -262,7 +214,7 @@ fn pack_round(
             continue;
         }
         let mut halves = Vec::with_capacity(2);
-        halves.push((x.min(end - 1), b));
+        halves.push((x, b));
         if check.wall {
             halves.push((d + 1, b.flip()));
             let root = data((x, y));
@@ -291,9 +243,6 @@ fn pack_round(
                     bh == Basis::Z || cone_hor_x(h, y)
                 } else if h == d || (h == d + 1 && y >= k) {
                     true
-                } else if h >= d + 2 {
-                    // A vertical hook cannot span two extension columns.
-                    false
                 } else if bh == Basis::X {
                     (h - d) < y
                 } else {
@@ -392,8 +341,6 @@ pub(super) fn cube(
     init.retain(|&q, _| cube_owns(q));
     meas.retain(|&q, _| cube_owns(q));
 
-    let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
-    selected.retain_qubits(cube_owns);
     let spatial_dirs: Vec<Direction> = faces.spatial_pipes().collect();
     let is_orth_hub = spatial_dirs.len() == 2 && !has_opposite;
     let face_opp = has_opposite.then(|| Face::new(primary_dir.negate(), kind.z(), d));
@@ -594,45 +541,7 @@ pub(super) fn cube(
             first_ids = Some(ids);
             chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
         } else if t + 1 == n_rounds {
-            let mut inferred = Vec::new();
-            let final_patch = if is_orth_hub && cap_width(face.d) == 4 {
-                // Near either narrow seam, use the parity of the terminal
-                // data measurements to close a compatible cube check. This
-                // removes its hook without changing any selected gateway.
-                let mut sampled = Vec::new();
-                for tile in patch_t.tiles() {
-                    let m = tile.measure_qubit();
-                    let near_seam = spatial_dirs.iter().any(|dir| {
-                        (m - IVec2::splat(face.d)).dot(dir.to_ivec3().truncate()) >= face.d - 2
-                    });
-                    if near_seam
-                        && !selected.uses_qubit(m)
-                        && tile
-                            .active_data_qubits()
-                            .iter()
-                            .all(|q| meas.get(q) == Some(&tile.basis()))
-                    {
-                        inferred.push(tile.clone());
-                    } else {
-                        sampled.push(tile.clone());
-                    }
-                }
-                Patch::from_sorted_tiles(sampled)
-            } else {
-                patch_t
-            };
-            let mut built = make_surface_code_cube_chunks(&final_patch, None, &meas)?;
-            for tile in inferred {
-                let parity = tile
-                    .active_data_qubits()
-                    .into_iter()
-                    .map(|q| built.meas_ids.expect_measurement(q));
-                built.meas.flows.push(
-                    Flow::new(tile.pauli_map(), PauliMap::empty())
-                        .with_measurements(parity)
-                        .with_center(tile.measure_qubit()),
-                );
-            }
+            let built = make_surface_code_cube_chunks(&patch_t, None, &meas)?;
             last_ids = Some(built.meas_ids);
             chunks.push(ChunkOrLoop::Single(Box::new(built.meas)));
         } else {
@@ -641,6 +550,8 @@ pub(super) fn cube(
         }
     }
     let last = chunks.len() - 1;
+    let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
+    selected.retain_qubits(cube_owns);
     let gateway = resolve_gateway_measurements_at(
         selected,
         &chunks,
@@ -673,11 +584,9 @@ pub(super) fn compile(
     let crate::signature::LayerSchedule::SpatialY(faces) = schedule else {
         return Err(CompileError::SpatialYRelation);
     };
-    let has_opposite = faces.spatial_pipes().any(|p| faces.has_pipe(p.negate()));
-    let is_orth_hub = faces.spatial_pipes().count() == 2 && !has_opposite;
     let d = distance as i32;
     let g = d;
-    let end = d + cap_width(d);
+    let end = 2 * d;
     let num = (end * d + 1 + d / 2) as usize;
     let reference = num - 1;
     let index = |(x, y): Point| (x * d + y) as usize;
@@ -716,9 +625,6 @@ pub(super) fn compile(
         .collect();
     for x in d..end {
         for y in 0..d {
-            if clipped_corner(d, (x, y), is_orth_hub) {
-                continue;
-            }
             rel.assume([(index((x, y)), Pauli::X)]);
             c.do_gate(
                 super::utils::reset_gate(temporal),
@@ -728,31 +634,14 @@ pub(super) fn compile(
     }
     let mut conjugation_ops = Vec::new();
     let mut frames = Vec::new();
-    // A shared meter may first visit an X check several rounds after
-    // preparation. Seed its known parity and retain that parity only as
-    // long as the intervening measurements commute with it.
     let mut previous = BTreeMap::new();
-    for x in [end - 1, end] {
-        for y in 0..=d {
-            if checker(x, y) == Basis::X {
-                let mut terms = BTreeMap::new();
-                for u in x - 1..=x {
-                    for v in y - 1..=y {
-                        if u < end && (0..d).contains(&v) && !clipped_corner(d, (u, v), is_orth_hub)
-                        {
-                            terms.insert((u, v), Pauli::X);
-                        }
-                    }
-                }
-                previous.insert((x, y), (terms, Parity::default()));
-            }
-        }
-    }
     let mut previous_flags = BTreeMap::new();
     let mut terminal_detectors = Vec::new();
     let mut final_measured = BTreeMap::new();
     let mut final_results = BTreeMap::new();
     let n_rounds = rounds as usize;
+    let has_opposite = faces.spatial_pipes().any(|p| faces.has_pipe(p.negate()));
+    let is_orth_hub = faces.spatial_pipes().count() == 2 && !has_opposite;
     for t in 0..n_rounds {
         if t > 0 {
             c.tick();
@@ -782,7 +671,7 @@ pub(super) fn compile(
             if t == 0 && x > d && b == Basis::X {
                 continue;
             }
-            let left = IVec2::new(2 * x.min(end - 1), 2 * y);
+            let left = IVec2::new(2 * x, 2 * y);
             let link = data((x, y));
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
@@ -875,9 +764,12 @@ pub(super) fn compile(
                     let local = face.local(arm);
                     let flag = c.measure(PauliBasis::Z, [local])[0];
                     flags.insert((arm.x / 2, arm.y / 2), flag);
-                    // A two-data arm can turn a control fault into a hook.
-                    // The returned Z flag selects the Pauli on its last data site.
-                    if let Some(targets) = arm_targets.get(&(arm.x, arm.y))
+                    // The left flag enters the neighbouring syndrome parity below.
+                    // A separate last-site correction on that arm would spread
+                    // a flag readout error into the cube. On the right arm,
+                    // the last-site frame keeps the extension syndrome local.
+                    if arm != left
+                        && let Some(targets) = arm_targets.get(&(arm.x, arm.y))
                         && targets.len() == 2
                     {
                         let (_, target, pauli) = *targets
@@ -924,29 +816,11 @@ pub(super) fn compile(
                 {
                     value.toggle(m);
                 }
-                // Only overlapping checks on the shared meter columns can
-                // invalidate a saved boundary parity.
-                for u in (x - 1).max(end - 1)..=(x + 1).min(end) {
-                    for v in y - 1..=y + 1 {
-                        if let Some((terms, _)) = previous.get(&(u, v))
-                            && terms
-                                .iter()
-                                .filter(|(q, b)| {
-                                    check.terms.get(q).is_some_and(|p| p.anticommutes(**b))
-                                })
-                                .count()
-                                % 2
-                                != 0
-                        {
-                            previous.remove(&(u, v));
-                        }
-                    }
-                }
                 if let Some(mut result) = rel.measure(p, value.clone()) {
                     // Compare successive outcomes directly when the operator
                     // survives the intervening tip retirement. This keeps a
                     // persistent data fault local in the detector model.
-                    if t == 1 && x > d && x < end - 1 && checker(x, y) == Basis::X {
+                    if t == 1 && x > d && checker(x, y) == Basis::X {
                         result = value.clone();
                     } else if let Some((old_terms, old_value)) = previous.get(&check.pos)
                         && old_terms == &check.terms
@@ -969,8 +843,7 @@ pub(super) fn compile(
                 current.insert(check.pos, (check.terms.clone(), value));
             }
         }
-        previous.retain(|&(x, _), _| x >= end - 1);
-        previous.extend(current);
+        previous = current;
         if t == 0 {
             for (y, bit, op) in &boundaries {
                 if let Some(v) = rel.resolve(&rel.pauli([(*bit, Pauli::Z)])) {
@@ -1007,9 +880,6 @@ pub(super) fn compile(
                     continue;
                 }
                 for y in 0..d {
-                    if clipped_corner(d, (x, y), is_orth_hub) {
-                        continue;
-                    }
                     let b = Basis::Z;
                     let q = face.local(data((x, y)));
                     let id = c.measure(axis(face.basis(b)), [q])[0];
@@ -1033,9 +903,8 @@ pub(super) fn compile(
                 }
             }
             final_measured = measured;
-            // A shortened cube height can retire several seam sites in
-            // the last round. Only the joined wall checks admit the
-            // three-record closure below.
+            // A shortened layer can retire several sites in its final round.
+            // Only joined checks close against the two right-arm data readouts.
             results.retain(|&(x, y), _| x == g && y >= k && y < d);
             final_results = results;
         }
