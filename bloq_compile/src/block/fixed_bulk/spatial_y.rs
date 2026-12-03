@@ -83,6 +83,12 @@ fn cap_width(d: i32) -> i32 {
     (d / 2 + 2).max(5).min(d)
 }
 
+// The extra guard column on a short strip is needed across its interior.
+fn clipped_corner(d: i32, (x, y): Point) -> bool {
+    let width = cap_width(d);
+    width > d / 2 + 2 && x == d + width - 1 && (y == 0 || y == d - 1)
+}
+
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
     let g = d;
     let end = d + cap_width(d);
@@ -215,6 +221,19 @@ fn pack_round(
         let (x, y) = check.pos;
         (x != end || boundary_rows.contains(&y)) && (x != end - 1 || !boundary_rows.contains(&y))
     });
+    for (row, basis) in [(0, Pauli::Z), (d - 1, Pauli::X)] {
+        let corner = (end - 1, row);
+        if clipped_corner(d, corner) {
+            // If two opposite checks meet at the cut, keep the one matching
+            // the adjacent horizontal boundary. Their truncated supports
+            // would otherwise anticommute.
+            let on_boundary = checks.iter().any(|c| c.terms.get(&corner) == Some(&basis));
+            checks.retain_mut(|c| match c.terms.remove(&corner) {
+                Some(p) => (!on_boundary || p == basis) && !c.terms.is_empty(),
+                None => true,
+            });
+        }
+    }
     let has_wall = k < d;
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 10] = std::array::from_fn(|_| Vec::new());
 
@@ -653,6 +672,9 @@ pub(super) fn compile(
         .collect();
     for x in d..end {
         for y in 0..d {
+            if clipped_corner(d, (x, y)) {
+                continue;
+            }
             rel.assume([(index((x, y)), Pauli::X)]);
             c.do_gate(
                 super::utils::reset_gate(temporal),
@@ -672,7 +694,7 @@ pub(super) fn compile(
                 let mut terms = BTreeMap::new();
                 for u in x - 1..=x {
                     for v in y - 1..=y {
-                        if u < end && (0..d).contains(&v) {
+                        if u < end && (0..d).contains(&v) && !clipped_corner(d, (u, v)) {
                             terms.insert((u, v), Pauli::X);
                         }
                     }
@@ -943,6 +965,9 @@ pub(super) fn compile(
                     continue;
                 }
                 for y in 0..d {
+                    if clipped_corner(d, (x, y)) {
+                        continue;
+                    }
                     let b = Basis::Z;
                     let q = face.local(data((x, y)));
                     let id = c.measure(axis(face.basis(b)), [q])[0];
