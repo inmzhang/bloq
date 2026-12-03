@@ -966,6 +966,10 @@ pub(super) fn compile(
                 }
             }
             final_measured = measured;
+            // A shortened cube height can retire several seam sites in
+            // the last round. Only the joined wall checks admit the
+            // three-record closure below.
+            results.retain(|&(x, y), _| x == g && y >= k && y < d);
             final_results = results;
         }
         previous_flags = flags;
@@ -981,7 +985,7 @@ pub(super) fn compile(
     for (y, _, op) in &boundaries {
         let terms = [(d - 1, y - 1), (d - 1, *y)].map(|p| (index(p), Pauli::X));
         if let Some(mut v) = rel.resolve(&rel.pauli(terms)) {
-            // In the final round (k = 1), the raw wall-check measurement at (g, y)
+            // In the final round, the raw wall-check measurement at (g, y)
             // directly measures X(d-1, y-1) X(d-1, y) Z(d+1, y-1) Z(d+1, y), so
             // closing its right arm against the terminal Z readouts yields an exact
             // 3-record local boundary detector (keeping strict matching decomposition).

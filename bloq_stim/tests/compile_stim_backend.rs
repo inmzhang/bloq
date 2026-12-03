@@ -403,6 +403,18 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
 }
 
 #[test]
+fn shortened_spatial_y_hub_closes_only_joined_wall_checks() {
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0] height=d/2\n2: Y [1,1,0]\n\
+         [0,0,0] -> +X\n[1,0,0] -> +Y",
+    )
+    .unwrap();
+    let artifacts = make_context(5).compile(&graph).unwrap();
+    let circuit: Circuit = emit_bloq_stim(&artifacts.bloq).unwrap().parse().unwrap();
+    circuit.detector_error_model().unwrap();
+}
+
+#[test]
 fn ghz_walks_emit_deterministic_aligned_stim() {
     for distance in [3, 5] {
         let ctx = make_context(distance);
