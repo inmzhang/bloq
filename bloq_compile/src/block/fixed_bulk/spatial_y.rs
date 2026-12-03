@@ -5,7 +5,7 @@ mod clock;
 mod relation;
 pub(crate) use clock::align;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap};
@@ -78,9 +78,9 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-// Retain a one-column margin beyond two thirds of the code distance.
+// Allow two columns beyond half-distance for spatial fault paths.
 fn cap_width(d: i32) -> i32 {
-    (d - d / 3 + 1).min(d)
+    (d / 2 + 3).min(d)
 }
 
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
@@ -194,7 +194,27 @@ fn pack_round(
     } else {
         0
     };
-    let checks = geometry(d, k, f);
+    let mut checks = geometry(d, k, f);
+    let end = d + cap_width(d);
+    // The two rightmost check columns share one column of meters. Near
+    // the moving boundary switch sample the outer check. Elsewhere keep
+    // the interior plaquette, including when the outer parity is already
+    // fixed by preparation or will be measured by the terminal Z readout.
+    let boundary_rows: BTreeSet<_> = checks
+        .iter()
+        .filter_map(|check| {
+            let (x, y) = check.pos;
+            (x == end
+                && t > 0
+                && (y - f).abs() <= 1
+                && !(t + 1 == rounds && checker(x, y) == Basis::Z))
+                .then_some(y)
+        })
+        .collect();
+    checks.retain(|check| {
+        let (x, y) = check.pos;
+        (x != end || boundary_rows.contains(&y)) && (x != end - 1 || !boundary_rows.contains(&y))
+    });
     let has_wall = k < d;
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 10] = std::array::from_fn(|_| Vec::new());
 
@@ -218,7 +238,7 @@ fn pack_round(
             continue;
         }
         let mut halves = Vec::with_capacity(2);
-        halves.push((x, b));
+        halves.push((x.min(end - 1), b));
         if check.wall {
             halves.push((d + 1, b.flip()));
             let root = data((x, y));
@@ -247,6 +267,9 @@ fn pack_round(
                     bh == Basis::Z || cone_hor_x(h, y)
                 } else if h == d || (h == d + 1 && y >= k) {
                     true
+                } else if h >= d + 2 {
+                    // A vertical hook cannot span two extension columns.
+                    false
                 } else if bh == Basis::X {
                     (h - d) < y
                 } else {
@@ -639,7 +662,25 @@ pub(super) fn compile(
     }
     let mut conjugation_ops = Vec::new();
     let mut frames = Vec::new();
+    // A shared meter may first visit an X check several rounds after
+    // preparation. Seed its known parity and retain that parity only as
+    // long as the intervening measurements commute with it.
     let mut previous = BTreeMap::new();
+    for x in [end - 1, end] {
+        for y in 0..=d {
+            if checker(x, y) == Basis::X {
+                let mut terms = BTreeMap::new();
+                for u in x - 1..=x {
+                    for v in y - 1..=y {
+                        if u < end && (0..d).contains(&v) {
+                            terms.insert((u, v), Pauli::X);
+                        }
+                    }
+                }
+                previous.insert((x, y), (terms, Parity::default()));
+            }
+        }
+    }
     let mut previous_flags = BTreeMap::new();
     let mut terminal_detectors = Vec::new();
     let mut final_measured = BTreeMap::new();
@@ -677,7 +718,7 @@ pub(super) fn compile(
             if t == 0 && x > d && b == Basis::X {
                 continue;
             }
-            let left = IVec2::new(2 * x, 2 * y);
+            let left = IVec2::new(2 * x.min(end - 1), 2 * y);
             let link = data((x, y));
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
@@ -819,11 +860,29 @@ pub(super) fn compile(
                 {
                     value.toggle(m);
                 }
+                // Only overlapping checks on the shared meter columns can
+                // invalidate a saved boundary parity.
+                for u in (x - 1).max(end - 1)..=(x + 1).min(end) {
+                    for v in y - 1..=y + 1 {
+                        if let Some((terms, _)) = previous.get(&(u, v))
+                            && terms
+                                .iter()
+                                .filter(|(q, b)| {
+                                    check.terms.get(q).is_some_and(|p| p.anticommutes(**b))
+                                })
+                                .count()
+                                % 2
+                                != 0
+                        {
+                            previous.remove(&(u, v));
+                        }
+                    }
+                }
                 if let Some(mut result) = rel.measure(p, value.clone()) {
                     // Compare successive outcomes directly when the operator
                     // survives the intervening tip retirement. This keeps a
                     // persistent data fault local in the detector model.
-                    if t == 1 && x > d && checker(x, y) == Basis::X {
+                    if t == 1 && x > d && x < end - 1 && checker(x, y) == Basis::X {
                         result = value.clone();
                     } else if let Some((old_terms, old_value)) = previous.get(&check.pos)
                         && old_terms == &check.terms
@@ -846,7 +905,8 @@ pub(super) fn compile(
                 current.insert(check.pos, (check.terms.clone(), value));
             }
         }
-        previous = current;
+        previous.retain(|&(x, _), _| x >= end - 1);
+        previous.extend(current);
         if t == 0 {
             for (y, bit, op) in &boundaries {
                 if let Some(v) = rel.resolve(&rel.pauli([(*bit, Pauli::Z)])) {
