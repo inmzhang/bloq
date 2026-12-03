@@ -392,6 +392,8 @@ pub(super) fn cube(
     init.retain(|&q, _| cube_owns(q));
     meas.retain(|&q, _| cube_owns(q));
 
+    let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
+    selected.retain_qubits(cube_owns);
     let spatial_dirs: Vec<Direction> = faces.spatial_pipes().collect();
     let is_orth_hub = spatial_dirs.len() == 2 && !has_opposite;
     let face_opp = has_opposite.then(|| Face::new(primary_dir.negate(), kind.z(), d));
@@ -592,7 +594,45 @@ pub(super) fn cube(
             first_ids = Some(ids);
             chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
         } else if t + 1 == n_rounds {
-            let built = make_surface_code_cube_chunks(&patch_t, None, &meas)?;
+            let mut inferred = Vec::new();
+            let final_patch = if is_orth_hub && cap_width(face.d) == 4 {
+                // Near either narrow seam, use the parity of the terminal
+                // data measurements to close a compatible cube check. This
+                // removes its hook without changing any selected gateway.
+                let mut sampled = Vec::new();
+                for tile in patch_t.tiles() {
+                    let m = tile.measure_qubit();
+                    let near_seam = spatial_dirs.iter().any(|dir| {
+                        (m - IVec2::splat(face.d)).dot(dir.to_ivec3().truncate()) >= face.d - 2
+                    });
+                    if near_seam
+                        && !selected.uses_qubit(m)
+                        && tile
+                            .active_data_qubits()
+                            .iter()
+                            .all(|q| meas.get(q) == Some(&tile.basis()))
+                    {
+                        inferred.push(tile.clone());
+                    } else {
+                        sampled.push(tile.clone());
+                    }
+                }
+                Patch::from_sorted_tiles(sampled)
+            } else {
+                patch_t
+            };
+            let mut built = make_surface_code_cube_chunks(&final_patch, None, &meas)?;
+            for tile in inferred {
+                let parity = tile
+                    .active_data_qubits()
+                    .into_iter()
+                    .map(|q| built.meas_ids.expect_measurement(q));
+                built.meas.flows.push(
+                    Flow::new(tile.pauli_map(), PauliMap::empty())
+                        .with_measurements(parity)
+                        .with_center(tile.measure_qubit()),
+                );
+            }
             last_ids = Some(built.meas_ids);
             chunks.push(ChunkOrLoop::Single(Box::new(built.meas)));
         } else {
@@ -601,8 +641,6 @@ pub(super) fn cube(
         }
     }
     let last = chunks.len() - 1;
-    let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
-    selected.retain_qubits(cube_owns);
     let gateway = resolve_gateway_measurements_at(
         selected,
         &chunks,
