@@ -86,6 +86,7 @@ fn schedule(
     relax_hooks_radius: i32,
     lock_intra_mode: u8,
     preserve_pair_sweep: bool,
+    preserve_arm_order: bool,
 ) -> Option<Vec<usize>> {
     let mut clock = Clock::new(events, width);
     let mut edges = BTreeMap::<(usize, Wire, Wire), usize>::new();
@@ -148,20 +149,16 @@ fn schedule(
     }
     let mut cat_stars = BTreeMap::<Group, Vec<usize>>::new();
     for (i, &locked) in fixed.iter().enumerate() {
-        if locked {
-            if let [a, b] = events[i].wires.as_slice() {
-                let (link, _) = if a.x & 1 != 0 {
-                    (a.to_array(), b.to_array())
-                } else {
-                    (b.to_array(), a.to_array())
-                };
-                cat_stars
-                    .entry((events[i].owner, link))
-                    .or_default()
-                    .push(i);
+        if locked && let [a, b] = events[i].wires.as_slice() {
+            let (link, _) = if a.x & 1 != 0 {
+                (a.to_array(), b.to_array())
             } else {
-                clock.require(clock.times[i][events[i].slot]);
-            }
+                (b.to_array(), a.to_array())
+            };
+            cat_stars
+                .entry((events[i].owner, link))
+                .or_default()
+                .push(i);
         }
     }
     // Each 3-ancilla wall star has 2 fanout cat gates (f0, f1) and 2 uncompute cat gates (u0, u1).
@@ -181,13 +178,15 @@ fn schedule(
             }
         } else {
             for &id in ids {
-                clock.require(clock.times[id][events[id].slot]);
+                clock.require(*clock.times[id].get(events[id].slot)?);
             }
         }
     }
-    // Preserve the second data gate on every 2-data wall arm so ReadoutFrame targets stay exact.
+    // Prefer the canonical last data site on each arm. At a tight corner
+    // the two commuting arm gates can swap. ReadoutFrame propagation
+    // starts at the actual interaction with the designated target.
     for ids in star_arms.values() {
-        if ids.len() == 2 {
+        if ids.len() == 2 && preserve_arm_order {
             let mut sorted = ids.clone();
             sorted.sort_by_key(|&id| events[id].slot);
             let tr = clock.literal();
@@ -359,7 +358,7 @@ fn schedule(
         let pinned: Vec<_> = events
             .iter()
             .enumerate()
-            .filter(|(i, _)| radius[*i] > r)
+            .filter(|(i, e)| radius[*i] > r && e.slot < width)
             .map(|(i, e)| clock.times[i][e.slot])
             .collect();
         clock.solver.solve_limited(&pinned) == lbool::TRUE
@@ -419,6 +418,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             })
         })
         .collect();
+    let mut unused = vec![false; len];
     let mut start = 1;
     while start < len {
         let mut end = start;
@@ -447,6 +447,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 }
             }
         }
+        let target_width = width.min(5);
         let times = [
             (0, 2, true),
             (0, 1, true),
@@ -459,7 +460,9 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             (i32::MAX, 0, false),
         ]
         .into_iter()
-        .find_map(|(relax, lock, sweep)| schedule(&events, width, relax, lock, sweep))?;
+        .find_map(|(relax, lock, sweep)| schedule(&events, target_width, relax, lock, sweep, true))
+        .or_else(|| schedule(&events, target_width, i32::MAX, 0, false, false))?;
+        unused[start + target_width..end].fill(true);
         for (e, s) in events.into_iter().zip(times) {
             let offset = parts[e.owner].0;
             circuits[e.owner][start + s].push(Op::Gate {
@@ -475,6 +478,9 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
         let output = c.body_mut(entry)?.ops_mut();
         output.clear();
         for (i, layer) in layers.into_iter().enumerate() {
+            if unused[i] {
+                continue;
+            }
             if i != 0 {
                 output.push(Op::Tick);
             }
