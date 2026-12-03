@@ -355,6 +355,22 @@ fn step_word<'src>() -> impl Parser<'src, &'src str, crate::StepWord, ParserExtr
         })
 }
 
+/// Parses a bare step word, the engine behind [`StepWord::from_str`](crate::StepWord).
+pub(crate) fn step_word_from_str(text: &str) -> Result<crate::StepWord, crate::BlockError> {
+    hws()
+        .ignore_then(step_word())
+        .then_ignore(end())
+        .parse(text)
+        .into_result()
+        .map_err(|errors| crate::BlockError::InvalidStepWord {
+            text: text.into(),
+            reason: errors
+                .first()
+                .map_or_else(String::new, std::string::ToString::to_string)
+                .into(),
+        })
+}
+
 /// Parses a bare height expression; the engine behind [`CubeHeight::from_str`].
 pub(crate) fn cube_height_from_str(text: &str) -> Result<crate::CubeHeight, crate::BlockError> {
     hws()

@@ -46,6 +46,20 @@ pub enum BlockError {
     /// The fill of a step word is not one letter or one pair.
     #[error("the fill of a step word holds one letter or one pair, got {0} letters")]
     StepWordFillLength(usize),
+    /// Text is not a step word, written as in BLOG: letters separated by
+    /// commas with the fill in brackets, such as `UR,[UL,UR],UL`.
+    #[error(
+        "invalid step word `{text}`: {reason}; write letters separated by commas with the fill in brackets, such as `UR,[UL,UR],UL`"
+    )]
+    InvalidStepWord {
+        /// The text given.
+        text: Box<str>,
+        /// What the parser found wrong.
+        reason: Box<str>,
+    },
+    /// Text is not a step shorthand, `diag` or `axial`.
+    #[error("invalid step shorthand `{0}`; expected `diag` or `axial`")]
+    InvalidStepStyle(Box<str>),
     /// A step word cannot be turned to a movement of the other kind.
     #[error("the step word {word} of a walk along {from} cannot be turned to a walk along {to}")]
     StepWordCannotTurn {
@@ -412,6 +426,18 @@ impl WalkStepStyle {
     }
 }
 
+impl std::str::FromStr for WalkStepStyle {
+    type Err = BlockError;
+
+    /// Parses `diag` or `axial`, in either case.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        [Self::Diag, Self::Axial]
+            .into_iter()
+            .find(|style| text.trim().eq_ignore_ascii_case(style.as_str()))
+            .ok_or_else(|| BlockError::InvalidStepStyle(text.into()))
+    }
+}
+
 impl std::fmt::Display for WalkStepStyle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
@@ -644,15 +670,18 @@ impl StepWord {
         })
     }
 
-    fn head(&self) -> impl Iterator<Item = StepLetter> + '_ {
+    /// Returns the letters of the head, in order.
+    pub fn head(&self) -> impl Iterator<Item = StepLetter> + '_ {
         self.head.iter().map_while(|&letter| letter)
     }
 
-    fn fill(&self) -> impl Iterator<Item = StepLetter> + '_ {
+    /// Returns the letters of the fill, in order.
+    pub fn fill(&self) -> impl Iterator<Item = StepLetter> + '_ {
         std::iter::once(self.fill.0).chain(self.fill.1)
     }
 
-    fn tail(&self) -> impl Iterator<Item = StepLetter> + '_ {
+    /// Returns the letters of the tail, in order.
+    pub fn tail(&self) -> impl Iterator<Item = StepLetter> + '_ {
         self.tail.iter().map_while(|&letter| letter)
     }
 
@@ -765,6 +794,16 @@ impl StepWord {
             fill: (self.fill.0.quarter_turned(), turn(self.fill.1)),
             tail: self.tail.map(turn),
         }
+    }
+}
+
+impl std::str::FromStr for StepWord {
+    type Err = BlockError;
+
+    /// Parses the BLOG spelling, with the grammar of `steps=`: letters
+    /// joined by commas, the fill in brackets, in either case.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        crate::parser::step_word_from_str(text)
     }
 }
 
@@ -2385,6 +2424,46 @@ mod tests {
             ),
             [None, Some(8)]
         );
+    }
+
+    /// The text spelling of a word and of a shorthand is the BLOG spelling.
+    #[test]
+    fn step_words_and_shorthands_parse_from_text() {
+        use StepLetter::{Up, UpLeft, UpRight};
+        let word: StepWord = "UR,[UL,UR],UL".parse().unwrap();
+        assert_eq!(
+            word,
+            StepWord::new(&[UpRight], &[UpLeft, UpRight], &[UpLeft]).unwrap()
+        );
+        assert_eq!(word.to_string().parse::<StepWord>().unwrap(), word);
+        assert_eq!(
+            " ur , [u] ".parse::<StepWord>().unwrap(),
+            StepWord::new(&[UpRight], &[Up], &[]).unwrap()
+        );
+        assert_eq!(word.head().collect::<Vec<_>>(), [UpRight]);
+        assert_eq!(word.fill().collect::<Vec<_>>(), [UpLeft, UpRight]);
+        assert_eq!(word.tail().collect::<Vec<_>>(), [UpLeft]);
+        for bad in ["", "UR,UL", "[UR,UL,UR]", "[UX]", "[U],", "[U] x"] {
+            assert!(
+                matches!(
+                    bad.parse::<StepWord>(),
+                    Err(BlockError::InvalidStepWord { .. })
+                ),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            "Axial".parse::<WalkStepStyle>().unwrap(),
+            WalkStepStyle::Axial
+        );
+        assert_eq!(
+            "diag".parse::<WalkStepStyle>().unwrap(),
+            WalkStepStyle::Diag
+        );
+        assert!(matches!(
+            "slide".parse::<WalkStepStyle>(),
+            Err(BlockError::InvalidStepStyle(_))
+        ));
     }
 
     /// A walk in place holds its patch for one time layer, which is static
