@@ -78,15 +78,16 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-// Keep a five-column minimum for short spatial fault paths.
+// Include the seam column that is converted into wall meters.
 fn cap_width(d: i32) -> i32 {
-    (d / 2 + 2).max(5).min(d)
+    d / 2 + 2
 }
 
-// The extra guard column on a short strip is needed across its interior.
-fn clipped_corner(d: i32, (x, y): Point) -> bool {
+// On a four-column strip, taper the lower corner on a straight seam
+// and both corners where two seams share the cube.
+fn clipped_corner(d: i32, (x, y): Point, orthogonal: bool) -> bool {
     let width = cap_width(d);
-    width > d / 2 + 2 && x == d + width - 1 && (y == 0 || y == d - 1)
+    width == 4 && x == d + width - 1 && (y == 0 || (orthogonal && y == d - 1))
 }
 
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
@@ -190,8 +191,8 @@ fn pack_round(
     d: i32,
     t: usize,
     rounds: usize,
-    hor_edge_init: bool,
-    hor_seam_r0: bool,
+    has_opposite: bool,
+    is_orth_hub: bool,
 ) -> PackedRound {
     let k = tip_height(d, t, rounds);
     let next = if t + 1 < rounds {
@@ -199,7 +200,8 @@ fn pack_round(
     } else {
         0
     };
-    let f = d - next;
+    let narrow = cap_width(d) == 4;
+    let f = if narrow { d - k } else { d - next };
     let mut checks = geometry(d, k, f);
     let end = d + cap_width(d);
     // The two rightmost check columns share one column of meters. Near
@@ -213,6 +215,9 @@ fn pack_round(
             (x == end
                 && t > 0
                 && (y - f).abs() <= 3
+                // At the short orthogonal corner, stagger outer checks by
+                // row and round to keep sampling the interior plaquettes.
+                && (!narrow || !is_orth_hub || (t as i32 + y) % 2 != 0)
                 && !(t + 1 == rounds && checker(x, y) == Basis::Z))
                 .then_some(y)
         })
@@ -223,7 +228,7 @@ fn pack_round(
     });
     for (row, basis) in [(0, Pauli::Z), (d - 1, Pauli::X)] {
         let corner = (end - 1, row);
-        if clipped_corner(d, corner) {
+        if clipped_corner(d, corner, is_orth_hub) {
             // If two opposite checks meet at the cut, keep the one matching
             // the adjacent horizontal boundary. Their truncated supports
             // would otherwise anticommute.
@@ -270,7 +275,7 @@ fn pack_round(
         }
         for (h, bh) in halves {
             let corners = if t == 0 {
-                if h < d || (!hor_seam_r0 && h == d) {
+                if h < d || (!has_opposite && !is_orth_hub && h == d) {
                     if bh == Basis::Z {
                         [(-1, 1), (1, 1), (-1, -1), (1, -1)]
                     } else {
@@ -295,7 +300,7 @@ fn pack_round(
                     (h - d) <= (d - y) && (t < 2 || h - d == 1 || y < k)
                 };
                 if hor {
-                    if hor_edge_init && h == d - 1 && bh == Basis::X && t >= 2 {
+                    if has_opposite && h == d - 1 && bh == Basis::X && t >= 2 {
                         // Seam-side first, interior second: blocks Y(interior)*X(seam_adj)
                         // column-skipping hook chains on opposed spatial-Y pairs.
                         [(1, 1), (-1, 1), (1, -1), (-1, -1)]
@@ -389,14 +394,13 @@ pub(super) fn cube(
 
     let spatial_dirs: Vec<Direction> = faces.spatial_pipes().collect();
     let is_orth_hub = spatial_dirs.len() == 2 && !has_opposite;
-    let hor_seam_r0 = is_orth_hub || has_opposite;
     let face_opp = has_opposite.then(|| Face::new(primary_dir.negate(), kind.z(), d));
     let n_rounds = rounds as usize;
     let mut chunks = Vec::with_capacity(n_rounds);
     let mut first_ids = None;
     let mut last_ids = None;
     for t in 0..n_rounds {
-        let packed = pack_round(d as i32, t, n_rounds, has_opposite, hor_seam_r0);
+        let packed = pack_round(d as i32, t, n_rounds, has_opposite, is_orth_hub);
         let round_width = if has_opposite || is_orth_hub {
             packed.width.max(if t < 2 { 5 } else { 6 })
         } else {
@@ -631,6 +635,8 @@ pub(super) fn compile(
     let crate::signature::LayerSchedule::SpatialY(faces) = schedule else {
         return Err(CompileError::SpatialYRelation);
     };
+    let has_opposite = faces.spatial_pipes().any(|p| faces.has_pipe(p.negate()));
+    let is_orth_hub = faces.spatial_pipes().count() == 2 && !has_opposite;
     let d = distance as i32;
     let g = d;
     let end = d + cap_width(d);
@@ -672,7 +678,7 @@ pub(super) fn compile(
         .collect();
     for x in d..end {
         for y in 0..d {
-            if clipped_corner(d, (x, y)) {
+            if clipped_corner(d, (x, y), is_orth_hub) {
                 continue;
             }
             rel.assume([(index((x, y)), Pauli::X)]);
@@ -694,7 +700,8 @@ pub(super) fn compile(
                 let mut terms = BTreeMap::new();
                 for u in x - 1..=x {
                     for v in y - 1..=y {
-                        if u < end && (0..d).contains(&v) && !clipped_corner(d, (u, v)) {
+                        if u < end && (0..d).contains(&v) && !clipped_corner(d, (u, v), is_orth_hub)
+                        {
                             terms.insert((u, v), Pauli::X);
                         }
                     }
@@ -708,14 +715,11 @@ pub(super) fn compile(
     let mut final_measured = BTreeMap::new();
     let mut final_results = BTreeMap::new();
     let n_rounds = rounds as usize;
-    let has_opposite = faces.spatial_pipes().any(|p| faces.has_pipe(p.negate()));
-    let is_orth_hub = faces.spatial_pipes().count() == 2 && !has_opposite;
-    let hor_seam_r0 = is_orth_hub || has_opposite;
     for t in 0..n_rounds {
         if t > 0 {
             c.tick();
         }
-        let packed = pack_round(d, t, n_rounds, has_opposite, hor_seam_r0);
+        let packed = pack_round(d, t, n_rounds, has_opposite, is_orth_hub);
         let round_width = if has_opposite || is_orth_hub {
             // Multi-cap cubes need 5 slots at t<2 and 6 at t>=2 for centerline/diagonal stitching.
             packed.width.max(if t < 2 { 5 } else { 6 })
@@ -965,7 +969,7 @@ pub(super) fn compile(
                     continue;
                 }
                 for y in 0..d {
-                    if clipped_corner(d, (x, y)) {
+                    if clipped_corner(d, (x, y), is_orth_hub) {
                         continue;
                     }
                     let b = Basis::Z;

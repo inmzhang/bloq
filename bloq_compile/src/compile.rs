@@ -1666,7 +1666,7 @@ impl CompileContext {
             if parts.len() != sites.len() {
                 continue;
             }
-            crate::block::fixed_bulk::spatial_y::align(&mut parts)
+            crate::block::fixed_bulk::spatial_y::align(&mut parts, self.config.code_distance())
                 .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
             for (pos, (_, template)) in sites.into_iter().zip(parts) {
                 compiled

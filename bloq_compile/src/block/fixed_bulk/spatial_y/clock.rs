@@ -388,7 +388,11 @@ fn ordered(a: IVec2, b: IVec2) -> [Wire; 2] {
 
 /// The cap's reset, readout, flag and detector records are already fixed.
 /// Retiming affects only the native gates between two measurement barriers.
-pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
+pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)], distance: u32) -> Option<()> {
+    let origin = parts.first()?.0;
+    let narrow_corner = super::cap_width(distance as i32) == 4
+        && parts.iter().any(|(p, _)| p.x != origin.x)
+        && parts.iter().any(|(p, _)| p.y != origin.y);
     let mut circuits: Vec<Vec<Vec<Op>>> = parts
         .iter()
         .map(|(_, part)| {
@@ -460,7 +464,17 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             (i32::MAX, 0, false),
         ]
         .into_iter()
-        .find_map(|(relax, lock, sweep)| schedule(&events, target_width, relax, lock, sweep, true))
+        .find_map(|(relax, lock, sweep)| {
+            schedule(&events, target_width, relax, lock, sweep, true).or_else(|| {
+                // Prefer swapping commuting arm gates to relaxing cube hooks
+                // where both narrow seams meet.
+                if narrow_corner {
+                    schedule(&events, target_width, relax, lock, sweep, false)
+                } else {
+                    None
+                }
+            })
+        })
         .or_else(|| schedule(&events, target_width, i32::MAX, 0, false, false))?;
         unused[start + target_width..end].fill(true);
         for (e, s) in events.into_iter().zip(times) {
