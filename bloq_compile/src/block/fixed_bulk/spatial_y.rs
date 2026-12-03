@@ -78,9 +78,14 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
+// Retain a one-column margin beyond two thirds of the code distance.
+fn cap_width(d: i32) -> i32 {
+    (d - d / 3 + 1).min(d)
+}
+
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
     let g = d;
-    let end = 2 * d;
+    let end = d + cap_width(d);
     let mut checks = BTreeMap::new();
     for x in 0..=end {
         for y in 0..=d {
@@ -586,7 +591,7 @@ pub(super) fn compile(
     };
     let d = distance as i32;
     let g = d;
-    let end = 2 * d;
+    let end = d + cap_width(d);
     let num = (end * d + 1 + d / 2) as usize;
     let reference = num - 1;
     let index = |(x, y): Point| (x * d + y) as usize;
