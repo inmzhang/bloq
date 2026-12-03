@@ -1643,7 +1643,7 @@ impl CompileContext {
                 .filter(|b| b.kind() == BlockKind::Y && b.pos().z == block.pos().z)
                 .map(Block::pos)
                 .collect();
-            if sites.len() < 2 {
+            if sites.is_empty() {
                 continue;
             }
             sites.push(block.pos());

@@ -314,7 +314,7 @@ pub(crate) fn derive_block_signature(
     {
         return Ok(BlockSignature {
             kind,
-            rounds: Some(cube_rounds(cube, distance)? + 1),
+            rounds: Some(cube_rounds(cube, distance)?),
             connectivity,
             boundary_basis: Some(ck.z()),
             layer_schedule: Some(cap_clock(cube).unwrap_or(layer_schedule)),
@@ -337,16 +337,7 @@ pub(crate) fn derive_block_signature(
     )
     .then(|| BlockSignature::temporal_neighbor_boundary_basis(block, graph))
     .flatten();
-    let rounds = is_cube
-        .then(|| -> Result<u32, CompileError> {
-            let base = cube_rounds(block, distance)?;
-            Ok(if matches!(layer_schedule, LayerSchedule::SpatialY(_)) {
-                base + 1
-            } else {
-                base
-            })
-        })
-        .transpose()?;
+    let rounds = is_cube.then(|| cube_rounds(block, distance)).transpose()?;
     Ok(BlockSignature {
         kind,
         rounds,
