@@ -1441,6 +1441,88 @@ def test_moving_block_kinds_expose_their_movement():
     assert bloq.BlockKind.cube("ZXZ").movement is None
 
 
+def test_walking_kind_builds_from_a_step_word_and_reads_it_back():
+    kind = bloq.BlockKind.walking("ZXZ", (0, 1), steps="UR,[UL,UR],UL")
+
+    assert kind.steps == "UR,[UL,UR],UL"
+    assert (kind.step_head, kind.step_fill, kind.step_tail) == (["UR"], ["UL", "UR"], ["UL"])
+    assert kind.step_style is None
+    # One letter per round: the head, the fill d times and the tail.
+    for distance in (3, 5):
+        letters = kind.step_word(distance)
+        assert letters == ["UR"] + ["UL", "UR"] * distance + ["UL"]
+        assert kind.step_count(distance) == len(letters) == 2 * distance + 2
+    # Letters are case-insensitive and the spelling is canonical.
+    assert bloq.BlockKind.walking("ZXZ", (0, 1), steps="ur, [ul,ur] ,ul") == kind
+    assert bloq.BlockKind.walking("ZXZ", (0, 1), steps="[UL,UR]") != kind
+    assert hash(bloq.BlockKind.walking("ZXZ", (0, 1), steps="UR,[UL,UR],UL")) == hash(kind)
+
+
+def test_walking_kind_takes_the_step_shorthand():
+    default = bloq.BlockKind.walking("ZXZ", (0, 1))
+    assert default.step_style == "diag"
+    assert default.steps == "[UR,UL]"
+    assert bloq.BlockKind.walking("ZXZ", (0, 1), step="diag") == default
+
+    axial = bloq.BlockKind.walking("ZXZ", (0, 1), step="AXIAL")
+    assert (axial.steps, axial.step_style) == ("[U]", "axial")
+    assert (axial.step_head, axial.step_fill, axial.step_tail) == ([], ["U"], [])
+    assert axial.step_word(3) == ["U"] * 4
+    assert axial.step_count(5) == 6
+
+    wiggle = bloq.BlockKind.walking("ZXZ", (0, 0))
+    assert (wiggle.steps, wiggle.step_count(3), wiggle.step_count(5)) == ("[UR,DL]", 4, 6)
+
+    # Other kinds have no word.
+    cube = bloq.BlockKind.cube("ZXZ")
+    assert (cube.steps, cube.step_style, cube.step_head) == (None, None, None)
+    with pytest.raises(bloq.InvalidArgumentError, match="not a walking block"):
+        cube.step_count(3)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"steps": "UR,UL"}, "invalid step word"),
+        ({"steps": "[UR,UL,UR]"}, "one letter or one pair"),
+        ({"steps": "[UX]"}, "unknown walk step"),
+        ({"steps": "U,U,U,U,U,[U]"}, "head of a step word holds at most 4"),
+        ({"steps": "[U]", "step": "axial"}, "not both"),
+        ({"step": "sideways"}, "invalid step shorthand"),
+        ({"step": "axial", "movement": (1, 1)}, "not along one axis"),
+        ({"step": "axial", "movement": (0, 0)}, "not along one axis"),
+    ],
+)
+def test_walking_kind_refuses_a_bad_step_word_with_the_rust_message(kwargs, message):
+    kwargs = {"movement": (0, 1), **kwargs}
+    with pytest.raises(bloq.InvalidArgumentError, match=message):
+        bloq.BlockKind.walking("ZXZ", **kwargs)
+
+
+def test_step_word_errors_name_the_rule_that_a_word_breaks():
+    up = bloq.BlockKind.walking("ZXZ", (0, 1), steps="[UR,DL]")
+    with pytest.raises(bloq.InvalidArgumentError, match="does not end at the cell"):
+        up.step_word(3)
+    with pytest.raises(bloq.InvalidArgumentError, match="does not end at the cell"):
+        up.step_count(3)
+
+    # c = 3 extra rounds: the cap is c < d, so d = 3 refuses and d = 5 accepts.
+    long = bloq.BlockKind.walking("ZXZ", (0, 1), steps="R,[U],L")
+    with pytest.raises(bloq.InvalidArgumentError, match="at most 2 extra rounds"):
+        long.step_count(3)
+    assert long.step_count(5) == 8
+    assert long.step_word(5) == ["R"] + ["U"] * 6 + ["L"]
+
+
+def test_walking_kind_with_a_step_word_builds_in_a_graph():
+    graph = bloq.BlockGraph.from_text(
+        "BLOG 1.0\n0: ZXZ [0,0,0]\n1: walk ZXZ [0,0,1] -> [0,1,2] steps=UR,[UL,UR],UL\n"
+    )
+    kinds = [block.kind for block in graph.blocks() if block.kind.is_walking]
+    assert [kind.steps for kind in kinds] == ["UR,[UL,UR],UL"]
+    assert bloq.BlockGraph.from_text(graph.to_text()) == graph
+
+
 def test_direction_is_spatial_splits_the_time_axis_off():
     spatial = (
         bloq.Direction.X_PLUS,
