@@ -361,6 +361,36 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
 }
 
 #[test]
+fn single_layer_spatial_y_preserves_cube_hook_distance() {
+    let graph = BlockGraph::from_blog_text(
+        r"BLOG 1.0
+module main {
+    in q_in: data = 0
+    out q_out: data = 2
+    0: Port [0,0,0] <In>
+    1: XZX [0,0,1]
+    2: Port [0,0,2] <Out>
+    3: Y [1,0,1]
+    [0,0,0] -> +Z
+    [0,0,1] -> +Z
+    [0,0,1] -> +X
+    feedback Z 2
+}",
+    )
+    .unwrap();
+    for d in [5, 7] {
+        let artifacts = make_context(d).compile(&graph).unwrap();
+        let circuit: Circuit =
+            emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
+                .unwrap()
+                .parse()
+                .unwrap();
+        assert!(circuit.num_ticks() <= u64::from(8 * d));
+        assert!(common::graphlike_distance(&circuit).unwrap() >= d as usize - 1);
+    }
+}
+
+#[test]
 fn shortened_spatial_y_hub_closes_only_joined_wall_checks() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0] height=d/2\n2: Y [1,1,0]\n\

@@ -36,13 +36,6 @@ pub(crate) struct SelectedChunkMeasurements {
 pub(crate) struct SelectedGateway(crate::FxMap<LocalStabilizer, Vec<SelectedChunkMeasurements>>);
 
 impl SelectedGateway {
-    pub(super) fn uses_qubit(&self, q: IVec2) -> bool {
-        self.0
-            .values()
-            .flatten()
-            .any(|chunk| chunk.qubits.contains(&q))
-    }
-
     pub(super) fn retain_qubits(&mut self, keep: impl Fn(IVec2) -> bool) {
         for chunks in self.0.values_mut() {
             for chunk in chunks {

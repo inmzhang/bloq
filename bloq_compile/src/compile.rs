@@ -1643,7 +1643,9 @@ impl CompileContext {
                 .filter(|b| b.kind() == BlockKind::Y && b.pos().z == block.pos().z)
                 .map(Block::pos)
                 .collect();
-            if sites.is_empty() {
+            // A single cap and its cube already use the same packed hook order.
+            // Only intersecting caps need a joint gate assignment.
+            if sites.len() < 2 {
                 continue;
             }
             sites.push(block.pos());
@@ -1666,7 +1668,7 @@ impl CompileContext {
             if parts.len() != sites.len() {
                 continue;
             }
-            crate::block::fixed_bulk::spatial_y::align(&mut parts, self.config.code_distance())
+            crate::block::fixed_bulk::spatial_y::align(&mut parts)
                 .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
             for (pos, (_, template)) in sites.into_iter().zip(parts) {
                 compiled
