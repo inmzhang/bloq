@@ -78,9 +78,9 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-// Allow two columns beyond half-distance for spatial fault paths.
+// Keep a five-column minimum for short spatial fault paths.
 fn cap_width(d: i32) -> i32 {
-    (d / 2 + 3).min(d)
+    (d / 2 + 2).max(5).min(d)
 }
 
 fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
@@ -188,12 +188,12 @@ fn pack_round(
     hor_seam_r0: bool,
 ) -> PackedRound {
     let k = tip_height(d, t, rounds);
-    let f = d - k;
     let next = if t + 1 < rounds {
         tip_height(d, t + 1, rounds)
     } else {
         0
     };
+    let f = d - next;
     let mut checks = geometry(d, k, f);
     let end = d + cap_width(d);
     // The two rightmost check columns share one column of meters. Near
@@ -206,7 +206,7 @@ fn pack_round(
             let (x, y) = check.pos;
             (x == end
                 && t > 0
-                && (y - f).abs() <= 1
+                && (y - f).abs() <= 3
                 && !(t + 1 == rounds && checker(x, y) == Basis::Z))
                 .then_some(y)
         })
