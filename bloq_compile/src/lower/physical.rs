@@ -517,18 +517,26 @@ mod tests {
                 )),
                 [(d + 2).div_ceil(2), d + 2]
             );
-            assert_eq!(
-                ends(word(
-                    &[
-                        StepLetter::UpRight,
-                        StepLetter::UpRight,
-                        StepLetter::DownLeft,
-                        StepLetter::DownLeft
-                    ],
-                    &[StepLetter::UpRight, StepLetter::UpLeft]
-                )),
-                [d + 3, 2 * d + 6]
+            // This word takes 6 extra rounds, so it is refused below d = 7.
+            let long = word(
+                &[
+                    StepLetter::UpRight,
+                    StepLetter::UpRight,
+                    StepLetter::DownLeft,
+                    StepLetter::DownLeft,
+                ],
+                &[StepLetter::UpRight, StepLetter::UpLeft],
             );
+            if d > 6 {
+                assert_eq!(ends(long), [d + 3, 2 * d + 6]);
+            } else {
+                assert!(matches!(
+                    walking_layer_round_ends(long, d),
+                    Err(CompileError::WalkingConstruction(
+                        crate::WalkError::StepWordTooManyExtraRounds(_)
+                    ))
+                ));
+            }
             // A walk in place takes d + c rounds: d + 1 for the wiggle.
             let wiggle = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::ZERO).unwrap();
             assert_eq!(ends(wiggle), [d.div_ceil(2) + 1 - d % 2, d + 1]);

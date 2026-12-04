@@ -446,8 +446,10 @@ impl std::fmt::Display for WalkStepStyle {
 /// `2d`. For a word of axial full steps along the movement, and for a word
 /// that returns to its start, `c` is the number of rounds minus `d`. So `c`
 /// is at least 2 for a word of diagonal half steps that moves the patch one
-/// cell, and at least 1 for a word of axial full steps and for a word that
-/// returns to its start. That part aligns the patch to the cell grid, whose
+/// cell, at least 1 for a word of axial full steps and at least 0 for a word
+/// that returns to its start, whose rounds are at least `d`. `c` must be less
+/// than `d` for every word, or the step count is an error
+/// ([`StepWordTooManyExtraRounds`]). That part aligns the patch to the cell grid, whose
 /// pitch is `2d + 2` and not `2d`. Every letter of the head, the tail or the
 /// fill that does not advance the patch toward the cell adds to `c`.
 ///
@@ -512,6 +514,53 @@ pub struct StepWordMissesCell {
     pub fill: IVec2,
     /// Displacement of the cell the walk ends in.
     pub cell: IVec2,
+}
+
+/// A step word that takes too many extra rounds at a distance.
+///
+/// A word that moves the patch takes `2d + c` rounds if it has only diagonal
+/// half steps and `d + c` rounds if it has an axial full step, and `c` must
+/// be less than `d`. A word that returns to its start takes `d + c` rounds and `0 <= c < d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the step word {word} takes {rounds} rounds at distance {distance}, which is {extra} more than the {base} rounds of a walk of its kind; a word may take at most {max_extra} extra rounds, one fewer than the code distance, so shorten its head, fill or tail"
+)]
+pub struct StepWordTooManyExtraRounds {
+    /// The word.
+    pub word: StepWord,
+    /// The code distance.
+    pub distance: u32,
+    /// Rounds the walk takes.
+    pub rounds: u32,
+    /// Rounds a walk of its kind takes before the extra rounds: `2d` for a
+    /// word of diagonal half steps and `d` for a word with an axial full
+    /// step.
+    pub base: u32,
+    /// The extra rounds `c`, the rounds minus `base`.
+    pub extra: u32,
+    /// Most extra rounds allowed, `d - 1`.
+    pub max_extra: u32,
+}
+
+/// Why a step word does not give a walk at a code distance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StepWordError {
+    /// The word does not end at the cell of its walk.
+    #[error(transparent)]
+    MissesCell(#[from] StepWordMissesCell),
+    /// The word takes `c >= distance` extra rounds.
+    #[error(transparent)]
+    TooManyExtraRounds(#[from] StepWordTooManyExtraRounds),
+}
+
+impl StepWordError {
+    /// The miss of the cell, if that is the reason.
+    pub const fn misses_cell(self) -> Option<StepWordMissesCell> {
+        match self {
+            Self::MissesCell(error) => Some(error),
+            Self::TooManyExtraRounds(_) => None,
+        }
+    }
 }
 
 impl StepWord {
@@ -662,14 +711,44 @@ impl StepWord {
         }
     }
 
+    /// The number of rounds of the walk and the cap on its extra rounds `c`.
+    ///
+    /// A word that moves the patch to a neighbouring cell takes `2d + c`
+    /// rounds if every letter is a diagonal half step and `d + c` rounds if
+    /// one is an axial full step, and `0 < c < d`. The lower bound holds for
+    /// every word that ends at the cell: it needs at least `2d + 2` rounds
+    /// of diagonal half steps and at least `d + 1` rounds with an axial full
+    /// step. A word that returns to its start takes `d + c` rounds with
+    /// `0 <= c < d`; `c >= 0` holds for every count of fills `repeats`
+    /// gives, because it gives at least `d` rounds.
+    fn checked_repeats(&self, movement: IVec2, distance: u32) -> Result<u32, StepWordError> {
+        let repeats = self.repeats(movement, distance)?;
+        let fixed = self.head().chain(self.tail()).count() as u32;
+        let rounds = fixed + repeats * self.fill().count() as u32;
+        let base = if movement != IVec2::ZERO && self.letters().all(|letter| !letter.is_axial()) {
+            distance.saturating_mul(2)
+        } else {
+            distance
+        };
+        let extra = rounds.saturating_sub(base);
+        if extra >= distance {
+            return Err(StepWordTooManyExtraRounds {
+                word: *self,
+                distance,
+                rounds,
+                base,
+                extra,
+                max_extra: distance.saturating_sub(1),
+            }
+            .into());
+        }
+        Ok(repeats)
+    }
+
     /// The letters of the walk, one per round: the head, the fill as often
     /// as [`repeats`](Self::repeats) says, and the tail.
-    fn expand(
-        &self,
-        movement: IVec2,
-        distance: u32,
-    ) -> Result<Vec<StepLetter>, StepWordMissesCell> {
-        let repeats = self.repeats(movement, distance)?;
+    fn expand(&self, movement: IVec2, distance: u32) -> Result<Vec<StepLetter>, StepWordError> {
+        let repeats = self.checked_repeats(movement, distance)?;
         let mut letters: Vec<StepLetter> = self.head().collect();
         for _ in 0..repeats {
             letters.extend(self.fill());
@@ -834,9 +913,10 @@ impl WalkingKind {
     ///
     /// # Errors
     ///
-    /// Returns [`StepWordMissesCell`] if the word breaks these rules or no
-    /// whole `n >= 0` exists.
-    pub fn step_word(self, distance: u32) -> Result<Vec<StepLetter>, StepWordMissesCell> {
+    /// Returns [`StepWordError::MissesCell`] if the word breaks these rules
+    /// or no whole `n >= 0` exists, and [`StepWordError::TooManyExtraRounds`]
+    /// if a word that moves the patch takes `c >= distance` extra rounds.
+    pub fn step_word(self, distance: u32) -> Result<Vec<StepLetter>, StepWordError> {
         self.steps.expand(self.movement, distance)
     }
 
@@ -845,11 +925,11 @@ impl WalkingKind {
     ///
     /// # Errors
     ///
-    /// Returns [`StepWordMissesCell`] as [`step_word`](Self::step_word) does.
-    pub fn step_count(self, distance: u32) -> Result<u32, StepWordMissesCell> {
+    /// Returns [`StepWordError`] as [`step_word`](Self::step_word) does.
+    pub fn step_count(self, distance: u32) -> Result<u32, StepWordError> {
         let fixed = self.steps.head().chain(self.steps.tail()).count();
         let fill = self.steps.fill().count();
-        let repeats = self.steps.repeats(self.movement, distance)? as usize;
+        let repeats = self.steps.checked_repeats(self.movement, distance)? as usize;
         Ok(u32::try_from(fixed + repeats * fill).unwrap_or(u32::MAX))
     }
 
@@ -2216,6 +2296,97 @@ mod tests {
         }
     }
 
+    /// The cap on the extra rounds `c` (see [`StepWord`]): a word that moves
+    /// the patch takes `2d + c` rounds, or `d + c` with an axial full step,
+    /// and `0 < c < d`; a word that returns to its start takes `d + c` rounds
+    /// and `0 <= c < d`. Each row is a word, the rounds it takes at `d = 3` and `d = 5`
+    /// as `Some(rounds)` for a word that is accepted or `None` for one that
+    /// is refused for `c >= d`.
+    #[test]
+    fn extra_rounds_of_a_moving_word_stay_below_the_distance() {
+        use StepLetter::{Down, DownLeft, Left, Right, Up, UpLeft, UpRight};
+        let rounds = |movement: IVec2, head: &[StepLetter], fill: &[StepLetter], tail: &[_]| {
+            let kind = WalkingKind::new(WalkingBoundaryKind::ZXZ, movement)
+                .unwrap()
+                .with_steps(StepWord::new(head, fill, tail).unwrap())
+                .unwrap();
+            [3_u32, 5].map(|distance| match kind.step_count(distance) {
+                Ok(count) => {
+                    assert_eq!(kind.step_word(distance).unwrap().len() as u32, count);
+                    Some(count)
+                }
+                Err(StepWordError::TooManyExtraRounds(error)) => {
+                    assert_eq!(kind.step_word(distance), Err(error.into()));
+                    assert_eq!(error.distance, distance);
+                    assert_eq!(error.extra, error.rounds - error.base);
+                    assert!(error.extra >= distance);
+                    assert_eq!(error.max_extra, distance - 1);
+                    let text = error.to_string();
+                    assert!(
+                        text.contains("at most") && text.contains("extra rounds"),
+                        "{text}"
+                    );
+                    None
+                }
+                Err(other) => panic!("{other}"),
+            })
+        };
+        let up = IVec2::Y;
+        // `[U]`, c = 1; `[UR]` glide and `[UR,UL]` slow slide, c = 2.
+        assert_eq!(rounds(up, &[], &[Up], &[]), [Some(4), Some(6)]);
+        assert_eq!(
+            rounds(IVec2::ONE, &[], &[UpRight], &[]),
+            [Some(8), Some(12)]
+        );
+        assert_eq!(
+            rounds(up, &[], &[UpRight, UpLeft], &[]),
+            [Some(8), Some(12)]
+        );
+        assert_eq!(
+            rounds(up, &[UpRight], &[UpLeft, UpRight], &[UpLeft]),
+            [Some(8), Some(12)]
+        );
+        // c = 3: at the cap when d = 3, below it when d = 5.
+        assert_eq!(rounds(up, &[Right], &[Up], &[Left]), [None, Some(8)]);
+        assert_eq!(rounds(up, &[Left, Right], &[Up], &[]), [None, Some(8)]);
+        // c = 5 for the axial word and c = 6 for the diagonal one.
+        assert_eq!(
+            rounds(up, &[Right, Right], &[Up], &[Left, Left]),
+            [None, None]
+        );
+        assert_eq!(
+            rounds(
+                up,
+                &[UpRight, UpRight, DownLeft, DownLeft],
+                &[UpRight, UpLeft],
+                &[]
+            ),
+            [None, None]
+        );
+        // A word that returns to its start: the wiggle of d + 1 rounds, c = 1.
+        let stay = IVec2::ZERO;
+        assert_eq!(
+            rounds(stay, &[], &[UpRight, DownLeft], &[]),
+            [Some(4), Some(6)]
+        );
+        // c = 0: exactly d rounds, with a head and a tail that cancel.
+        assert_eq!(
+            rounds(stay, &[UpRight, UpLeft], &[Right, Left], &[Down]),
+            [Some(3), Some(5)]
+        );
+        // A wiggle of 2(d + 1) rounds has c = d + 2 and is refused; eight
+        // letters of head and tail are c = 5: refused at d = 3, c = 3 at d = 5.
+        assert_eq!(
+            rounds(
+                stay,
+                &[UpRight, DownLeft, UpRight, DownLeft],
+                &[UpRight, DownLeft],
+                &[UpRight, DownLeft, UpRight, DownLeft]
+            ),
+            [None, Some(8)]
+        );
+    }
+
     /// A walk in place holds its patch for one time layer, which is static
     /// memory (the wiggle of arXiv:2302.02192, section 5.4). Its word returns
     /// to its start and repeats the fill until the walk has `d` rounds.
@@ -2275,7 +2446,7 @@ mod tests {
                 word(place, &[UpRight], &[UpLeft, DownRight], &[]),
             ] {
                 let error = moving.step_word(distance).unwrap_err();
-                assert_eq!(error.cell, IVec2::ZERO);
+                assert_eq!(error.misses_cell().unwrap().cell, IVec2::ZERO);
                 assert_eq!(moving.step_count(distance), Err(error));
             }
             let up = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::Y).unwrap();
@@ -2318,7 +2489,10 @@ mod tests {
                     .with_steps(steps)
                     .unwrap();
                 let error = in_place.step_word(distance).unwrap_err();
-                assert_eq!(error.fill, fill.iter().map(|step| step.vector()).sum());
+                assert_eq!(
+                    error.misses_cell().unwrap().fill,
+                    fill.iter().map(|step| step.vector()).sum()
+                );
             }
         }
     }
@@ -2372,7 +2546,10 @@ mod tests {
                 word(&[], &[UpRight, StepLetter::DownLeft], &[]),
             ] {
                 let error = missing.step_word(distance).unwrap_err();
-                assert_eq!(error.cell, IVec2::new(0, 2 * distance as i32 + 2));
+                assert_eq!(
+                    error.misses_cell().unwrap().cell,
+                    IVec2::new(0, 2 * distance as i32 + 2)
+                );
                 assert_eq!(missing.step_count(distance), Err(error));
             }
             let pair = word(&[], &[Up, Up], &[]);

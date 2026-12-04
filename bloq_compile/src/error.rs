@@ -457,6 +457,17 @@ impl CompileError {
 #[error("invalid code distance {0}: must be odd and in 3..=255")]
 pub struct InvalidDistance(pub u32);
 
+impl From<bloq_graph::StepWordError> for WalkError {
+    fn from(error: bloq_graph::StepWordError) -> Self {
+        match error {
+            bloq_graph::StepWordError::MissesCell(error) => Self::StepWordMissesCell(error),
+            bloq_graph::StepWordError::TooManyExtraRounds(error) => {
+                Self::StepWordTooManyExtraRounds(error)
+            }
+        }
+    }
+}
+
 impl From<InvalidDistance> for CompileError {
     fn from(err: InvalidDistance) -> Self {
         CompileError::InvalidDistance(err.0)
@@ -480,6 +491,9 @@ pub enum WalkError {
     /// The step word does not end at the cell of its walk at this distance.
     #[error(transparent)]
     StepWordMissesCell(#[from] bloq_graph::StepWordMissesCell),
+    /// The step word moves the patch and takes too many extra rounds.
+    #[error(transparent)]
+    StepWordTooManyExtraRounds(#[from] bloq_graph::StepWordTooManyExtraRounds),
     /// A step reintroduces a qubit outside its active frame.
     #[error("reinclude qubit {qubit} is outside the step frame")]
     ReincludeOutsideFrame {

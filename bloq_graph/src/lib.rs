@@ -50,7 +50,8 @@ pub use action_dag::{
 };
 pub use block::{
     Block, BlockError, BlockKind, CubeKind, PatchRotationKind, Pipe, SelectiveKind, StepLetter,
-    StepWord, StepWordMissesCell, WalkStepStyle, WalkingBoundaryKind, WalkingKind, is_valid_tag,
+    StepWord, StepWordError, StepWordMissesCell, StepWordTooManyExtraRounds, WalkStepStyle,
+    WalkingBoundaryKind, WalkingKind, is_valid_tag,
 };
 // Deliberate facade: re-export the shared `bloq_utils` primitives so downstream
 // code can import them from `bloq_graph` rather than depending on `bloq_utils`

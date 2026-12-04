@@ -430,6 +430,12 @@ fn explicit_step_words_emit_deterministic_memory_stim() {
             ("steps=UR,UR,[UL,UR],UL,UL", false),
             ("steps=UR,UR,DL,DL,[UR,UL]", false),
         ] {
+            // That word takes 6 extra rounds, c = 6, and `c < d` refuses it
+            // at d = 3 and d = 5.
+            if modifiers == "steps=UR,UR,DL,DL,[UR,UL]" {
+                walk_step_count(distance, (0, 1), modifiers).unwrap_err();
+                continue;
+            }
             let text = step_word_memory_stim(distance, modifiers);
             assert_eq!(text == default, same_as_default, "{modifiers} d{distance}");
             let circuit: Circuit = text.parse().unwrap();
@@ -513,6 +519,24 @@ fn walk_memory_program(distance: u32, kind: &str, movement: (i32, i32), modifier
     let case = format!("{kind} ({x},{y}) {modifiers} d{distance}");
     let graph = bloq_graph::parse_blog_to_graph(&blog).expect(&case);
     make_context(distance).compile(&graph).expect(&case).bloq
+}
+
+/// The number of rounds the walk of [`walk_memory_program`] takes, or why
+/// the word gives no walk at this distance.
+fn walk_step_count(
+    distance: u32,
+    movement: (i32, i32),
+    modifiers: &str,
+) -> Result<u32, bloq_graph::StepWordError> {
+    let (x, y) = movement;
+    let blog = format!("BLOG 1.0\n0: walk ZXZ [0,0,0] -> [{x},{y},1] {modifiers}\n");
+    let graph = bloq_graph::parse_blog_to_graph(&blog).expect("valid BLOG");
+    let Some(bloq_graph::BlockKind::Walking(kind)) =
+        graph.get_block(ivec3(0, 0, 0)).map(bloq_graph::Block::kind)
+    else {
+        panic!("expected a walk");
+    };
+    kind.step_count(distance)
 }
 
 /// The number of rounds the walk of [`walk_memory_program`] takes.
@@ -635,6 +659,16 @@ fn assert_step_words_keep_the_distance(distance: u32) {
             assert_distance(&reference, &format!("{kind} {shorthand} d{distance}"));
             for &(modifiers, own_circuit) in words {
                 let case = format!("{kind} {modifiers} d{distance}");
+                // `c = 6` for this word: refused at d = 3 and d = 5, where
+                // `c < d` fails.
+                if let Err(error) = walk_step_count(distance, (0, 1), modifiers) {
+                    assert!(
+                        matches!(error, bloq_graph::StepWordError::TooManyExtraRounds(_)),
+                        "{case}: refused for another reason: {error}"
+                    );
+                    assert_eq!(modifiers, "steps=UR,UR,DL,DL,[UR,UL]", "{case}");
+                    continue;
+                }
                 let text = noisy_step_word_memory_stim(distance, kind, modifiers);
                 if own_circuit {
                     assert_ne!(text, reference, "{case}: the circuit of the shorthand");

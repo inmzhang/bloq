@@ -1579,7 +1579,11 @@ mod tests {
         ] {
             for &distance in distances {
                 let error = walk(line).step_count(distance).expect_err(line);
-                assert_eq!(error.distance, distance, "{line}");
+                assert_eq!(
+                    error.misses_cell().expect(line).distance,
+                    distance,
+                    "{line}"
+                );
                 assert!(
                     error.to_string().contains(&format!("distance {distance}")),
                     "{line}: {error}"
@@ -1760,6 +1764,7 @@ mod tests {
         // A word that moves the patch is valid syntax and ends at no cell
         // of a walk in place.
         let error = walk(12).step_count(3).unwrap_err();
+        let error = error.misses_cell().unwrap();
         assert_eq!(error.cell, glam::IVec2::ZERO);
         assert_eq!(error.fill, glam::IVec2::ONE);
 
