@@ -544,7 +544,8 @@ exchanges logical X and Z.
 
 Each extraction round takes **seven physical moments**. Preparation and readout
 surround five nearest-neighbor CX/CZ slots. Each branch ancilla applies CX to the X
-factors on its side of the wall or CZ to the Z factors.
+factors on its side of the wall or CZ to the Z factors. Two-branch checks use
+the same pair of ancilla circuits as the moving wall of the spatial Y block.
 
 On the alternating color, both arms start in X and drive CNOTs into a link
 prepared in Z. Measuring the link in Z gives the parity of their two controls.

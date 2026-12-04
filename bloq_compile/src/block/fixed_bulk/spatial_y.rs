@@ -12,6 +12,7 @@ use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBa
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
+use super::mixed_seam::{LINK, SEAM_ARM, SLOTS, TwoArmCheck};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
@@ -78,7 +79,7 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
+fn geometry(d: i32, k: i32) -> Vec<Check> {
     let g = d;
     // Keep a full-width extension with separate interior and outer check meters.
     let end = 2 * d;
@@ -89,7 +90,8 @@ fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
             if y == 0 && b != Basis::Z
                 || y == d && b != if x <= g { Basis::Z } else { Basis::X }
                 || x == 0 && b != Basis::X
-                || x == end && b != if y < f { Basis::Z } else { Basis::X }
+                // Keep the exterior Z boundary fixed as the interior tip retires.
+                || x == end && y < d && b != Basis::Z
             {
                 continue;
             }
@@ -157,6 +159,13 @@ fn cp(b: Basis) -> GateType {
     }
 }
 
+fn wall_check(cube_basis: Basis) -> TwoArmCheck {
+    match cube_basis {
+        Basis::X => TwoArmCheck::ParityMeter,
+        Basis::Z => TwoArmCheck::FlaggedCat,
+    }
+}
+
 struct PackedRound {
     k: i32,
     next: i32,
@@ -187,9 +196,8 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
         }
     };
     let k = height(t);
-    let f = d - k;
     let next = if t + 1 < rounds { height(t + 1) } else { 0 };
-    let checks = geometry(d, k, f);
+    let checks = geometry(d, k);
     let has_wall = k < d;
     // These precedence groups are packed locally before the physical clock is assigned.
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 6] = std::array::from_fn(|_| Vec::new());
@@ -220,15 +228,10 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
             let root = data((x, y));
             let a_l = IVec2::new(2 * x, 2 * y);
             let a_r = IVec2::new(2 * (d + 1), 2 * y);
-            // The X half on the cube side needs two independent arms to avoid a transverse hook.
-            if b == Basis::X {
-                moments[0].push((true, a_l, root));
-                moments[1].push((true, a_r, root));
-            } else {
-                moments[0].push((true, root, a_l));
-                moments[1].push((true, root, a_r));
-                moments[4].push((true, root, a_l));
-                moments[5].push((true, root, a_r));
+            let wires = [a_l, a_r, root];
+            let circuit = wall_check(b);
+            for (&(control, target), moment) in circuit.cx().iter().zip([0, 1, 4, 5]) {
+                moments[moment].push((true, wires[control], wires[target]));
             }
         }
         for (h, bh) in halves {
@@ -310,7 +313,11 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
         k,
         next,
         checks,
-        width: if has_opposite { width.max(5) } else { width },
+        width: if has_opposite {
+            width.max(SLOTS)
+        } else {
+            width
+        },
         data_slots,
         cat_gates,
     }
@@ -578,7 +585,8 @@ pub(super) fn compile(
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
             if check.wall {
-                for (q, b) in [(link, b.flip()), (left, b), (right, b)] {
+                for (wire, q) in [(LINK, link), (0, left), (1, right)] {
+                    let b = wall_check(b).reset_basis(wire);
                     c.do_gate(super::utils::reset_gate(b), [face.local(q)])?;
                 }
             } else {
@@ -684,7 +692,7 @@ pub(super) fn compile(
             results.insert(p, Parity::record(id));
             if wall {
                 let left = IVec2::new(2 * p.0, 2 * p.1);
-                for arm in [left, left + IVec2::new(2, 0)] {
+                for (i, arm) in [left, left + IVec2::new(2, 0)].into_iter().enumerate() {
                     let local = face.local(arm);
                     let flag = c.measure(PauliBasis::Z, [local])[0];
                     flags.insert((arm.x / 2, arm.y / 2), flag);
@@ -692,7 +700,7 @@ pub(super) fn compile(
                     // A separate last-site correction on that arm would spread
                     // a flag readout error into the cube. On the right arm,
                     // the last-site frame keeps the extension syndrome local.
-                    if arm != left
+                    if i != SEAM_ARM
                         && let Some(targets) = arm_targets.get(&(arm.x, arm.y))
                         && targets.len() == 2
                     {

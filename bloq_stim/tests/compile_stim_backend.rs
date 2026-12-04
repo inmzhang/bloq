@@ -299,6 +299,24 @@ fn all_clifford_fixtures_d3() {
 }
 
 #[test]
+fn spatial_y_uses_static_z_outer_boundary_and_strict_dem() {
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Port [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n0 -> +Z\n1 -> 2\n",
+    )
+    .unwrap();
+    let program = make_context(5).compile_and_validate(&graph).unwrap().bloq;
+    assert_eq!(program.sorted_layout_coords().unwrap().len(), 99);
+    let circuit: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
+        .unwrap()
+        .parse()
+        .unwrap();
+    circuit
+        .detector_error_model_with_options(true, false, false, 0.0, false, true)
+        .unwrap();
+    assert_eq!(common::graphlike_distance(&circuit).unwrap(), 4);
+}
+
+#[test]
 fn straight_wall_alternates_flagged_and_parity_meter_checks() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Port [0,0,0]\n1: ZXZ [0,0,1]\n2: XZX [1,0,1]\n3: Port [1,0,0]\n0 -> +Z\n1 -H> 2\n3 -> +Z\n",

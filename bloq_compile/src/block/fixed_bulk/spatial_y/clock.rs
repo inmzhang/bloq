@@ -504,7 +504,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
         }
         // The local templates encode gate order. Only the joint assignment
         // determines the physical slot count between readouts.
-        let target = width.min(5);
+        let target = width.min(super::SLOTS);
         let assign = |relax, lock, sweep, arm| schedule(&events, target, relax, lock, sweep, arm);
         let times = if target < width {
             [
