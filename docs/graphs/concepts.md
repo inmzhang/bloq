@@ -63,8 +63,8 @@ occupation or duration. Thumbnails show representative orientations.
 * - `walk`
   - ![Walking block connecting displaced patch positions](../assets/blocks/walking.svg)
   - $2s^2$ sliding;<br>$4s^2$ gliding
-  - $2(d+1)$
-  - Logical patch translation by sliding or gliding.
+  - One per letter of the step word: $2(d+1)$ for the default word, $d+1$ for an axial full step word or a walk in place
+  - Logical patch translation by sliding or gliding, by a step word of diagonal half steps and axial full steps (`steps=`, `step=`); a walk in place is static memory. Axial letters parse and are counted here; they compile once axial full steps land.
 * - `rotate`
   - ![Patch rotation block with mixed boundary faces](../assets/blocks/rotation.svg)
   - $2s^2$
