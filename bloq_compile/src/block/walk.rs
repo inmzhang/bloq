@@ -1641,11 +1641,19 @@ mod tests {
         #[case] movement: IVec2,
         #[case] modifiers: &str,
         #[case] first_reused: usize,
-        #[values(3, 5)] distance: u32,
+        #[values(3, 5, 7)] distance: u32,
     ) {
         let kind = walk_to_from_blog(movement, modifiers);
         let top_basis = kind.boundary().y();
-        let steps = kind.step_word(distance).expect("the word ends at its cell");
+        // A word with `c >= d` extra rounds is refused at this distance.
+        let steps = match kind.step_word(distance) {
+            Ok(steps) => steps,
+            Err(bloq_graph::StepWordError::TooManyExtraRounds(error)) => {
+                assert!(error.extra >= distance);
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
         let reused: Vec<usize> = (1..steps.len() - 1)
             .filter(|&index| repeats_two_steps_back(&steps, index))
             .collect();
@@ -1756,7 +1764,7 @@ mod tests {
             ("steps=UR,UL,UR,[UL,UR],UL,UR,UL", 0)
         )]
         word: (&str, usize),
-        #[values(3, 5)] distance: u32,
+        #[values(3, 5, 7)] distance: u32,
         #[values(
             bloq_graph::WalkingBoundaryKind::ZXZ,
             bloq_graph::WalkingBoundaryKind::ZXX,
@@ -1767,6 +1775,17 @@ mod tests {
     ) {
         let (modifiers, extra_rounds) = word;
         let kind = walk_from_blog(modifiers).with_boundary(boundary);
+        // The word of 4 extra head and tail rounds has c = 6, so it is
+        // refused below d = 7.
+        if extra_rounds + 2 >= distance as usize {
+            assert!(matches!(
+                compile_walking(kind, Connectivity::ISOLATED, distance),
+                Err(CompileError::WalkingConstruction(
+                    WalkError::StepWordTooManyExtraRounds(_)
+                ))
+            ));
+            return;
+        }
         let steps = kind.step_word(distance).expect("the word spans one cell");
         assert_eq!(steps.len(), 2 * distance as usize + 2 + extra_rounds);
         let chunks = make_step_chunks(kind.boundary().y(), distance, &steps, |index| {

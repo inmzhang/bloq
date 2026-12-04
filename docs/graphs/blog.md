@@ -140,9 +140,13 @@ fill repeats the fewest times that give at least `d` rounds.
 A block therefore takes `2d + c` or `d + c` rounds. For a word of diagonal
 half steps that moves the patch one cell, `c` is the number of rounds minus
 `2d`, at least 2. For a word of axial full steps and for a word that returns
-to its start, `c` is the number of rounds minus `d`, at least 1. That part of
-`c` aligns the patch to the cell grid, whose pitch is `2d + 2`; every letter
-of the head or the tail that does not advance the patch adds to it.
+to its start, `c` is the number of rounds minus `d`, at least 1 for a word
+that moves the patch and at least 0 for a word that returns to its start. That
+part of `c` aligns the patch to the cell grid, whose pitch is `2d + 2`; every
+letter of the head or the tail that does not advance the patch adds to it.
+The compiler refuses a word with `c >= d` at that code distance: `c` must be
+less than `d`. For example `R,[U],L` on `+y` has `c = 3`, so it is refused at
+`d = 3` and takes `d + 3` rounds at `d = 5`.
 
 | Word | Movement | Rounds | At `d = 3` |
 | --- | --- | --- | --- |
