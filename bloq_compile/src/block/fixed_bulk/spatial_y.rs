@@ -141,6 +141,13 @@ fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
     out
 }
 
+// The X half on the cube side has a transverse hook. Measure this wall
+// parity with two independent arms. At an orthogonal junction retain the
+// two flags because the adjacent face rotates the logical string.
+fn uses_parity_meter(basis: Basis, orthogonal: bool) -> bool {
+    basis == Basis::X && !orthogonal
+}
+
 fn data((x, y): Point) -> IVec2 {
     IVec2::new(2 * x + 1, 2 * y + 1)
 }
@@ -183,13 +190,21 @@ fn pack_round(
     has_opposite: bool,
     is_orth_hub: bool,
 ) -> PackedRound {
-    let k = tip_height(d, t, rounds);
-    let f = d - k;
-    let next = if t + 1 < rounds {
-        tip_height(d, t + 1, rounds)
-    } else {
-        0
+    let height = |round| {
+        // Establish a common reference before either cap retires its first
+        // site. Opposed seams close the two remaining sites at readout.
+        // At a corner, retire both in round three so a later syndrome can
+        // distinguish the two retirements from an opening fault.
+        let delayed = has_opposite || (is_orth_hub && round < 3);
+        if delayed && round > 0 && rounds as i32 == d && rounds > 3 {
+            d + 1 - round as i32
+        } else {
+            tip_height(d, round, rounds)
+        }
     };
+    let k = height(t);
+    let f = d - k;
+    let next = if t + 1 < rounds { height(t + 1) } else { 0 };
     let checks = geometry(d, k, f);
     let has_wall = k < d;
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 10] = std::array::from_fn(|_| Vec::new());
@@ -220,10 +235,15 @@ fn pack_round(
             let root = data((x, y));
             let a_l = IVec2::new(2 * x, 2 * y);
             let a_r = IVec2::new(2 * (d + 1), 2 * y);
-            moments[0].push((true, root, a_l));
-            moments[1].push((true, root, a_r));
-            moments[4].push((true, root, a_l));
-            moments[5].push((true, root, a_r));
+            if uses_parity_meter(b, is_orth_hub) {
+                moments[0].push((true, a_l, root));
+                moments[1].push((true, a_r, root));
+            } else {
+                moments[0].push((true, root, a_l));
+                moments[1].push((true, root, a_r));
+                moments[4].push((true, root, a_l));
+                moments[5].push((true, root, a_r));
+            }
         }
         for (h, bh) in halves {
             let corners = if t == 0 {
@@ -676,7 +696,16 @@ pub(super) fn compile(
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
             if check.wall {
-                for (q, b) in [(link, Basis::X), (left, Basis::Z), (right, Basis::Z)] {
+                let arm_basis = if uses_parity_meter(b, is_orth_hub) {
+                    Basis::X
+                } else {
+                    Basis::Z
+                };
+                for (q, b) in [
+                    (link, arm_basis.flip()),
+                    (left, arm_basis),
+                    (right, arm_basis),
+                ] {
                     c.do_gate(super::utils::reset_gate(b), [face.local(q)])?;
                 }
             } else {
@@ -756,8 +785,30 @@ pub(super) fn compile(
         let mut results = BTreeMap::new();
         let mut flags = BTreeMap::new();
         for (p, anc, wall) in read {
+            if wall && uses_parity_meter(checker(p.0, p.1), is_orth_hub) {
+                // The link records the XOR of the two arm controls. For odd
+                // parity the left arm applies the complement of the right
+                // control, leaving its data Pauli as a known byproduct.
+                // The product of the two X readouts measures the joined check.
+                let left = IVec2::new(2 * p.0, 2 * p.1);
+                let right = left + IVec2::new(2, 0);
+                let parity = c.measure(PauliBasis::Z, [face.local(anc)])[0];
+                let arms = c.measure(PauliBasis::X, [face.local(left), face.local(right)]);
+                let mut syndrome = Parity::record(arms[0]);
+                syndrome.toggle(arms[1]);
+                results.insert(p, syndrome);
+                for &(_, target, pauli) in &arm_targets[&(left.x, left.y)] {
+                    frames.push(bloq_ir::lowering::ReadoutFrame {
+                        flag: parity,
+                        ancilla: face.local(left),
+                        target,
+                        pauli,
+                    });
+                }
+                continue;
+            }
             let id = c.measure(PauliBasis::X, [face.local(anc)])[0];
-            results.insert(p, id);
+            results.insert(p, Parity::record(id));
             if wall {
                 let left = IVec2::new(2 * p.0, 2 * p.1);
                 for arm in [left, left + IVec2::new(2, 0)] {
@@ -809,7 +860,7 @@ pub(super) fn compile(
                 if t == 0 && x > d && checker(x, y) == Basis::X {
                     continue;
                 }
-                let mut value = Parity::record(results[&check.pos]);
+                let mut value = results[&check.pos].clone();
                 if check.wall
                     && y == k
                     && let Some(&m) = retired.get(&(k - 1))
@@ -923,15 +974,14 @@ pub(super) fn compile(
         if let Some(mut v) = rel.resolve(&rel.pauli(terms)) {
             // In the final round, the raw wall-check measurement at (g, y)
             // directly measures X(d-1, y-1) X(d-1, y) Z(d+1, y-1) Z(d+1, y), so
-            // closing its right arm against the terminal Z readouts yields an exact
-            // 3-record local boundary detector (keeping strict matching decomposition).
-            if let Some(&syndrome) = final_results.get(&(g, *y))
+            // closing the syndrome against the two right-arm readouts gives a local detector.
+            if let Some(syndrome) = final_results.get(&(g, *y))
                 && let (Some(&m0), Some(&m1)) = (
                     final_measured.get(&(g + 1, y - 1)),
                     final_measured.get(&(g + 1, *y)),
                 )
             {
-                v = Parity::record(syndrome);
+                v = syndrome.clone();
                 v.toggle(m0);
                 v.toggle(m1);
             } else {

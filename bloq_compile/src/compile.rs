@@ -1643,9 +1643,7 @@ impl CompileContext {
                 .filter(|b| b.kind() == BlockKind::Y && b.pos().z == block.pos().z)
                 .map(Block::pos)
                 .collect();
-            // A single cap and its cube already use the same packed hook order.
-            // Only intersecting caps need a joint gate assignment.
-            if sites.len() < 2 {
+            if sites.is_empty() {
                 continue;
             }
             sites.push(block.pos());
