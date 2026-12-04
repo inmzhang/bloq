@@ -1,5 +1,5 @@
 //! Five-slot scheduling of ordinary plaquettes and multi-branch wall checks.
-use super::{Basis, Cat, FxMap, IVec2, Pipe, SLOTS, Star, UDirection, cat};
+use super::{AncillaSchedule, Basis, FxMap, IVec2, Pipe, SLOTS, Star, UDirection, cat};
 use bloq_graph::CancellationToken;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +19,7 @@ impl Clock {
 #[derive(Clone)]
 struct Candidate {
     slots: Vec<u8>,
-    cat: Option<Cat>,
+    cat: Option<AncillaSchedule>,
 }
 type Choices = Arc<Vec<Candidate>>;
 
@@ -54,7 +54,7 @@ fn choices(shape: Shape) -> Choices {
     let mut result = Vec::new();
     // A wall check can have a branch on each of the four surrounding cubes.
     let mut slots = vec![0u8; branch.len()];
-    let mut cats = FxMap::<Vec<u8>, Option<Cat>>::default();
+    let mut schedules = FxMap::<Vec<u8>, Option<AncillaSchedule>>::default();
     for index in 0..SLOTS.pow(slots.len() as u32) {
         let mut value = index;
         let mut masks = vec![0u8; widths.len()];
@@ -90,18 +90,22 @@ fn choices(shape: Shape) -> Choices {
                 require_aligned,
                 ..
             } => {
-                // Align the flagged corrections across the seam: the neighboring
-                // wall syndrome shared by the final data pair then cancels.
+                // Prefer the same end for both hooks so the seam fold and the
+                // opposite arm's last-site frame reference one wall check.
                 if *require_aligned && (slots[0] < slots[1]) != (slots[2] < slots[3]) {
                     continue;
                 }
 
-                let c = cats.entry(masks.clone()).or_insert_with(|| {
+                let c = schedules.entry(masks.clone()).or_insert_with(|| {
                     let data = masks
                         .iter()
                         .map(|m| (0..SLOTS).filter(|t| m & (1 << t) != 0).collect())
                         .collect::<Vec<_>>();
-                    cat::cat(&data, SLOTS)
+                    if !protected && data.len() == 2 {
+                        cat::parity_meter(&data, SLOTS)
+                    } else {
+                        cat::cat(&data, SLOTS)
+                    }
                 });
                 let Some(cat) = c.as_ref() else { continue };
                 if *protected && cat.final_mask.count_ones() != 1 {
@@ -202,7 +206,7 @@ impl Clock {
         pipes: &[Pipe],
         cubes: impl Iterator<Item = (Basis, &'a [usize])>,
         cancellation: Option<&CancellationToken>,
-    ) -> Option<(Vec<usize>, Vec<Cat>)> {
+    ) -> Option<(Vec<usize>, Vec<AncillaSchedule>)> {
         let cubes: Vec<_> = cubes.collect();
         // A closed network can force opposing ends on a flagged check. Keep
         // the full uncompute and each ordinary hook orientation in every pass.
@@ -221,12 +225,10 @@ impl Clock {
                 })
                 .collect();
             for star in stars {
-                let (pipe, basis) = star.pipes[0];
+                let (pipe, _) = star.pipes[0];
                 let widths = star.arms.iter().map(|a| a.events.len()).collect();
                 // A hook on this checkerboard color can align with a logical string.
-                let protected = star.arms.len() == 2
-                    && basis == pipes[pipe].key.boundary_basis
-                    && star.arms.iter().all(|a| a.data.len() == 2);
+                let protected = star.is_protected(pipes);
                 checks.push(Check {
                     events: star
                         .arms
@@ -243,17 +245,17 @@ impl Clock {
             }
             if let Some(solution) = solve_checks(self, &checks, cubes.len(), cancellation) {
                 let mut times = vec![0; self.data.len()];
-                let mut cats = Vec::new();
+                let mut schedules = Vec::new();
                 for (check, index) in checks.iter().zip(solution) {
                     let candidate = &check.choices[index];
                     for ((id, _), t) in check.events.iter().zip(&candidate.slots) {
                         times[*id] = *t as usize;
                     }
                     if let Some(cat) = &candidate.cat {
-                        cats.push(cat.clone());
+                        schedules.push(cat.clone());
                     }
                 }
-                return Some((times, cats));
+                return Some((times, schedules));
             }
         }
         None

@@ -299,6 +299,48 @@ fn all_clifford_fixtures_d3() {
 }
 
 #[test]
+fn straight_wall_alternates_flagged_and_parity_meter_checks() {
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Port [0,0,0]\n1: ZXZ [0,0,1]\n2: XZX [1,0,1]\n3: Port [1,0,0]\n0 -> +Z\n1 -H> 2\n3 -> +Z\n",
+    ).unwrap();
+    let program = make_context(3).compile(&graph).unwrap().bloq;
+    let coords = program.sorted_layout_coords().unwrap();
+    let circuit: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut flagged_gates = 0;
+    let mut parity_gates = 0;
+    let mut flags = [0; 2];
+    for item in &circuit.flattened() {
+        let CircuitItem::Instruction(op) = item else {
+            unreachable!("flat circuit")
+        };
+        if op.name() == "DEPOLARIZE2" {
+            for target in op.targets() {
+                let q = coords[target.qubit_value().unwrap() as usize];
+                if matches!(q.x, 6 | 8) {
+                    match q.y {
+                        2 => flagged_gates += 1,
+                        4 => parity_gates += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if op.name() == "DETECTOR" && op.targets().len() == 1 {
+            match op.gate_args() {
+                [6.0, 2.0] => flags[0] += 1,
+                [8.0, 2.0] => flags[1] += 1,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!((flagged_gates, parity_gates), (3 * 8, 3 * 6));
+    assert_eq!(flags, [3, 3]);
+}
+
+#[test]
 fn aligned_temporal_hadamard_pads_live_neighbor() {
     let hadamard = "BLOG 1.0\n0: XZX [0,0,0]\n1: ZXZ [0,0,1]\n0 -H> +Z\n";
     let peer = "2: XZX [1,0,0]\n3: XZX [1,0,1]\n2 -> +Z\n";

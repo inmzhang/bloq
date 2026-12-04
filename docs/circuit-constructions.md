@@ -543,23 +543,33 @@ A spatial Hadamard pipe joins neighboring cubes across a domain wall that
 exchanges logical X and Z.
 
 Each extraction round takes **seven physical moments**. Preparation and readout
-surround five nearest-neighbor CX/CZ slots. A branch ancilla applies CX to
-each X factor of the wall stabilizer or CZ to each Z factor. The link and branch
-ancillas share a cat state during these couplings. The product of the X
-measurements on its surviving wires gives the syndrome. Uncomputed wires are
-measured in Z. Their flags update the Pauli frame of a two-data branch through
-the remaining gates, including neighboring detector and logical parities.
+surround five nearest-neighbor CX/CZ slots. Each branch ancilla applies CX to the X
+factors on its side of the wall or CZ to the Z factors. Two-branch checks use
+the same pair of ancilla circuits as the moving wall of the spatial Y block.
+
+On the alternating color, both arms start in X and drive CNOTs into a link
+prepared in Z. Measuring the link in Z gives the parity of their two controls.
+For odd parity, the controls differ and the data acquire a known Pauli product
+on the first arm. The compiler tracks that product from each data interaction
+through the remaining gates. The XOR of the two arm MX outcomes measures the
+joined stabilizer. A full check uses four data couplings and two link CNOTs.
+
+On the hook-critical color, a cat state couples to the data and uncomputes
+both branches. The two deterministic flag outcomes are individual detectors.
+The first arm folds its flag into the adjacent wall-check comparison when
+that check exists. The second arm applies a last-site Pauli frame and folds
+its flag into the adjacent interior-check comparison. The order of the two
+data interactions at their shared site determines which comparison receives
+the flag, including at the initial and final boundaries.
 
 The compiler schedules every pipe and cube in the connected spatial component
 together. Couplings that share a qubit occupy different slots. At each overlap
 between checks, the order of anticommuting couplings preserves the measured
 stabilizers. The schedule also preserves the orientation of ordinary
-weight-four plaquette hooks. On a straight seam check where a hook could follow
-a logical string, both two-data branches are uncomputed and flagged. The scheduler
-prefers to finish them at the same end of the check, so their common neighboring
-syndrome cancels when both flags fire. If the component cannot fit this ordering
-into five slots, the branches can finish at opposite ends. Both flags still update
-their respective last data sites.
+weight-four plaquette hooks. It prefers to finish the two protected branches
+at the same end of the check. A closed component can require opposite ends.
+At a multi-branch junction, the link grows a cat on the arms, and the product
+of the X measurements on its surviving wires gives the syndrome.
 
 At an elbow, the two pipes share a corner check and their common cube binds its
 syndrome. Four walls around one square also share a check, but touch four
@@ -568,7 +578,7 @@ logical surface crossing any of its participating arms includes the first-round
 syndrome exactly once, even if the surface crosses several arms. In a guarded
 circuit the same rule is evaluated on the active branch.
 
-The distance-five XXZ elbow below has three branches A, B, C at (10, 10),
+The archived distance-five XXZ elbow below has three branches A, B, C at (10, 10),
 (12, 10), (10, 12) and a link L at (11, 11). This is the corner's complete
 round. Other checks run during the same moments.
 
