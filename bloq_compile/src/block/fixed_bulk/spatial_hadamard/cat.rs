@@ -1,14 +1,63 @@
-//! Grow and optionally uncompute a nearest-neighbor cat on the link and its branches.
-//! The surviving wires are measured in X and their product is the check syndrome.
+//! Schedule parity fusion or cat growth on a wall star. The final mask
+//! selects the X measurements whose product is the joined syndrome.
 
 #[derive(Clone, Debug)]
-pub(super) struct Cat {
-    pub root: usize,
+pub(super) struct AncillaSchedule {
+    pub preparation: Preparation,
     pub final_mask: u16,
     pub gates: Vec<Option<(usize, usize)>>,
 }
 
-pub(super) fn cat(slots: &[Vec<usize>], count: usize) -> Option<Cat> {
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Preparation {
+    Cat { root: usize },
+    ParityMeter,
+}
+
+impl AncillaSchedule {
+    pub(super) fn reset_basis(&self, wire: usize) -> super::Basis {
+        match self.preparation {
+            Preparation::Cat { root } if wire == root => super::Basis::X,
+            Preparation::Cat { .. } => super::Basis::Z,
+            Preparation::ParityMeter => super::TwoArmCheck::ParityMeter.reset_basis(wire),
+        }
+    }
+
+    /// A branch that leaves the cat has a deterministic Z flag on the
+    /// CNOT target. The parity meter's Z record is random instead.
+    pub(super) fn flags(&self, branches: usize) -> Vec<Option<usize>> {
+        let mut flags = vec![None; branches];
+        if let Preparation::Cat { root } = self.preparation {
+            let mut active = 1 << root;
+            for &(a, b) in self.gates.iter().flatten() {
+                if active & (1 << b) != 0 {
+                    flags[a.min(b)] = Some(b);
+                }
+                active ^= 1 << b;
+            }
+        }
+        flags
+    }
+}
+
+/// Place commuting meter couplings in the latest available slots, giving
+/// arm 0 first choice. Data gates on the arm exclude its occupied slots.
+pub(super) fn parity_meter(slots: &[Vec<usize>], count: usize) -> Option<AncillaSchedule> {
+    let mut gates = vec![None; count];
+    for &(arm, link) in super::TwoArmCheck::ParityMeter.cx() {
+        let t = (0..count)
+            .rev()
+            .find(|&t| gates[t].is_none() && !slots[arm].contains(&t))?;
+        gates[t] = Some((arm, link));
+    }
+    Some(AncillaSchedule {
+        preparation: Preparation::ParityMeter,
+        final_mask: 0b11,
+        gates,
+    })
+}
+
+pub(super) fn cat(slots: &[Vec<usize>], count: usize) -> Option<AncillaSchedule> {
     let center = slots.len();
     let all = (1u16 << (center + 1)) - 1;
     let busy: Vec<u16> = (0..count)
@@ -95,8 +144,8 @@ pub(super) fn cat(slots: &[Vec<usize>], count: usize) -> Option<Cat> {
         })
         .visit(0, 1 << root, 1 << root, &mut gates)
         {
-            return Some(Cat {
-                root,
+            return Some(AncillaSchedule {
+                preparation: Preparation::Cat { root },
                 final_mask,
                 gates,
             });
