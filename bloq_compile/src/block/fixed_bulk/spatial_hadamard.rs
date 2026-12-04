@@ -6,11 +6,8 @@ mod geometry;
 pub(crate) use geometry::{SpatialHadamardKey, WallSide};
 mod schedule;
 
-use bloq_circuit::{
-    BodyId, Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap,
-};
+use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap};
 use bloq_graph::{Basis, CubeKind, Pauli, UDirection};
-use bloq_ir::lowering::ReadoutFrame;
 use glam::{IVec2, IVec3};
 use std::sync::Arc;
 
@@ -356,8 +353,12 @@ struct PipeRound<'a> {
     times: &'a [usize],
 }
 
-/// Flag wire to the last data interaction on its branch.
-type BranchFrames = FxMap<IVec2, (IVec2, IVec2, PauliBasis)>;
+/// An uncomputed branch can leave a hook on either side of its last data gate.
+struct BranchFlag {
+    wire: IVec2,
+    basis: Basis,
+    slot: usize,
+}
 
 impl PipeRound<'_> {
     fn compile(
@@ -366,7 +367,7 @@ impl PipeRound<'_> {
         meas: &FxMap<IVec2, Basis>,
     ) -> Result<CompiledTemplate, CompileError> {
         let empty = FxMap::default();
-        let (first, index, frames) = self.chunk(init, &empty)?;
+        let (first, index) = self.chunk(init, &empty)?;
         let key = self.pipe.key;
         let mut gateway = ObservableGateway::new();
         let syndrome = |star: &Star, cat: &Cat| {
@@ -404,46 +405,18 @@ impl PipeRound<'_> {
             }
             gateway.insert(crossing_key(key.axis, Pauli::from(basis)), entry);
         }
-        let (last, _, _) = self.chunk(&empty, meas)?;
+        let (last, _) = self.chunk(&empty, meas)?;
         let mut chunks = vec![ChunkOrLoop::Single(Box::new(first))];
         let repetitions = cube_bulk_repetitions(key.rounds);
         if repetitions > 0 {
-            let (bulk, _, _) = self.chunk(&empty, &empty)?;
+            let (bulk, _) = self.chunk(&empty, &empty)?;
             chunks.push(ChunkOrLoop::Loop {
                 body: vec![bulk],
                 repetitions,
             });
         }
         chunks.push(ChunkOrLoop::Single(Box::new(last)));
-        let mut result = LoweringTemplate::from_chunks(chunks, gateway)?;
-        let template = Arc::make_mut(&mut result.program_template);
-        for i in 0..template.circuit.body_count() {
-            let body = template
-                .circuit
-                .body(BodyId(i as u32))
-                .expect("allocated body");
-            for op in body.ops() {
-                if let Op::Measure {
-                    qubits,
-                    measurements,
-                    basis: PauliBasis::Z,
-                    ..
-                } = op
-                {
-                    for (q, &flag) in qubits.iter().zip(measurements) {
-                        if let Some(&(ancilla, target, pauli)) = frames.get(q) {
-                            template.readout_frames.push(ReadoutFrame {
-                                flag,
-                                ancilla,
-                                target,
-                                pauli,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Ok(Arc::new(result))
+        Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
     }
 
     fn wire(&self, s: &Star, index: usize) -> IVec2 {
@@ -454,12 +427,13 @@ impl PipeRound<'_> {
         &self,
         init: &FxMap<IVec2, Basis>,
         meas: &FxMap<IVec2, Basis>,
-    ) -> Result<(Chunk, MeasurementIndex, BranchFrames), CompileError> {
+    ) -> Result<(Chunk, MeasurementIndex), CompileError> {
         let mut c = CoordCircuit::new();
         let mut reads = MeasurementIndex::default();
         let mut ops = vec![Vec::new(); SLOTS];
         let mut anc_measure = Vec::new();
-        let mut frames = FxMap::default();
+        let mut flags_at = FxMap::<IVec2, Vec<BranchFlag>>::default();
+        let mut flag_wires = Vec::new();
         let mut init_data = FxMap::default();
         let mut meas_data = FxMap::default();
         let mut owned = Vec::new();
@@ -540,19 +514,16 @@ impl PipeRound<'_> {
                     && arm.data.len() == 2
                     && let Some(flag) = last_flag[i]
                 {
-                    let last_data = if self.times[arm.events[1]] > self.times[arm.events[0]] {
-                        arm.data[1]
-                    } else {
-                        arm.data[0]
-                    };
-                    frames.insert(
-                        flag,
-                        (
-                            arm.anc - self.pipe.origin,
-                            last_data - self.pipe.origin,
-                            PauliBasis::from(arm.basis),
-                        ),
-                    );
+                    let last = usize::from(self.times[arm.events[1]] > self.times[arm.events[0]]);
+                    flag_wires.push(flag);
+                    flags_at
+                        .entry(arm.data[last])
+                        .or_default()
+                        .push(BranchFlag {
+                            wire: flag,
+                            basis: arm.basis,
+                            slot: self.times[arm.events[last]],
+                        });
                 }
             }
         }
@@ -579,16 +550,42 @@ impl PipeRound<'_> {
             }
         }
         let mut flows = Vec::new();
+        for flag in flag_wires {
+            flows.push(
+                Flow::new(PauliMap::empty(), PauliMap::empty())
+                    .with_measurements([reads.expect_measurement(flag)])
+                    .with_center(flag),
+            );
+        }
         for (star, syndrome) in owned {
             let ids: Vec<_> = syndrome
                 .into_iter()
                 .map(|q| reads.expect_measurement(q))
                 .collect();
             let center = star.link - self.pipe.origin;
+            let mut current = ids.clone();
+            let mut following = ids.clone();
+            // Fold the hook flag into the adjacent opposite-basis wall detector.
+            // Its comparison ends here if that check sampled the data after
+            // the last branch gate. Otherwise its comparison starts here.
+            for arm in &star.arms {
+                for (q, &event) in arm.data.iter().zip(&arm.events) {
+                    for flag in flags_at.get(q).into_iter().flatten() {
+                        if flag.basis != arm.basis {
+                            let comparison = if self.times[event] > flag.slot {
+                                &mut current
+                            } else {
+                                &mut following
+                            };
+                            comparison.push(reads.expect_measurement(flag.wire));
+                        }
+                    }
+                }
+            }
             if let Some((start, _)) = star.boundary(init) {
                 flows.push(
                     Flow::new(start.translated(-self.pipe.origin), PauliMap::empty())
-                        .with_measurements(ids.iter().copied())
+                        .with_measurements(current)
                         .with_center(center),
                 );
             }
@@ -599,12 +596,12 @@ impl PipeRound<'_> {
                             collapsed
                                 .into_iter()
                                 .map(|q| reads.expect_measurement(q - self.pipe.origin))
-                                .chain(ids),
+                                .chain(following),
                         )
                         .with_center(center),
                 );
             }
         }
-        Ok((Chunk { circuit: c, flows }, reads, frames))
+        Ok((Chunk { circuit: c, flows }, reads))
     }
 }

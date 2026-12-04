@@ -78,7 +78,7 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
+fn geometry(d: i32, k: i32) -> Vec<Check> {
     let g = d;
     // Keep a full-width extension with separate interior and outer check meters.
     let end = 2 * d;
@@ -89,7 +89,8 @@ fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
             if y == 0 && b != Basis::Z
                 || y == d && b != if x <= g { Basis::Z } else { Basis::X }
                 || x == 0 && b != Basis::X
-                || x == end && b != if y < f { Basis::Z } else { Basis::X }
+                // Keep the exterior Z boundary fixed as the interior tip retires.
+                || x == end && y < d && b != Basis::Z
             {
                 continue;
             }
@@ -187,9 +188,8 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
         }
     };
     let k = height(t);
-    let f = d - k;
     let next = if t + 1 < rounds { height(t + 1) } else { 0 };
-    let checks = geometry(d, k, f);
+    let checks = geometry(d, k);
     let has_wall = k < d;
     // These precedence groups are packed locally before the physical clock is assigned.
     let mut moments: [Vec<(bool, IVec2, IVec2)>; 6] = std::array::from_fn(|_| Vec::new());
