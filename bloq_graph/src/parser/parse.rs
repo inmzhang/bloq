@@ -274,6 +274,8 @@ fn cube_height_expr<'src>()
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockModifier {
     Height(crate::CubeHeight),
+    Step(crate::WalkStepStyle),
+    Steps(crate::StepWord),
     Color([u8; 3]),
     Role(crate::PortRole),
 }
@@ -285,6 +287,17 @@ fn block_modifier<'src>()
         .ignore_then(lexeme(just('=')))
         .ignore_then(cube_height_expr())
         .map(BlockModifier::Height);
+    let step = ci_keyword("step")
+        .ignore_then(lexeme(just('=')))
+        .ignore_then(choice((
+            ci_keyword("diag").to(crate::WalkStepStyle::Diag),
+            ci_keyword("axial").to(crate::WalkStepStyle::Axial),
+        )))
+        .map(BlockModifier::Step);
+    let steps = ci_keyword("steps")
+        .ignore_then(lexeme(just('=')))
+        .ignore_then(step_word())
+        .map(BlockModifier::Steps);
     let color = ci_keyword("color")
         .ignore_then(lexeme(just('=')))
         .ignore_then(text::digits(16).to_slice().try_map(|text: &str, span| {
@@ -309,7 +322,53 @@ fn block_modifier<'src>()
         )))
         .map(BlockModifier::Role);
 
-    spanned(choice((height, color, role)))
+    spanned(choice((height, step, steps, color, role)))
+}
+
+/// Step word `[<letter>,...] "[" <letter>[,<letter>] "]" [,<letter>...]` with
+/// the letters `UR`, `UL`, `DR`, `DL`, `R`, `L`, `U` and `D` in either case.
+/// The brackets mark the fill, which every word has.
+fn step_word<'src>() -> impl Parser<'src, &'src str, crate::StepWord, ParserExtra<'src>> + Clone {
+    let letter = lexeme(text::ascii::ident().try_map(|text: &str, span| {
+        crate::StepLetter::ALL
+            .into_iter()
+            .find(|step| text.eq_ignore_ascii_case(step.as_str()))
+            .ok_or_else(|| Rich::custom(span, format!("unknown walk step `{text}`")))
+    }));
+    let comma = lexeme(just(','));
+    let head = letter
+        .clone()
+        .then_ignore(comma.clone())
+        .repeated()
+        .collect::<Vec<_>>();
+    let fill = letter
+        .clone()
+        .separated_by(comma.clone())
+        .collect::<Vec<_>>()
+        .delimited_by(lexeme(just('[')), lexeme(just(']')));
+    let tail = comma.ignore_then(letter).repeated().collect::<Vec<_>>();
+    head.then(fill)
+        .then(tail)
+        .try_map(|((head, fill), tail), span| {
+            crate::StepWord::new(&head, &fill, &tail)
+                .map_err(|error| Rich::custom(span, error.to_string()))
+        })
+}
+
+/// Parses a bare step word, the engine behind [`StepWord::from_str`](crate::StepWord).
+pub(crate) fn step_word_from_str(text: &str) -> Result<crate::StepWord, crate::BlockError> {
+    hws()
+        .ignore_then(step_word())
+        .then_ignore(end())
+        .parse(text)
+        .into_result()
+        .map_err(|errors| crate::BlockError::InvalidStepWord {
+            text: text.into(),
+            reason: errors
+                .first()
+                .map_or_else(String::new, std::string::ToString::to_string)
+                .into(),
+        })
 }
 
 /// Parses a bare height expression; the engine behind [`CubeHeight::from_str`].
@@ -493,6 +552,9 @@ fn version_header<'src>()
 // --- Graph statements ---
 
 /// `<id>: <kind> <position> [-> <end>] [attribute=value ...] [<tag>]`.
+///
+/// Attributes are `height=` (cubes), `step=` or `steps=` (walks), `color=` and
+/// `role=` (ports).
 fn block_def<'src>() -> impl Parser<'src, &'src str, Spanned<DataStmt>, ParserExtra<'src>> + Clone {
     spanned(unsigned_raw())
         .then_ignore(lexeme(just(':')))
@@ -505,6 +567,8 @@ fn block_def<'src>() -> impl Parser<'src, &'src str, Spanned<DataStmt>, ParserEx
             |(((((id, (kind, selective_order_reversed)), pos), end), modifiers), tag), e| {
                 let modifier_span = modifiers.last().map(|modifier| modifier.span);
                 let mut height = None;
+                let mut step = None;
+                let mut steps = None;
                 let mut color = None;
                 let mut role = None;
                 for modifier in modifiers {
@@ -512,6 +576,14 @@ fn block_def<'src>() -> impl Parser<'src, &'src str, Spanned<DataStmt>, ParserEx
                         BlockModifier::Height(value) => {
                             let used = height.replace(Spanned::new(value, modifier.span)).is_some();
                             (used, "height")
+                        }
+                        BlockModifier::Step(value) => {
+                            let used = step.replace(Spanned::new(value, modifier.span)).is_some();
+                            (used, "step")
+                        }
+                        BlockModifier::Steps(value) => {
+                            let used = steps.replace(Spanned::new(value, modifier.span)).is_some();
+                            (used, "steps")
                         }
                         BlockModifier::Color(value) => {
                             let used = color.replace(Spanned::new(value, modifier.span)).is_some();
@@ -546,6 +618,8 @@ fn block_def<'src>() -> impl Parser<'src, &'src str, Spanned<DataStmt>, ParserEx
                         selective_order_reversed,
                         pos,
                         height,
+                        step,
+                        steps,
                         color,
                         role,
                         end,

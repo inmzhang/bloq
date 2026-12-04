@@ -12,6 +12,7 @@ use thiserror::Error;
 
 pub(crate) use parse::{
     cube_height_from_str, is_valid_identifier, is_valid_resource_type, is_valid_simple_identifier,
+    step_word_from_str,
 };
 
 use crate::parser::ast::Span;

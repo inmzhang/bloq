@@ -2408,14 +2408,12 @@ mod tests {
         let mut kinds = Vec::new();
         for x in -1..=1 {
             for y in -1..=1 {
-                if x == 0 && y == 0 {
-                    continue;
-                }
+                // `(0, 0)` is a walk in place; a patch rotation always moves.
                 let movement = ivec2(x, y);
                 kinds.push(BlockKind::Walking(
                     WalkingKind::new(WalkingBoundaryKind::ZXZ, movement).unwrap(),
                 ));
-                if x == 0 || y == 0 {
+                if (x == 0) != (y == 0) {
                     for basis in [Basis::X, Basis::Z] {
                         kinds.push(BlockKind::PatchRotation(
                             PatchRotationKind::new(basis, movement).unwrap(),

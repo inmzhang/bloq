@@ -527,6 +527,31 @@ fn lower_block_def(def: &BlockDef) -> Result<Block, ParseError> {
                     message: "walking end must be exactly one time layer above start".to_string(),
                 });
             }
+            let walking_kind = match (&def.step, &def.steps) {
+                (Some(_), Some(steps)) => {
+                    return Err(ParseError::Syntax {
+                        message: "a walk takes `step=` or `steps=`, not both".to_string(),
+                        span: steps.span,
+                    });
+                }
+                (Some(step), None) => walking_kind.with_step_style(step.node).map_err(|e| {
+                    ParseError::InvalidWalkingBlock {
+                        start: def.pos.node,
+                        end: end.node,
+                        span: step.span,
+                        message: e.to_string(),
+                    }
+                })?,
+                (None, Some(steps)) => walking_kind.with_steps(steps.node).map_err(|e| {
+                    ParseError::InvalidWalkingBlock {
+                        start: def.pos.node,
+                        end: end.node,
+                        span: steps.span,
+                        message: e.to_string(),
+                    }
+                })?,
+                (None, None) => walking_kind,
+            };
             BlockKind::Walking(walking_kind)
         }
         BlockKindAst::PatchRotationBasis(basis) => {
@@ -561,6 +586,16 @@ fn lower_block_def(def: &BlockDef) -> Result<Block, ParseError> {
             BlockKind::PatchRotation(kind)
         }
     };
+    if let Some(span) =
+        (def.step.as_ref().map(|step| step.span)).or(def.steps.as_ref().map(|steps| steps.span))
+        && !kind.is_walking()
+    {
+        return Err(ParseError::Syntax {
+            message: "walk step modifiers `step=` and `steps=` are only valid for walk blocks"
+                .to_string(),
+            span,
+        });
+    }
     let mut block = Block::new(def.pos.node, kind);
     if let Some(height) = &def.height {
         if !kind.is_cube() {
@@ -1435,6 +1470,452 @@ mod tests {
                 WalkingKind::new(WalkingBoundaryKind::XZX, glam::ivec2(-1, 1)).unwrap()
             ))
         );
+    }
+
+    #[test]
+    fn walk_step_style_round_trips_and_defaults_to_diagonal() {
+        let source = concat!(
+            "BLOG 1.0\n\n",
+            "  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] step=axial\n",
+            "  1: walk ZXZ [3, 0, 0] -> [4, 0, 1] step=diag\n",
+            "  2: walk ZXZ [6, 0, 0] -> [7, 1, 1]\n",
+        );
+        let graph = parse_blog_to_graph(source).expect("walk step modifiers should parse");
+        let style = |x: i32| match graph.get_block(glam::ivec3(x, 0, 0)).map(Block::kind) {
+            Some(BlockKind::Walking(kind)) => kind.step_style(),
+            other => panic!("expected a walk, got {other:?}"),
+        };
+
+        assert_eq!(style(0), Some(crate::WalkStepStyle::Axial));
+        assert_eq!(style(3), Some(crate::WalkStepStyle::Diag));
+        assert_eq!(style(6), Some(crate::WalkStepStyle::Diag));
+
+        let text = graph.to_blog_body_text();
+        assert!(text.contains("walk ZXZ [0, 0, 0] -> [0, 1, 1] step=axial"));
+        assert!(!text.contains("step=diag"));
+        let restored = parse_blog_to_graph(&text).expect("round trip");
+        assert_eq!(restored.to_blog_body_text(), text);
+    }
+
+    #[test]
+    fn walk_step_word_round_trips_and_prints_only_when_it_is_not_a_shorthand() {
+        use crate::StepLetter::{Down, Up, UpLeft, UpRight};
+        let source = concat!(
+            "BLOG 1.0\n\n",
+            "  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] steps=UR,UL,[U]\n",
+            "  1: walk ZXZ [3, 0, 0] -> [3, 1, 1] steps = ur , [ ul , UR ] , Ul <entry>\n",
+            "  2: walk ZXZ [6, 0, 0] -> [6, 1, 1] steps=[U]\n",
+            "  3: walk ZXZ [9, 0, 0] -> [9, 1, 1] steps=[UR,UL]\n",
+            "  4: walk ZXZ [12, 0, 0] -> [12, 1, 1] steps=[D],U,U\n",
+        );
+        let graph = parse_blog_to_graph(source).expect("walk step words should parse");
+        let walk = |x: i32| match graph.get_block(glam::ivec3(x, 0, 0)).map(Block::kind) {
+            Some(BlockKind::Walking(kind)) => kind,
+            other => panic!("expected a walk, got {other:?}"),
+        };
+        let word = |head: &[_], fill: &[_], tail: &[_]| crate::StepWord::new(head, fill, tail);
+
+        assert_eq!(
+            walk(0).steps(),
+            word(&[UpRight, UpLeft], &[Up], &[]).unwrap()
+        );
+        assert_eq!(
+            walk(3).steps(),
+            word(&[UpRight], &[UpLeft, UpRight], &[UpLeft]).unwrap()
+        );
+        assert_eq!(walk(6).step_style(), Some(crate::WalkStepStyle::Axial));
+        assert_eq!(walk(9).step_style(), Some(crate::WalkStepStyle::Diag));
+        // A word that cannot reach the cell is still valid syntax.
+        assert_eq!(walk(12).steps(), word(&[], &[Down], &[Up, Up]).unwrap());
+
+        let text = graph.to_blog_body_text();
+        for line in [
+            "walk ZXZ [0, 0, 0] -> [0, 1, 1] steps=UR,UL,[U]\n",
+            "walk ZXZ [3, 0, 0] -> [3, 1, 1] steps=UR,[UL,UR],UL <entry>\n",
+            "walk ZXZ [6, 0, 0] -> [6, 1, 1] step=axial\n",
+            "walk ZXZ [9, 0, 0] -> [9, 1, 1]\n",
+            "walk ZXZ [12, 0, 0] -> [12, 1, 1] steps=[D],U,U\n",
+        ] {
+            assert!(text.contains(line), "{line:?} not in {text}");
+        }
+        let restored = parse_blog_to_graph(&text).expect("round trip");
+        assert_eq!(restored.to_blog_body_text(), text);
+        for x in [0, 3, 6, 9, 12] {
+            assert_eq!(
+                restored.get_block(glam::ivec3(x, 0, 0)).map(Block::kind),
+                Some(BlockKind::Walking(walk(x)))
+            );
+        }
+    }
+
+    #[test]
+    fn walk_step_word_fill_walks_the_movement_and_repeats_a_whole_number_of_times() {
+        let walk = |line: &str| {
+            let graph = parse_blog_to_graph(&format!("BLOG 1.0\n\n  0: walk ZXZ {line}\n"))
+                .expect("any word is valid syntax");
+            match graph.get_block(glam::IVec3::ZERO).map(Block::kind) {
+                Some(BlockKind::Walking(kind)) => kind,
+                other => panic!("expected a walk, got {other:?}"),
+            }
+        };
+        for (line, distances) in [
+            // The fill goes aside, orthogonal to the direction of motion.
+            ("[0, 0, 0] -> [0, 1, 1] steps=[UR,DR]", &[3, 5][..]),
+            // The head and the tail pass the cell and the fill walks back.
+            (
+                "[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[D],U,U,U,U",
+                &[3, 5, 7],
+            ),
+            // The head and the tail fill the cell at d = 3 and leave no
+            // round to the fill, but the fill must still go forward.
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[R]", &[3, 5]),
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[D]", &[3, 5]),
+            // The head and the tail pass the cell.
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[U],U", &[3]),
+            (
+                "[0, 0, 0] -> [0, 1, 1] steps=UR,UL,UR,UL,[UR,UL],UR,UL,UR,UL",
+                &[1],
+            ),
+        ] {
+            for &distance in distances {
+                let error = walk(line).step_count(distance).expect_err(line);
+                assert_eq!(
+                    error.misses_cell().expect(line).distance,
+                    distance,
+                    "{line}"
+                );
+                assert!(
+                    error.to_string().contains(&format!("distance {distance}")),
+                    "{line}: {error}"
+                );
+                assert_eq!(walk(line).step_word(distance), Err(error), "{line}");
+            }
+        }
+        // The fill repeats zero or more times: at d = 3 the head and the
+        // tail of the first three words are the whole walk.
+        for (line, distance, rounds) in [
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[U]", 3, 4),
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,[U],U,U", 3, 4),
+            (
+                "[0, 0, 0] -> [0, 1, 1] steps=UR,UL,UR,UL,[UR,UL],UR,UL,UR,UL",
+                3,
+                8,
+            ),
+            (
+                "[0, 0, 0] -> [0, 1, 1] steps=UR,UL,UR,UL,[UR,UL],UR,UL,UR,UL",
+                5,
+                12,
+            ),
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,[U],U", 3, 4),
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,U,U,[U]", 5, 6),
+            ("[0, 0, 0] -> [0, 1, 1] steps=U,U,[U],U,U", 5, 6),
+            (
+                "[0, 0, 0] -> [0, 1, 1] steps=UR,UL,UR,[UL,UR],UL,UR,UL",
+                3,
+                8,
+            ),
+            ("[0, 0, 0] -> [1, 1, 1] steps=UR,UR,[UR,UR]", 3, 8),
+        ] {
+            assert_eq!(walk(line).step_count(distance), Ok(rounds), "{line}");
+        }
+    }
+
+    #[test]
+    fn walks_share_a_corridor_only_by_equal_words_of_diagonal_half_steps() {
+        let train = |rear: &str, front: &str| {
+            parse_blog_to_graph(&format!(
+                "BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] {rear}\n  1: walk ZXZ [0, 1, 0] -> [0, 2, 1] {front}\n"
+            ))
+        };
+        for word in ["", "steps=[UL,UR]", "steps=UR,[UL,UR],UL"] {
+            train(word, word).expect(word);
+        }
+        for (rear, front) in [
+            ("", "steps=[UL,UR]"),
+            ("", "steps=UR,UL,[UR,UL]"),
+            ("", "step=axial"),
+            ("step=axial", ""),
+            ("steps=U,[U]", "step=axial"),
+            // Two walks of axial full steps would both need the line of
+            // checks between them in every round.
+            ("step=axial", "step=axial"),
+            ("steps=R,[U],L", "steps=R,[U],L"),
+        ] {
+            let error = train(rear, front).expect_err(front);
+            // The error gives the reason: the same cells are legal for two
+            // walks with equal words of diagonal half steps.
+            assert!(
+                error.to_string().contains(
+                    "walking blocks share the transit corridor at position [0, 1, 0] only \
+                     with equal step words of diagonal half steps"
+                ),
+                "{rear} | {front}: {error}"
+            );
+        }
+        // Two walks through the same two cells of one layer in opposite
+        // directions are an overlap of footprints, whatever the words.
+        for word in ["", "step=axial"] {
+            let error = parse_blog_to_graph(&format!(
+                "BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [0, 1, 1]\n  1: walk ZXZ [0, 1, 0] -> [0, 0, 1] {word}\n"
+            ))
+            .expect_err("two walks through the same two cells");
+            assert!(
+                error
+                    .to_string()
+                    .contains("block footprint would overlap occupied position"),
+                "{word}: {error}"
+            );
+        }
+    }
+
+    /// Two walks from one cell to one cell overlap in their endpoints, so no
+    /// pair of words lets them share the cells. The error must not name the
+    /// words, whichever cell of the footprint is looked at first.
+    #[test]
+    fn walks_between_the_same_two_cells_overlap_whatever_their_words() {
+        use crate::BlockGraphError;
+        for (x, y) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, -1),
+            (-1, 1),
+            (1, -1),
+        ] {
+            let walk = |modifiers: &str| {
+                let start = IVec3::new(-x.min(0), -y.min(0), 0);
+                let end = start + IVec3::new(x, y, 1);
+                let graph = parse_blog_to_graph(&format!(
+                    "BLOG 1.0\n\n  0: walk ZXZ [{}, {}, 0] -> [{}, {}, 1] {modifiers}\n",
+                    start.x, start.y, end.x, end.y
+                ))
+                .expect(modifiers);
+                (graph.get_block(start).cloned().expect("the walk"), graph)
+            };
+            // A second word of diagonal half steps that shares no corridor
+            // with the default: the other order of the pair along an axis,
+            // and the same letter with a head along a diagonal.
+            let letter = format!(
+                "{}{}",
+                if y < 0 { "D" } else { "U" },
+                if x < 0 { "L" } else { "R" }
+            );
+            let other = match (x, y) {
+                (0, _) => "steps=[UL,UR]".to_string(),
+                (_, 0) => "steps=[DR,UR]".to_string(),
+                _ => format!("steps={letter},[{letter}]"),
+            };
+            let words: &[&str] = if x != 0 && y != 0 {
+                &["", &other]
+            } else {
+                &["", "step=axial", &other]
+            };
+            for placed in words {
+                for candidate in words {
+                    let (_, graph) = walk(placed);
+                    let (block, _) = walk(candidate);
+                    assert!(
+                        matches!(
+                            graph.can_place_block(&block),
+                            Err(BlockGraphError::BlockPositionOccupied(_))
+                        ),
+                        "({x}, {y}) {placed} | {candidate}: {:?}",
+                        graph.can_place_block(&block)
+                    );
+                }
+            }
+        }
+    }
+
+    /// A walk in place is static memory with moving qubits (the wiggle of
+    /// arXiv:2302.02192, section 5.4).
+    #[test]
+    fn walk_in_place_parses_with_a_word_that_returns_to_its_start() {
+        use crate::StepLetter::{Down, DownLeft, DownRight, Up, UpLeft, UpRight};
+        let source = concat!(
+            "BLOG 1.0\n\n",
+            "  0: walk XZX [0, 0, 0] -> [0, 0, 1] steps=[UR,DL]\n",
+            "  1: walk XZX [3, 0, 0] -> [3, 0, 1] steps=[UL,DR]\n",
+            "  2: walk XZX [6, 0, 0] -> [6, 0, 1]\n",
+            "  3: walk XZX [9, 0, 0] -> [9, 0, 1] steps=[U,D]\n",
+            "  4: walk XZX [12, 0, 0] -> [12, 0, 1] steps=[UR]\n",
+        );
+        let graph = parse_blog_to_graph(source).expect("walks in place should parse");
+        let walk = |x: i32| match graph.get_block(glam::ivec3(x, 0, 0)).map(Block::kind) {
+            Some(BlockKind::Walking(kind)) => kind,
+            other => panic!("expected a walk, got {other:?}"),
+        };
+        let fill = |first, second| crate::StepWord::new(&[], &[first, second], &[]).unwrap();
+        for x in [0, 3, 6, 9, 12] {
+            assert_eq!(walk(x).movement(), glam::IVec2::ZERO);
+        }
+        assert_eq!(walk(0).steps(), fill(UpRight, DownLeft));
+        assert_eq!(walk(3).steps(), fill(UpLeft, DownRight));
+        // Without a word the walk takes the shorthand `[UR,DL]`.
+        assert_eq!(walk(6), walk(0));
+        assert_eq!(walk(6).step_style(), Some(crate::WalkStepStyle::Diag));
+        assert_eq!(walk(9).steps(), fill(Up, Down));
+        for x in [0, 3, 6, 9] {
+            assert_eq!(walk(x).step_count(3), Ok(4));
+            assert_eq!(walk(x).step_count(5), Ok(6));
+        }
+        // A word that moves the patch is valid syntax and ends at no cell
+        // of a walk in place.
+        let error = walk(12).step_count(3).unwrap_err();
+        let error = error.misses_cell().unwrap();
+        assert_eq!(error.cell, glam::IVec2::ZERO);
+        assert_eq!(error.fill, glam::IVec2::ONE);
+
+        let text = graph.to_blog_body_text();
+        assert!(text.contains("walk XZX [0, 0, 0] -> [0, 0, 1]\n"), "{text}");
+        assert!(text.contains("walk XZX [3, 0, 0] -> [3, 0, 1] steps=[UL,DR]"));
+        assert!(text.contains("walk XZX [9, 0, 0] -> [9, 0, 1] steps=[U,D]"));
+        let restored = parse_blog_to_graph(&text).expect("round trip");
+        assert_eq!(restored.to_blog_body_text(), text);
+
+        let error =
+            parse_blog_to_graph("BLOG 1.0\n\n  0: walk XZX [0, 0, 0] -> [0, 0, 1] step=axial\n")
+                .expect_err("no axial shorthand in place");
+        assert!(
+            error
+                .to_string()
+                .contains("Walking movement [0, 0] is not along one axis"),
+            "{error}"
+        );
+    }
+
+    /// A walk in place reserves its own cell in two time layers and nothing
+    /// else, so it shares no cell with a neighbour and takes none of a
+    /// moving walk.
+    #[test]
+    fn walk_in_place_reserves_only_its_own_cell() {
+        let neighbours = concat!(
+            "BLOG 1.0\n\n",
+            "  0: walk XZX [0, 0, 0] -> [0, 0, 1]\n",
+            "  1: walk XZX [1, 0, 0] -> [1, 0, 1] steps=[UL,DR]\n",
+            "  2: walk XZX [0, 1, 0] -> [1, 2, 1]\n",
+        );
+        parse_blog_to_graph(neighbours).expect("neighbouring cells are free");
+        for taken in [
+            // The cell of another walk in place.
+            "  3: walk XZX [1, 0, 0] -> [1, 0, 1]\n",
+            // A transit cell and the end cell of the walk to `[1, 2, 1]`.
+            "  3: walk XZX [1, 1, 0] -> [1, 1, 1]\n",
+            "  3: walk XZX [1, 2, 0] -> [1, 2, 1]\n",
+            // The cell above a walk in place is its end cell.
+            "  3: XZX [0, 0, 1]\n",
+        ] {
+            let error = parse_blog_to_graph(&format!("{neighbours}{taken}"))
+                .expect_err("the cell is reserved");
+            let error = error.to_string();
+            assert!(
+                error.contains("block already exists at position")
+                    || error.contains("block footprint would overlap occupied position"),
+                "{taken}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn walk_step_word_of_axial_full_steps_needs_a_movement_along_one_axis() {
+        for modifiers in [
+            "step=axial",
+            "steps=[U,R]",
+            "steps=[R,U]",
+            "steps=U,R,[UR]",
+            "steps=[UR],R,U",
+        ] {
+            let error = parse_blog_to_graph(&format!(
+                "BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [1, 1, 1] {modifiers}\n"
+            ))
+            .expect_err(modifiers);
+            assert!(
+                error.to_string().contains(
+                    "Walking movement [1, 1] is not along one axis; axial full steps of a \
+                     moving walk and the `step=axial` shorthand need a movement along one axis"
+                ),
+                "{modifiers}: {error}"
+            );
+        }
+        // The same letters are a word on a movement along one axis.
+        parse_blog_to_graph("BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] steps=U,R,[U],L\n")
+            .expect("axial full steps along +y");
+    }
+
+    #[test]
+    fn walk_step_word_rejects_bad_words_and_a_second_step_modifier() {
+        let parse = |modifiers: &str| {
+            parse_blog_to_graph(&format!(
+                "BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] {modifiers}\n"
+            ))
+        };
+        parse("steps=U,U,U,U,[U],U,U,U,U").expect("four letters fit in the head and the tail");
+        for (modifiers, message) in [
+            (
+                "steps=U,U,U,U,U,[U]",
+                "the head of a step word holds at most 4 letters, got 5",
+            ),
+            (
+                "steps=[U],U,U,U,U,U",
+                "the tail of a step word holds at most 4 letters, got 5",
+            ),
+            (
+                "steps=[U,U,U]",
+                "the fill of a step word holds one letter or one pair",
+            ),
+            (
+                "steps=[]",
+                "the fill of a step word holds one letter or one pair",
+            ),
+            (
+                "steps=[U] step=axial",
+                "a walk takes `step=` or `steps=`, not both",
+            ),
+            (
+                "step=axial steps=[U]",
+                "a walk takes `step=` or `steps=`, not both",
+            ),
+        ] {
+            let error = parse(modifiers).expect_err(modifiers);
+            assert!(
+                matches!(error, ParseError::Syntax { .. }),
+                "{modifiers}: {error:?}"
+            );
+            assert!(error.to_string().contains(message), "{modifiers}: {error}");
+        }
+        // A word needs a fill, and its letters are the eight steps.
+        for modifiers in [
+            "steps=U,U",
+            "steps=[X]",
+            "steps=UR,[U",
+            "steps=[U] steps=[U]",
+        ] {
+            parse(modifiers).expect_err(modifiers);
+        }
+
+        let cube = parse_blog_to_graph("BLOG 1.0\n\n  0: ZXZ [0, 0, 0] steps=[U]\n")
+            .expect_err("steps= is a walk modifier");
+        assert!(matches!(cube, ParseError::Syntax { .. }));
+    }
+
+    #[test]
+    fn walk_step_style_rejects_diagonal_axial_walks_and_other_blocks() {
+        let diagonal =
+            parse_blog_to_graph("BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [1, 1, 1] step=axial\n")
+                .expect_err("axial full steps need a movement along one axis");
+        assert!(matches!(diagonal, ParseError::InvalidWalkingBlock { .. }));
+
+        let cube = parse_blog_to_graph("BLOG 1.0\n\n  0: ZXZ [0, 0, 0] step=axial\n")
+            .expect_err("step= is a walk modifier");
+        assert!(matches!(cube, ParseError::Syntax { .. }));
+
+        let twice = parse_blog_to_graph(
+            "BLOG 1.0\n\n  0: walk ZXZ [0, 0, 0] -> [0, 1, 1] step=axial step=axial\n",
+        )
+        .expect_err("duplicate step modifier");
+        assert!(matches!(twice, ParseError::Syntax { .. }));
     }
 
     #[test]
