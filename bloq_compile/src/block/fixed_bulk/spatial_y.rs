@@ -141,13 +141,6 @@ fn geometry(d: i32, k: i32, f: i32) -> Vec<Check> {
     out
 }
 
-// The X half on the cube side has a transverse hook. Measure this wall
-// parity with two independent arms. At an orthogonal junction retain the
-// two flags because the adjacent face rotates the logical string.
-fn uses_parity_meter(basis: Basis, orthogonal: bool) -> bool {
-    basis == Basis::X && !orthogonal
-}
-
 fn data((x, y): Point) -> IVec2 {
     IVec2::new(2 * x + 1, 2 * y + 1)
 }
@@ -183,20 +176,11 @@ fn tip_height(d: i32, s: usize, rounds: usize) -> i32 {
 
 /// Deterministic joint slot packing on canonical coordinates `(0..=2d) x (0..=d)`
 /// using the dynamic light-cone hook rule (`cone_x_strict`).
-fn pack_round(
-    d: i32,
-    t: usize,
-    rounds: usize,
-    has_opposite: bool,
-    is_orth_hub: bool,
-) -> PackedRound {
+fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRound {
     let height = |round| {
         // Establish a common reference before either cap retires its first
         // site. Opposed seams close the two remaining sites at readout.
-        // At a corner, retire both in round three so a later syndrome can
-        // distinguish the two retirements from an opening fault.
-        let delayed = has_opposite || (is_orth_hub && round < 3);
-        if delayed && round > 0 && rounds as i32 == d && rounds > 3 {
+        if has_opposite && round > 0 && rounds as i32 == d && rounds > 3 {
             d + 1 - round as i32
         } else {
             tip_height(d, round, rounds)
@@ -207,13 +191,14 @@ fn pack_round(
     let next = if t + 1 < rounds { height(t + 1) } else { 0 };
     let checks = geometry(d, k, f);
     let has_wall = k < d;
-    let mut moments: [Vec<(bool, IVec2, IVec2)>; 10] = std::array::from_fn(|_| Vec::new());
+    // These precedence groups are packed locally before the physical clock is assigned.
+    let mut moments: [Vec<(bool, IVec2, IVec2)>; 6] = std::array::from_fn(|_| Vec::new());
 
     let cone_hor_x = |h: i32, y: i32| -> bool {
         y < k && ((h == d - 1 && t >= 2) || (y == k - 1 && 2 * h > d && h > d - y && h >= k))
     };
 
-    // Schedule wall checks first so wall right-arm uncompute never spills past slot 5.
+    // Give wall checks priority when packing their right-arm uncompute.
     let ordered_checks: Vec<&Check> = checks
         .iter()
         .filter(|c| c.wall)
@@ -235,7 +220,8 @@ fn pack_round(
             let root = data((x, y));
             let a_l = IVec2::new(2 * x, 2 * y);
             let a_r = IVec2::new(2 * (d + 1), 2 * y);
-            if uses_parity_meter(b, is_orth_hub) {
+            // The X half on the cube side needs two independent arms to avoid a transverse hook.
+            if b == Basis::X {
                 moments[0].push((true, a_l, root));
                 moments[1].push((true, a_r, root));
             } else {
@@ -247,7 +233,7 @@ fn pack_round(
         }
         for (h, bh) in halves {
             let corners = if t == 0 {
-                if h < d || (!has_opposite && !is_orth_hub && h == d) {
+                if h < d || (!has_opposite && h == d) {
                     if bh == Basis::Z {
                         [(-1, 1), (1, 1), (-1, -1), (1, -1)]
                     } else {
@@ -324,7 +310,7 @@ fn pack_round(
         k,
         next,
         checks,
-        width,
+        width: if has_opposite { width.max(5) } else { width },
         data_slots,
         cat_gates,
     }
@@ -361,113 +347,15 @@ pub(super) fn cube(
     init.retain(|&q, _| cube_owns(q));
     meas.retain(|&q, _| cube_owns(q));
 
-    let spatial_dirs: Vec<Direction> = faces.spatial_pipes().collect();
-    let is_orth_hub = spatial_dirs.len() == 2 && !has_opposite;
     let face_opp = has_opposite.then(|| Face::new(primary_dir.negate(), kind.z(), d));
     let n_rounds = rounds as usize;
     let mut chunks = Vec::with_capacity(n_rounds);
     let mut first_ids = None;
     let mut last_ids = None;
     for t in 0..n_rounds {
-        let packed = pack_round(d as i32, t, n_rounds, has_opposite, is_orth_hub);
-        let round_width = if has_opposite || is_orth_hub {
-            packed.width.max(if t < 2 { 5 } else { 6 })
-        } else {
-            packed.width
-        };
-        let patch_t = if is_orth_hub {
-            // Spatial hub cube (e.g. XXZ with two orthogonal Y caps):
-            // orient boundary-basis hooks perpendicular to the nearer open spatial face,
-            // and greedy-pack into round_width slots so intra-cube collisions are zero.
-            let dir1 = spatial_dirs[0].to_ivec3().truncate();
-            let dir2 = spatial_dirs[1].to_ivec3().truncate();
-            let face1 = Face::new(spatial_dirs[0], kind.z(), d);
-            let face2 = Face::new(spatial_dirs[1], kind.z(), d);
-            let boundary_basis = kind.z().flip();
-            let di = d as i32;
-            let k = packed.k;
-            let in_cone = |face_i: &Face, m: IVec2| -> bool {
-                let c = face_i.to_canonical(m);
-                let h = c.x / 2;
-                let y = c.y / 2;
-                y < k
-                    && ((h == di - 1 && t >= 2)
-                        || (y == k - 1 && 2 * h > di && h > di - y && h >= k))
-            };
-            let mut moments: [Vec<(IVec2, IVec2)>; 6] = std::array::from_fn(|_| Vec::new());
-            for tile in regular.tiles() {
-                let m = tile.measure_qubit();
-                let dist1 = di + (m - IVec2::splat(di)).dot(dir1);
-                let dist2 = di + (m - IVec2::splat(di)).dot(dir2);
-                // Nearer open face normal is -dir1 (if dist1 <= dist2) else -dir2.
-                let near_x_face = if dist1 <= dist2 {
-                    dir1.x != 0
-                } else {
-                    dir2.x != 0
-                };
-                // Boundary-basis hooks run parallel to the nearer open face; temporal-basis
-                // hooks run perpendicular, except inside each cap's dynamic light-cone where
-                // temporal-basis hooks flip perpendicular to that cap's seam.
-                let mut hor = (tile.basis() == boundary_basis) ^ near_x_face;
-                if tile.basis() == kind.z() {
-                    if in_cone(&face1, m) {
-                        hor = dir1.x != 0;
-                    } else if in_cone(&face2, m) {
-                        hor = dir2.x != 0;
-                    }
-                }
-                let corners = if hor {
-                    [(-1, 1), (1, 1), (-1, -1), (1, -1)]
-                } else {
-                    [(-1, 1), (-1, -1), (1, 1), (1, -1)]
-                };
-                let act: std::collections::BTreeSet<[i32; 2]> = tile
-                    .active_data_qubits()
-                    .into_iter()
-                    .map(|q| q.to_array())
-                    .collect();
-                for (s, (dx, dy)) in corners.into_iter().enumerate() {
-                    let q = m + IVec2::new(dx, dy);
-                    if act.contains(&q.to_array()) {
-                        moments[s].push((m, q));
-                    }
-                }
-            }
-            let mut busy = BTreeMap::<[i32; 2], usize>::new();
-            let mut hub_slots = BTreeMap::<([i32; 2], [i32; 2]), usize>::new();
-            for moment in moments {
-                for (a, b) in moment {
-                    let ka = a.to_array();
-                    let kb = b.to_array();
-                    let slot = busy
-                        .get(&ka)
-                        .copied()
-                        .unwrap_or(0)
-                        .max(busy.get(&kb).copied().unwrap_or(0));
-                    busy.insert(ka, slot + 1);
-                    busy.insert(kb, slot + 1);
-                    hub_slots.insert((ka, kb), slot);
-                }
-            }
-            let w = round_width
-                .max(if t < 2 { 5 } else { 6 })
-                .max(busy.values().copied().max().unwrap_or(0));
-            Patch::from_sorted_tiles(
-                regular
-                    .tiles()
-                    .iter()
-                    .map(|tile| {
-                        let m_local = tile.measure_qubit();
-                        let mut slots = vec![None; w];
-                        for q_local in tile.active_data_qubits() {
-                            let slot = hub_slots[&(m_local.to_array(), q_local.to_array())];
-                            slots[slot] = Some(q_local);
-                        }
-                        Tile::new(tile.basis(), m_local, slots)
-                    })
-                    .collect(),
-            )
-        } else if let Some(ref opp) = face_opp {
+        let packed = pack_round(d as i32, t, n_rounds, has_opposite);
+        let round_width = packed.width;
+        let patch_t = if let Some(ref opp) = face_opp {
             // Opposed spatial-Y pair: split the cube symmetrically at the centerline so each
             // half matches its adjacent cap's exact canonical schedule, and stitch the centerline
             // via SAT with all 4-body hooks locked and even commutation parity.
@@ -661,18 +549,12 @@ pub(super) fn compile(
     let mut final_results = BTreeMap::new();
     let n_rounds = rounds as usize;
     let has_opposite = faces.spatial_pipes().any(|p| faces.has_pipe(p.negate()));
-    let is_orth_hub = faces.spatial_pipes().count() == 2 && !has_opposite;
     for t in 0..n_rounds {
         if t > 0 {
             c.tick();
         }
-        let packed = pack_round(d, t, n_rounds, has_opposite, is_orth_hub);
-        let round_width = if has_opposite || is_orth_hub {
-            // Multi-cap cubes need 5 slots at t<2 and 6 at t>=2 for centerline/diagonal stitching.
-            packed.width.max(if t < 2 { 5 } else { 6 })
-        } else {
-            packed.width
-        };
+        let packed = pack_round(d, t, n_rounds, has_opposite);
+        let round_width = packed.width;
         let k = packed.k;
         let next = packed.next;
         let checks = packed.checks;
@@ -696,16 +578,7 @@ pub(super) fn compile(
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
             if check.wall {
-                let arm_basis = if uses_parity_meter(b, is_orth_hub) {
-                    Basis::X
-                } else {
-                    Basis::Z
-                };
-                for (q, b) in [
-                    (link, arm_basis.flip()),
-                    (left, arm_basis),
-                    (right, arm_basis),
-                ] {
+                for (q, b) in [(link, b.flip()), (left, b), (right, b)] {
                     c.do_gate(super::utils::reset_gate(b), [face.local(q)])?;
                 }
             } else {
@@ -785,7 +658,7 @@ pub(super) fn compile(
         let mut results = BTreeMap::new();
         let mut flags = BTreeMap::new();
         for (p, anc, wall) in read {
-            if wall && uses_parity_meter(checker(p.0, p.1), is_orth_hub) {
+            if wall && checker(p.0, p.1) == Basis::X {
                 // The link records the XOR of the two arm controls. For odd
                 // parity the left arm applies the complement of the right
                 // control, leaving its data Pauli as a known byproduct.

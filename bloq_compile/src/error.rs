@@ -12,6 +12,14 @@ pub enum CompileError {
     /// The spatial Y extraction failed to transport its correlation surface.
     #[error("spatial Y gateway has no deterministic transport")]
     SpatialYRelation,
+    /// A host cube has spatial Y caps on both spatial axes.
+    #[error(
+        "perpendicular multi-cap Spatial-Y attachments on host cube {pos:?} are unsupported. Use a single cap or an opposed same-axis pair"
+    )]
+    PerpendicularSpatialYCaps {
+        /// Position of the host cube.
+        pos: IVec3,
+    },
     /// The caller cancelled compilation at a safe checkpoint.
     #[error("{0}")]
     Cancelled(#[from] bloq_graph::ComputationCancelled),

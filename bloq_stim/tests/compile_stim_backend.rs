@@ -360,77 +360,115 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
     aligned.detector_error_model().unwrap();
 }
 
-#[test]
-fn single_layer_spatial_y_preserves_cube_hook_distance() {
-    let graph = BlockGraph::from_blog_text(
-        r"BLOG 1.0
-module main {
-    in q_in: data = 0
-    out q_out: data = 2
-    0: Port [0,0,0] <In>
-    1: XZX [0,0,1]
-    2: Port [0,0,2] <Out>
-    3: Y [1,0,1]
-    [0,0,0] -> +Z
-    [0,0,1] -> +Z
-    [0,0,1] -> +X
-    feedback Z 2
-}",
-    )
-    .unwrap();
-    for d in [5, 7] {
-        let artifacts = make_context(d).compile(&graph).unwrap();
-        let circuit: Circuit =
-            emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
-                .unwrap()
-                .parse()
-                .unwrap();
-        assert!(circuit.num_ticks() <= u64::from(7 * d + 1));
-        assert!(common::graphlike_distance(&circuit).unwrap() >= d as usize - 1);
+/// Uniform noise puts DEPOLARIZE2 after each physical two-qubit gate.
+fn max_two_qubit_slots_between_readouts(circuit: &Circuit) -> usize {
+    let mut slots = 0;
+    let mut max_slots = 0;
+    let mut counted_tick = false;
+    for item in &circuit.flattened() {
+        let CircuitItem::Instruction(op) = item else {
+            unreachable!("flattened circuit")
+        };
+        match op.name() {
+            "DEPOLARIZE2" if !counted_tick => {
+                slots += 1;
+                max_slots = max_slots.max(slots);
+                counted_tick = true;
+            }
+            "TICK" => counted_tick = false,
+            "M" | "MX" | "MY" => slots = 0,
+            _ => {}
+        }
     }
+    max_slots
 }
 
-#[test]
-fn closed_spatial_y_faces_preserve_distance_and_strict_decomposition() {
-    // Opposed faces exercise the five-slot clock on the dual checkerboard.
-    // Perpendicular faces need both flags where the two seams meet.
-    for (blog, d, ticks) in [
-        (
-            "BLOG 1.0\n0: Y [0,0,0]\n1: ZXZ [1,0,0]\n2: Y [2,0,0]\n[0,0,0] -> +X\n[1,0,0] -> +X",
-            9,
-            63,
-        ),
-        (
-            "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0]\n2: Y [1,1,0]\n[0,0,0] -> +X\n[1,0,0] -> +Y",
-            7,
-            54,
-        ),
-    ] {
-        let graph = BlockGraph::from_blog_text(blog).unwrap();
-        let artifacts = make_context(d).compile(&graph).unwrap();
+fn assert_spatial_y_schedule(blog: &str, ticks: [u64; 4]) {
+    let graph = BlockGraph::from_blog_text(blog).expect("valid spatial Y test graph");
+    for (d, ticks) in [3, 5, 7, 9].into_iter().zip(ticks) {
+        let artifacts = make_context(d)
+            .compile(&graph)
+            .expect("compile supported spatial Y layout");
         let circuit: Circuit =
             emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
-                .unwrap()
+                .expect("emit noisy Stim circuit")
                 .parse()
-                .unwrap();
-        assert!(circuit.num_ticks() <= ticks);
+                .expect("parse emitted circuit");
+        assert_eq!(circuit.num_ticks(), ticks, "{blog} at d={d}");
+        assert_eq!(
+            max_two_qubit_slots_between_readouts(&circuit),
+            5,
+            "{blog} at d={d}"
+        );
         circuit
             .detector_error_model_with_options(true, false, false, 0.0, false, true)
-            .unwrap();
-        assert!(common::graphlike_distance(&circuit).unwrap() >= d as usize - 1);
+            .expect("decompose without remnant edges");
+        assert_eq!(
+            common::graphlike_distance(&circuit).expect("find a graphlike logical error"),
+            d as usize - 1,
+            "{blog} at d={d}"
+        );
     }
 }
 
 #[test]
-fn shortened_spatial_y_hub_closes_only_joined_wall_checks() {
-    let graph = BlockGraph::from_blog_text(
-        "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0] height=d/2\n2: Y [1,1,0]\n\
-         [0,0,0] -> +X\n[1,0,0] -> +Y",
-    )
-    .unwrap();
-    let artifacts = make_context(5).compile(&graph).unwrap();
-    let circuit: Circuit = emit_bloq_stim(&artifacts.bloq).unwrap().parse().unwrap();
-    circuit.detector_error_model().unwrap();
+fn single_spatial_y_cap_preserves_five_slot_schedule() {
+    for (kind, axis) in [("XZX", "X"), ("ZXZ", "X"), ("ZXX", "Y"), ("XZZ", "Y")] {
+        for sign in ["+", "-"] {
+            let offset = i32::from(sign == "-");
+            let (x, y, cap_x, cap_y) = if axis == "X" {
+                (offset, 0, 1 - offset, 0)
+            } else {
+                (0, offset, 0, 1 - offset)
+            };
+            let feedback = if kind == "ZXX" || (kind == "XZX" && sign == "+") {
+                "feedback Z 2"
+            } else {
+                ""
+            };
+            let blog = format!(
+                r"BLOG 1.0
+module main {{
+    in q_in: data = 0
+    out q_out: data = 2
+    0: Port [{x},{y},0] <In>
+    1: {kind} [{x},{y},1]
+    2: Port [{x},{y},2] <Out>
+    3: Y [{cap_x},{cap_y},1]
+    0 -> +Z
+    1 -> +Z
+    1 -> {sign}{axis}
+    {feedback}
+}}"
+            );
+            assert_spatial_y_schedule(&blog, [22, 36, 50, 64]);
+        }
+    }
+}
+
+#[test]
+fn closed_spatial_y_preserves_five_slot_schedule() {
+    for kind in ["XZX", "ZXZ"] {
+        let blog =
+            format!("BLOG 1.0\n0: Y [0,0,0]\n1: {kind} [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X");
+        assert_spatial_y_schedule(&blog, [21, 35, 49, 63]);
+    }
+    let interop = "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n0 -> +Z\n1 -> +X";
+    assert_spatial_y_schedule(interop, [40, 60, 86, 106]);
+}
+
+#[test]
+fn perpendicular_spatial_y_caps_report_the_host_cube() {
+    for height in ["", " height=d/2"] {
+        let blog = format!(
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0]{height}\n2: Y [1,1,0]\n0 -> +X\n1 -> +Y"
+        );
+        let graph = BlockGraph::from_blog_text(&blog).unwrap();
+        assert!(matches!(
+            make_context(5).compile(&graph),
+            Err(bloq_compile::CompileError::PerpendicularSpatialYCaps { pos }) if pos == ivec3(1, 0, 0)
+        ));
+    }
 }
 
 #[test]

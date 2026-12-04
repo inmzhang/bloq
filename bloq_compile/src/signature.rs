@@ -300,10 +300,15 @@ pub(crate) fn derive_block_signature(
                 faces
             }
         });
-        faces
-            .spatial_pipes()
-            .next()
-            .map(|_| LayerSchedule::SpatialY(faces))
+        let mut caps = faces.spatial_pipes();
+        if let Some(first) = caps.next() {
+            if caps.any(|dir| dir != first.negate()) {
+                return Err(CompileError::PerpendicularSpatialYCaps { pos: cube.pos() });
+            }
+            Ok(Some(LayerSchedule::SpatialY(faces)))
+        } else {
+            Ok(None)
+        }
     };
     let connectivity = BlockSignature::template_connectivity(block, graph);
     if kind == BlockKind::Y
@@ -317,13 +322,13 @@ pub(crate) fn derive_block_signature(
             rounds: Some(cube_rounds(cube, distance)?),
             connectivity,
             boundary_basis: Some(ck.z()),
-            layer_schedule: Some(cap_clock(cube).unwrap_or(layer_schedule)),
+            layer_schedule: Some(cap_clock(cube)?.unwrap_or(layer_schedule)),
             surgery_side: None,
         });
     }
     let is_cube = matches!(kind, BlockKind::Cube(_));
     let layer_schedule = if is_cube {
-        cap_clock(block).unwrap_or(layer_schedule)
+        cap_clock(block)?.unwrap_or(layer_schedule)
     } else {
         layer_schedule
     };

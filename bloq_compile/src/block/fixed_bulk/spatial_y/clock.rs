@@ -88,7 +88,6 @@ fn schedule(
     lock_intra_mode: u8,
     preserve_pair_sweep: bool,
     preserve_arm_order: bool,
-    keep_arm_interleaving: bool,
 ) -> Option<Vec<usize>> {
     let mut clock = Clock::new(events, width);
     let mut edges = BTreeMap::<(usize, Wire, Wire), usize>::new();
@@ -192,8 +191,8 @@ fn schedule(
             }
         }
     }
-    // Prefer the canonical last data site on each arm. At a tight corner
-    // the two commuting arm gates can swap. ReadoutFrame propagation
+    // Prefer the canonical last data site on each arm. When the two
+    // commuting arm gates swap, ReadoutFrame propagation
     // starts at the actual interaction with the designated target.
     for ids in star_arms.values() {
         if ids.len() == 2 && preserve_arm_order {
@@ -318,29 +317,27 @@ fn schedule(
     // The flag parity is attached to a specific extension detector. Keep
     // its data interaction on the same side of the neighboring plaquette
     // readout as in the template, including when their controls commute.
-    if keep_arm_interleaving {
-        let arms: BTreeSet<_> = star_arms.values().flatten().copied().collect();
-        for (wire, ids) in &wires {
-            if wire[0] & 1 == 0 {
-                continue;
-            }
-            for (j, &a) in ids.iter().enumerate() {
-                for &b in &ids[..j] {
-                    if events[a].owner == events[b].owner
-                        && !fixed[a]
-                        && !fixed[b]
-                        && arms.contains(&a) != arms.contains(&b)
-                        && events[a].slot != events[b].slot
-                    {
-                        let before = clock.literal();
-                        clock.require(before);
-                        let (first, last) = if events[a].slot < events[b].slot {
-                            (a, b)
-                        } else {
-                            (b, a)
-                        };
-                        clock.order_if(before, first, last);
-                    }
+    let arms: BTreeSet<_> = star_arms.values().flatten().copied().collect();
+    for (wire, ids) in &wires {
+        if wire[0] & 1 == 0 {
+            continue;
+        }
+        for (j, &a) in ids.iter().enumerate() {
+            for &b in &ids[..j] {
+                if events[a].owner == events[b].owner
+                    && !fixed[a]
+                    && !fixed[b]
+                    && arms.contains(&a) != arms.contains(&b)
+                    && events[a].slot != events[b].slot
+                {
+                    let before = clock.literal();
+                    clock.require(before);
+                    let (first, last) = if events[a].slot < events[b].slot {
+                        (a, b)
+                    } else {
+                        (b, a)
+                    };
+                    clock.order_if(before, first, last);
                 }
             }
         }
@@ -394,7 +391,7 @@ fn schedule(
             }
         }
     }
-    // A corner only couples nearby checks. Pin more distant timings to
+    // Pin timings far from the shared seam to
     // their validated template values before admitting wider changes.
     let solved = [0, 1, 2, 4, i32::MAX].iter().any(|&r| {
         let pinned: Vec<_> = events
@@ -460,9 +457,6 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             })
         })
         .collect();
-    let origin = parts.first()?.0;
-    let corner =
-        parts.iter().any(|(p, _)| p.x != origin.x) && parts.iter().any(|(p, _)| p.y != origin.y);
     let mut unused = vec![false; len];
     let mut start = 1;
     while start < len {
@@ -508,25 +502,11 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 }
             }
         }
-        // Straight seams keep every four-body hook when compressing a
-        // round. Opposed faces also need room to stitch the reference round.
-        let target = if !corner && start > 1 {
-            width.min(5)
-        } else {
-            width
-        };
-        let assign = |slots, relax, lock, sweep, arm| {
-            schedule(
-                &events,
-                slots,
-                relax,
-                lock,
-                sweep,
-                arm,
-                !corner && slots <= 5,
-            )
-        };
-        let compact = if target < width {
+        // The local templates encode gate order. Only the joint assignment
+        // determines the physical slot count between readouts.
+        let target = width.min(5);
+        let assign = |relax, lock, sweep, arm| schedule(&events, target, relax, lock, sweep, arm);
+        let times = if target < width {
             [
                 (2, true, true),
                 (1, true, true),
@@ -536,13 +516,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 (0, false, false),
             ]
             .into_iter()
-            .find_map(|(lock, sweep, arm)| assign(target, 0, lock, sweep, arm))
-        } else {
-            None
-        };
-        let times = if let Some(times) = compact {
-            unused[start + target..end].fill(true);
-            times
+            .find_map(|(lock, sweep, arm)| assign(0, lock, sweep, arm))?
         } else if parts.len() == 2 {
             events.iter().map(|e| e.slot).collect()
         } else {
@@ -558,9 +532,10 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 (i32::MAX, 0, false),
             ]
             .into_iter()
-            .find_map(|(relax, lock, sweep)| assign(width, relax, lock, sweep, true))
-            .or_else(|| assign(width, i32::MAX, 0, false, false))?
+            .find_map(|(relax, lock, sweep)| assign(relax, lock, sweep, true))
+            .or_else(|| assign(i32::MAX, 0, false, false))?
         };
+        unused[start + target..end].fill(true);
         for (e, s) in events.into_iter().zip(times) {
             let offset = parts[e.owner].0;
             circuits[e.owner][start + s].push(Op::Gate {
