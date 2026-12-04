@@ -2,6 +2,7 @@
 //! The canonical coordinates describe an east-facing cap, including its
 //! neighbouring cube. The cap owns the two boundary check columns flanking the seam and the extension.
 mod clock;
+mod fold;
 mod relation;
 pub(crate) use clock::align;
 
@@ -659,10 +660,10 @@ pub(super) fn compile(
         let mut flags = BTreeMap::new();
         for (p, anc, wall) in read {
             if wall && checker(p.0, p.1) == Basis::X {
-                // The link records the XOR of the two arm controls. For odd
-                // parity the left arm applies the complement of the right
-                // control, leaving its data Pauli as a known byproduct.
-                // The product of the two X readouts measures the joined check.
+                // Write the right control as left XOR parity. This puts the
+                // known data Pauli entirely on the measured extension. Once
+                // the clock is fixed, its sign folds into cap readout parities.
+                // The two arm X readouts still multiply to the joined check.
                 let left = IVec2::new(2 * p.0, 2 * p.1);
                 let right = left + IVec2::new(2, 0);
                 let parity = c.measure(PauliBasis::Z, [face.local(anc)])[0];
@@ -670,10 +671,10 @@ pub(super) fn compile(
                 let mut syndrome = Parity::record(arms[0]);
                 syndrome.toggle(arms[1]);
                 results.insert(p, syndrome);
-                for &(_, target, pauli) in &arm_targets[&(left.x, left.y)] {
+                for &(_, target, pauli) in &arm_targets[&(right.x, right.y)] {
                     frames.push(bloq_ir::lowering::ReadoutFrame {
                         flag: parity,
-                        ancilla: face.local(left),
+                        ancilla: face.local(right),
                         target,
                         pauli,
                     });

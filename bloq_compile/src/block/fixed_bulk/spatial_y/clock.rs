@@ -559,6 +559,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             }
             output.extend(layer);
         }
+        super::fold::readout_frames(part)?;
     }
     Some(())
 }

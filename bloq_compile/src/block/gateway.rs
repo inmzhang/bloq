@@ -338,7 +338,7 @@ impl ObservableGateway {
         }
     }
 
-    fn measurements_mut(&mut self) -> impl Iterator<Item = &mut ChunkMeasurements> {
+    pub(super) fn measurements_mut(&mut self) -> impl Iterator<Item = &mut ChunkMeasurements> {
         self.entries
             .values_mut()
             .flat_map(|e| &mut e.measurements)

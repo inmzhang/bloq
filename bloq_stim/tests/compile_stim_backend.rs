@@ -395,6 +395,16 @@ fn assert_spatial_y_schedule(blog: &str, ticks: [u64; 4]) {
                 .parse()
                 .expect("parse emitted circuit");
         assert_eq!(circuit.num_ticks(), ticks, "{blog} at d={d}");
+        for item in &circuit.flattened() {
+            if let CircuitItem::Instruction(op) = item
+                && matches!(op.name(), "CX" | "CZ" | "CY")
+            {
+                assert!(
+                    op.targets().iter().all(|q| q.qubit_value().is_some()),
+                    "unexpected record-controlled gate in {blog} at d={d}"
+                );
+            }
+        }
         assert_eq!(
             max_two_qubit_slots_between_readouts(&circuit),
             5,
