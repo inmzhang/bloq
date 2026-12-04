@@ -385,7 +385,38 @@ module main {
                 .unwrap()
                 .parse()
                 .unwrap();
-        assert!(circuit.num_ticks() <= u64::from(8 * d));
+        assert!(circuit.num_ticks() <= u64::from(7 * d + 1));
+        assert!(common::graphlike_distance(&circuit).unwrap() >= d as usize - 1);
+    }
+}
+
+#[test]
+fn closed_spatial_y_faces_preserve_distance_and_strict_decomposition() {
+    // Opposed faces exercise the five-slot clock on the dual checkerboard.
+    // Perpendicular faces need both flags where the two seams meet.
+    for (blog, d, ticks) in [
+        (
+            "BLOG 1.0\n0: Y [0,0,0]\n1: ZXZ [1,0,0]\n2: Y [2,0,0]\n[0,0,0] -> +X\n[1,0,0] -> +X",
+            9,
+            63,
+        ),
+        (
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XXZ [1,0,0]\n2: Y [1,1,0]\n[0,0,0] -> +X\n[1,0,0] -> +Y",
+            7,
+            54,
+        ),
+    ] {
+        let graph = BlockGraph::from_blog_text(blog).unwrap();
+        let artifacts = make_context(d).compile(&graph).unwrap();
+        let circuit: Circuit =
+            emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
+                .unwrap()
+                .parse()
+                .unwrap();
+        assert!(circuit.num_ticks() <= ticks);
+        circuit
+            .detector_error_model_with_options(true, false, false, 0.0, false, true)
+            .unwrap();
         assert!(common::graphlike_distance(&circuit).unwrap() >= d as usize - 1);
     }
 }

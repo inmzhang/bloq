@@ -1,5 +1,5 @@
-//! Align intersecting spatial Y caps without changing their local check products.
-use std::collections::BTreeMap;
+//! Align spatial Y caps and their host cube between syndrome readouts.
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use batsat::{BasicCallbacks, BasicSolver, Lit, SolverInterface, lbool};
@@ -15,6 +15,7 @@ struct Event {
     gate: GateType,
     wires: Vec<IVec2>,
     slot: usize,
+    parity_gate: bool,
 }
 
 type Wire = [i32; 2];
@@ -87,6 +88,7 @@ fn schedule(
     lock_intra_mode: u8,
     preserve_pair_sweep: bool,
     preserve_arm_order: bool,
+    keep_arm_interleaving: bool,
 ) -> Option<Vec<usize>> {
     let mut clock = Clock::new(events, width);
     let mut edges = BTreeMap::<(usize, Wire, Wire), usize>::new();
@@ -109,6 +111,14 @@ fn schedule(
             star.insert((who, branch), link);
         }
     }
+    // Each parity-meter CNOT joins an arm to its common link. Its
+    // control commutes with the controlled data gates on the same arm.
+    for event in events.iter().filter(|e| e.parity_gate) {
+        star.insert(
+            (event.owner, event.wires[0].to_array()),
+            event.wires[1].to_array(),
+        );
+    }
     let mut fixed = Vec::new();
     let mut groups = BTreeMap::<Group, BTreeMap<Wire, (PauliBasis, usize)>>::new();
     let mut star_arms = BTreeMap::<Group, Vec<usize>>::new();
@@ -118,7 +128,7 @@ fn schedule(
             continue;
         };
         let [lo, hi] = ordered(*a, *b);
-        let cat = edges[&(e.owner, lo, hi)] > 1;
+        let cat = e.parity_gate || edges[&(e.owner, lo, hi)] > 1;
         fixed.push(cat);
         if cat {
             continue;
@@ -176,7 +186,7 @@ fn schedule(
                     clock.order_if(tr, f, u);
                 }
             }
-        } else {
+        } else if !ids.iter().all(|&i| events[i].parity_gate) {
             for &id in ids {
                 clock.require(*clock.times[id].get(events[id].slot)?);
             }
@@ -285,7 +295,9 @@ fn schedule(
                             .solver
                             .add_clause_reuse(&mut vec![!clock.times[a][k], !clock.times[b][k]]);
                     }
-                } else if fixed[a] || fixed[b] {
+                } else if (fixed[a] && !events[a].parity_gate)
+                    || (fixed[b] && !events[b].parity_gate)
+                {
                     let order = clock.literal();
                     clock.require(if events[a].slot < events[b].slot {
                         order
@@ -298,6 +310,36 @@ fn schedule(
                         clock
                             .solver
                             .add_clause_reuse(&mut vec![!clock.times[a][k], !clock.times[b][k]]);
+                    }
+                }
+            }
+        }
+    }
+    // The flag parity is attached to a specific extension detector. Keep
+    // its data interaction on the same side of the neighboring plaquette
+    // readout as in the template, including when their controls commute.
+    if keep_arm_interleaving {
+        let arms: BTreeSet<_> = star_arms.values().flatten().copied().collect();
+        for (wire, ids) in &wires {
+            if wire[0] & 1 == 0 {
+                continue;
+            }
+            for (j, &a) in ids.iter().enumerate() {
+                for &b in &ids[..j] {
+                    if events[a].owner == events[b].owner
+                        && !fixed[a]
+                        && !fixed[b]
+                        && arms.contains(&a) != arms.contains(&b)
+                        && events[a].slot != events[b].slot
+                    {
+                        let before = clock.literal();
+                        clock.require(before);
+                        let (first, last) = if events[a].slot < events[b].slot {
+                            (a, b)
+                        } else {
+                            (b, a)
+                        };
+                        clock.order_if(before, first, last);
                     }
                 }
             }
@@ -418,6 +460,10 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             })
         })
         .collect();
+    let origin = parts.first()?.0;
+    let corner =
+        parts.iter().any(|(p, _)| p.x != origin.x) && parts.iter().any(|(p, _)| p.y != origin.y);
+    let mut unused = vec![false; len];
     let mut start = 1;
     while start < len {
         let mut end = start;
@@ -430,6 +476,21 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
         }
         let mut events = Vec::new();
         for (owner, (offset, _)) in parts.iter().enumerate() {
+            // After the reference round, only wall meters are reset on
+            // odd data sites. A parity meter starts in Z, a GHZ link in X.
+            let meters: BTreeSet<_> = circuits[owner][start - 1]
+                .iter()
+                .filter_map(|op| match op {
+                    Op::Gate {
+                        gate: GateType::RZ,
+                        qubits,
+                    } if start > 1 => Some(qubits),
+                    _ => None,
+                })
+                .flatten()
+                .filter(|q| q.x & 1 != 0)
+                .map(IVec2::to_array)
+                .collect();
             for slot in 0..width {
                 for op in circuits[owner][start + slot].drain(..) {
                     let Op::Gate { gate, qubits } = op else {
@@ -438,6 +499,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                     for qs in qubits.chunks(if gate.is_two_qubit_gate() { 2 } else { 1 }) {
                         events.push(Event {
                             owner,
+                            parity_gate: gate == GateType::CX && meters.contains(&qs[1].to_array()),
                             gate,
                             wires: qs.iter().map(|&p| p + *offset).collect(),
                             slot,
@@ -446,20 +508,59 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 }
             }
         }
-        let times = [
-            (0, 2, true),
-            (0, 1, true),
-            (0, 2, false),
-            (0, 1, false),
-            (0, 0, false),
-            (1, 0, false),
-            (2, 0, false),
-            (4, 0, false),
-            (i32::MAX, 0, false),
-        ]
-        .into_iter()
-        .find_map(|(relax, lock, sweep)| schedule(&events, width, relax, lock, sweep, true))
-        .or_else(|| schedule(&events, width, i32::MAX, 0, false, false))?;
+        // Straight seams keep every four-body hook when compressing a
+        // round. Opposed faces also need room to stitch the reference round.
+        let target = if !corner && start > 1 {
+            width.min(5)
+        } else {
+            width
+        };
+        let assign = |slots, relax, lock, sweep, arm| {
+            schedule(
+                &events,
+                slots,
+                relax,
+                lock,
+                sweep,
+                arm,
+                !corner && slots <= 5,
+            )
+        };
+        let compact = if target < width {
+            [
+                (2, true, true),
+                (1, true, true),
+                (2, false, true),
+                (1, false, true),
+                (0, false, true),
+                (0, false, false),
+            ]
+            .into_iter()
+            .find_map(|(lock, sweep, arm)| assign(target, 0, lock, sweep, arm))
+        } else {
+            None
+        };
+        let times = if let Some(times) = compact {
+            unused[start + target..end].fill(true);
+            times
+        } else if parts.len() == 2 {
+            events.iter().map(|e| e.slot).collect()
+        } else {
+            [
+                (0, 2, true),
+                (0, 1, true),
+                (0, 2, false),
+                (0, 1, false),
+                (0, 0, false),
+                (1, 0, false),
+                (2, 0, false),
+                (4, 0, false),
+                (i32::MAX, 0, false),
+            ]
+            .into_iter()
+            .find_map(|(relax, lock, sweep)| assign(width, relax, lock, sweep, true))
+            .or_else(|| assign(width, i32::MAX, 0, false, false))?
+        };
         for (e, s) in events.into_iter().zip(times) {
             let offset = parts[e.owner].0;
             circuits[e.owner][start + s].push(Op::Gate {
@@ -475,6 +576,9 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
         let output = c.body_mut(entry)?.ops_mut();
         output.clear();
         for (i, layer) in layers.into_iter().enumerate() {
+            if unused[i] {
+                continue;
+            }
             if i != 0 {
                 output.push(Op::Tick);
             }
@@ -522,6 +626,7 @@ fn schedule_patch_inner(
             let id = events.len();
             events.push(Event {
                 owner: 0,
+                parity_gate: false,
                 gate: gate_ty,
                 wires: vec![*anc, data],
                 slot: slot.min(width - 1),
