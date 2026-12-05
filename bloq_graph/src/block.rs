@@ -2469,7 +2469,7 @@ mod tests {
     /// A walk in place holds its patch for one time layer, which is static
     /// memory. Its default word `[UR,DL]` is the wiggle of arXiv:2302.02192,
     /// section 5.4. Its word returns to its start and repeats the fill until
-    /// the walk has `d` rounds.
+    /// the walk has at least `d` rounds.
     #[test]
     fn a_walk_in_place_takes_a_word_that_returns_to_its_start() {
         use StepLetter::{Down, DownLeft, DownRight, Up, UpLeft, UpRight};
