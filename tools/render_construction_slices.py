@@ -13,18 +13,14 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import json
-import math
 from pathlib import Path
-import re
 import sys
 import xml.etree.ElementTree as ET
 
 import bloq
 import stim
 
-
-SVG = "http://www.w3.org/2000/svg"
-ET.register_namespace("", SVG)
+from stim_slices import compose, stage
 
 
 @dataclass
@@ -127,6 +123,11 @@ def examples() -> list[Example]:
                 f"in q_in: data = 0\nout q_out: data = 3\n0: Port [0,0,0]\n"
                 f"1: {kind} [0,0,1]\n2: {other} [{x},{y},1]\n3: Port [{x},{y},2]\n"
                 "0 -> +Z\n1 -H> 2\n2 -> +Z", (0, 0, 1)))
+    for hub, x_arm, y_arm in (("ZZX", "ZXZ", "XZZ"), ("XXZ", "XZX", "ZXX")):
+        cases.append(Example(f"spatial-hadamard-elbow-{hub.lower()}", "mixed-h",
+            f"in q_in: data = 0\nout q_out: data = 4\n0: Port [1,0,0]\n"
+            f"1: {x_arm} [1,0,1]\n2: {hub} [0,0,1]\n3: {y_arm} [0,1,1]\n"
+            "4: Port [0,1,2]\n0 -> +Z\n2 -H> 1\n2 -H> 3\n3 -> +Z", (0, 0, 1)))
     for suffix, kind in (("", "XZX"), ("-swapped", "ZXZ")):
         cases.append(Example("t-cultivation-and-escape" + suffix, "t",
             f"out q_out: data = 2\n0: T [0,0,0]\n1: {kind} [0,0,1]\n"
@@ -147,12 +148,6 @@ def repeat_depth(circuit: bloq.ir.Circuit) -> int:
     depths = {tick_count(circuit, op.body) for op in repeats}
     assert len(depths) == 1, depths
     return depths.pop()
-
-
-def stage(label: str, start: int, stop: int, repetitions: int = 1, meaning: str = "") -> dict:
-    assert start < stop and repetitions >= 1
-    return dict(label=label, tick_start=start, tick_stop=stop,
-                repetitions=repetitions, repeat_meaning=meaning)
 
 
 def compiled_stages(case: Example, distance: int):
@@ -275,13 +270,12 @@ def compiled_stages(case: Example, distance: int):
     elif family == "temporal-h":
         assert depth == 6
         stages = [stage("Realignment and transversal Hadamard", start, start+depth)]
-    elif family == "spatial-h":
-        assert depth == 8 * distance
-        stages = [stage("Initialization round", start, start+8),
-                  stage("Backward wall round", start+8, start+16, distance//2, "Interior backward schedule appears floor(d/2) times"),
-                  stage("Forward wall round", start+16, start+24, max(1, distance//2-1), "Interior forward schedule; boundary initialization and measurement are displayed separately"),
-                  stage("Final measurement round", start+(distance-1)*8, start+depth)]
-        limitations.append("The current spatial Hadamard construction is distance degraded. Alternating rounds are displayed separately; they must not be collapsed into one repeated round.")
+    elif family in {"spatial-h", "mixed-h"}:
+        assert depth == 7 * distance
+        stages = [stage("Initialization round", start, start+7),
+                  stage("Concurrent X/Y bulk round" if family == "mixed-h" else "Bulk wall round",
+                        start+7, start+14, distance-2, "The same seven moments repeat in each interior round"),
+                  stage("Final measurement round", start+depth-7, start+depth)]
     elif family == "padding":
         assert depth == 18
         stages = [stage("Protected memory round", start, start+6, 3, "Three inserted QEC rounds on the temporal seam")]
@@ -296,67 +290,13 @@ def compiled_stages(case: Example, distance: int):
     return circuit, stages, limitations, edits
 
 
-def y_up(circuit: stim.Circuit) -> stim.Circuit:
-    """Reflect coordinate annotations only; preserve the entire compiled circuit."""
-    out = stim.Circuit()
-    for op in circuit.flattened():
-        args = op.gate_args_copy()
-        if op.name in {"QUBIT_COORDS", "DETECTOR"} and len(args) >= 2:
-            args[1] = -args[1]
-        out.append(op.name, op.targets_copy(), args, tag=op.tag)
-    return out
-
-
-def compose(circuit: stim.Circuit, stages: list[dict], title: str) -> str:
-    """Stack native Stim diagrams, each with a visible stage/repetition label."""
-    panels = []
-    reflected = y_up(circuit)
-    for i, item in enumerate(stages):
-        assert item["tick_stop"] <= circuit.num_ticks + 1
-        ticks = range(item["tick_start"], item["tick_stop"])
-        raw = str(reflected.diagram("detslice-with-ops-svg", tick=ticks, rows=math.ceil(len(ticks)/3)))
-        raw = re.sub(r'<text[^>]*>Tick \d+</text>', "", raw)
-        # Native Stim uses repeated ids (qubit_dots, tick_borders, clip paths).
-        # Prefix them so combining panels cannot change another panel's references.
-        root = ET.fromstring(raw)
-        ids = {element.attrib["id"] for element in root.iter() if "id" in element.attrib}
-        for element in root.iter():
-            for key, value in list(element.attrib.items()):
-                if key == "id":
-                    element.set(key, f"p{i}-{value}")
-                else:
-                    value = re.sub(r"url\(#([^)]+)\)",
-                                   lambda m: f"url(#p{i}-{m[1]})" if m[1] in ids else m[0], value)
-                    if value.startswith("#") and value[1:] in ids:
-                        value = f"#p{i}-{value[1:]}"
-                    element.set(key, value)
-        box = list(map(float, root.attrib["viewBox"].split()))
-        panels.append((item, root, box))
-    width = 1200
-    heights = [box[3] * (width-32)/box[2] + 48 for _, _, box in panels]
-    height = 44 + sum(heights)
-    root = ET.Element(f"{{{SVG}}}svg", {"viewBox": f"0 0 {width} {height:.2f}",
-                                      "width": str(width), "height": f"{height:.2f}", "role": "img"})
-    ET.SubElement(root, f"{{{SVG}}}title").text = title
-    ET.SubElement(root, f"{{{SVG}}}rect", {"width": str(width), "height": f"{height:.2f}", "fill": "white"})
-    top = 16
-    for (item, panel, box), panel_height in zip(panels, heights):
-        label = f"{item['label']} — moments {item['tick_start']}–{item['tick_stop'] - 1}"
-        if item["repetitions"] > 1:
-            label += f" — repeats {item['repetitions']} times"
-        ET.SubElement(root, f"{{{SVG}}}text", {"x": "16", "y": str(top+22), "font-family": "sans-serif", "font-size": "22", "fill": "#111"}).text = label
-        inner_height = panel_height - 48
-        panel.attrib.update(x="16", y=str(top+36), width=str(width-32), height=f"{inner_height:.2f}")
-        panel.insert(0, ET.Element(f"{{{SVG}}}rect", {"x": str(box[0]), "y": str(box[1]), "width": str(box[2]), "height": str(box[3]), "fill": "white"}))
-        root.append(panel)
-        top += panel_height
-    return ET.tostring(root, encoding="unicode") + "\n"
-
-
 def retain_unselected(manifest: dict, previous: dict, selected: list[Example]) -> None:
     """Keep other diagrams when updating a subset with the same compiler settings."""
-    if any(previous[key] != manifest[key] for key in ("distance", "stim_version", "bloq_version")):
+    if any(previous[key] != manifest[key] for key in ("distance", "stim_version")):
         raise ValueError("Settings changed; regenerate all constructions without --only")
+    # The top-level version is the default for existing entries. Individual
+    # regenerated examples can come from a newer compiler revision.
+    manifest["bloq_version"] = previous["bloq_version"]
     names = {case.name for case in selected}
     for key in ("examples", "errors"):
         manifest[key] = [case for case in previous[key] if case["name"] not in names]
@@ -387,7 +327,7 @@ def main() -> int:
         try:
             distance = case.distance if case.distance is not None else args.distance
             circuit, stages, limitations, edits = compiled_stages(case, distance)
-            svg = compose(circuit, stages, case.name)
+            svg = compose(circuit, stages, case.name, pin_wall_readouts=case.family in {"spatial-h", "mixed-h"})
             ET.fromstring(svg)
             source = args.output_dir / f"{case.name}.blog"
             output = args.output_dir / f"{case.name}.stim"
@@ -399,7 +339,8 @@ def main() -> int:
                 stim=output.name, svg=figure.name, source_blog=case.source, ir_edits=edits, distance=distance,
                 circuit_sha256=hashlib.sha256(output.read_bytes()).hexdigest(), ticks=circuit.num_ticks,
                 measurements=circuit.num_measurements, detectors=circuit.num_detectors,
-                stages=stages, limitations=limitations))
+                stages=stages, limitations=limitations,
+                **({"bloq_version": bloq.__version__} if bloq.__version__ != manifest["bloq_version"] else {})))
             print(f"{case.name}: {circuit.num_ticks} ticks, {len(stages)} displayed stages", flush=True)
         except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"

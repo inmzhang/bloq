@@ -5,7 +5,7 @@ use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalExpr, ClassicalNode, Nod
 
 use super::leaves::ExprLeaves;
 use super::observable::{
-    MaterializedObservables, materialize_observable_nodes, resolve_observables,
+    MaterializedObservables, component_corners, materialize_observable_nodes, resolve_observables,
 };
 use super::{
     ChunkSiteSource, LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram,
@@ -112,6 +112,7 @@ fn emit_frames(
             owners.insert(*instance, *node);
         }
     }
+    let corners = component_corners(context.wall_templates, context.pool);
     let mut terms = Vec::with_capacity(rows.len());
     for (index, (row, surface)) in rows.iter().zip(surfaces).enumerate() {
         let mut positions = surface
@@ -129,7 +130,7 @@ fn emit_frames(
             .collect::<Vec<_>>();
         positions.sort_unstable_by_key(glam::IVec3::to_array);
         positions.dedup();
-        let (records, _, mut sign) = context.resolve(
+        let (mut records, _, mut sign) = context.resolve(
             &positions,
             &surface,
             None,
@@ -137,6 +138,21 @@ fn emit_frames(
             index as u32,
             None,
         )?;
+        let local_count = records.len();
+        for &(wall, corner) in &corners {
+            if corner.supports(&surface) {
+                let instance = context.instances[&ChunkSiteSource::SpatialPipe(wall)];
+                records.extend(corner.readout.measurements.iter().map(|&measurement| {
+                    bloq_ir::lowering::InstanceMeasurement {
+                        instance,
+                        measurement,
+                    }
+                }));
+            }
+        }
+        if records.len() != local_count {
+            records = crate::xor_toggled_sorted(records);
+        }
         let predecessors = records
             .iter()
             .map(|record| owners[&record.instance])

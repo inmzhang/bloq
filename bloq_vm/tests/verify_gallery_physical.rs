@@ -247,6 +247,233 @@ fn assert_identity_choi(source: &str, input_port: glam::IVec3, output_port: glam
 }
 
 #[test]
+fn a_spatial_wall_applies_the_logical_hadamard() {
+    for (x, y) in [(1, 0), (0, 1)] {
+        let source = format!(
+            "BLOG 1.0
+            0: Port [0,0,0]
+            1: ZXZ [0,0,1]
+            2: XZX [{x},{y},1]
+            3: Port [{x},{y},2]
+            0 -> +Z
+            1 -H> 2
+            2 -> +Z"
+        );
+        let graph =
+            bloq_graph::BlockGraph::from_blog_text(&source).expect("open wall graph parses");
+        let program = CompileContext::new(CompileConfig::new(3))
+            .compile(&graph)
+            .expect("open wall compiles")
+            .bloq;
+        ExactChoi::new(&[glam::IVec3::ZERO], &[glam::ivec3(x, y, 2)], |sim| {
+            sim.h(0);
+            Ok(())
+        })
+        .run(&program, 4, SEED, |_, _| Ok(()));
+    }
+}
+
+/// Two Hadamards on perpendicular spatial pipes transport an arbitrary qubit
+/// through the bend. The reference half of the Bell pair checks both Paulis.
+#[test]
+fn concurrent_spatial_hadamards_transmit_the_identity_channel() {
+    let source = "BLOG 1.0
+        0: XXZ [0,0,1]
+        1: XZX [1,0,1]
+        2: ZXX [0,1,1]
+        3: Port [1,0,0]
+        4: Port [0,1,2]
+        0 -H> +X
+        0 -H> +Y
+        3 -> +Z
+        2 -> +Z";
+    assert_identity_choi(source, glam::ivec3(1, 0, 0), glam::ivec3(0, 1, 2));
+}
+
+#[test]
+fn seven_moment_wall_channels_on_bell_inputs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap();
+    for layout in ["x-zxz", "y-zxz", "elbow-xxz", "elbow-zzx"] {
+        let wall = format!("spatial-hadamard-{layout}");
+        let source =
+            std::fs::read_to_string(root.join(format!("docs/_static/constructions/{wall}.blog")))
+                .unwrap();
+        let graph = bloq_graph::BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        let single = !layout.starts_with("elbow");
+        let input = if single {
+            glam::IVec3::ZERO
+        } else {
+            glam::ivec3(1, 0, 0)
+        };
+        let output = if layout == "x-zxz" {
+            glam::ivec3(1, 0, 2)
+        } else {
+            glam::ivec3(0, 1, 2)
+        };
+        for d in [3, 5, 7, 9, 11, 13] {
+            let program = CompileContext::new(CompileConfig::new(d))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            let report = ExactChoi::new(&[input], &[output], |sim| {
+                if single {
+                    sim.h(0);
+                }
+                Ok(())
+            })
+            .run(&program, 4, SEED, |_, _| Ok(()));
+            assert!(report.all_detectors_constant(), "{layout} distance {d}");
+        }
+    }
+}
+
+/// A closed wall loop adds an internal parity. The opposite ports still
+/// transmit both Paulis; the five crossings of the staircase implement H.
+#[test]
+fn connected_wall_networks_on_bell_inputs() {
+    let input = glam::ivec3(-1, 0, 0);
+    for (source, output, hadamard) in [
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog"),
+            glam::ivec3(2, 1, 2),
+            false,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/staircase.blog"),
+            glam::ivec3(4, 2, 2),
+            true,
+        ),
+        (
+            include_str!("../../bloq_test/assets/spatial_wall_stress/stacked-staircase.blog"),
+            glam::ivec3(-1, 0, 3),
+            false,
+        ),
+    ] {
+        let graph = bloq_graph::BlockGraph::from_blog_text(source).unwrap();
+        let choi = ExactChoi::new(&[input], &[output], |sim| {
+            if hadamard {
+                sim.h(0);
+            }
+            Ok(())
+        });
+        for distance in [3, 5] {
+            let program = CompileContext::new(CompileConfig::new(distance))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            choi.run(&program, 8, SEED, |_, _| Ok(()));
+        }
+    }
+}
+
+/// The same four-way readout is instantiated twice, in different positions.
+#[test]
+fn linked_wall_rings_have_distinct_corner_records() {
+    let ring = include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog");
+    let source = ring.replace("module main", "module Ring")
+        + r#"
+module main {
+  in q_in: data = 0
+  out q_out: data = 1
+  0: Port [-1,0,0] role=input
+  1: Port [5,2,3] role=output
+  a: Ring @ [0,0,0]
+  b: Ring @ [3,1,1]
+  0 -> a.p0
+  a.p1 -> b.p0
+  b.p1 -> 1
+}"#;
+    let graph = bloq_graph::BlockGraph::from_text(&source).unwrap();
+    for distance in [3, 5] {
+        let program = CompileContext::new(CompileConfig::new(distance))
+            .compile_and_validate(&graph)
+            .unwrap()
+            .bloq;
+        let report = ExactChoi::new(
+            &[glam::ivec3(-1, 0, 0)],
+            &[glam::ivec3(5, 2, 3)],
+            |_| Ok(()),
+        )
+        .run(&program, 8, SEED, |_, _| Ok(()));
+        assert!(report.all_detectors_constant());
+    }
+}
+
+#[test]
+fn component_corner_readout_follows_the_wall_guard() {
+    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-ring.blog");
+    for condition in ["m", "!m"] {
+        assert_identity_choi(
+            &source.replace("if m", &format!("if {condition}")),
+            glam::ivec3(-1, 0, 2),
+            glam::ivec3(2, 1, 4),
+        );
+    }
+}
+
+#[test]
+fn independent_guarded_wall_layers_transmit_the_bell_input() {
+    let source =
+        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-rings.blog");
+    for lower in ["m", "!m"] {
+        for upper in ["n", "!n"] {
+            let source = source
+                .replace("if m", &format!("if {lower}"))
+                .replace("if n", &format!("if {upper}"));
+            let graph = bloq_graph::BlockGraph::from_blog_text(&source)
+                .unwrap()
+                .fix_shadowed_faces();
+            let program = CompileContext::new(CompileConfig::new(3))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            ExactChoi::new(&[glam::ivec3(-1, 0, 2)], &[glam::ivec3(-1, 0, 5)], |_| {
+                Ok(())
+            })
+            .run(&program, 2, SEED, |_, _| Ok(()));
+        }
+    }
+}
+
+#[test]
+fn guarded_corner_switches_between_plain_and_concurrent_walls() {
+    let source = "BLOG 1.0
+module main {
+  in q_in: data = 0
+  out q_out: data = 4
+  0: Port [1,0,2]
+  1: ZXZ [1,0,3]
+  3: XZZ [0,1,3]
+  4: Port [0,1,4]
+  9: ZXZ [3,0,0]
+  0 -> +Z
+  3 -> +Z
+  branch bend {
+    false {
+      2: XXZ [0,0,3]
+      [0,0,3] -> +X
+      [0,0,3] -> +Y
+    }
+    true {
+      5: ZZX [0,0,3]
+      [0,0,3] -H> +X
+      [0,0,3] -H> +Y
+    }
+  }
+  m = measure 9
+  resolve bend if m
+}";
+    for condition in ["m", "!m"] {
+        let graph = source.replace("if m", &format!("if {condition}"));
+        assert_identity_choi(&graph, glam::ivec3(1, 0, 2), glam::ivec3(0, 1, 4));
+    }
+}
+
+#[test]
 fn execution_hooks_handle_temporal_and_spatial_ports() {
     assert_identity_choi(
         "BLOG 1.0\n\n\

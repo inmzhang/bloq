@@ -1,0 +1,241 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="964" height="490" viewBox="0 0 964 490" role="img" aria-labelledby="title description" font-family="Arial, Helvetica, sans-serif">
+  <title id="title">A four-fault logical string at a spatial Hadamard wall</title>
+  <desc id="description">Distance-five straight X wall, ZXZ to XZX, with north up. Both panels show the same stabilizer supports. An X fault on the branch helper at (10,6) propagates to data (9,5) and (9,7). Three further X faults on data (9,1), (9,3), (9,9) complete a vertical logical string on main. In the seven-moment circuit the flag cancels X on (9,7) in the Pauli frame. Detectors D47 and D64 fire. For these four sites in the order helper, y=1, y=3, y=9, faults were injected at the ends of Stim ticks 11,6,11,14 on main and 9,6,9,9 on the seven-moment circuit. An extra X on (9,7) at the end of tick 10 of the seven-moment circuit completes an undetected flip of observable L0.</desc>
+  <defs>
+    <g id="patch">
+      <path d="M 38.5 314.0 H 75.5 V 277.0 H 38.5 Z" fill="#f5e0de" />
+      <path d="M 38.5 314.0 H 75.5 V 277.0 H 38.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 314.0 Q 1.5 295.5 38.5 277.0 Z" fill="#dce9f2" />
+      <path d="M 38.5 314.0 Q 1.5 295.5 38.5 277.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 277.0 H 75.5 V 240.0 H 38.5 Z" fill="#dce9f2" />
+      <path d="M 38.5 277.0 H 75.5 V 240.0 H 38.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 240.0 H 75.5 V 203.0 H 38.5 Z" fill="#f5e0de" />
+      <path d="M 38.5 240.0 H 75.5 V 203.0 H 38.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 240.0 Q 1.5 221.5 38.5 203.0 Z" fill="#dce9f2" />
+      <path d="M 38.5 240.0 Q 1.5 221.5 38.5 203.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 203.0 H 75.5 V 166.0 H 38.5 Z" fill="#dce9f2" />
+      <path d="M 38.5 203.0 H 75.5 V 166.0 H 38.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 38.5 166.0 Q 57.0 129.0 75.5 166.0 Z" fill="#f5e0de" />
+      <path d="M 38.5 166.0 Q 57.0 129.0 75.5 166.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 75.5 314.0 Q 94.0 351.0 112.5 314.0 Z" fill="#f5e0de" />
+      <path d="M 75.5 314.0 Q 94.0 351.0 112.5 314.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 75.5 314.0 H 112.5 V 277.0 H 75.5 Z" fill="#dce9f2" />
+      <path d="M 75.5 314.0 H 112.5 V 277.0 H 75.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 75.5 277.0 H 112.5 V 240.0 H 75.5 Z" fill="#f5e0de" />
+      <path d="M 75.5 277.0 H 112.5 V 240.0 H 75.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 75.5 240.0 H 112.5 V 203.0 H 75.5 Z" fill="#dce9f2" />
+      <path d="M 75.5 240.0 H 112.5 V 203.0 H 75.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 75.5 203.0 H 112.5 V 166.0 H 75.5 Z" fill="#f5e0de" />
+      <path d="M 75.5 203.0 H 112.5 V 166.0 H 75.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 112.5 314.0 H 149.5 V 277.0 H 112.5 Z" fill="#f5e0de" />
+      <path d="M 112.5 314.0 H 149.5 V 277.0 H 112.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 112.5 277.0 H 149.5 V 240.0 H 112.5 Z" fill="#dce9f2" />
+      <path d="M 112.5 277.0 H 149.5 V 240.0 H 112.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 112.5 240.0 H 149.5 V 203.0 H 112.5 Z" fill="#f5e0de" />
+      <path d="M 112.5 240.0 H 149.5 V 203.0 H 112.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 112.5 203.0 H 149.5 V 166.0 H 112.5 Z" fill="#dce9f2" />
+      <path d="M 112.5 203.0 H 149.5 V 166.0 H 112.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 112.5 166.0 Q 131.0 129.0 149.5 166.0 Z" fill="#f5e0de" />
+      <path d="M 112.5 166.0 Q 131.0 129.0 149.5 166.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 149.5 314.0 Q 168.0 351.0 186.5 314.0 Z" fill="#f5e0de" />
+      <path d="M 149.5 314.0 Q 168.0 351.0 186.5 314.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 149.5 314.0 H 186.5 V 277.0 H 149.5 Z" fill="#dce9f2" />
+      <path d="M 149.5 314.0 H 186.5 V 277.0 H 149.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 149.5 277.0 H 186.5 V 240.0 H 149.5 Z" fill="#f5e0de" />
+      <path d="M 149.5 277.0 H 186.5 V 240.0 H 149.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 149.5 240.0 H 186.5 V 203.0 H 149.5 Z" fill="#dce9f2" />
+      <path d="M 149.5 240.0 H 186.5 V 203.0 H 149.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 149.5 203.0 H 186.5 V 166.0 H 149.5 Z" fill="#f5e0de" />
+      <path d="M 149.5 203.0 H 186.5 V 166.0 H 149.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 186.5 314.0 H 260.5 V 277.0 H 186.5 Z" fill="#f5e0de" />
+      <path d="M 186.5 314.0 H 260.5 V 277.0 H 186.5 Z" fill="#dce9f2" clip-path="url(#right-half)" />
+      <path d="M 186.5 314.0 H 260.5 V 277.0 H 186.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 186.5 277.0 H 260.5 V 240.0 H 186.5 Z" fill="#dce9f2" />
+      <path d="M 186.5 277.0 H 260.5 V 240.0 H 186.5 Z" fill="#f5e0de" clip-path="url(#right-half)" />
+      <path d="M 186.5 277.0 H 260.5 V 240.0 H 186.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 186.5 240.0 H 260.5 V 203.0 H 186.5 Z" fill="#f5e0de" />
+      <path d="M 186.5 240.0 H 260.5 V 203.0 H 186.5 Z" fill="#dce9f2" clip-path="url(#right-half)" />
+      <path d="M 186.5 240.0 H 260.5 V 203.0 H 186.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 186.5 203.0 H 260.5 V 166.0 H 186.5 Z" fill="#dce9f2" />
+      <path d="M 186.5 203.0 H 260.5 V 166.0 H 186.5 Z" fill="#f5e0de" clip-path="url(#right-half)" />
+      <path d="M 186.5 203.0 H 260.5 V 166.0 H 186.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 186.5 166.0 Q 223.5 129.0 260.5 166.0 Z" fill="#f5e0de" />
+      <path d="M 186.5 166.0 Q 223.5 129.0 260.5 166.0 Z" fill="#dce9f2" clip-path="url(#right-half)" />
+      <path d="M 186.5 166.0 Q 223.5 129.0 260.5 166.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 260.5 314.0 H 297.5 V 277.0 H 260.5 Z" fill="#f5e0de" />
+      <path d="M 260.5 314.0 H 297.5 V 277.0 H 260.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 260.5 314.0 Q 279.0 351.0 297.5 314.0 Z" fill="#dce9f2" />
+      <path d="M 260.5 314.0 Q 279.0 351.0 297.5 314.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 260.5 277.0 H 297.5 V 240.0 H 260.5 Z" fill="#dce9f2" />
+      <path d="M 260.5 277.0 H 297.5 V 240.0 H 260.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 260.5 240.0 H 297.5 V 203.0 H 260.5 Z" fill="#f5e0de" />
+      <path d="M 260.5 240.0 H 297.5 V 203.0 H 260.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 260.5 203.0 H 297.5 V 166.0 H 260.5 Z" fill="#dce9f2" />
+      <path d="M 260.5 203.0 H 297.5 V 166.0 H 260.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 297.5 314.0 H 334.5 V 277.0 H 297.5 Z" fill="#dce9f2" />
+      <path d="M 297.5 314.0 H 334.5 V 277.0 H 297.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 297.5 277.0 H 334.5 V 240.0 H 297.5 Z" fill="#f5e0de" />
+      <path d="M 297.5 277.0 H 334.5 V 240.0 H 297.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 297.5 240.0 H 334.5 V 203.0 H 297.5 Z" fill="#dce9f2" />
+      <path d="M 297.5 240.0 H 334.5 V 203.0 H 297.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 297.5 203.0 H 334.5 V 166.0 H 297.5 Z" fill="#f5e0de" />
+      <path d="M 297.5 203.0 H 334.5 V 166.0 H 297.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 297.5 166.0 Q 316.0 129.0 334.5 166.0 Z" fill="#dce9f2" />
+      <path d="M 297.5 166.0 Q 316.0 129.0 334.5 166.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 334.5 314.0 H 371.5 V 277.0 H 334.5 Z" fill="#f5e0de" />
+      <path d="M 334.5 314.0 H 371.5 V 277.0 H 334.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 334.5 314.0 Q 353.0 351.0 371.5 314.0 Z" fill="#dce9f2" />
+      <path d="M 334.5 314.0 Q 353.0 351.0 371.5 314.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 334.5 277.0 H 371.5 V 240.0 H 334.5 Z" fill="#dce9f2" />
+      <path d="M 334.5 277.0 H 371.5 V 240.0 H 334.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 334.5 240.0 H 371.5 V 203.0 H 334.5 Z" fill="#f5e0de" />
+      <path d="M 334.5 240.0 H 371.5 V 203.0 H 334.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 334.5 203.0 H 371.5 V 166.0 H 334.5 Z" fill="#dce9f2" />
+      <path d="M 334.5 203.0 H 371.5 V 166.0 H 334.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 371.5 314.0 H 408.5 V 277.0 H 371.5 Z" fill="#dce9f2" />
+      <path d="M 371.5 314.0 H 408.5 V 277.0 H 371.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 371.5 277.0 H 408.5 V 240.0 H 371.5 Z" fill="#f5e0de" />
+      <path d="M 371.5 277.0 H 408.5 V 240.0 H 371.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 371.5 240.0 H 408.5 V 203.0 H 371.5 Z" fill="#dce9f2" />
+      <path d="M 371.5 240.0 H 408.5 V 203.0 H 371.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 371.5 203.0 H 408.5 V 166.0 H 371.5 Z" fill="#f5e0de" />
+      <path d="M 371.5 203.0 H 408.5 V 166.0 H 371.5 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 371.5 166.0 Q 390.0 129.0 408.5 166.0 Z" fill="#dce9f2" />
+      <path d="M 371.5 166.0 Q 390.0 129.0 408.5 166.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 408.5 314.0 Q 445.5 295.5 408.5 277.0 Z" fill="#f5e0de" />
+      <path d="M 408.5 314.0 Q 445.5 295.5 408.5 277.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <path d="M 408.5 240.0 Q 445.5 221.5 408.5 203.0 Z" fill="#f5e0de" />
+      <path d="M 408.5 240.0 Q 445.5 221.5 408.5 203.0 Z" fill="none" stroke="#93a0a7" stroke-width="1" />
+      <circle cx="38.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="38.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="38.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="38.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="38.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="75.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="75.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="75.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="75.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="75.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="112.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="112.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="112.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="112.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="112.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="149.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="149.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="149.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="149.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="149.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="186.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="186.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="186.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="186.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="186.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="260.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="260.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="260.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="260.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="260.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="297.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="297.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="297.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="297.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="297.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="334.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="334.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="334.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="334.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="334.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="371.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="371.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="371.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="371.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="371.5" cy="166.0" r="2.5" fill="#6b7b84" />
+      <circle cx="408.5" cy="314.0" r="2.5" fill="#6b7b84" />
+      <circle cx="408.5" cy="277.0" r="2.5" fill="#6b7b84" />
+      <circle cx="408.5" cy="240.0" r="2.5" fill="#6b7b84" />
+      <circle cx="408.5" cy="203.0" r="2.5" fill="#6b7b84" />
+      <circle cx="408.5" cy="166.0" r="2.5" fill="#6b7b84" />
+    </g>
+    <clipPath id="right-half">
+      <rect x="223.5" y="120" width="230" height="260" />
+    </clipPath>
+    <g id="independent">
+      <rect x="-8.8" y="-8.8" width="17.6" height="17.6" rx="2.1" fill="#293c51" stroke="white" stroke-width="1.4" />
+      <path d="M -3.2 -3.2 L 3.2 3.2 M -3.2 3.2 L 3.2 -3.2" fill="none" stroke="white" stroke-width="1.85" stroke-linecap="round" />
+    </g>
+    <g id="propagated">
+      <circle r="9.3" fill="#a53b14" stroke="white" stroke-width="1.4" />
+      <path d="M -3.2 -3.2 L 3.2 3.2 M -3.2 3.2 L 3.2 -3.2" fill="none" stroke="white" stroke-width="1.85" stroke-linecap="round" />
+    </g>
+    <g id="helper">
+      <path d="M 0 -10 L 10 0 0 10 -10 0 Z" fill="#f4b645" stroke="#623d13" stroke-width="1.35" />
+      <text x="0" y="3.3" font-size="12" font-weight="700" fill="#3e2c12" text-anchor="middle">a</text>
+    </g>
+    <g id="cleared">
+      <circle r="9.4" fill="white" stroke="#007267" stroke-width="2.5" stroke-dasharray="4 2" />
+      <path d="M -4 0 H 4" stroke="#007267" stroke-width="2" stroke-linecap="round" />
+    </g>
+    <g id="detector">
+      <path d="M 0 -9 L 9 7 H -9 Z" fill="#672b8b" stroke="white" stroke-width="1.2" />
+      <text x="0" y="4.4" font-size="10.5" font-weight="700" fill="white" text-anchor="middle">!</text>
+    </g>
+  </defs>
+  <rect width="964" height="490" fill="white" />
+  <text x="24" y="34" font-size="26" font-weight="700" fill="#172a3a" text-anchor="start">A hook error on a distance-five Hadamard wall</text>
+  <text x="24" y="60" font-size="17" font-weight="400" fill="#445360" text-anchor="start">The five data sites immediately left of the wall support a logical X string.</text>
+  <g transform="translate(0 0)">
+    <text x="24" y="101" font-size="22" font-weight="700" fill="#172a3a" text-anchor="start">Main branch</text>
+    <text x="24" y="125" font-size="16" font-weight="400" fill="#172a3a" text-anchor="start">Only the check parity is kept.</text>
+    <text x="223.5" y="143" font-size="13" font-weight="700" fill="#4c5763" text-anchor="middle">H wall</text>
+    <path d="M 223.5 146 V 154" stroke="#6f7d85" stroke-width="1.2" />
+    <use x="0" y="0" xlink:href="#patch" />
+    <rect x="186.5" y="203.0" width="74.0" height="37.0" fill="none" stroke="#68767b" stroke-width="2" />
+    <path d="M 186.5 314.0 V 166.0" stroke="#293c51" stroke-width="4.5" fill="none" />
+    <path d="M 186.5 203.0 L 205.0 221.5 L 186.5 240.0" fill="none" stroke="#bd630b" stroke-width="2.6" stroke-linecap="round" />
+    <use x="186.5" y="314.0" xlink:href="#independent" />
+    <use x="186.5" y="277.0" xlink:href="#independent" />
+    <use x="186.5" y="166.0" xlink:href="#independent" />
+    <use x="186.5" y="240.0" xlink:href="#propagated" />
+    <use x="186.5" y="203.0" xlink:href="#propagated" />
+    <use x="205.0" y="221.5" xlink:href="#helper" />
+    <text x="24" y="359" font-size="18" font-weight="700" fill="#172a3a" text-anchor="start">Four faults complete the logical string.</text>
+    <text x="24" y="384" font-size="16" font-weight="400" fill="#172a3a" text-anchor="start">Every detector stays quiet. The logical bit flips.</text>
+  </g>
+  <g transform="translate(482 0)">
+    <text x="24" y="101" font-size="22" font-weight="700" fill="#172a3a" text-anchor="start">Seven-moment circuit</text>
+    <text x="24" y="125" font-size="16" font-weight="400" fill="#172a3a" text-anchor="start">The Z readout flags the faulty helper.</text>
+    <text x="223.5" y="143" font-size="13" font-weight="700" fill="#4c5763" text-anchor="middle">H wall</text>
+    <path d="M 223.5 146 V 154" stroke="#6f7d85" stroke-width="1.2" />
+    <use x="0" y="0" xlink:href="#patch" />
+    <rect x="186.5" y="203.0" width="74.0" height="37.0" fill="none" stroke="#68767b" stroke-width="2" />
+    <path d="M 186.5 314.0 V 240.0" stroke="#293c51" stroke-width="4.5" fill="none" />
+    <path d="M 186.5 203.0 L 205.0 221.5 L 186.5 240.0" fill="none" stroke="#bd630b" stroke-width="2.6" stroke-linecap="round" />
+    <use x="186.5" y="314.0" xlink:href="#independent" />
+    <use x="186.5" y="277.0" xlink:href="#independent" />
+    <use x="186.5" y="166.0" xlink:href="#independent" />
+    <use x="186.5" y="240.0" xlink:href="#propagated" />
+    <use x="186.5" y="203.0" xlink:href="#cleared" />
+    <use x="205.0" y="221.5" xlink:href="#helper" />
+    <use x="223.5" y="166.0" xlink:href="#detector" />
+    <use x="168.0" y="221.5" xlink:href="#detector" />
+    <text x="24" y="359" font-size="18" font-weight="700" fill="#172a3a" text-anchor="start">Four faults leave a gap in the string.</text>
+    <text x="24" y="384" font-size="16" font-weight="400" fill="#172a3a" text-anchor="start">Two detectors fire. A fifth fault can fill the gap.</text>
+  </g>
+  <path d="M 479 83 V 389" stroke="#c6cfd4" />
+  <path d="M 24 403 H 940" stroke="#c6cfd4" />
+  <use x="34" y="429" xlink:href="#helper" />
+  <text x="52" y="434" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">Faulty helper</text>
+  <use x="222" y="429" xlink:href="#independent" />
+  <text x="240" y="434" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">Independent data X</text>
+  <use x="447" y="429" xlink:href="#propagated" />
+  <text x="465" y="434" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">X copied by helper</text>
+  <use x="665" y="429" xlink:href="#cleared" />
+  <text x="683" y="434" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">X cleared in frame</text>
+  <use x="34" y="460" xlink:href="#detector" />
+  <text x="52" y="465" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">Fired detector</text>
+  <rect x="214" y="452" width="16" height="16" fill="#f5e0de" stroke="#93a0a7" />
+  <text x="240" y="465" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">X check</text>
+  <rect x="439" y="452" width="16" height="16" fill="#dce9f2" stroke="#93a0a7" />
+  <text x="465" y="465" font-size="15" font-weight="400" fill="#172a3a" text-anchor="start">Z check</text>
+</svg>

@@ -767,10 +767,11 @@ enum Eval<'a> {
     Select,
 }
 
-/// SEM-MERGE legality is pairwise: aligned tick/repeat shapes, a unique partner
+/// Ordinary SEM-MERGE legality is pairwise: aligned tick/repeat shapes, a unique partner
 /// for every reused body, and compatible operations on shared qubits. Checking
 /// every coexisting pair therefore certifies every selected set without listing
-/// its Boolean assignments. Record availability is checked separately by WF-7.
+/// its Boolean assignments. Delayed frames also depend on the complete active
+/// gate history. Record availability is checked separately by WF-7.
 pub(crate) fn validate_merge(
     graph: &SubGraph,
     id: BloqNodeId,
@@ -825,7 +826,8 @@ pub(crate) fn validate_merge(
             .ok_or(Error::UnknownTemplate(instance.template_id))?;
         if let std::collections::hash_map::Entry::Vacant(entry) = costs.entry(instance.template_id)
         {
-            let cost = crate::instantiation::circuit_work(&template.circuit);
+            let cost = crate::instantiation::circuit_work(&template.circuit)
+                .saturating_add(template.readout_frames.len());
             predicates.charge(cost)?;
             entry.insert(cost);
             shape_ids.insert(
@@ -839,10 +841,13 @@ pub(crate) fn validate_merge(
         for &qubit in template.qubits() {
             bloq_circuit::checked_translate_coordinate(qubit, instance.offset)?;
         }
-        if singleton.insert((
-            instance.template_id,
-            instance.provenance.is_ideal_boundary(),
-        )) {
+        // A flag alias may use a data interaction owned by a co-selected template.
+        if template.readout_frames.is_empty()
+            && singleton.insert((
+                instance.template_id,
+                instance.provenance.is_ideal_boundary(),
+            ))
+        {
             predicates.charge(costs[&instance.template_id])?;
             pair.expect_quantum_mut().instances = vec![*instance];
             pair.emission_plan_with_options(templates, options)?;
@@ -856,6 +861,33 @@ pub(crate) fn validate_merge(
         let another = predicates.diagram.apply(BooleanOp::And, *one, value)?;
         *two = predicates.diagram.apply(BooleanOp::Or, *two, another)?;
         *one = predicates.diagram.apply(BooleanOp::Or, *one, value)?;
+    }
+    if costs
+        .keys()
+        .any(|&id| !templates[id].readout_frames.is_empty())
+    {
+        // A frame can propagate through several other instances and reach a flag
+        // in a third one. Resolve each reachable physical membership as a whole.
+        // Only guards that change the gate stream contribute to this decision image.
+        let mut roots: Vec<_> = guards.values().copied().collect();
+        roots.sort_unstable();
+        roots.dedup();
+        for values in predicates.diagram.values_up_to(&roots, usize::MAX)? {
+            predicates.charge(quantum.instances.len())?;
+            let selected = &mut pair.expect_quantum_mut().instances;
+            selected.clear();
+            for instance in &quantum.instances {
+                if guards
+                    .get(&instance.id)
+                    .is_none_or(|root| values[roots.binary_search(root).expect("instance guard")])
+                {
+                    predicates.charge(costs[&instance.template_id])?;
+                    selected.push(*instance);
+                }
+            }
+            pair.emission_plan_with_options(templates, options)?;
+        }
+        return Ok(());
     }
     let groups: Vec<_> = groups
         .into_iter()
@@ -2108,6 +2140,182 @@ mod tests {
             bloq.validate(),
             Err(BloqValidationError::InvalidInstanceMergeStructure {
                 source: Error::TickSegmentCountMismatch,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn co_selected_aliases_apply_the_shared_frame_once() {
+        use bloq_circuit::{Op, PauliBasis};
+        let mut bloq = Bloq::new();
+        let mut node = BloqNode::from_members(Vec::new());
+        let mut guard = QuantumGuard::default();
+        for i in 0..2 {
+            let mut circuit = CoordCircuit::new();
+            let x = 3 * i;
+            circuit
+                .do_gate(GateType::CX, [ivec2(x, 0), ivec2(x + 1, 0)])
+                .unwrap();
+            circuit.tick();
+            let flag = circuit.measure(PauliBasis::Z, [ivec2(0, 1)])[0];
+            let mut t = BloqTemplate::new(circuit);
+            t.readout_frames.push(crate::ReadoutFrame {
+                flag,
+                target: ivec2(1, 0),
+                ancilla: ivec2(0, 0),
+                pauli: PauliBasis::X,
+            });
+            let id = TemplateInstanceId(i as u32);
+            guard.instances.push(id);
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(id, bloq.add_template(t), ivec2(0, 0)));
+        }
+        node.expect_quantum_mut().guards.push(guard);
+        let predicate = input_node(bloq.top_mut());
+        let node = bloq.add_node(node);
+        bloq.add_edge(predicate, node, BloqEdge::value(0));
+        bloq.validate().unwrap();
+        let selected = bloq[node].select_quantum_members(|_| Some(true)).unwrap();
+        let c = selected.emission_plan(bloq.templates()).unwrap().circuit;
+        let count: usize = c
+            .body(c.entry_body())
+            .unwrap()
+            .ops()
+            .iter()
+            .filter_map(|op| match op {
+                Op::ConditionalPauli(c) => Some(c.len()),
+                _ => None,
+            })
+            .sum();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn guarded_frame_can_reach_its_flag_through_two_other_instances() {
+        use bloq_circuit::PauliBasis;
+        for (first_link, second_link) in [(true, false), (false, true), (true, true)] {
+            let mut bloq = Bloq::new();
+            let predicate = input_node(bloq.top_mut());
+            let mut node = BloqNode::from_members(Vec::new());
+            for i in 0..3 {
+                let mut circuit = CoordCircuit::new();
+                for t in 0..3 {
+                    let x = if t == i { i } else { 10 + 2 * i };
+                    circuit
+                        .do_gate(GateType::CX, [ivec2(x, 0), ivec2(x + 1, 0)])
+                        .unwrap();
+                    circuit.tick();
+                }
+                let flag =
+                    circuit.measure(PauliBasis::Z, [ivec2(if i == 0 { 3 } else { 20 + i }, 0)])[0];
+                let mut template = BloqTemplate::new(circuit);
+                if i == 0 {
+                    template.readout_frames.push(crate::ReadoutFrame {
+                        flag,
+                        ancilla: ivec2(0, 0),
+                        target: ivec2(1, 0),
+                        pauli: PauliBasis::X,
+                    });
+                }
+                if [true, first_link, second_link][i as usize] {
+                    let id = bloq.add_template(template);
+                    node.expect_quantum_mut()
+                        .instances
+                        .push(TemplateInstance::new(
+                            TemplateInstanceId(i as u32),
+                            id,
+                            ivec2(0, 0),
+                        ));
+                }
+            }
+            node.expect_quantum_mut().guards.push(QuantumGuard {
+                input: 0,
+                instances: vec![TemplateInstanceId(0)],
+                ..Default::default()
+            });
+            let node = bloq.add_node(node);
+            bloq.add_edge(predicate, node, BloqEdge::value(0));
+            if first_link && second_link {
+                assert!(matches!(
+                    bloq.validate(),
+                    Err(BloqValidationError::InvalidInstanceMergeStructure {
+                        source: Error::InvalidReadoutFrame(_),
+                        ..
+                    })
+                ));
+            } else {
+                bloq.validate().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn disjoint_gate_in_a_flag_readout_moment_checks_guard_coexistence() {
+        use bloq_circuit::PauliBasis;
+        let mut bloq = Bloq::new();
+        let mut checker = CoordCircuit::new();
+        checker
+            .do_gate(GateType::CX, [ivec2(0, 0), ivec2(1, 0)])
+            .unwrap();
+        checker.tick();
+        let flag = checker.measure(PauliBasis::Z, [ivec2(0, 0)])[0];
+        let mut template = BloqTemplate::new(checker);
+        template.readout_frames.push(crate::ReadoutFrame {
+            flag,
+            ancilla: ivec2(0, 0),
+            target: ivec2(1, 0),
+            pauli: PauliBasis::X,
+        });
+        let left = bloq.add_template(template);
+        let mut gates = CoordCircuit::new();
+        gates
+            .do_gate(GateType::CX, [ivec2(0, 0), ivec2(1, 0)])
+            .unwrap();
+        gates.tick();
+        gates.do_gate(GateType::H, [ivec2(0, 0)]).unwrap();
+        let right = bloq.add_template(BloqTemplate::new(gates));
+        let raw = input_node(bloq.top_mut());
+        let inverse = compute_node(
+            bloq.top_mut(),
+            ClassicalExpr::Not(Box::new(ClassicalExpr::In(0))),
+            &[raw],
+        );
+        let mut node = BloqNode::from_members(Vec::new());
+        for (index, id) in [left, right].into_iter().enumerate() {
+            let instance = TemplateInstanceId(index as u32);
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(
+                    instance,
+                    id,
+                    ivec2(index as i32 * 10, 0),
+                ));
+            node.expect_quantum_mut().guards.push(QuantumGuard {
+                input: index as u32,
+                instances: vec![instance],
+                ..Default::default()
+            });
+        }
+        let node = bloq.add_node(node);
+        bloq.add_edge(raw, node, BloqEdge::value(0));
+        bloq.add_edge(inverse, node, BloqEdge::value(1));
+        bloq.validate().unwrap();
+        let text = bloq.to_text();
+        assert!(text.contains("readout_frame"));
+        let copy = Bloq::from_text(&text).unwrap();
+        assert_eq!(copy.to_text(), text);
+        bloq.node_mut(inverse).unwrap().kind = crate::BloqNodeKind::Classical(
+            ClassicalNode::Compute {
+                expr: ClassicalExpr::In(0),
+            }
+            .into(),
+        );
+        assert!(matches!(
+            bloq.validate(),
+            Err(BloqValidationError::InvalidInstanceMergeStructure {
+                source: Error::InvalidReadoutFrame(_),
                 ..
             })
         ));

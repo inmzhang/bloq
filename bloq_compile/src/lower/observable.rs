@@ -15,7 +15,7 @@ use petgraph::graph::NodeIndex;
 use smallvec::SmallVec;
 
 use crate::CompileError;
-use crate::block::gateway::GatewayEntry;
+use crate::block::gateway::{ComponentCorner, GatewayEntry};
 use crate::block::{LocalStabilizer, LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::CompiledTemplateMap;
 use crate::port::PortExpansionMap;
@@ -446,6 +446,25 @@ pub(super) fn resolve_spatial_port_observable_insertions(
     Ok(insertions)
 }
 
+/// Enclosed corners belong to a wall instance but depend on the whole surface.
+pub(super) fn component_corners<'a>(
+    walls: &crate::FxMap<super::SpatialPipeRef, LoweringTemplateId>,
+    pool: &'a LoweringTemplatePool,
+) -> Vec<(super::SpatialPipeRef, &'a ComponentCorner)> {
+    let mut corners: Vec<_> = walls
+        .iter()
+        .flat_map(|(&wall, &template)| {
+            pool[template]
+                .observable_gateway
+                .component_corners
+                .iter()
+                .map(move |corner| (wall, corner))
+        })
+        .collect();
+    corners.sort_by_key(|(wall, _)| (wall.src.to_array(), wall.dst.to_array()));
+    corners
+}
+
 /// Resolve every observable generator into owned [`ResolvedObservable`] records.
 /// Runs the same insertion resolution + seam cancellation as
 /// before, then relabels each surviving insertion into instance-global refs,
@@ -473,6 +492,7 @@ pub(super) fn resolve_observables(
         generators,
     )?;
     insertions.extend(pipe_insertions);
+    let corners = component_corners(context.input.wall_templates, context.input.template_pool);
     for (index, generator) in generators.iter().enumerate() {
         let wall_sign = push_wall_observable_insertions(
             context.input.graph,
@@ -483,6 +503,16 @@ pub(super) fn resolve_observables(
             index as u32,
             &mut insertions,
         )?;
+        for &(wall, corner) in &corners {
+            if corner.supports(&generator.stabilizer) {
+                push_measurement_insertions(
+                    &mut insertions,
+                    ChunkSiteSource::SpatialPipe(wall),
+                    std::slice::from_ref(&corner.readout),
+                    index,
+                );
+            }
+        }
         if matches!(generator.kind, StabilizerRowKind::Logical)
             && (wall_sign ^ port_transpose_sign(&generator.stabilizer, context.input.ports, None))
         {

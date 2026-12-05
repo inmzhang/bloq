@@ -542,22 +542,139 @@ distance. The other ancilla outcomes form stabilizer detectors.
 A spatial Hadamard pipe joins neighboring cubes across a domain wall that
 exchanges logical X and Z.
 
-Stretched checks use both CX and CZ gates across the wall. The connected
-component uses six entangling layers per syndrome round, alternating their
-direction between rounds. Each connected component has one wall axis per
-spatial layer; separate components can use different axes.
-For surfaces closed by initialization, selected first-round wall-check outcomes
-contribute to the logical parity. Final data readout contributes through the
-neighboring cubes.
+Each extraction round takes **seven physical moments**. Preparation and readout
+surround five nearest-neighbor CX/CZ slots. Each branch ancilla applies CX to the X
+factors on its side of the wall or CZ to the Z factors.
+
+On the alternating color, both arms start in X and drive CNOTs into a link
+prepared in Z. Measuring the link in Z gives the parity of their two controls.
+For odd parity, the controls differ and the data acquire a known Pauli product
+on the first arm. The compiler tracks that product from each data interaction
+through the remaining gates. The XOR of the two arm MX outcomes measures the
+joined stabilizer. A full check uses four data couplings and two link CNOTs.
+
+On the hook-critical color, a cat state couples to the data and uncomputes
+both branches. The two deterministic flag outcomes are individual detectors.
+The first arm folds its flag into the adjacent wall-check comparison when
+that check exists. The second arm applies a last-site Pauli frame and folds
+its flag into the adjacent interior-check comparison. The order of the two
+data interactions at their shared site determines which comparison receives
+the flag, including at the initial and final boundaries.
+
+The compiler schedules every pipe and cube in the connected spatial component
+together. Couplings that share a qubit occupy different slots. At each overlap
+between checks, the order of anticommuting couplings preserves the measured
+stabilizers. The schedule also preserves the orientation of ordinary
+weight-four plaquette hooks. It prefers to finish the two protected branches
+at the same end of the check. A closed component can require opposite ends.
+At a multi-branch junction, the link grows a cat on the arms, and the product
+of the X measurements on its surviving wires gives the syndrome.
+
+At an elbow, the two pipes share a corner check and their common cube binds its
+syndrome. Four walls around one square also share a check, but touch four
+different cubes. One pipe measures that check on behalf of the component. A
+logical surface crossing any of its participating arms includes the first-round
+syndrome exactly once, even if the surface crosses several arms. In a guarded
+circuit the same rule is evaluated on the active branch.
+
+The archived distance-five XXZ elbow below has three branches A, B, C at (10, 10),
+(12, 10), (10, 12) and a link L at (11, 11). This is the corner's complete
+round. Other checks run during the same moments.
+
+| Moment | Ancilla operation | Data coupling |
+| --- | --- | --- |
+| Prepare | L in X and A, B, C in Z | |
+| 1 | CX L → A | |
+| 2 | CX L → B | |
+| 3 | CX L → C | |
+| 4 | | CZ C → (9, 13) |
+| 5 | CX L → C | CX A → (9, 9) and CZ B → (13, 9) |
+| Read out | X on L, A and B, Z on C | |
+
+The X outcomes on L, A and B carry the corner syndrome. Each qubit is measured
+once per round. Including the port and loop boundaries, each distance-five example
+contains 38 Stim ticks and each distance-13 example contains 94. The panel shows
+the full component, including the simultaneous
+operations on both pipes.
+
+Black measurement labels are centered on the qubits being measured. Gray
+`X` or `Z` labels with a `rec` superscript show record-controlled Pauli
+corrections. If a qubit also has a measurement in that tick, its corrections
+sit directly above the measurement label.
+
+```{figure} assets/spatial-hadamard-elbow-xxz-rounds.svg
+:alt: All seven moments in each of five rounds of the XXZ elbow. Each row shows both spatial Hadamard pipes.
+```
+
+The [straight X wall](assets/spatial-hadamard-x-zxz-rounds.svg) and
+[ZZX elbow](assets/spatial-hadamard-elbow-zzx-rounds.svg) show the corresponding
+rounds for the other geometries. The [hook comparison](assets/spatial-hadamard-hook.svg)
+traces a single fault across the patch in the old and flagged schedules.
 
 ### Distance boundary
 
-:::{important}
-This construction can reduce circuit distance. In one crossing fixture,
-requested distance five gives graphlike distance four. Prefer a
-[Temporal Hadamard](#temporal-hadamard) or a different layout when preserving
-distance is required.
-:::
+The two single-wall channels and the two concurrent X/Y elbows shown below were
+certified at distances 3, 5, 7, 9, 11, and 13 under Bloq's uniform circuit noise
+at `p = 0.001`. For each circuit, Tropidist gives a lower bound using every fault
+column of the undecomposed detector error model. Replaying an undetected logical
+fault of the same weight in the physical circuit closes the bound. The
+{download}`24 certificates <assets/experiments/spatial-hadamard-certificates.zip>`
+cover these four port-to-port layouts. A separate
+{download}`signed-wall and junction corpus <assets/experiments/spatial-hadamard-junctions.tar.xz>`
+contains exact certificates for 117 inputs at distances 3, 5, 7 and 9,
+including three-arm junctions and four simultaneous walls. The certificates
+apply to the archived circuits and noise models.
+
+A {download}`connected-network corpus <assets/experiments/spatial-hadamard-networks.tar.xz>`
+covers a two-by-three ladder with two adjacent loops. All 64 assignments of
+XXZ or ZZX to its six hubs were compiled with both two and four temporal ports.
+All 128 layouts attained exact distance 3 and 5 in seven-moment rounds, and
+strict Stim decomposition succeeded with new remnant edges blocked. Before
+decomposition, a single fault fired up to six detectors. The corpus also
+certifies seven fixed networks at distances 3, 5 and 7. Two exercise a
+three-arm corner where the branches touch one, two and two data qubits.
+Both the temporal-port and spatial-port versions attained the requested distance.
+The other networks include a closed ring, adjacent four-way junctions and two
+staircases joined across time.
+
+### Logical failure under circuit noise
+
+Two open ports at `z=0` connect through temporal pipes to adjacent cubes at
+`z=1`. The spatial pipe joins the cubes along X. Each shot tests both port
+parities, XX and ZZ for the regular pipe and XZ and ZX for the Hadamard pipe.
+The left port names the observable. Each curve counts failures of that observable,
+including shots on which both predictions are wrong.
+
+The experiment uses BSD+MWPM throughout, with the same uniform circuit and idle
+noise over the complete construction. In the Hadamard circuit, the decoder
+also receives the measured seam flags as witness detectors. The equal-depth
+regular control splits its fourth CNOT layer across two slots on alternating
+ancilla rows and applies idle noise in each slot. The three schedules use the
+same qubit footprint at each distance.
+
+```{figure} assets/experiments/ported-pipes/observable-x.png
+:alt: X-basis logical error rate across five distances for regular four-slot, regular five-slot, and Hadamard five-slot extraction.
+
+Left-X observable (XX for regular pipes, XZ for the Hadamard pipe). At distance
+eleven and p = 0.001, the three schedules recorded 4, 14, and 8 failures,
+respectively, in 268,435,456 shots each.
+```
+
+```{figure} assets/experiments/ported-pipes/observable-z.png
+:alt: Z-basis logical error rate across five distances for regular four-slot, regular five-slot, and Hadamard five-slot extraction.
+
+Left-Z observable (ZZ for regular pipes, ZX for the Hadamard pipe). The same
+shots yielded 49, 165, and 186 failures, respectively. In both figures, bars
+show pointwise 95% binomial intervals and open triangles show the upper
+endpoint when zero failures were observed.
+```
+
+The {download}`failure counts <assets/experiments/ported-pipes/rates.csv>`
+include both parity marginals and their joint outcomes.
+The {download}`rate ratios <assets/experiments/ported-pipes/ratios.csv>`
+include uncertainty for each comparison. The
+{download}`sample archive <assets/experiments/ported-pipes/samples.zip>`
+contains the circuits, manifests, raw counts and 3D meshes.
 
 ### Examples
 
@@ -592,6 +709,22 @@ distance is required.
 ```
 
 ```{detector-slices} spatial-hadamard-y-xzx
+```
+:::
+:::{md-tab-item} X/Y elbow · ZZX hub
+```{bloq-view} spatial-hadamard-elbow-zzx
+:source: _static/constructions/spatial-hadamard-elbow-zzx.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-zzx
+```
+:::
+:::{md-tab-item} X/Y elbow · XXZ hub
+```{bloq-view} spatial-hadamard-elbow-xxz
+:source: _static/constructions/spatial-hadamard-elbow-xxz.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-xxz
 ```
 :::
 ::::
