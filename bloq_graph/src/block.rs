@@ -835,8 +835,8 @@ impl std::fmt::Display for StepWord {
 /// `(mx, my)`, each of `-1`, `0` or `1`, takes the patch to one of the eight
 /// neighbouring cells or, at `(0, 0)`, keeps it in place. The [`StepWord`]
 /// moves the physical patch inside that movement, one [`StepLetter`] per
-/// round. A walk in place implements static memory with moving qubits, the
-/// wiggle of arXiv:2302.02192, section 5.4.
+/// round. A walk in place implements static memory with moving qubits. Its
+/// default word `[UR,DL]` is the wiggle of arXiv:2302.02192, section 5.4.
 ///
 /// The block reserves the bounding box of its two cells in both time
 /// layers. Two blocks overlap when they reserve one cell; no check follows
@@ -2413,7 +2413,7 @@ mod tests {
             rounds(stay, &[UpRight, UpLeft], &[Right, Left], &[Down]),
             [Some(3), Some(5)]
         );
-        // A wiggle of 2(d + 1) rounds has c = d + 2 and is refused; eight
+        // A walk in place of 2(d + 1) rounds has c = d + 2 and is refused; eight
         // letters of head and tail are c = 5: refused at d = 3, c = 3 at d = 5.
         assert_eq!(
             rounds(
@@ -2467,8 +2467,9 @@ mod tests {
     }
 
     /// A walk in place holds its patch for one time layer, which is static
-    /// memory (the wiggle of arXiv:2302.02192, section 5.4). Its word returns
-    /// to its start and repeats the fill until the walk has `d` rounds.
+    /// memory. Its default word `[UR,DL]` is the wiggle of arXiv:2302.02192,
+    /// section 5.4. Its word returns to its start and repeats the fill until
+    /// the walk has `d` rounds.
     #[test]
     fn a_walk_in_place_takes_a_word_that_returns_to_its_start() {
         use StepLetter::{Down, DownLeft, DownRight, Up, UpLeft, UpRight};
@@ -2588,11 +2589,11 @@ mod tests {
             let d = distance as usize;
             // Two diagonal half steps cover one data-qubit pitch, so `d`
             // axial full steps fill the rest: d + 2 rounds.
-            let mixed = word(&[UpRight, UpLeft], &[Up], &[]);
+            let both_kinds = word(&[UpRight, UpLeft], &[Up], &[]);
             let mut letters = vec![UpRight, UpLeft];
             letters.extend(std::iter::repeat_n(Up, d));
-            assert_eq!(mixed.step_word(distance), Ok(letters));
-            assert_eq!(mixed.step_count(distance), Ok(distance + 2));
+            assert_eq!(both_kinds.step_word(distance), Ok(letters));
+            assert_eq!(both_kinds.step_count(distance), Ok(distance + 2));
 
             // A pair fill, with a tail after it: 2d + 2 rounds.
             let tailed = word(&[UpRight], &[UpLeft, UpRight], &[UpLeft]);

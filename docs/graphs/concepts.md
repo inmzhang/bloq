@@ -64,7 +64,7 @@ occupation or duration. Thumbnails show representative orientations.
   - ![Walking block connecting displaced patch positions](../assets/blocks/walking.svg)
   - $2s^2$ sliding;<br>$4s^2$ gliding
   - One per letter of the step word: $2(d+1)$ for the default word, $d+1$ for an axial full step word or a walk in place
-  - Logical patch translation by sliding or gliding, by a step word of diagonal half steps and axial full steps (`steps=`, `step=`); a walk in place is static memory. Axial letters parse and are counted here; they compile once axial full steps land.
+  - Logical patch translation, for example by sliding or gliding, by a step word of diagonal half steps and axial full steps (`steps=`, `step=`); a walk in place is static memory. Axial letters parse and are counted here; they compile once axial full steps land.
 * - `rotate`
   - ![Patch rotation block with mixed boundary faces](../assets/blocks/rotation.svg)
   - $2s^2$
@@ -133,8 +133,8 @@ initializes the future patch in $+Y$; with a `-Z` pipe it measures the past
 patch in the Y basis.
 
 **Moving blocks.** Walking (`walk`) and patch rotation (`rotate`) are the two
-moving block families. Walking moves one spatial cell by sliding along a
-spatial axis or gliding diagonally along both axes; a walk in place keeps
+moving block families. Walking moves one spatial cell, for example by sliding along a
+spatial axis or by gliding diagonally along both axes; a walk in place keeps
 its cell and is a memory. Patch rotation turns the
 patch orientation by $90^\circ$ and moves one cell along a spatial axis.
 Both advance one graph time layer and connect to temporal pipes at their

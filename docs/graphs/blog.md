@@ -124,8 +124,8 @@ word moves the patch, one round per letter:
 Axial means along `+x`, `-x`, `+y` or `-y`. `steps=` writes the word: a head,
 one fill in brackets (one letter or a pair) and a tail, with at most four
 letters in the head and in the tail. The head and the tail are taken once
-and the fill repeats zero or more times. A step word can also consist of a
-mix of diagonal half steps and axial full steps.
+and the fill repeats zero or more times. A step word can also have both
+diagonal half steps and axial full steps.
 
 On a movement to a neighbouring cell the fill must move the patch forward,
 parallel to the direction of motion, and it repeats until the letters add up

@@ -1729,8 +1729,8 @@ mod tests {
         }
     }
 
-    /// A walk in place is static memory with moving qubits (the wiggle of
-    /// arXiv:2302.02192, section 5.4).
+    /// A walk in place is static memory with moving qubits. Its default word
+    /// `[UR,DL]` is the wiggle of arXiv:2302.02192, section 5.4.
     #[test]
     fn walk_in_place_parses_with_a_word_that_returns_to_its_start() {
         use crate::StepLetter::{Down, DownLeft, DownRight, Up, UpLeft, UpRight};

@@ -1566,7 +1566,7 @@ mod tests {
     #[case::wiggle(IVec2::ZERO, "steps=[UR,DL]", 1)]
     #[case::wiggle_shorthand(IVec2::ZERO, "", 1)]
     #[case::wiggle_other_diagonal(IVec2::ZERO, "steps=[UL,DR]", 1)]
-    #[case::wiggle_with_head_and_tail(IVec2::ZERO, "steps=UR,[UL,DR],DL", 1)]
+    #[case::in_place_with_head_and_tail(IVec2::ZERO, "steps=UR,[UL,DR],DL", 1)]
     fn example_words_compile_with_valid_flows(
         #[case] movement: IVec2,
         #[case] modifiers: &str,
