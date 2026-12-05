@@ -556,11 +556,10 @@ joined stabilizer. A full check uses four data couplings and two link CNOTs.
 
 On the hook-critical color, a cat state couples to the data and uncomputes
 both branches. The two deterministic flag outcomes are individual detectors.
-The first arm folds its flag into the adjacent wall-check comparison when
-that check exists. The second arm applies a last-site Pauli frame and folds
-its flag into the adjacent interior-check comparison. The order of the two
-data interactions at their shared site determines which comparison receives
-the flag, including at the initial and final boundaries.
+Both arms fold their flags directly into the adjacent opposite-basis seam-check
+comparison when that check exists, with no flag-conditioned Pauli frames. The
+order of the two data interactions at their shared site determines which
+comparison receives each flag, including at the initial and final boundaries.
 
 The compiler schedules every pipe and cube in the connected spatial component
 together. Couplings that share a qubit occupy different slots. At each overlap

@@ -12,7 +12,7 @@ use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBa
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
-use super::mixed_seam::{LINK, SEAM_ARM, SLOTS, TwoArmCheck};
+use super::mixed_seam::{LINK, SLOTS, TwoArmCheck};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
@@ -692,29 +692,10 @@ pub(super) fn compile(
             results.insert(p, Parity::record(id));
             if wall {
                 let left = IVec2::new(2 * p.0, 2 * p.1);
-                for (i, arm) in [left, left + IVec2::new(2, 0)].into_iter().enumerate() {
+                for arm in [left, left + IVec2::new(2, 0)] {
                     let local = face.local(arm);
                     let flag = c.measure(PauliBasis::Z, [local])[0];
                     flags.insert((arm.x / 2, arm.y / 2), flag);
-                    // The left flag enters the neighbouring syndrome parity below.
-                    // A separate last-site correction on that arm would spread
-                    // a flag readout error into the cube. On the right arm,
-                    // the last-site frame keeps the extension syndrome local.
-                    if i != SEAM_ARM
-                        && let Some(targets) = arm_targets.get(&(arm.x, arm.y))
-                        && targets.len() == 2
-                    {
-                        let (_, target, pauli) = *targets
-                            .iter()
-                            .max_by_key(|e| e.0)
-                            .expect("two-target arm is non-empty");
-                        frames.push(bloq_ir::lowering::ReadoutFrame {
-                            flag,
-                            ancilla: local,
-                            target,
-                            pauli,
-                        });
-                    }
                     flows.push(
                         Flow::new(PauliMap::empty(), PauliMap::empty())
                             .with_measurements([flag])
@@ -760,15 +741,14 @@ pub(super) fn compile(
                         result = value.clone();
                         result.xor(old_value);
                     }
-                    // A flag on the preceding wall round distinguishes a
-                    // branch hook from a fault on just its last data site.
-                    let neighbor = match x {
-                        x if x == g => Some((g, y + 1)),
-                        x if x == g + 2 => Some((g + 1, y)),
-                        _ => None,
-                    };
-                    if let Some(flag) = neighbor.and_then(|pos| previous_flags.get(&pos)) {
-                        result.toggle(*flag);
+                    // Flags on the preceding wall round distinguish branch hooks
+                    // from faults on their last data sites.
+                    if x == g {
+                        for pos in [(g, y + 1), (g + 1, y + 1)] {
+                            if let Some(&flag) = previous_flags.get(&pos) {
+                                result.toggle(flag);
+                            }
+                        }
                     }
                     flows.push(result.flow(face.local(IVec2::new(2 * x, 2 * y))));
                 }
@@ -818,15 +798,10 @@ pub(super) fn compile(
                     measured.insert((x, y), id);
                     let p = rel.pauli([(index((x, y)), Pauli::from(b))]);
                     if let Some(mut v) = rel.measure(p, Parity::record(id)) {
-                        if let Some((center, terms, syndrome)) = closures.get(&(x, y)) {
+                        if let Some((_center, terms, syndrome)) = closures.get(&(x, y)) {
                             v = (*syndrome).clone();
                             for point in terms.keys() {
                                 v.toggle(measured[point]);
-                            }
-                            if center.0 == g + 2
-                                && let Some(&flag) = flags.get(&(g + 1, center.1))
-                            {
-                                v.toggle(flag);
                             }
                         }
                         terminal_detectors.push(v.clone());
@@ -882,8 +857,10 @@ pub(super) fn compile(
                     }
                 }
             }
-            if let Some(&flag) = previous_flags.get(&(g, y + 1)) {
-                v.toggle(flag);
+            for pos in [(g, y + 1), (g + 1, y + 1)] {
+                if let Some(&flag) = previous_flags.get(&pos) {
+                    v.toggle(flag);
+                }
             }
             if !future {
                 v.toggle(edge_readout[*y as usize - 1]);

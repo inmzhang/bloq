@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::mixed_seam::{LINK, SEAM_ARM, SLOTS, TwoArmCheck};
 use super::utils::{reset_gate, sorted_batches};
-use super::{FlagFold, build_cube_patch, compile_scheduled_cube, cube_bulk_repetitions};
+use super::{build_cube_patch, compile_scheduled_cube, cube_bulk_repetitions};
 use crate::block::gateway::{ChunkMeasurements, ComponentCorner, GatewayEntry};
 use crate::block::measurements::MeasurementIndex;
 use crate::block::patch::{Patch, Tile};
@@ -155,31 +155,12 @@ pub(crate) fn compile(
             })
             .collect();
         let patch = Patch::from_sorted_tiles(tiles);
-        let mut folds = Vec::new();
-        for tile in patch.tiles() {
-            for (slot, data) in tile.data_slots().iter().enumerate() {
-                if let Some(q) = data
-                    && let Some(flags) = protected_flags
-                        .interior
-                        .get(&(*q + cube.origin, tile.basis()))
-                {
-                    for flag in flags {
-                        folds.push(FlagFold {
-                            check: tile.measure_qubit(),
-                            flag: flag.wire - cube.origin,
-                            incoming: flag.slot < slot,
-                        });
-                    }
-                }
-            }
-        }
         let template = compile_scheduled_cube(
             cube.kind,
             cube.connectivity,
             distance,
             cube.rounds,
             (patch, init, meas),
-            &folds,
         )?;
         compiled.cubes.push((cube.position, template));
     }
@@ -210,7 +191,6 @@ struct FlagSite {
 struct ProtectedFlags {
     // Index by last data site and the anticommuting neighboring basis.
     wall: FxMap<(IVec2, Basis), Vec<FlagSite>>,
-    interior: FxMap<(IVec2, Basis), Vec<FlagSite>>,
     wires: Vec<(usize, IVec2)>,
 }
 
@@ -236,12 +216,8 @@ fn arm_flags(
                 .zip(&arm.events)
                 .max_by_key(|(_, e)| times[**e])
                 .expect("protected arm has two data sites");
-            let folds = if i == SEAM_ARM {
-                &mut flags.wall
-            } else {
-                &mut flags.interior
-            };
-            folds
+            flags
+                .wall
                 .entry((data, arm.basis.flip()))
                 .or_default()
                 .push(FlagSite {
@@ -621,7 +597,7 @@ impl PipeRound<'_> {
                 if arm.owner == self.p
                     && arm.data.len() == 2
                     && let Some(flag) = last_flag[i]
-                    && !(i == SEAM_ARM && star.is_protected(self.pipes))
+                    && !star.is_protected(self.pipes)
                 {
                     let last_data = if self.times[arm.events[1]] > self.times[arm.events[0]] {
                         arm.data[1]

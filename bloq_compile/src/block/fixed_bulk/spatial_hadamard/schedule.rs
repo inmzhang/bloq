@@ -90,8 +90,9 @@ fn choices(shape: Shape) -> Choices {
                 require_aligned,
                 ..
             } => {
-                // Prefer the same end for both hooks so the seam fold and the
-                // opposite arm's last-site frame reference one wall check.
+                // Prefer the same end for both hooks so both arms fold into the
+                // same adjacent opposite-basis seam check (canceling two-flag
+                // link faults in that comparison).
                 if *require_aligned && (slots[0] < slots[1]) != (slots[2] < slots[3]) {
                     continue;
                 }

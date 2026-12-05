@@ -76,17 +76,7 @@ fn compile_cube(
         distance,
         rounds,
         (patch, init_data, meas_data),
-        &[],
     )
-}
-
-/// A flag folds into the incoming comparison if its hook precedes the
-/// neighbor's data coupling. Otherwise it belongs to the outgoing flow,
-/// including the final round's closure against measured data.
-struct FlagFold {
-    check: glam::IVec2,
-    flag: glam::IVec2,
-    incoming: bool,
 }
 
 fn compile_scheduled_cube(
@@ -95,39 +85,8 @@ fn compile_scheduled_cube(
     distance: u32,
     rounds: u32,
     (patch, init_data, meas_data): grid::PatchData,
-    folds: &[FlagFold],
 ) -> Result<CompiledTemplate, CompileError> {
-    let mut cube = make_surface_code_cube_chunks(&patch, Some(&init_data), &meas_data)?;
-    if !folds.is_empty() {
-        let init = &mut cube.init.as_mut().expect("cube initialization requested").0;
-        for (chunk, initial) in [
-            (init, true),
-            (&mut cube.bulk, false),
-            (&mut cube.meas, false),
-        ] {
-            // Read the pipe-owned flag under a cube-local id. Instance merging
-            // aliases both references to the same physical MZ.
-            let mut records = crate::FxMap::default();
-            let mut by_check = crate::FxMap::<_, Vec<_>>::default();
-            for fold in folds {
-                let id = *records.entry(fold.flag).or_insert_with(|| {
-                    chunk
-                        .circuit
-                        .measure(bloq_circuit::PauliBasis::Z, [fold.flag])[0]
-                });
-                by_check
-                    .entry((Some(fold.check), fold.incoming))
-                    .or_default()
-                    .push(id);
-            }
-            for flow in &mut chunk.flows {
-                let incoming = !flow.start.is_empty() || (initial && flow.end.is_empty());
-                if let Some(ids) = by_check.get(&(flow.center, incoming)) {
-                    flow.measurements.extend(ids.iter().copied());
-                }
-            }
-        }
-    }
+    let cube = make_surface_code_cube_chunks(&patch, Some(&init_data), &meas_data)?;
     let (init, init_ids) = cube.init.expect("cube initialization was requested");
     let repetitions = cube_bulk_repetitions(rounds);
 
