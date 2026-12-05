@@ -24,7 +24,7 @@ use crate::block::{CompiledTemplate, LoweringTemplate, ObservableGateway};
 use crate::lower::SpatialPipeRef;
 use crate::signature::{Connectivity, LayerSchedule};
 use crate::{CompileError, FxMap};
-use extraction::{Extraction, Readout};
+use extraction::AncillaSchedule;
 use geometry::{Face, collapse_map, crossing_key, wall_tiles};
 use schedule::Clock;
 
@@ -54,15 +54,18 @@ struct WallCheck {
     arms: Vec<Branch>,
     // One entry per incident wall, in that wall's crossing basis.
     pipes: Vec<(usize, Basis)>,
-    links: Vec<IVec2>,
-    edges: Vec<[usize; 2]>,
-    // Parity records along the spanning-tree path from the reference arm.
-    paths: Vec<Vec<usize>>,
-    // The edge outside the frame tree in a four-wall square.
-    cycle_edge: Option<usize>,
+    links: Vec<Meter>,
+    protected: bool,
     hub: Option<IVec3>,
     // Walls whose first-round seam parity contributes to a crossing surface.
     crossings: Vec<(SpatialPipeRef, Pauli)>,
+}
+
+struct Meter {
+    site: IVec2,
+    endpoints: [usize; 2],
+    // Branches on the smaller-weight side of the spanning-tree cut for this meter.
+    byproduct: u16,
 }
 
 impl WallCheck {
@@ -70,24 +73,59 @@ impl WallCheck {
         0..self.arms.len() + self.links.len()
     }
 
-    fn syndrome(&self, extraction: &Extraction) -> impl Iterator<Item = usize> {
-        self.wires()
-            .filter(move |&i| extraction.readout.basis(i, self.arms.len()) == Basis::X)
+    fn syndrome_wires(&self) -> std::ops::Range<usize> {
+        if self.protected {
+            self.arms.len()..self.arms.len() + self.links.len()
+        } else {
+            0..self.arms.len()
+        }
+    }
+
+    fn wire_basis(&self, i: usize) -> Basis {
+        if self.syndrome_wires().contains(&i) {
+            Basis::X
+        } else {
+            Basis::Z
+        }
     }
 
     fn wire(&self, i: usize) -> IVec2 {
         if let Some(arm) = self.arms.get(i) {
             arm.anc
         } else {
-            self.links[i - self.arms.len()]
+            self.links[i - self.arms.len()].site
         }
     }
 
-    fn is_protected(&self, pipes: &[Pipe]) -> bool {
-        let (pipe, basis) = self.pipes[0];
-        self.arms.len() == 2
-            && self.arms.iter().all(|a| a.data.len() == 2)
-            && basis == pipes[pipe].key.boundary_basis
+    /// Use one parity meter per edge of the spanning tree. Either component of
+    /// an edge cut gives the same correction modulo the measured stabilizer;
+    /// applying the frame on the smaller-weight side minimizes its Pauli weight.
+    fn choose_byproducts(&mut self) {
+        let all = (1u16 << self.arms.len()) - 1;
+        for cut in 0..self.links.len() {
+            let mut parts = petgraph::unionfind::UnionFind::new(self.arms.len());
+            for (i, meter) in self.links.iter().enumerate() {
+                if i != cut {
+                    let [a, b] = meter.endpoints;
+                    parts.union(a, b);
+                }
+            }
+            let mut side = 0u16;
+            let mut weight = [0usize; 2];
+            for (i, arm) in self.arms.iter().enumerate() {
+                if parts.equiv(i, self.links[cut].endpoints[0]) {
+                    side |= 1 << i;
+                    weight[0] += arm.data.len();
+                } else {
+                    weight[1] += arm.data.len();
+                }
+            }
+            self.links[cut].byproduct = if weight[1] < weight[0] {
+                all ^ side
+            } else {
+                side
+            };
+        }
     }
 
     fn boundary(&self, collapse: &FxMap<IVec2, Basis>) -> Option<(PauliMap, Vec<IVec2>)> {
@@ -158,7 +196,7 @@ pub(crate) fn compile(
     let (times, schedules) = solution.ok_or_else(|| CompileError::SpatialWallSchedule {
         pos: cubes[0].position,
     })?;
-    let protected_flags = arm_flags(walls, pipes, &times);
+    let protected_flags = arm_flags(walls, &times);
     let mut compiled = Templates {
         cubes: Vec::new(),
         pipes: Vec::new(),
@@ -205,7 +243,7 @@ pub(crate) fn compile(
         )?;
         compiled.cubes.push((cube.position, template));
     }
-    bind_shared_corners(&geometry, &schedules, cubes, &mut compiled);
+    bind_shared_corners(&geometry, cubes, &mut compiled);
     for (p, pipe) in pipes.iter().enumerate() {
         let round = PipeRound {
             p,
@@ -223,7 +261,6 @@ pub(crate) fn compile(
 }
 
 struct FlagSite {
-    pipe: Option<usize>,
     wire: IVec2,
     slot: usize,
 }
@@ -236,9 +273,9 @@ struct ProtectedFlags {
     wires: Vec<(usize, IVec2)>,
 }
 
-fn arm_flags(walls: &[WallCheck], pipes: &[Pipe], times: &[usize]) -> ProtectedFlags {
+fn arm_flags(walls: &[WallCheck], times: &[usize]) -> ProtectedFlags {
     let mut flags = ProtectedFlags::default();
-    for wall in walls.iter().filter(|s| s.is_protected(pipes)) {
+    for wall in walls.iter().filter(|s| s.protected) {
         for (i, arm) in wall.arms.iter().enumerate() {
             let wire = arm.anc;
             let (&data, &event) = arm
@@ -256,29 +293,10 @@ fn arm_flags(walls: &[WallCheck], pipes: &[Pipe], times: &[usize]) -> ProtectedF
                 .entry((data, arm.basis.flip()))
                 .or_default()
                 .push(FlagSite {
-                    pipe: None,
                     wire,
                     slot: times[event],
                 });
             flags.wires.push((arm.owner, wire));
-        }
-    }
-    // An erroneous tree parity produces a second endpoint at the omitted
-    // edge. Fold the cycle parity into that wall's comparison to cancel it.
-    for wall in walls {
-        if let Some(edge) = wall.cycle_edge {
-            let arm = &wall.arms[wall.edges[edge][0]];
-            for &wire in &wall.links {
-                flags
-                    .wall
-                    .entry((arm.data[0], arm.basis.flip()))
-                    .or_default()
-                    .push(FlagSite {
-                        pipe: Some(wall.pipes[edge].0),
-                        wire,
-                        slot: times[arm.events[0]],
-                    });
-            }
         }
     }
     flags
@@ -335,23 +353,25 @@ fn wall_geometry(
             arms: Vec::new(),
             pipes: Vec::new(),
             links: Vec::new(),
-            edges: Vec::new(),
-            paths: Vec::new(),
-            cycle_edge: None,
+            protected: false,
             hub: None,
             crossings: Vec::new(),
         };
         for (owner, tile) in group {
             wall.pipes.push((owner, tile.basis));
             let offset = pipes[owner].origin;
-            wall.links.push(offset + tile.link);
-            let endpoints = [tile.minus + offset, tile.plus + offset];
-            for (anc, basis, qubits) in [
+            let mut endpoints = [0; 2];
+            for (index, (anc, basis, qubits)) in [
                 (tile.minus, tile.basis, tile.minus_data),
                 (tile.plus, tile.basis.flip(), tile.plus_data),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let anc = anc + offset;
-                if let Some(common) = wall.arms.iter().find(|a| a.anc == anc) {
+                if let Some(i) = wall.arms.iter().position(|a| a.anc == anc) {
+                    let common = &wall.arms[i];
+                    endpoints[index] = i;
                     if common.basis != basis
                         || common.data.len() != qubits.len()
                         || !qubits.iter().all(|q| common.data.contains(&(*q + offset)))
@@ -362,6 +382,7 @@ fn wall_geometry(
                     }
                     continue;
                 }
+                endpoints[index] = wall.arms.len();
                 wall.arms.push(Branch {
                     anc,
                     basis,
@@ -370,44 +391,21 @@ fn wall_geometry(
                     events: Vec::new(),
                 });
             }
-            wall.edges
-                .push(endpoints.map(|q| wall.arms.iter().position(|a| a.anc == q).unwrap()));
+            wall.links.push(Meter {
+                site: tile.link + offset,
+                endpoints,
+                byproduct: 0,
+            });
         }
-
-        let reference = (0..wall.arms.len())
-            .max_by_key(|&i| {
-                (
-                    wall.edges.iter().filter(|e| e.contains(&i)).count(),
-                    wall.arms[i].data.len(),
-                )
-            })
-            .unwrap();
-        // Relative parities on a spanning tree express every control bit in
-        // terms of one reference. A central reference shortens the data frames.
-        let mut used = vec![false; wall.links.len()];
-        let mut paths = vec![None; wall.arms.len()];
-        paths[reference] = Some(Vec::new());
-        let mut queue = std::collections::VecDeque::from([reference]);
-        while let Some(i) = queue.pop_front() {
-            for (link, &[a, b]) in wall.edges.iter().enumerate() {
-                if a != i && b != i {
-                    continue;
-                }
-                let j = if a == i { b } else { a };
-                if paths[j].is_none() {
-                    let mut path = paths[i].clone().unwrap();
-                    path.push(wall.arms.len() + link);
-                    used[link] = true;
-                    paths[j] = Some(path);
-                    queue.push_back(j);
-                }
-            }
-        }
-        wall.paths = paths
-            .into_iter()
-            .map(|p| p.expect("connected wall arms"))
-            .collect();
-        wall.cycle_edge = used.iter().position(|&b| !b);
+        // Keep one spanning tree of inward links (a no-op except on closed cycles).
+        let mut tree = petgraph::unionfind::UnionFind::new(wall.arms.len());
+        wall.links
+            .retain(|m| tree.union(m.endpoints[0], m.endpoints[1]));
+        let (pipe, basis) = wall.pipes[0];
+        wall.protected = wall.arms.len() == 2
+            && wall.arms.iter().all(|a| a.data.len() == 2)
+            && basis == pipes[pipe].key.boundary_basis;
+        wall.choose_byproducts();
         for arm in &mut wall.arms {
             // Both halves index data in the same direction along the seam.
             arm.data.sort_by_key(|q| (std::cmp::Reverse(q.y), q.x));
@@ -436,18 +434,8 @@ fn wall_geometry(
 }
 
 /// Attach the physical corner record to the hub's first-round observable gateway.
-fn bind_shared_corners(
-    geometry: &WallGeometry,
-    schedules: &[Extraction],
-    cubes: &[Cube],
-    compiled: &mut Templates,
-) {
-    for (wall, extraction) in geometry
-        .walls
-        .iter()
-        .zip(schedules)
-        .filter(|(s, _)| s.pipes.len() > 1)
-    {
+fn bind_shared_corners(geometry: &WallGeometry, cubes: &[Cube], compiled: &mut Templates) {
+    for wall in geometry.walls.iter().filter(|s| s.pipes.len() > 1) {
         // The hub sees both arms even when the compiler binds one source
         // position at a time (guarded readouts, module linking and proxies).
         let Some(hub) = wall.hub else {
@@ -473,7 +461,7 @@ fn bind_shared_corners(
             .expect("wall hub cube");
         let t = Arc::make_mut(&mut compiled.cubes[index].1);
         let c = &mut Arc::make_mut(&mut t.program_template).circuit;
-        for wire in wall.syndrome(extraction) {
+        for wire in wall.syndrome_wires() {
             let q = wall.wire(wire) - cubes[index].origin;
             let id = c.reserve_measurement_id(q);
             let ops = c.body_mut(c.entry_body()).expect("cube entry").ops_mut();
@@ -499,12 +487,12 @@ struct PipeRound<'a> {
     p: usize,
     pipe: &'a Pipe,
     walls: &'a [WallCheck],
-    schedules: &'a [Extraction],
+    schedules: &'a [AncillaSchedule],
     times: &'a [usize],
     protected_flags: &'a ProtectedFlags,
 }
 
-/// Flag wire to the last data interaction on its branch.
+/// Link wire to its controlled Pauli-frame targets on each branch.
 type BranchFrames = FxMap<IVec2, Vec<(IVec2, IVec2, PauliBasis)>>;
 
 impl PipeRound<'_> {
@@ -517,18 +505,18 @@ impl PipeRound<'_> {
         let (first, index, frames) = self.chunk(init, &empty)?;
         let key = self.pipe.key;
         let mut gateway = ObservableGateway::new();
-        let syndrome = |wall: &WallCheck, extraction: &Extraction| {
-            wall.syndrome(extraction)
+        let syndrome = |wall: &WallCheck| {
+            wall.syndrome_wires()
                 .map(|i| index.expect_measurement(self.wire(wall, i)))
                 .collect::<Vec<_>>()
         };
-        for (wall, extraction) in self.walls.iter().zip(self.schedules) {
+        for wall in self.walls {
             if wall.hub.is_none() && wall.pipes[0].0 == self.p && !wall.crossings.is_empty() {
                 gateway.component_corners.push(ComponentCorner {
                     crossings: wall.crossings.clone(),
                     readout: ChunkMeasurements {
                         chunk_index: 0,
-                        measurements: syndrome(wall, extraction),
+                        measurements: syndrome(wall),
                     },
                 });
             }
@@ -536,11 +524,11 @@ impl PipeRound<'_> {
         for basis in [Basis::X, Basis::Z] {
             let mut entry = GatewayEntry::default();
             let mut records = Vec::new();
-            for (wall, extraction) in self.walls.iter().zip(self.schedules) {
+            for wall in self.walls {
                 if wall.pipes.len() == 1
                     && wall.crossings.contains(&(self.pipe.id, Pauli::from(basis)))
                 {
-                    records.extend(syndrome(wall, extraction));
+                    records.extend(syndrome(wall));
                 }
             }
             if !records.is_empty() {
@@ -610,59 +598,45 @@ impl PipeRound<'_> {
         let mut init_data = FxMap::default();
         let mut meas_data = FxMap::default();
         let mut owned = Vec::new();
-        for (wall, extraction) in self.walls.iter().zip(self.schedules) {
+        for (wall, gates) in self.walls.iter().zip(self.schedules) {
             if !wall.pipes.iter().any(|(p, _)| *p == self.p) {
                 continue;
             }
             let primary = wall.pipes[0].0;
-            let syndrome: Vec<_> = wall
-                .syndrome(extraction)
-                .map(|i| self.wire(wall, i))
-                .collect();
+            let syndrome: Vec<_> = wall.syndrome_wires().map(|i| self.wire(wall, i)).collect();
             if primary == self.p {
-                owned.push((wall, syndrome, extraction.readout));
+                owned.push((wall, syndrome));
             }
             for i in wall.wires() {
                 let q = self.wire(wall, i);
                 let owner = wall.arms.get(i).map_or(primary, |a| a.owner);
+                let basis = wall.wire_basis(i);
                 if owner == self.p {
-                    c.do_gate(
-                        reset_gate(extraction.readout.basis(i, wall.arms.len())),
-                        [q],
-                    )?;
+                    c.do_gate(reset_gate(basis), [q])?;
                 }
                 // Participating instances alias the same physical readout.
                 // The hub owns the shared corner gateway.
-                anc_measure.push((
-                    q,
-                    PauliBasis::from(extraction.readout.basis(i, wall.arms.len())),
-                ));
+                anc_measure.push((q, PauliBasis::from(basis)));
             }
-            for (slot, gates) in extraction.gates.iter().enumerate() {
-                for &(a, b) in gates {
-                    let arm = a.min(b);
-                    if wall.arms[arm].owner == self.p {
-                        ops[slot].push((GateType::CX, self.wire(wall, a), self.wire(wall, b)));
-                    }
+            for &(slot, a, b) in gates {
+                let arm = a.min(b);
+                if wall.arms[arm].owner == self.p {
+                    ops[slot].push((GateType::CX, self.wire(wall, a), self.wire(wall, b)));
                 }
             }
             for (i, arm) in wall.arms.iter().enumerate() {
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     let local = q - self.pipe.origin;
-                    let byproducts: &[usize] = match &extraction.readout {
-                        Readout::Meter => &wall.paths[i],
-                        Readout::Repeated { relative, hub, .. } if *relative == i => {
-                            std::slice::from_ref(hub)
-                        }
-                        _ => &[],
-                    };
-                    if arm.owner == self.p {
-                        for &wire in byproducts {
-                            frames.entry(self.wire(wall, wire)).or_default().push((
-                                arm.anc - self.pipe.origin,
-                                local,
-                                PauliBasis::from(arm.basis),
-                            ));
+                    if !wall.protected && arm.owner == self.p {
+                        for meter in wall.links.iter().filter(|m| m.byproduct & (1 << i) != 0) {
+                            frames
+                                .entry(meter.site - self.pipe.origin)
+                                .or_default()
+                                .push((
+                                    arm.anc - self.pipe.origin,
+                                    local,
+                                    PauliBasis::from(arm.basis),
+                                ));
                         }
                     }
                     if primary == self.p || arm.owner == self.p {
@@ -685,10 +659,7 @@ impl PipeRound<'_> {
                         ));
                     }
                 }
-                if arm.owner == self.p
-                    && matches!(extraction.readout, Readout::Flagged)
-                    && i != SEAM_ARM
-                {
+                if arm.owner == self.p && wall.protected && i != SEAM_ARM {
                     let last_data = if self.times[arm.events[1]] > self.times[arm.events[0]] {
                         arm.data[1]
                     } else {
@@ -714,7 +685,7 @@ impl PipeRound<'_> {
         }
         let mut folds = FxMap::<IVec2, Vec<(IVec2, bool)>>::default();
         let mut measured: crate::FxSet<_> = anc_measure.iter().map(|&(q, _)| q).collect();
-        for (wall, _, _) in &owned {
+        for (wall, _) in &owned {
             for arm in &wall.arms {
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     for flag in self
@@ -724,15 +695,9 @@ impl PipeRound<'_> {
                         .into_iter()
                         .flatten()
                     {
-                        if flag
-                            .pipe
-                            .is_some_and(|p| wall.pipes.len() != 1 || wall.pipes[0].0 != p)
-                        {
-                            continue;
-                        }
                         let wire = flag.wire - self.pipe.origin;
                         folds
-                            .entry(wall.links[0])
+                            .entry(wall.links[0].site)
                             .or_default()
                             .push((wire, flag.slot < self.times[event]));
                         if measured.insert(wire) {
@@ -765,39 +730,10 @@ impl PipeRound<'_> {
                 );
             }
         }
-        for (wall, syndrome, readout) in owned {
-            if let Readout::Repeated {
-                direct,
-                relative,
-                hub,
-            } = readout
-            {
-                let id = |i| reads.expect_measurement(self.wire(wall, i));
-                flows.push(
-                    Flow::new(PauliMap::empty(), PauliMap::empty())
-                        .with_center(self.wire(wall, direct))
-                        .with_measurements([id(direct)]),
-                );
-                flows.push(
-                    Flow::new(PauliMap::empty(), PauliMap::empty())
-                        .with_center(wall.links[0] - self.pipe.origin)
-                        .with_measurements([id(relative), id(hub)]),
-                );
-            }
-            if wall.cycle_edge.is_some() {
-                flows.push(
-                    Flow::new(PauliMap::empty(), PauliMap::empty())
-                        .with_center(wall.links[0] - self.pipe.origin)
-                        .with_measurements(
-                            wall.links
-                                .iter()
-                                .map(|q| reads.expect_measurement(*q - self.pipe.origin)),
-                        ),
-                );
-            }
+        for (wall, syndrome) in owned {
             let extra = |incoming| {
                 folds
-                    .get(&wall.links[0])
+                    .get(&wall.links[0].site)
                     .into_iter()
                     .flatten()
                     .filter_map(move |&(flag, now)| (now == incoming).then_some(flag))
@@ -806,7 +742,7 @@ impl PipeRound<'_> {
                 .into_iter()
                 .map(|q| reads.expect_measurement(q))
                 .collect();
-            let center = wall.links[0] - self.pipe.origin;
+            let center = wall.links[0].site - self.pipe.origin;
             if let Some((start, _)) = wall.boundary(init) {
                 flows.push(
                     Flow::new(start.translated(-self.pipe.origin), PauliMap::empty())
