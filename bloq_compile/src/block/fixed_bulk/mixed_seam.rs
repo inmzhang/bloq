@@ -5,11 +5,6 @@ use bloq_graph::Basis;
 pub(super) const SLOTS: usize = 5;
 pub(super) const LINK: usize = 2;
 
-/// Arm 0 carries the parity-meter byproduct on all its data couplings.
-/// On the flagged color, both arms expose deterministic flags and fold
-/// into the adjacent opposite-basis seam check by crossing order.
-pub(super) const SEAM_ARM: usize = 0;
-
 #[derive(Clone, Copy)]
 pub(super) enum TwoArmCheck {
     ParityMeter,

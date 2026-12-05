@@ -67,6 +67,7 @@ impl SpatialHadamardKey {
 
 /// Two branches of a seam check. Perpendicular checks can share one branch.
 pub(super) struct WallTile {
+    pub(super) link: IVec2,
     pub(super) minus: IVec2,
     pub(super) plus: IVec2,
     pub(super) basis: Basis,
@@ -126,6 +127,12 @@ pub(super) fn wall_tiles(distance: u32, key: SpatialHadamardKey) -> Vec<WallTile
         UDirection::Y => ([Corner::BR, Corner::BL], [Corner::TR, Corner::TL]),
         UDirection::Z => unreachable!("a spatial wall has an X or Y axis"),
     };
+    // Pair all d surviving rows bijectively with the d inward seam sites.
+    let shift = if checkerboard_basis(wall_coord(key.axis, 2 * d, 0)) == key.boundary_basis {
+        1
+    } else {
+        -1
+    };
     for along in (0..=2 * d).step_by(2) {
         let minus = wall_coord(key.axis, 2 * d, along);
         let plus = wall_coord(key.axis, 2 * d + 2, along);
@@ -144,6 +151,7 @@ pub(super) fn wall_tiles(distance: u32, key: SpatialHadamardKey) -> Vec<WallTile
                 .collect::<SmallVec<[IVec2; 2]>>()
         };
         tiles.push(WallTile {
+            link: wall_coord(key.axis, 2 * d + 1, along + shift),
             minus,
             plus,
             basis,
