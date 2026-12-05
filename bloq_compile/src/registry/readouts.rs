@@ -255,6 +255,42 @@ pub(super) fn lower(
     for (surface, consumer) in last_use.into_iter().enumerate() {
         releases[consumer].push(surface);
     }
+    let mut component_corners = Vec::new();
+    for (index, profile) in profiles.iter().enumerate() {
+        let projection = &profile.projection;
+        if projection.physical.wall_templates.is_empty() {
+            continue;
+        }
+        for step in [IVec3::X, IVec3::Y] {
+            let Ok(dst) = bloq_graph::checked_add_position(profile.position, step) else {
+                continue;
+            };
+            let wall = crate::lower::SpatialPipeRef::new(profile.position, dst);
+            let Some(&template) = projection.physical.wall_templates.get(&wall) else {
+                continue;
+            };
+            for corner in &projection.physical.pool[template]
+                .observable_gateway
+                .component_corners
+            {
+                let instance = projection.sites[&ChunkSiteSource::SpatialPipe(wall)];
+                let records = corner
+                    .readout
+                    .measurements
+                    .iter()
+                    .map(|&measurement| InstanceMeasurement {
+                        instance,
+                        measurement,
+                    })
+                    .collect::<Vec<_>>();
+                component_corners.push((
+                    index,
+                    corner.crossings.clone(),
+                    ParityPacket::new(&records, &mut plan.topology.diagram)?,
+                ));
+            }
+        }
+    }
     let mut next_collection = next_readout_collection(0, witness_limit);
     for (index, finished_queries) in releases.into_iter().enumerate() {
         // Named values and terminal frames compare the same source instrument.
@@ -547,6 +583,24 @@ pub(super) fn lower(
                     reference_offset,
                     fragment.offset,
                 )?;
+            }
+        }
+        // Component corners span multiple local query fragments. Combine their
+        // crossing predicates on the final surface before adding its one packet.
+        for (profile, crossings, packet) in &component_corners {
+            let mut enabled = ZERO;
+            for &(wall, basis) in crossings {
+                for case in plan.local_cases(index, wall.src, profiles[*profile].guard)? {
+                    if crate::block::gateway::ComponentCorner::crosses(wall, basis, &case.surface) {
+                        enabled =
+                            plan.topology
+                                .diagram
+                                .apply(BooleanOp::Or, enabled, case.guard)?;
+                    }
+                }
+            }
+            if enabled != ZERO {
+                accumulate_packet(&mut packets, packet, enabled, &mut plan.topology.diagram)?;
             }
         }
         // Cache hits can also allocate XOR guards while combining fragments.

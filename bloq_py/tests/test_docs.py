@@ -19,9 +19,11 @@ import pytest
 API_RST = Path(__file__).parents[2] / "docs" / "api" / "python.rst"
 
 
-def test_construction_subset_retains_other_diagrams_and_checks_settings():
+def test_construction_subset_retains_other_diagrams_and_checks_settings(monkeypatch):
     pytest.importorskip("stim")
-    renderer = runpy.run_path(str(API_RST.parents[2] / "tools/render_construction_slices.py"))
+    tools = API_RST.parents[2] / "tools"
+    monkeypatch.syspath_prepend(str(tools))  # Match direct execution of the renderer.
+    renderer = runpy.run_path(str(tools / "render_construction_slices.py"))
     settings = {"distance": 5, "stim_version": "test", "bloq_version": "test"}
     previous = dict(settings, examples=[{"name": "regular-zxz"}, {"name": "regular-xzx"}],
                     errors=[{"name": "regular-zxz"}, {"name": "other"}])
@@ -30,10 +32,45 @@ def test_construction_subset_retains_other_diagrams_and_checks_settings():
     renderer["retain_unselected"](manifest, previous, selected)
     assert manifest["examples"] == [{"name": "regular-xzx"}]
     assert manifest["errors"] == [{"name": "other"}]
-    for key in settings:
+    newer = dict(manifest, bloq_version="newer")
+    renderer["retain_unselected"](newer, previous, selected)
+    assert newer["bloq_version"] == previous["bloq_version"]
+    for key in ("distance", "stim_version"):
         changed = dict(previous, **{key: "changed"})
         with pytest.raises(ValueError, match="regenerate all constructions"):
             renderer["retain_unselected"](manifest, changed, selected)
+
+
+@pytest.mark.parametrize("columns", [3, 7])
+def test_wall_readout_glyphs_are_centered_on_measured_qubits(monkeypatch, columns):
+    stim = pytest.importorskip("stim")
+    monkeypatch.syspath_prepend(str(API_RST.parents[2] / "tools"))
+    from stim_slices import compose, stage
+
+    circuit = stim.Circuit.from_file(API_RST.parents[1] / "_static/constructions/spatial-hadamard-elbow-xxz.stim")
+    readouts = []
+    tick = 0
+    for op in circuit.flattened():
+        if op.name == "TICK":
+            tick += 1
+        elif tick == 7 and op.name in {"M", "MX"}:
+            readouts.extend((q.value, op.name) for q in op.targets_copy())
+    panel = ET.fromstring(compose(circuit, [stage("First round", 1, 8)], "XXZ elbow",
+                                  column_labels=("slot",) * columns, pin_wall_readouts=True)).find("{*}svg")
+    border = panel.find(".//{*}rect[@id='p0-tick_border:6:%d_%d:7']" % divmod(6, columns))
+    left, top, width, height = (float(border.get(k)) for k in ("x", "y", "width", "height"))
+    dots = {}
+    for dot in panel.find("{*}g[@id='p0-qubit_dots']"):
+        x, y = float(dot.get("cx")), float(dot.get("cy"))
+        if left <= x <= left + width and top <= y <= top + height:
+            dots[int(dot.get("id").split(":")[1])] = (x, y)
+    boxes = [r for r in panel.findall("{*}rect[@data-tick='7']") if r.get("data-rec") is None]
+    assert readouts
+    assert [(int(r.get("data-qubit")), r.get("data-op")) for r in boxes] == readouts
+    for box, (q, _) in zip(boxes, readouts, strict=True):
+        center = (float(box.get("x")) + float(box.get("width")) / 2,
+                  float(box.get("y")) + float(box.get("height")) / 2)
+        assert center == pytest.approx(dots[q], abs=0.001)
 
 
 def _run_doctests(module):
