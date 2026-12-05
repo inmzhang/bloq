@@ -1,5 +1,5 @@
 //! Five-slot scheduling of ordinary plaquettes and multi-branch wall checks.
-use super::{Basis, Extraction, FxMap, IVec2, Pipe, SLOTS, UDirection, WallCheck};
+use super::{AncillaSchedule, Basis, FxMap, IVec2, Pipe, SLOTS, UDirection, WallCheck, extraction};
 use bloq_graph::CancellationToken;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +19,7 @@ impl Clock {
 #[derive(Clone)]
 struct Candidate {
     slots: Vec<u8>,
-    extraction: Option<Extraction>,
+    ancilla: Option<AncillaSchedule>,
 }
 type Choices = Arc<Vec<Candidate>>;
 
@@ -34,8 +34,6 @@ enum Shape {
         edges: Vec<[usize; 2]>,
         protected: bool,
         require_aligned: bool,
-        repeat_corner: bool,
-        closed_square: bool,
         axis: UDirection,
     },
 }
@@ -57,7 +55,7 @@ fn choices(shape: Shape) -> Choices {
     let mut result = Vec::new();
     // A wall check can have a branch on each of the four surrounding cubes.
     let mut slots = vec![0u8; branch.len()];
-    let mut schedules = FxMap::<Vec<u8>, Option<Extraction>>::default();
+    let mut schedules = FxMap::<Vec<u8>, Option<AncillaSchedule>>::default();
     for index in 0..SLOTS.pow(slots.len() as u32) {
         let mut value = index;
         let mut masks = vec![0u8; widths.len()];
@@ -75,7 +73,7 @@ fn choices(shape: Shape) -> Choices {
         if collision {
             continue;
         }
-        let extraction = match &shape {
+        let ancilla = match &shape {
             Shape::Cube { width, flexible } => {
                 let ordered = slots.windows(2).all(|w| w[0] < w[1]);
                 if !ordered
@@ -91,7 +89,6 @@ fn choices(shape: Shape) -> Choices {
             Shape::Wall {
                 protected,
                 edges,
-                repeat_corner,
                 require_aligned,
                 ..
             } => {
@@ -103,29 +100,21 @@ fn choices(shape: Shape) -> Choices {
                 }
 
                 let c = schedules.entry(masks.clone()).or_insert_with(|| {
-                    let data = masks
-                        .iter()
-                        .map(|m| (0..SLOTS).filter(|t| m & (1 << t) != 0).collect())
-                        .collect::<Vec<_>>();
-                    if !protected {
-                        if widths.len() == 3 && *repeat_corner {
-                            Extraction::repeated(&data, edges)
-                        } else {
-                            Extraction::meter(&data, edges)
-                        }
+                    if *protected {
+                        extraction::flagged(&masks)
                     } else {
-                        Extraction::flagged(&data)
+                        extraction::parity_meter(&masks, edges)
                     }
                 });
-                let Some(extraction) = c.as_ref() else {
+                let Some(gates) = c else {
                     continue;
                 };
-                Some(extraction.clone())
+                Some(gates.clone())
             }
         };
         result.push(Candidate {
             slots: slots.clone(),
-            extraction,
+            ancilla,
         });
     }
     result.sort_by_cached_key(|v| {
@@ -137,7 +126,6 @@ fn choices(shape: Shape) -> Choices {
             Shape::Wall {
                 widths,
                 protected,
-                closed_square,
                 axis,
                 ..
             } => {
@@ -146,14 +134,6 @@ fn choices(shape: Shape) -> Choices {
                         [[3, 2], [1, 2]]
                     } else {
                         [[1, 2], [3, 2]]
-                    }
-                } else if *closed_square {
-                    // Leave the last slot free on straight rows around a square
-                    // and give its four-way meter late data interactions.
-                    if widths.len() == 4 {
-                        [[4, 4], [4, 4]]
-                    } else {
-                        [[2, 3], [2, 3]]
                     }
                 } else {
                     [[3, 4], [3, 4]]
@@ -224,20 +204,11 @@ impl Clock {
         pipes: &[Pipe],
         cubes: impl Iterator<Item = (Basis, &'a [usize])>,
         cancellation: Option<&CancellationToken>,
-    ) -> Option<(Vec<usize>, Vec<Extraction>)> {
+    ) -> Option<(Vec<usize>, Vec<AncillaSchedule>)> {
         let cubes: Vec<_> = cubes.collect();
         // A closed network can force opposing ends on a flagged check. Keep
         // the full uncompute and each ordinary hook orientation in every pass.
-        // Prefer the verified pair of parity records. When a wider hub cannot fit
-        // between its two link CNOTs, retain the commuting meter construction.
-        let closed_square = walls.iter().any(|w| w.cycle_edge.is_some());
-        let has_corner = walls.iter().any(|w| w.arms.len() == 3);
-        let passes = [(false, true), (true, true), (false, false), (true, false)];
-        for (repeat_corner, (flexible, aligned)) in [true, false]
-            .into_iter()
-            .take(if has_corner { 2 } else { 1 })
-            .flat_map(|r| passes.map(|p| (r, p)))
-        {
+        for (flexible, aligned) in [(false, true), (true, true), (false, false), (true, false)] {
             if cancellation.is_some_and(CancellationToken::is_cancelled) {
                 return None;
             }
@@ -254,8 +225,7 @@ impl Clock {
             for wall in walls {
                 let (pipe, _) = wall.pipes[0];
                 let widths = wall.arms.iter().map(|a| a.events.len()).collect();
-                // A hook on this checkerboard color can align with a logical string.
-                let protected = wall.is_protected(pipes);
+                let edges = wall.links.iter().map(|m| m.endpoints).collect();
                 checks.push(Check {
                     events: wall
                         .arms
@@ -264,11 +234,9 @@ impl Clock {
                         .collect(),
                     choices: choices(Shape::Wall {
                         widths,
-                        edges: wall.edges.clone(),
-                        repeat_corner: repeat_corner && wall.arms.len() == 3,
-                        closed_square,
-                        protected,
-                        require_aligned: aligned && protected,
+                        edges,
+                        protected: wall.protected,
+                        require_aligned: aligned && wall.protected,
                         axis: pipes[pipe].key.axis,
                     }),
                 });
@@ -281,8 +249,8 @@ impl Clock {
                     for ((id, _), t) in check.events.iter().zip(&candidate.slots) {
                         times[*id] = *t as usize;
                     }
-                    if let Some(extraction) = &candidate.extraction {
-                        schedules.push(extraction.clone());
+                    if let Some(ancilla) = &candidate.ancilla {
+                        schedules.push(ancilla.clone());
                     }
                 }
                 return Some((times, schedules));
