@@ -95,12 +95,26 @@ pub fn emit_bloq_stim_with_stim_noise(
             out.push_str(&segment.text);
             continue;
         }
+        let mut hidden_controls = Vec::new();
+        let stripped =
+            hide_classical_controls(&circuit, &mut hidden_controls).map_err(|source| {
+                StimNoiseError::Node {
+                    node: segment.node_id,
+                    source,
+                }
+            })?;
         let noisy = noise
-            .noisy_circuit_skipping_mpp_boundaries(&circuit)
+            .noisy_circuit_skipping_mpp_boundaries(&stripped)
             .map_err(|source| StimNoiseError::Node {
                 node: segment.node_id,
                 source,
             })?;
+        let noisy = restore_classical_controls(&noisy, &hidden_controls).map_err(|source| {
+            StimNoiseError::Node {
+                node: segment.node_id,
+                source,
+            }
+        })?;
         let ideal = ideal_qubits(program, segment.node_id, &layout);
         let noisy = exclude_ideal_noise(&noisy, &ideal).map_err(|source| StimNoiseError::Node {
             node: segment.node_id,
@@ -219,6 +233,91 @@ fn intersperse_combiners(group: &[GateTarget]) -> Vec<GateTarget> {
     targets
 }
 
+const CLASSICAL_CONTROL_TAG_PREFIX: &str = "__bloq_classical_control_";
+
+fn is_classical_control_instruction(instruction: &CircuitInstruction) -> bool {
+    let gate = instruction.gate();
+    if !(gate.is_unitary() && gate.is_two_qubit_gate()) {
+        return false;
+    }
+    let targets = instruction.targets();
+    !targets.is_empty()
+        && targets.len().is_multiple_of(2)
+        && targets.chunks_exact(2).all(|pair| {
+            pair[0].is_measurement_record_target()
+                || pair[0].is_sweep_bit_target()
+                || pair[1].is_measurement_record_target()
+                || pair[1].is_sweep_bit_target()
+        })
+}
+
+/// Replace classical-control Pauli-frame instructions (`CX/CY/CZ rec[-k] q`)
+/// with tagged empty `OBSERVABLE_INCLUDE` annotations before passing a circuit
+/// to `stim::noise`, so the noise model does not treat classically tracked
+/// targets as physically active and omit their idle depolarization.
+/// (`OBSERVABLE_INCLUDE` survives `Circuit::flattened()`, unlike `SHIFT_COORDS`.)
+fn hide_classical_controls(
+    circuit: &Circuit,
+    saved: &mut Vec<CircuitInstruction>,
+) -> Result<Circuit, stim::StimError> {
+    let mut out = Circuit::new();
+    for item in circuit {
+        match item {
+            CircuitItem::Instruction(instruction) => {
+                if is_classical_control_instruction(&instruction) {
+                    let index = saved.len();
+                    saved.push(instruction);
+                    let tag = format!("{CLASSICAL_CONTROL_TAG_PREFIX}{index}");
+                    out.append_operation(CircuitInstruction::new(
+                        stim::Gate::OBSERVABLE_INCLUDE,
+                        Vec::<GateTarget>::new(),
+                        [0.0],
+                        tag,
+                    )?)?;
+                } else {
+                    out.append_operation(&instruction)?;
+                }
+            }
+            CircuitItem::RepeatBlock(block) => {
+                let body = hide_classical_controls(block.body(), saved)?;
+                out.append_repeat_block(block.repeat_count(), &body, block.tag())?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn restore_classical_controls(
+    circuit: &Circuit,
+    saved: &[CircuitInstruction],
+) -> Result<Circuit, stim::StimError> {
+    if saved.is_empty() {
+        return Ok(circuit.clone());
+    }
+    let mut out = Circuit::new();
+    for item in circuit {
+        match item {
+            CircuitItem::Instruction(instruction) => {
+                if instruction.name() == "OBSERVABLE_INCLUDE"
+                    && let Some(suffix) =
+                        instruction.tag().strip_prefix(CLASSICAL_CONTROL_TAG_PREFIX)
+                    && let Ok(index) = suffix.parse::<usize>()
+                    && let Some(original) = saved.get(index)
+                {
+                    out.append_operation(original)?;
+                } else {
+                    out.append_operation(&instruction)?;
+                }
+            }
+            CircuitItem::RepeatBlock(block) => {
+                let body = restore_classical_controls(block.body(), saved)?;
+                out.append_repeat_block(block.repeat_count(), &body, block.tag())?;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Whether an item is one stim treats as an `MPP` boundary rather than bulk.
 /// Mirrors the private predicate behind
 /// `NoiseModel::noisy_circuit_skipping_mpp_boundaries`.
@@ -292,6 +391,50 @@ mod tests {
             let circuit = text.parse::<Circuit>().unwrap();
             assert_noise_free(&circuit, &ideal);
         }
+    }
+
+    #[test]
+    fn classical_feedback_targets_keep_idle_depolarization() {
+        let circuit: Circuit = "R 0 1 2\nTICK\nM 0\nCZ rec[-1] 1\nM 2\nTICK\nM 1\nTICK"
+            .parse()
+            .unwrap();
+        let mut hidden = Vec::new();
+        let stripped = hide_classical_controls(&circuit, &mut hidden).unwrap();
+        let noise = stim::noise::UniformDepolarizing::new(0.001).unwrap();
+        let noisy = noise
+            .noisy_circuit_skipping_mpp_boundaries(&stripped)
+            .unwrap();
+        let restored = restore_classical_controls(&noisy, &hidden).unwrap();
+        let text = restored.to_string();
+
+        let ticks: Vec<&str> = text.split("\nTICK").collect();
+        assert!(
+            ticks[1].contains("CZ rec[-1] 1"),
+            "classical feedback must remain in the readout tick: {}",
+            ticks[1]
+        );
+        let dep1_targets: Vec<u32> = ticks[1]
+            .lines()
+            .filter(|line| line.starts_with("DEPOLARIZE1(0.001)"))
+            .flat_map(|line| {
+                line.split_whitespace()
+                    .skip(1)
+                    .filter_map(|tok| tok.parse::<u32>().ok())
+            })
+            .collect();
+        assert!(
+            dep1_targets.contains(&1),
+            "data qubit touched only by classical feedback must still receive idle noise: {}",
+            ticks[1]
+        );
+        let m0 = ticks[1].find("M(0.001) 0").unwrap();
+        let cz = ticks[1].find("CZ rec[-1] 1").unwrap();
+        let m2 = ticks[1].find("M(0.001) 2").unwrap();
+        assert!(
+            m0 < cz && cz < m2,
+            "classical feedback must stay ordered between flag and non-flag readouts: {}",
+            ticks[1]
+        );
     }
 
     fn assert_noise_free(circuit: &Circuit, ideal: &FxHashSet<u32>) {
