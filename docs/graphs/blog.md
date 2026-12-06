@@ -73,7 +73,7 @@ optional. A `#` starts a comment that runs to the line end.
 | Statement | Form |
 | --- | --- |
 | Block | `id: KIND [x, y, z] [attribute=value ...] [<tag>]` |
-| Walking block | `id: walk BOUNDARY [start] -> [end] [<tag>]` |
+| Walking block | `id: walk BOUNDARY [start] -> [end] [attribute=value ...] [<tag>]` |
 | Patch rotation | `id: rotate BASIS [start] -> [end] [<tag>]` |
 | Pipe | `source -> destination [<tag>]` or `source -H> destination [<tag>]` |
 
@@ -97,7 +97,74 @@ for walking boundaries and rotation bases.
 | Height | Cubes | `height=2d` |
 | Role | Ports | `role=auto`, `role=input`, `role=output`, `role=multiplex` |
 | Color | Ports | `color=7396ff` |
+| Step word | Walking blocks | `steps=UR,[UL,UR],UL` |
+| Step shorthand | Walking blocks | `step=diag`, `step=axial` |
 | Tag | Blocks and pipes | `<control_in>` |
+
+A walking block moves a patch from one cell to a neighbouring cell in the
+next time layer, `[x, y, z] -> [x + mx, y + my, z + 1]` with `mx` and `my` in
+`{-1, 0, 1}`, or holds it in its cell (`mx = my = 0`, a walk in place, which
+is a memory). A cell is one patch site: its extent along `x` and along `y` is
+`2d + 2` units at code distance `d`, in doubled coordinates where neighbouring
+data qubits are two units apart and `+y` is up. The block reserves the two
+cells and the cells between them in both time layers. Inside them its step
+word moves the patch, one round per letter:
+
+| Letter | Step | Patch moves by |
+| --- | --- | --- |
+| `UR` | diagonal half step | `(1, 1)` |
+| `UL` | diagonal half step | `(-1, 1)` |
+| `DR` | diagonal half step | `(1, -1)` |
+| `DL` | diagonal half step | `(-1, -1)` |
+| `R` | axial full step | `(2, 0)` |
+| `L` | axial full step | `(-2, 0)` |
+| `U` | axial full step | `(0, 2)` |
+| `D` | axial full step | `(0, -2)` |
+
+Axial means along `+x`, `-x`, `+y` or `-y`. `steps=` writes the word: a head,
+one fill in brackets (one letter or a pair) and a tail, with at most four
+letters in the head and in the tail. The head and the tail are taken once
+and the fill repeats zero or more times. A step word can also have both
+diagonal half steps and axial full steps.
+
+On a movement to a neighbouring cell the fill must move the patch forward,
+parallel to the direction of motion, and it repeats until the letters add up
+to one cell. A diagonal half step changes each coordinate by one unit, so a
+word of diagonal half steps takes at least `2d + 2` rounds on any movement.
+An axial full step changes one coordinate by two, so a word of axial full
+steps takes at least `d + 1` rounds; only a movement along one axis takes
+such a word, and a walk along a diagonal takes diagonal half steps only. On
+a walk in place the word must return the patch to where it started, and the
+fill repeats the fewest times that give at least `d` rounds.
+
+A block therefore takes `2d + c` or `d + c` rounds. For a word of diagonal
+half steps that moves the patch one cell, `c` is the number of rounds minus
+`2d`, at least 2. For a word of axial full steps and for a word that returns
+to its start, `c` is the number of rounds minus `d`, at least 1 for a word
+that moves the patch and at least 0 for a word that returns to its start. That
+part of `c` aligns the patch to the cell grid, whose pitch is `2d + 2`; every
+letter of the head or the tail that does not advance the patch adds to it.
+The compiler refuses a word with `c >= d` at that code distance: `c` must be
+less than `d`. For example `R,[U],L` on `+y` has `c = 3`, so it is refused at
+`d = 3` and takes `d + 3` rounds at `d = 5`.
+
+| Word | Movement | Rounds | At `d = 3` |
+| --- | --- | --- | --- |
+| `[UR]`, gliding | `(1, 1)` | `2d + 2` | 8 rounds; at `(3, 3)` after 3 |
+| `[UR,UL]`, slow slide | `+y` | `2d + 2` | 8 rounds; at `(1, 3)` after 3 |
+| `[U]`, fast slide | `+y` | `d + 1` | 4 rounds; at `(0, 6)` after 3 |
+| `[UR,DL]`, wiggle | none | `d + 1` | 4 rounds; at `(1, 1)` after 3 |
+
+`step=diag`, the default, and `step=axial` are short for the word of the
+movement that has only a fill, such as `[UR,UL]` and `[U]` on `+y`. On a walk
+in place `step=diag` is the wiggle `[UR,DL]` and `step=axial` is an error. A
+walk takes one of the two modifiers. BLOG checks that a word is well formed:
+its letters, its one fill of one or two letters, at most four letters in the
+head and in the tail, and no axial full step on a diagonal movement. Whether
+the word ends at its cell depends on the code distance, so the compiler
+checks that, not BLOG. Neither promises a fault distance: that is tested on
+compiled blocks for a list of words. A word with an axial full step is
+valid BLOG that the compiler does not build yet.
 
 Height expressions include `d`, `2d`, `d/2`, and `3d+2`. For coefficient
 $k$ and offset $n$, a cube occupies $\lceil k\rceil$ logical time cells and

@@ -296,6 +296,25 @@ impl From<bloq_graph::BlockKind> for PyBlockKind {
     }
 }
 
+/// The BLOG spellings of step letters.
+fn letter_names(letters: impl Iterator<Item = bloq_graph::StepLetter>) -> Vec<String> {
+    letters.map(|letter| letter.to_string()).collect()
+}
+
+impl PyBlockKind {
+    fn walking_kind(&self) -> Option<bloq_graph::WalkingKind> {
+        match self.0 {
+            bloq_graph::BlockKind::Walking(kind) => Some(kind),
+            _ => None,
+        }
+    }
+
+    fn require_walking(&self) -> PyResult<bloq_graph::WalkingKind> {
+        self.walking_kind()
+            .ok_or_else(|| errors::invalid_argument(format!("{} is not a walking block", self.0)))
+    }
+}
+
 #[gen_stub_pymethods]
 #[pymethods]
 impl PyBlockKind {
@@ -314,24 +333,67 @@ impl PyBlockKind {
             .map_err(errors::invalid_argument)
     }
 
-    /// A walking block from its boundary spelling (e.g. `"ZXZ"`) and an
-    /// `(x, y)` movement of `(+/-1, 0)`, `(0, +/-1)`, or `(+/-1, +/-1)`.
+    /// A walking block from its boundary spelling (e.g. `"ZXZ"`), an
+    /// `(x, y)` movement of `(0, 0)`, `(+/-1, 0)`, `(0, +/-1)`, or
+    /// `(+/-1, +/-1)`, and optionally a step word or a step shorthand.
     ///
     /// Args:
     ///     boundary: The boundary basis spelling, e.g. `"ZXZ"`
     ///         (case-insensitive).
-    ///     movement: The `(x, y)` step: `(+/-1, 0)`, `(0, +/-1)`, or
-    ///         `(+/-1, +/-1)`.
+    ///     movement: The `(x, y)` step: `(0, 0)` for a walk in place,
+    ///         `(+/-1, 0)`, `(0, +/-1)`, or `(+/-1, +/-1)`.
+    ///     steps: The step word in its BLOG spelling, as in `steps=`:
+    ///         letters `UR`, `UL`, `DR`, `DL`, `R`, `L`, `U`, `D` separated
+    ///         by commas, with the fill, one letter or one pair, in
+    ///         brackets, e.g. `"UR,[UL,UR],UL"`. Case-insensitive.
+    ///     step: The shorthand `"diag"` (the default) or `"axial"`, as in
+    ///         `step=`. Give `steps` or `step`, not both.
     ///
     /// Raises:
-    ///     InvalidArgumentError: If `boundary` or `movement` is invalid.
+    ///     InvalidArgumentError: If `boundary`, `movement`, `steps` or
+    ///         `step` is invalid, or both `steps` and `step` are given.
+    ///
+    /// Examples:
+    ///     >>> from bloq import BlockKind
+    ///     >>> kind = BlockKind.walking("ZXZ", (0, 1), steps="UR,[UL,UR],UL")
+    ///     >>> kind.steps
+    ///     'UR,[UL,UR],UL'
+    ///     >>> (kind.step_head, kind.step_fill, kind.step_tail)
+    ///     (['UR'], ['UL', 'UR'], ['UL'])
+    ///     >>> kind.step_count(3)
+    ///     8
     #[staticmethod]
-    fn walking(boundary: &str, movement: (i32, i32)) -> PyResult<Self> {
+    #[pyo3(signature = (boundary, movement, steps=None, step=None))]
+    fn walking(
+        boundary: &str,
+        movement: (i32, i32),
+        steps: Option<&str>,
+        step: Option<&str>,
+    ) -> PyResult<Self> {
         let boundary = bloq_graph::WalkingBoundaryKind::from_str(&boundary.to_uppercase())
             .map_err(errors::invalid_argument)?;
-        bloq_graph::WalkingKind::new(boundary, movement.into())
-            .map(|k| bloq_graph::BlockKind::Walking(k).into())
-            .map_err(errors::invalid_argument)
+        let kind = bloq_graph::WalkingKind::new(boundary, movement.into())
+            .map_err(errors::invalid_argument)?;
+        let kind = match (steps, step) {
+            (Some(_), Some(_)) => {
+                return Err(errors::invalid_argument(
+                    "a walk takes `step=` or `steps=`, not both",
+                ));
+            }
+            (Some(steps), None) => {
+                let word =
+                    bloq_graph::StepWord::from_str(steps).map_err(errors::invalid_argument)?;
+                kind.with_steps(word).map_err(errors::invalid_argument)?
+            }
+            (None, Some(step)) => {
+                let style =
+                    bloq_graph::WalkStepStyle::from_str(step).map_err(errors::invalid_argument)?;
+                kind.with_step_style(style)
+                    .map_err(errors::invalid_argument)?
+            }
+            (None, None) => kind,
+        };
+        Ok(bloq_graph::BlockKind::Walking(kind).into())
     }
 
     /// A patch-rotation block from a basis and an `(x, y)` movement of
@@ -498,6 +560,82 @@ impl PyBlockKind {
             bloq_graph::BlockKind::PatchRotation(kind) => Some(kind.movement().into()),
             _ => None,
         }
+    }
+
+    /// The step word of a walking kind in its BLOG spelling, such as
+    /// `"UR,[UL,UR],UL"` (the fill is in brackets); `None` for other kinds.
+    #[getter]
+    fn steps(&self) -> Option<String> {
+        self.walking_kind().map(|kind| kind.steps().to_string())
+    }
+
+    /// The step shorthand, `"diag"` or `"axial"`, whose word a walking kind
+    /// takes; `None` if its word is no shorthand or the kind does not walk.
+    #[getter]
+    fn step_style(&self) -> Option<String> {
+        self.walking_kind()?
+            .step_style()
+            .map(|style| style.to_string())
+    }
+
+    /// The letters of the head of a walking kind's step word, taken once
+    /// before the fill; `None` for other kinds.
+    #[getter]
+    fn step_head(&self) -> Option<Vec<String>> {
+        self.walking_kind()
+            .map(|kind| letter_names(kind.steps().head()))
+    }
+
+    /// The letters of the fill of a walking kind's step word, one letter or
+    /// one pair, repeated as often as the walk needs; `None` for other
+    /// kinds.
+    #[getter]
+    fn step_fill(&self) -> Option<Vec<String>> {
+        self.walking_kind()
+            .map(|kind| letter_names(kind.steps().fill()))
+    }
+
+    /// The letters of the tail of a walking kind's step word, taken once
+    /// after the fill; `None` for other kinds.
+    #[getter]
+    fn step_tail(&self) -> Option<Vec<String>> {
+        self.walking_kind()
+            .map(|kind| letter_names(kind.steps().tail()))
+    }
+
+    /// The letters of a walk at code distance `distance`, one per round:
+    /// the head, the fill as often as the walk needs, and the tail.
+    ///
+    /// Args:
+    ///     distance: The code distance `d`.
+    ///
+    /// Raises:
+    ///     InvalidArgumentError: If this is not a walking kind, the word
+    ///         does not end at the cell of its walk at `distance`, or it
+    ///         takes `d` or more extra rounds (`c` must be less than `d`).
+    fn step_word(&self, distance: u32) -> PyResult<Vec<String>> {
+        let kind = self.require_walking()?;
+        kind.step_word(distance)
+            .map(|letters| letter_names(letters.into_iter()))
+            .map_err(errors::invalid_argument)
+    }
+
+    /// The number of rounds of a walk at code distance `distance`: the
+    /// number of letters of `step_word`.
+    ///
+    /// Args:
+    ///     distance: The code distance `d`.
+    ///
+    /// Raises:
+    ///     InvalidArgumentError: As for `step_word`.
+    ///
+    /// Examples:
+    ///     >>> from bloq import BlockKind
+    ///     >>> BlockKind.walking("ZXZ", (0, 1), step="axial").step_count(5)
+    ///     6
+    fn step_count(&self, distance: u32) -> PyResult<u32> {
+        let kind = self.require_walking()?;
+        kind.step_count(distance).map_err(errors::invalid_argument)
     }
 
     /// The X or Z basis of a fixed measurement block; `None` for other kinds.

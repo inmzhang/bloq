@@ -49,7 +49,8 @@ pub use action_dag::{
     ResolveDomainError, ResolveValueDomain,
 };
 pub use block::{
-    Block, BlockError, BlockKind, CubeKind, PatchRotationKind, Pipe, SelectiveKind,
+    Block, BlockError, BlockKind, CubeKind, PatchRotationKind, Pipe, SelectiveKind, StepLetter,
+    StepWord, StepWordError, StepWordMissesCell, StepWordTooManyExtraRounds, WalkStepStyle,
     WalkingBoundaryKind, WalkingKind, is_valid_tag,
 };
 // Deliberate facade: re-export the shared `bloq_utils` primitives so downstream
@@ -133,6 +134,12 @@ pub enum BlockGraphError {
     /// A block footprint overlaps an occupied lattice cell.
     #[error("block footprint would overlap occupied position {0}")]
     BlockPositionOccupied(IVec3),
+    /// Two walking blocks meet in a transit corridor that their step words
+    /// do not let them share.
+    #[error(
+        "walking blocks share the transit corridor at position {0} only with equal step words of diagonal half steps"
+    )]
+    WalkingCorridorNotShared(IVec3),
     /// Two materialized module blocks overlap at one lattice cell.
     #[error("module block footprints conflict at cell {position}: {first}; {second}")]
     ModuleBlockOverlap {

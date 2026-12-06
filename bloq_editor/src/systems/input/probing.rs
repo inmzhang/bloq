@@ -321,6 +321,21 @@ pub(super) fn preferred_pipe_endpoint(
 
 pub(crate) fn moving_block_movements(kind: BlockKind) -> &'static [IVec2] {
     match kind {
+        // Only the default word of diagonal half steps reaches every
+        // movement. Any other word turns by quarter turns, so it reaches the
+        // axis movements from an axis movement and the diagonal movements
+        // from a diagonal one.
+        // A written word of a walk in place turns to no movement. The table
+        // has no walk in place: the editor draws a walk between two cells,
+        // and BLOG text writes one that keeps its cell.
+        BlockKind::Walking(kind) if kind.step_style() != Some(bloq_graph::WalkStepStyle::Diag) => {
+            let (axis, diagonal) = WALKING_MOVEMENTS.split_at(4);
+            match kind.movement().abs().element_sum() {
+                0 => &[],
+                1 => axis,
+                _ => diagonal,
+            }
+        }
         BlockKind::Walking(_) => &WALKING_MOVEMENTS,
         BlockKind::PatchRotation(_) => &PATCH_ROTATION_MOVEMENTS,
         _ => &[],
@@ -330,7 +345,8 @@ pub(crate) fn moving_block_movements(kind: BlockKind) -> &'static [IVec2] {
 pub(super) fn moving_block_kind(kind: BlockKind, movement: IVec2) -> eyre::Result<BlockKind> {
     Ok(match kind {
         BlockKind::Walking(kind) => {
-            BlockKind::Walking(WalkingKind::new(kind.boundary(), movement)?)
+            // The step word follows the movement where it can.
+            BlockKind::Walking(kind.turned_to(movement)?)
         }
         BlockKind::PatchRotation(kind) => {
             BlockKind::PatchRotation(PatchRotationKind::new(kind.basis(), movement)?)

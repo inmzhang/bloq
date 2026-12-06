@@ -1319,6 +1319,37 @@ class BlockKind:
             True
         """
     @property
+    def steps(self) -> typing.Optional[builtins.str]:
+        r"""
+        The step word of a walking kind in its BLOG spelling, such as
+        `"UR,[UL,UR],UL"` (the fill is in brackets); `None` for other kinds.
+        """
+    @property
+    def step_style(self) -> typing.Optional[builtins.str]:
+        r"""
+        The step shorthand, `"diag"` or `"axial"`, whose word a walking kind
+        takes; `None` if its word is no shorthand or the kind does not walk.
+        """
+    @property
+    def step_head(self) -> typing.Optional[builtins.list[builtins.str]]:
+        r"""
+        The letters of the head of a walking kind's step word, taken once
+        before the fill; `None` for other kinds.
+        """
+    @property
+    def step_fill(self) -> typing.Optional[builtins.list[builtins.str]]:
+        r"""
+        The letters of the fill of a walking kind's step word, one letter or
+        one pair, repeated as often as the walk needs; `None` for other
+        kinds.
+        """
+    @property
+    def step_tail(self) -> typing.Optional[builtins.list[builtins.str]]:
+        r"""
+        The letters of the tail of a walking kind's step word, taken once
+        after the fill; `None` for other kinds.
+        """
+    @property
     def measurement_basis(self) -> typing.Optional[Basis]:
         r"""
         The X or Z basis of a fixed measurement block; `None` for other kinds.
@@ -1338,19 +1369,37 @@ class BlockKind:
             InvalidArgumentError: If `spec` is not a valid cube spelling.
         """
     @staticmethod
-    def walking(boundary: builtins.str, movement: tuple[builtins.int, builtins.int]) -> BlockKind:
+    def walking(boundary: builtins.str, movement: tuple[builtins.int, builtins.int], steps: typing.Optional[builtins.str] = None, step: typing.Optional[builtins.str] = None) -> BlockKind:
         r"""
-        A walking block from its boundary spelling (e.g. `"ZXZ"`) and an
-        `(x, y)` movement of `(+/-1, 0)`, `(0, +/-1)`, or `(+/-1, +/-1)`.
+        A walking block from its boundary spelling (e.g. `"ZXZ"`), an
+        `(x, y)` movement of `(0, 0)`, `(+/-1, 0)`, `(0, +/-1)`, or
+        `(+/-1, +/-1)`, and optionally a step word or a step shorthand.
 
         Args:
             boundary: The boundary basis spelling, e.g. `"ZXZ"`
                 (case-insensitive).
-            movement: The `(x, y)` step: `(+/-1, 0)`, `(0, +/-1)`, or
-                `(+/-1, +/-1)`.
+            movement: The `(x, y)` step: `(0, 0)` for a walk in place,
+                `(+/-1, 0)`, `(0, +/-1)`, or `(+/-1, +/-1)`.
+            steps: The step word in its BLOG spelling, as in `steps=`:
+                letters `UR`, `UL`, `DR`, `DL`, `R`, `L`, `U`, `D` separated
+                by commas, with the fill, one letter or one pair, in
+                brackets, e.g. `"UR,[UL,UR],UL"`. Case-insensitive.
+            step: The shorthand `"diag"` (the default) or `"axial"`, as in
+                `step=`. Give `steps` or `step`, not both.
 
         Raises:
-            InvalidArgumentError: If `boundary` or `movement` is invalid.
+            InvalidArgumentError: If `boundary`, `movement`, `steps` or
+                `step` is invalid, or both `steps` and `step` are given.
+
+        Examples:
+            >>> from bloq import BlockKind
+            >>> kind = BlockKind.walking("ZXZ", (0, 1), steps="UR,[UL,UR],UL")
+            >>> kind.steps
+            'UR,[UL,UR],UL'
+            >>> (kind.step_head, kind.step_fill, kind.step_tail)
+            (['UR'], ['UL', 'UR'], ['UL'])
+            >>> kind.step_count(3)
+            8
         """
     @staticmethod
     def patch_rotation(basis: Basis  |  builtins.str, movement: tuple[builtins.int, builtins.int]) -> BlockKind:
@@ -1417,6 +1466,35 @@ class BlockKind:
 
         Raises:
             InvalidArgumentError: If `text` is not a valid single-token kind spelling.
+        """
+    def step_word(self, distance: builtins.int) -> builtins.list[builtins.str]:
+        r"""
+        The letters of a walk at code distance `distance`, one per round:
+        the head, the fill as often as the walk needs, and the tail.
+
+        Args:
+            distance: The code distance `d`.
+
+        Raises:
+            InvalidArgumentError: If this is not a walking kind, the word
+                does not end at the cell of its walk at `distance`, or it
+                takes `d` or more extra rounds (`c` must be less than `d`).
+        """
+    def step_count(self, distance: builtins.int) -> builtins.int:
+        r"""
+        The number of rounds of a walk at code distance `distance`: the
+        number of letters of `step_word`.
+
+        Args:
+            distance: The code distance `d`.
+
+        Raises:
+            InvalidArgumentError: As for `step_word`.
+
+        Examples:
+            >>> from bloq import BlockKind
+            >>> BlockKind.walking("ZXZ", (0, 1), step="axial").step_count(5)
+            6
         """
     def flip_xz_basis(self) -> BlockKind:
         r"""
