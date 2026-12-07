@@ -164,6 +164,50 @@ fn prepared_rotated_yoke_preserves_source_choi_correlations(
 }
 
 #[test]
+fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
+    // The native cap parity changes sign between these distances. Compare
+    // corrected physical outcomes against the same signed source channel.
+    for (distance, negative) in [(3, false), (7, true)] {
+        let compiler = CompileContext::new(CompileConfig::new(distance));
+        for (terminal, action) in [("Port", ""), ("X", "m = measure 2")] {
+            let graph = BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0
+                0: Port [0,0,0]
+                1: XZX [0,0,1]
+                2: {terminal} [0,0,2]
+                3: Y [1,0,1]
+                0 -> +Z
+                1 -> +Z
+                1 -> +X
+                {action}"
+            ))
+            .unwrap()
+            .with_inferred_interface()
+            .unwrap();
+            let bloq = compiler.compile_and_validate(&graph).unwrap().bloq;
+            let (parity, _) = bloq
+                .top()
+                .nodes()
+                .find(|(_, node)| {
+                    matches!(
+                        node.provenance,
+                        NodeProvenance::OutputFrame {
+                            basis: bloq_ir::Basis::Z,
+                            ..
+                        } | NodeProvenance::Action { .. }
+                    )
+                })
+                .unwrap();
+            let value = bloq
+                .resolve_classical(parity, bloq_ir::ClassicalAssignment::Uniform(false))
+                .unwrap();
+            assert_eq!(value.sign, negative, "{terminal} at d={distance}");
+            common::choi::assert_channel(&graph, &bloq, 4);
+        }
+    }
+}
+
+#[test]
 fn junction_feedback_uses_the_same_source_wire_in_graph_and_module_frames() {
     let source = "BLOG 1.0
         0: Port [0,0,-1] role=input

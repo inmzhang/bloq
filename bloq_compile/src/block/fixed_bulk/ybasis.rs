@@ -63,13 +63,7 @@ pub(super) fn compile_y(
     let is_init = connectivity.has_pipe(Direction::ZPLUS);
 
     // padding_rounds >= 1 because distance >= 3 (odd) so distance / 2 >= 1.
-    // At d >= 7, d / 2 degenerate padding rounds admits a weight-(d - 1) diagonal
-    // hook chain across the twist; one additional padding round restores full d.
-    let padding_rounds = if distance >= 7 {
-        distance / 2 + 1
-    } else {
-        distance / 2
-    };
+    let padding_rounds = distance / 2;
     let (chunks, gateway) = build_y_chunks(boundary_basis, distance, padding_rounds, is_init)?;
 
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))

@@ -307,6 +307,8 @@ impl ComponentCorner {
 pub(crate) struct ObservableGateway {
     entries: crate::FxMap<LocalStabilizer, GatewayEntry>,
     pub(crate) component_corners: Vec<ComponentCorner>,
+    /// Constant XOR for the sole Y relation of a spatial cap, in its native readout basis.
+    pub(crate) spatial_y_sign: bool,
 }
 
 impl ObservableGateway {

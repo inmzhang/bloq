@@ -8,7 +8,7 @@ pub(crate) use clock::align;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap};
+use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, PauliBasis, PauliMap};
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
@@ -186,17 +186,8 @@ fn tip_height(d: i32, s: usize, rounds: usize) -> i32 {
 /// Deterministic joint slot packing on canonical coordinates `(0..=2d) x (0..=d)`
 /// using the dynamic light-cone hook rule (`cone_x_strict`).
 fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRound {
-    let height = |round| {
-        // Establish a common reference before either cap retires its first
-        // site. Opposed seams close the two remaining sites at readout.
-        if has_opposite && round > 0 && rounds as i32 == d && rounds > 3 {
-            d + 1 - round as i32
-        } else {
-            tip_height(d, round, rounds)
-        }
-    };
-    let k = height(t);
-    let next = if t + 1 < rounds { height(t + 1) } else { 0 };
+    let k = tip_height(d, t, rounds);
+    let next = tip_height(d, t + 1, rounds);
     let checks = geometry(d, k);
     let has_wall = k < d;
     // These precedence groups are packed locally before the physical clock is assigned.
@@ -216,11 +207,6 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
     for check in ordered_checks {
         let (x, y) = check.pos;
         let b = checker(x, y);
-        // At t == 0, all extension data (x >= d) are reset in X, so extension-only
-        // X plaquettes (x > d) are already +1; skipping them packs t == 0 into 4 slots.
-        if t == 0 && x > d && b == Basis::X {
-            continue;
-        }
         let mut halves = Vec::with_capacity(2);
         halves.push((x, b));
         if check.wall {
@@ -236,16 +222,12 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
         }
         for (h, bh) in halves {
             let corners = if t == 0 {
-                if h < d || (!has_opposite && h == d) {
-                    if bh == Basis::Z {
-                        [(-1, 1), (1, 1), (-1, -1), (1, -1)]
-                    } else {
-                        [(-1, 1), (-1, -1), (1, 1), (1, -1)]
-                    }
-                } else if h == d || (h - d) <= (d - y) {
-                    [(-1, 1), (1, 1), (-1, -1), (1, -1)]
+                // Mirror the extension sweep so each seam data site has one free slot.
+                let east = if h > d { -1 } else { 1 };
+                if bh == Basis::Z {
+                    [(-east, 1), (east, 1), (-east, -1), (east, -1)]
                 } else {
-                    [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+                    [(-east, 1), (-east, -1), (east, 1), (east, -1)]
                 }
             } else {
                 let hor = if h < d {
@@ -279,7 +261,12 @@ fn pack_round(d: i32, t: usize, rounds: usize, has_opposite: bool) -> PackedRoun
                 if check.wall && y == k && dp == (d, k - 1) {
                     continue;
                 }
-                let slot = if has_wall { s + 1 } else { s };
+                let slot =
+                    if has_wall || (t == 0 && bh == Basis::X && (h == d || h == d + 1) && s == 3) {
+                        s + 1
+                    } else {
+                        s
+                    };
                 moments[slot].push((false, anc, q));
             }
         }
@@ -547,7 +534,6 @@ pub(super) fn compile(
             )?;
         }
     }
-    let mut conjugation_ops = Vec::new();
     let mut frames = Vec::new();
     let mut previous = BTreeMap::new();
     let mut previous_flags = BTreeMap::new();
@@ -577,9 +563,7 @@ pub(super) fn compile(
                 continue;
             }
             let b = checker(x, y);
-            if t == 0 && x > d && b == Basis::X {
-                continue;
-            }
+
             let left = IVec2::new(2 * x, 2 * y);
             let link = data((x, y));
             let right = left + IVec2::new(2, 0);
@@ -620,44 +604,7 @@ pub(super) fn compile(
             read.push((check.pos, syndrome, check.wall));
         }
         c.tick();
-        // Complex conjugation flips each retiring Y eigenvalue. The real
-        // check product and flags retain their signs. Place a transverse
-        // Pauli in an idle slot before the final Y measurement.
-        let mut conjugate = vec![Vec::new(); ops.len()];
-        for y in next..k {
-            let q = data((g, y));
-            let mut last = None;
-            for (slot, layer) in ops.iter().enumerate().rev() {
-                if let Some(&(gate, _, _)) = layer.iter().find(|&&(_, a, b)| a == q || b == q) {
-                    last = Some(gate);
-                } else {
-                    conjugate[slot].push((
-                        if last == Some(GateType::CZ) {
-                            GateType::Z
-                        } else {
-                            GateType::X
-                        },
-                        face.local(q),
-                    ));
-                    break;
-                }
-            }
-        }
-        for (layer, paulis) in ops.into_iter().zip(conjugate) {
-            for (gate, q) in paulis {
-                let pos = c
-                    .body(c.entry_body())
-                    .expect("circuit entry body exists")
-                    .ops()
-                    .len();
-                conjugation_ops.push((
-                    pos,
-                    Op::Gate {
-                        gate,
-                        qubits: vec![q],
-                    },
-                ));
-            }
+        for layer in ops {
             for (gate, a, b) in layer {
                 c.do_gate(gate, [face.local(a), face.local(b)])?;
             }
@@ -719,9 +666,6 @@ pub(super) fn compile(
                     reference,
                 );
             } else {
-                if t == 0 && x > d && checker(x, y) == Basis::X {
-                    continue;
-                }
                 let mut value = results[&check.pos].clone();
                 if check.wall
                     && y == k
@@ -733,7 +677,8 @@ pub(super) fn compile(
                     // Compare successive outcomes directly when the operator
                     // survives the intervening tip retirement. This keeps a
                     // persistent data fault local in the detector model.
-                    if t == 1 && x > d && checker(x, y) == Basis::X {
+                    // Each extension-only X check has its own known opening sign.
+                    if t == 0 && x > d && checker(x, y) == Basis::X {
                         result = value.clone();
                     } else if let Some((old_terms, old_value)) = previous.get(&check.pos)
                         && old_terms == &check.terms
@@ -879,19 +824,9 @@ pub(super) fn compile(
             .chain([(reference, Pauli::Z)]),
     );
     let v = rel.resolve(&output).ok_or(CompileError::SpatialYRelation)?;
-    // The signed cap relation fixes whether its retiring Y eigenstates
-    // must be complex conjugated to realize the graph's Y effect.
-    if v.negative {
-        let entry = c.entry_body();
-        let ops = c
-            .body_mut(entry)
-            .expect("circuit entry body exists")
-            .ops_mut();
-        for (index, op) in conjugation_ops.into_iter().rev() {
-            ops.insert(index, op);
-        }
-    }
     let mut gateway = ObservableGateway::new();
+    // Conjugating all retiring Y eigenvalues flips only the logical parity.
+    gateway.spatial_y_sign = v.negative;
     gateway.insert(
         LocalStabilizer::new(Pauli::Y, Connectivity::ISOLATED.with_pipe(dir)),
         GatewayEntry {

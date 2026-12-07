@@ -100,6 +100,7 @@ impl LocalSurfaceContext<'_> {
             Vec<InstanceMeasurement>,
             Vec<InstanceBoundaryOperator>,
             bool,
+            bool,
         ),
         CompileError,
     > {
@@ -126,7 +127,7 @@ impl LocalSurfaceContext<'_> {
             );
             (position, if selected { when_true } else { when_false })
         });
-        let mut insertions =
+        let (mut insertions, invert) =
             super::observable::resolve_observable_insertions_at_positions_with_ports(
                 self.graph,
                 surface,
@@ -183,7 +184,7 @@ impl LocalSurfaceContext<'_> {
             && (wall_sign
                 ^ pipe_sign
                 ^ super::observable::port_transpose_sign(surface, self.ports, Some(positions)));
-        Ok((crate::xor_toggled_sorted(records), includes, sign))
+        Ok((crate::xor_toggled_sorted(records), includes, sign, invert))
     }
 }
 

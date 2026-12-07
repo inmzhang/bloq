@@ -310,10 +310,32 @@ fn spatial_y_uses_static_z_outer_boundary_and_strict_dem() {
         .unwrap()
         .parse()
         .unwrap();
+    // Every extension X check, including the far boundary checks, is read in round zero.
+    let coords = program.sorted_layout_coords().unwrap();
+    let mut opening_x = 0;
+    for item in &circuit.flattened() {
+        let CircuitItem::Instruction(op) = item else {
+            unreachable!()
+        };
+        if op.name() == "MY" {
+            break;
+        }
+        if op.name() == "MX" {
+            opening_x += op
+                .targets()
+                .iter()
+                .filter(|target| {
+                    let q = coords[target.qubit_value().unwrap() as usize];
+                    q.x > 10 && q.x < 20 && q.x % 2 == 0 && (q.x + q.y) % 4 == 0
+                })
+                .count();
+        }
+    }
+    assert_eq!(opening_x, 10);
     circuit
         .detector_error_model_with_options(true, false, false, 0.0, false, true)
         .unwrap();
-    assert_eq!(common::graphlike_distance(&circuit).unwrap(), 4);
+    assert_eq!(common::graphlike_distance(&circuit).unwrap(), 5);
 }
 
 #[test]
@@ -465,7 +487,7 @@ fn assert_spatial_y_schedule(blog: &str, ticks: [u64; 4]) {
             .expect("decompose without remnant edges");
         assert_eq!(
             common::graphlike_distance(&circuit).expect("find a graphlike logical error"),
-            d as usize - 1,
+            d as usize,
             "{blog} at d={d}"
         );
     }
@@ -501,8 +523,45 @@ module main {{
     {feedback}
 }}"
             );
-            assert_spatial_y_schedule(&blog, [22, 36, 50, 64]);
+            assert_spatial_y_schedule(&blog, [23, 37, 51, 65]);
         }
+    }
+}
+
+#[test]
+fn opposed_spatial_y_retires_one_site_per_face_per_round() {
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X",
+    )
+    .unwrap();
+    let program = make_context(7).compile_and_validate(&graph).unwrap().bloq;
+    let coords = program.sorted_layout_coords().unwrap();
+    let circuit: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut retired = vec![Vec::new(); 7];
+    let mut tick = 0;
+    for item in &circuit.flattened() {
+        let CircuitItem::Instruction(op) = item else {
+            unreachable!()
+        };
+        match op.name() {
+            "TICK" => tick += 1,
+            "RY" => panic!("both caps must retire by measurement"),
+            "MY" => {
+                assert_eq!(tick % 7, 6);
+                for target in op.targets() {
+                    let q = coords[target.qubit_value().unwrap() as usize];
+                    retired[tick / 7].push((q.x, q.y));
+                }
+            }
+            _ => {}
+        }
+    }
+    for (t, sites) in (0..7).zip(&mut retired) {
+        sites.sort_unstable();
+        assert_eq!(sites.as_slice(), [(15, 1 + 2 * t), (31, 13 - 2 * t)]);
     }
 }
 
@@ -514,7 +573,7 @@ fn closed_spatial_y_preserves_five_slot_schedule() {
         assert_spatial_y_schedule(&blog, [21, 35, 49, 63]);
     }
     let interop = "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n0 -> +Z\n1 -> +X";
-    assert_spatial_y_schedule(interop, [40, 60, 86, 106]);
+    assert_spatial_y_schedule(interop, [41, 61, 81, 101]);
 }
 
 #[test]

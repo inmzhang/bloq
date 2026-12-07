@@ -425,9 +425,99 @@ fn ordered(a: IVec2, b: IVec2) -> [Wire; 2] {
     ab
 }
 
+// Each row of the canonical grid lists one five-slot word per check ancilla.
+// a,b,c,d denote NW,NE,SW,SE respectively. A dot is an idle. Rows run from
+// y=0 to y=d, then repeat for the next round. Repeated directions on a GHZ
+// arm are fanout and uncomputation, in chronological order.
+struct VerifiedClock {
+    face: super::Face,
+    origin: IVec2,
+    columns: usize,
+    words: Vec<&'static [u8]>,
+}
+
+impl VerifiedClock {
+    fn new(
+        parts: &[(IVec2, LoweringTemplate)],
+        origin: IVec2,
+        temporal: Basis,
+        d: u32,
+    ) -> Option<Self> {
+        let pair = parts.len() == 3;
+        let source = match (pair, d) {
+            (false, 3) => include_str!("schedules/cap3.txt"),
+            (false, 5) => include_str!("schedules/cap5.txt"),
+            (false, 7) => include_str!("schedules/cap7.txt"),
+            (false, 9) => include_str!("schedules/cap9.txt"),
+            (false, 11) => include_str!("schedules/cap11.txt"),
+            (false, 13) => include_str!("schedules/cap13.txt"),
+            (true, 3) => include_str!("schedules/pair3.txt"),
+            (true, 5) => include_str!("schedules/pair5.txt"),
+            (true, 7) => include_str!("schedules/pair7.txt"),
+            (true, 9) => include_str!("schedules/pair9.txt"),
+            (true, 11) => include_str!("schedules/pair11.txt"),
+            (true, 13) => include_str!("schedules/pair13.txt"),
+            _ => return None,
+        };
+        let offset = parts.iter().rev().find(|(pos, _)| *pos != origin)?.0;
+        let normal = (offset - origin).signum();
+        let dir = bloq_graph::Direction::iter().find(|dir| dir.to_ivec3().truncate() == normal)?;
+        let face = super::Face::new(dir, temporal, d);
+        let origin = if pair {
+            origin - normal * (2 * face.d + 2)
+        } else {
+            origin
+        };
+        let columns = if pair { 3 * d + 3 } else { 2 * d + 1 } as usize;
+        let words = source.split_ascii_whitespace().map(str::as_bytes).collect();
+        Some(Self {
+            face,
+            origin,
+            columns,
+            words,
+        })
+    }
+
+    fn slots(&self, round: usize, events: &[Event]) -> Option<Vec<usize>> {
+        let mut busy = BTreeMap::<Wire, u8>::new();
+        let mut result = Vec::with_capacity(events.len());
+        for event in events {
+            let &[a, b] = event.wires.as_slice() else {
+                return None;
+            };
+            let (meter, data) = if a.x & 1 == 0 { (a, b) } else { (b, a) };
+            let site = self.face.to_canonical(meter - self.origin);
+            let delta = self.face.to_canonical(data - self.origin) - site;
+            let direction = b'a' + u8::from(delta.x > 0) + 2 * u8::from(delta.y < 0);
+            let row = round * (self.face.d as usize + 1) + usize::try_from(site.y / 2).ok()?;
+            let word = self
+                .words
+                .get(row * self.columns + usize::try_from(site.x / 2).ok()?)?;
+            let used = *busy.get(&meter.to_array()).unwrap_or(&0);
+            let slot = word
+                .iter()
+                .enumerate()
+                .position(|(i, &v)| v == direction && used & (1 << i) == 0)?;
+            let data_busy = busy.entry(data.to_array()).or_default();
+            if *data_busy & (1 << slot) != 0 {
+                return None;
+            }
+            *data_busy |= 1 << slot;
+            *busy.entry(meter.to_array()).or_default() |= 1 << slot;
+            result.push(slot);
+        }
+        Some(result)
+    }
+}
+
 /// The cap's reset, readout, flag and detector records are already fixed.
 /// Retiming affects only the native gates between two measurement barriers.
-pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
+pub(crate) fn align(
+    parts: &mut [(IVec2, LoweringTemplate)],
+    origin: IVec2,
+    temporal: Basis,
+    d: u32,
+) -> Option<()> {
     let mut circuits: Vec<Vec<Vec<Op>>> = parts
         .iter()
         .map(|(_, part)| {
@@ -457,6 +547,13 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
             })
         })
         .collect();
+    let rounds = barriers.iter().filter(|&&b| b).count() / 2;
+    let clock = if rounds == d as usize {
+        VerifiedClock::new(parts, origin, temporal, d)
+    } else {
+        None
+    };
+    let mut round = 0;
     let mut unused = vec![false; len];
     let mut start = 1;
     while start < len {
@@ -506,7 +603,9 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
         // determines the physical slot count between readouts.
         let target = width.min(super::SLOTS);
         let assign = |relax, lock, sweep, arm| schedule(&events, target, relax, lock, sweep, arm);
-        let times = if target < width {
+        let times = if let Some(clock) = &clock {
+            clock.slots(round, &events)?
+        } else if target < width {
             [
                 (2, true, true),
                 (1, true, true),
@@ -543,6 +642,7 @@ pub(crate) fn align(parts: &mut [(IVec2, LoweringTemplate)]) -> Option<()> {
                 qubits: e.wires.into_iter().map(|p| p - offset).collect(),
             });
         }
+        round += 1;
         start = end + 2;
     }
     for ((_, part), layers) in parts.iter_mut().zip(circuits) {
