@@ -59,11 +59,19 @@ pub(super) fn compile_y(
     boundary_basis: Basis,
     connectivity: Connectivity,
     distance: u32,
+    readout_ceil_padding: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     let is_init = connectivity.has_pipe(Direction::ZPLUS);
 
     // padding_rounds >= 1 because distance >= 3 (odd) so distance / 2 >= 1.
-    let padding_rounds = distance / 2;
+    // Opt-in `readout_ceil_padding` uses `ceil(d / 2)` for temporal Y readout
+    // (eliminating the weight-(d-1) raw-DEM shortcut in d=7 closed S at equal
+    // depth when paired with a (d-1)-round preparation cube).
+    let padding_rounds = if !is_init && readout_ceil_padding {
+        distance.div_ceil(2)
+    } else {
+        distance / 2
+    };
     let (chunks, gateway) = build_y_chunks(boundary_basis, distance, padding_rounds, is_init)?;
 
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))

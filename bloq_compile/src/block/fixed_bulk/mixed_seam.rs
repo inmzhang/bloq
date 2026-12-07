@@ -1,9 +1,19 @@
 //! Ancilla circuits shared by the static wall and the retiring wall. Wires
 //! 0 and 1 are the two check arms. Wire 2 is the link between them.
+use bloq_circuit::GateType;
 use bloq_graph::Basis;
 
 pub(super) const SLOTS: usize = 5;
 pub(super) const LINK: usize = 2;
+
+/// Controlled-Pauli gate coupling an X-basis ancilla control to a data target
+/// in `basis` (`CX` for `X`, `CZ` for `Z`).
+pub(super) fn controlled_pauli(basis: Basis) -> GateType {
+    match basis {
+        Basis::X => GateType::CX,
+        Basis::Z => GateType::CZ,
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum TwoArmCheck {

@@ -104,25 +104,33 @@ impl Relations {
             }
         }
     }
+    /// Reduce `row` against `pivots`; returns the new leading pivot index if
+    /// `row` is linearly independent of the current basis.
+    fn reduce_with_pivots(pivots: &BTreeMap<usize, Row>, row: &mut Row) -> Option<usize> {
+        while let Some(i) = row.pivot() {
+            if let Some(q) = pivots.get(&i) {
+                row.mul(q);
+            } else {
+                return Some(i);
+            }
+        }
+        None
+    }
+
     pub(super) fn resolve(&self, p: &PhasedPauliString) -> Option<Parity> {
         let mut pivots = BTreeMap::<usize, Row>::new();
         for r in &self.rows {
             let mut v = r.clone();
-            while let Some(i) = v.pivot() {
-                if let Some(q) = pivots.get(&i) {
-                    v.mul(q);
-                } else {
-                    pivots.insert(i, v);
-                    break;
-                }
+            if let Some(i) = Self::reduce_with_pivots(&pivots, &mut v) {
+                pivots.insert(i, v);
             }
         }
         let mut r = Row {
             p: p.clone(),
             v: Parity::default(),
         };
-        while let Some(i) = r.pivot() {
-            r.mul(pivots.get(&i)?);
+        if Self::reduce_with_pivots(&pivots, &mut r).is_some() {
+            return None;
         }
         r.v.negative ^= r.p.hermitian_sign()?;
         Some(r.v)
@@ -136,15 +144,12 @@ impl Relations {
         let mut pivots = BTreeMap::<usize, Row>::new();
         self.rows.retain(|r| {
             let mut v = r.clone();
-            while let Some(i) = v.pivot() {
-                if let Some(q) = pivots.get(&i) {
-                    v.mul(q)
-                } else {
-                    pivots.insert(i, v);
-                    return true;
-                }
+            if let Some(i) = Self::reduce_with_pivots(&pivots, &mut v) {
+                pivots.insert(i, v);
+                true
+            } else {
+                false
             }
-            false
         });
     }
     pub(super) fn measure(&mut self, p: PhasedPauliString, value: Parity) -> Option<Parity> {

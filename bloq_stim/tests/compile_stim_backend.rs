@@ -591,6 +591,163 @@ fn perpendicular_spatial_y_caps_report_the_host_cube() {
 }
 
 #[test]
+fn unsupported_spatial_y_mixed_components_are_rejected_early() {
+    let cases = [
+        // Spatial host cube + non-Y neighbor: previously compiled silently with nondeterministic detectors at d=3.
+        (
+            "xxz_2sy_xzz",
+            "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [1,0,0]\n2: Y [-1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n0 -> -X\n0 -> +Y\n3 -> +Z\n",
+            ivec3(0, 0, 0),
+        ),
+        // Collinear direct spatial Hadamard wall + spatial Y cap on one host.
+        (
+            "collinear_h_y_direct",
+            "BLOG 1.0\n0: XZX [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n3: Y [0,0,2]\n4: ZXZ [-1,0,1]\n0 -> +Z\n1 -> +Z\n4 -H> 1\n1 -> +X\n",
+            ivec3(0, 0, 1),
+        ),
+        // Separated collinear spatial Hadamard wall + regular intermediary + spatial Y cap.
+        (
+            "collinear_h_y_separated",
+            "BLOG 1.0\n0: XZX [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n3: Y [0,0,2]\n4: XZX [-1,0,1]\n5: ZXZ [-2,0,1]\n0 -> +Z\n1 -> +Z\n5 -H> 4\n4 -> 1\n1 -> +X\n",
+            ivec3(0, 0, 1),
+        ),
+        // Perpendicular spatial Hadamard wall + spatial Y cap on one host.
+        (
+            "perpendicular_h_y",
+            "BLOG 1.0\n0: ZZX [0,0,0]\n1: Y [1,0,0]\n2: XZZ [0,1,0]\n0 -H> +Y\n0 -> +X\n",
+            ivec3(0, 0, 0),
+        ),
+        // Regular multi-cube chain attached to a spatial Y host cube.
+        (
+            "regular_chain_y",
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n0 -> +X\n1 -> +X\n",
+            ivec3(1, 0, 0),
+        ),
+    ];
+    for (name, blog, expected_host) in cases {
+        let graph = BlockGraph::from_blog_text(blog).expect(name);
+        for d in [3, 5] {
+            let err = make_context(d)
+                .compile_and_validate(&graph)
+                .expect_err(&format!("{name} at d={d} must be rejected"));
+            assert!(
+                matches!(
+                    err,
+                    bloq_compile::CompileError::UnsupportedSpatialYHost { pos, .. } if pos == expected_host
+                ),
+                "{name} at d={d} returned unexpected error: {err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn extended_spatial_y_heights_hold_opening_and_preserve_distance() {
+    for height in ["height=d+2", "height=d+3"] {
+        let open_s = format!(
+            "BLOG 1.0\n0: Port [0,0,-1]\n1: XZX [0,0,0] {height}\n2: Port [0,0,1]\n3: Y [1,0,0]\n0 -> +Z\n1 -> +Z\n1 -> +X\n"
+        );
+        let opposed = format!(
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0] {height}\n2: Y [2,0,0]\n0 -> +X\n1 -> +X\n"
+        );
+        for blog in [open_s, opposed] {
+            let graph = BlockGraph::from_blog_text(&blog).unwrap();
+            for d in [3, 5] {
+                let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+                let noise = stim::noise::UniformDepolarizing::new(1e-3).unwrap();
+                let stim_text = emit_bloq_stim_with_stim_noise(&program, &noise).unwrap();
+                let circuit: Circuit = stim_text.parse().unwrap();
+                circuit
+                    .detector_error_model_with_options(true, false, false, 0.0, false, true)
+                    .expect("strict remnant-free DEM");
+                let dist = common::graphlike_distance(&circuit).unwrap();
+                assert_eq!(dist, d as usize, "height={height} d={d}");
+            }
+        }
+    }
+}
+
+#[test]
+fn config_spatial_y_cap_width_matches_expected_graphlike_distance() {
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X\n",
+    )
+    .unwrap();
+    let d = 5u32;
+    let noise = stim::noise::UniformDepolarizing::new(1e-3).unwrap();
+    let default_text = emit_bloq_stim_with_stim_noise(
+        &CompileContext::new(CompileConfig::new(d))
+            .compile_and_validate(&graph)
+            .unwrap()
+            .bloq,
+        &noise,
+    )
+    .unwrap();
+    for w in 2..=d + 1 {
+        let cfg = CompileConfig::new(d).with_spatial_y_cap_width(w).unwrap();
+        let program = CompileContext::new(cfg)
+            .compile_and_validate(&graph)
+            .unwrap()
+            .bloq;
+        let text = emit_bloq_stim_with_stim_noise(&program, &noise).unwrap();
+        if w == d {
+            assert_eq!(
+                text, default_text,
+                "width == d must be byte-identical to default"
+            );
+        }
+        let circuit: Circuit = text.parse().unwrap();
+        circuit
+            .detector_error_model_with_options(true, false, false, 0.0, false, true)
+            .expect("strict remnant-free DEM");
+        let dist = common::graphlike_distance(&circuit).unwrap();
+        assert_eq!(dist, w.min(d) as usize, "d={d} w={w}");
+    }
+}
+
+#[test]
+fn opt_in_y_readout_ceil_padding_preserves_equal_depth_closed_s() {
+    let baseline = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: XZX [0,0,-1]\n1: XZX [0,0,0]\n2: Y [1,0,0]\n3: Y [0,0,1]\n0 -> +Z\n1 -> +Z\n1 -> +X\n",
+    )
+    .unwrap();
+    let equal_depth = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: XZX [0,0,-1] height=d-1\n1: XZX [0,0,0]\n2: Y [1,0,0]\n3: Y [0,0,1]\n0 -> +Z\n1 -> +Z\n1 -> +X\n",
+    )
+    .unwrap();
+    let noise = stim::noise::UniformDepolarizing::new(1e-3).unwrap();
+    for (d, expected_ticks) in [(3, 59u64), (5, 91u64), (7, 123u64)] {
+        let base_prog = CompileContext::new(CompileConfig::new(d))
+            .compile_and_validate(&baseline)
+            .unwrap()
+            .bloq;
+        let opt_cfg = CompileConfig::new(d).with_y_readout_ceil_padding(true);
+        let opt_prog = CompileContext::new(opt_cfg)
+            .compile_and_validate(&equal_depth)
+            .unwrap()
+            .bloq;
+        let base_circ: Circuit = emit_bloq_stim_with_stim_noise(&base_prog, &noise)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let opt_circ: Circuit = emit_bloq_stim_with_stim_noise(&opt_prog, &noise)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(base_circ.num_ticks(), expected_ticks, "baseline d={d}");
+        assert_eq!(
+            opt_circ.num_ticks(),
+            expected_ticks,
+            "equal-depth ceil d={d}"
+        );
+        opt_circ
+            .detector_error_model_with_options(true, false, false, 0.0, false, true)
+            .expect("strict remnant-free DEM");
+        assert_eq!(common::graphlike_distance(&opt_circ).unwrap(), d as usize);
+    }
+}
+
+#[test]
 fn ghz_walks_emit_deterministic_aligned_stim() {
     for distance in [3, 5] {
         let ctx = make_context(distance);

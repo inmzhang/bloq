@@ -234,8 +234,9 @@ fn annotate_ops(
                 ops.push(op);
             }
             // Classical Pauli-frame updates execute in software and do not
-            // physically occupy their target qubits during the moment.
-            Op::ConditionalPauli(_) => ops.push(op),
+            // physically occupy their target qubits during the moment; repeat
+            // bodies are noised recursively by `noise_body`.
+            Op::ConditionalPauli(_) | Op::Repeat { .. } => ops.push(op),
             Op::Tick => {
                 ops.push(op);
                 if let Some(error) = noise.idle_error(
@@ -260,7 +261,6 @@ fn annotate_ops(
                     ops.push(op);
                 }
             }
-            Op::Repeat { .. } => ops.push(op),
         }
     }
 

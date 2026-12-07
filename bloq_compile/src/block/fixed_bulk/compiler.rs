@@ -58,10 +58,19 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn compile_fixed_bulk(
     signature: BlockSignature,
     distance: u32,
 ) -> Result<CompiledTemplate, CompileError> {
+    compile_fixed_bulk_with_config(signature, crate::CompileConfig::new(distance))
+}
+
+pub(crate) fn compile_fixed_bulk_with_config(
+    signature: BlockSignature,
+    config: crate::CompileConfig,
+) -> Result<CompiledTemplate, CompileError> {
+    let distance = config.code_distance();
     validate_fixed_bulk(signature)?;
     match signature.kind {
         BlockKind::Cube(kind) => compile_cube(
@@ -90,9 +99,15 @@ pub(crate) fn compile_fixed_bulk(
                     signature
                         .layer_schedule
                         .expect("spatial Y signatures include a layer schedule"),
+                    config.spatial_y_cap_width(),
                 );
             }
-            compile_y(boundary_basis, signature.connectivity, distance)
+            compile_y(
+                boundary_basis,
+                signature.connectivity,
+                distance,
+                config.y_readout_ceil_padding(),
+            )
         }
         BlockKind::Measurement(basis) => {
             let boundary_basis = signature

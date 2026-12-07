@@ -72,14 +72,21 @@ pub(crate) fn compile_selective(
     distance: u32,
     boundary_basis: Basis,
     kind: SelectiveKind,
+    y_readout_ceil_padding: bool,
 ) -> Result<SelectiveTemplates, CompileError> {
-    let when_true =
-        compile_selective_arm(kind.pauli_if_true(), connectivity, distance, boundary_basis)?;
+    let when_true = compile_selective_arm(
+        kind.pauli_if_true(),
+        connectivity,
+        distance,
+        boundary_basis,
+        y_readout_ceil_padding,
+    )?;
     let when_false = compile_selective_arm(
         kind.pauli_if_false(),
         connectivity,
         distance,
         boundary_basis,
+        y_readout_ceil_padding,
     )?;
 
     // Both arms must consume the same incoming stabilizers.
@@ -96,9 +103,15 @@ fn compile_selective_arm(
     connectivity: Connectivity,
     distance: u32,
     boundary_basis: Basis,
+    y_readout_ceil_padding: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     match basis {
-        PauliBasis::Y => compile_y(boundary_basis, connectivity, distance),
+        PauliBasis::Y => compile_y(
+            boundary_basis,
+            connectivity,
+            distance,
+            y_readout_ceil_padding,
+        ),
         PauliBasis::X => compile_measurement(Basis::X, connectivity, distance, boundary_basis),
         PauliBasis::Z => compile_measurement(Basis::Z, connectivity, distance, boundary_basis),
     }
@@ -209,7 +222,7 @@ mod tests {
     #[test]
     fn xz_selective_arms_share_seam_signature() {
         let connectivity = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
-        let templates = compile_selective(connectivity, 3, Basis::Z, SelectiveKind::XZ)
+        let templates = compile_selective(connectivity, 3, Basis::Z, SelectiveKind::XZ, false)
             .expect("XZ selective compiles with matching arm signatures");
 
         for (template, expected_basis) in [

@@ -625,11 +625,7 @@ impl PipeRound<'_> {
                     }
                     if arm.owner == self.p {
                         ops[self.times[event]].push((
-                            if arm.basis == Basis::X {
-                                GateType::CX
-                            } else {
-                                GateType::CZ
-                            },
+                            super::mixed_seam::controlled_pauli(arm.basis),
                             arm.anc - self.pipe.origin,
                             local,
                         ));

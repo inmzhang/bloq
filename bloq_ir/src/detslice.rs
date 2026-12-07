@@ -2393,8 +2393,7 @@ graph {
         }];
         // Moments 0..3 each carry exactly one region, and the three iteration
         // detectors are distinct (indices 0, 1, 2 in the flattened table).
-        for moment in 0..3 {
-            let regions = &node_slices.0[moment];
+        for (moment, regions) in node_slices.0.iter().enumerate().take(3) {
             assert_eq!(regions.len(), 1, "moment {moment}");
             assert_eq!(
                 slices.regions[regions[0].region as usize].id,

@@ -20,6 +20,24 @@ pub enum CompileError {
         /// Position of the host cube.
         pos: IVec3,
     },
+    /// A spatial Y cap is attached to a host geometry that fixed-bulk lowering
+    /// does not jointly schedule (such as a spatial cube or a host cube with
+    /// additional spatial neighbors/walls).
+    #[error("unsupported Spatial-Y attachment on host cube {pos:?}: {reason}")]
+    UnsupportedSpatialYHost {
+        /// Position of the host cube.
+        pos: IVec3,
+        /// Explanation of the unsupported host geometry.
+        reason: &'static str,
+    },
+    /// The requested spatial Y cap width is outside the non-overlapping single-block range.
+    #[error("invalid spatial Y cap width {width} at distance {distance}: must be in 2..={max}", max = distance + 1)]
+    InvalidSpatialYCapWidth {
+        /// Requested cap width in data columns.
+        width: u32,
+        /// Surface code distance.
+        distance: u32,
+    },
     /// The caller cancelled compilation at a safe checkpoint.
     #[error("{0}")]
     Cancelled(#[from] bloq_graph::ComputationCancelled),

@@ -12,7 +12,7 @@ use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, PauliBasis,
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
-use super::mixed_seam::{LINK, SLOTS, TwoArmCheck};
+use super::mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
@@ -24,27 +24,27 @@ use crate::block::{CompiledTemplate, LoweringTemplate};
 use crate::signature::Connectivity;
 use relation::{Parity, Relations};
 
-/// Cube and cap templates use the same physical slot clock. At assembly the
-/// only remaining requirement is that their round boundaries coincide.
-pub(crate) fn align(
-    parts: &mut [(IVec2, LoweringTemplate)],
-    _origin: IVec2,
-    _temporal: Basis,
-    _d: u32,
-) -> Option<()> {
-    let ticks = |part: &LoweringTemplate| {
+/// Cube and cap templates use the same unrolled physical slot clock. At
+/// assembly, every member of the spatial-Y group must be repeat-free and share
+/// the same tick count so their round boundaries coincide.
+pub(crate) fn align(parts: &[&LoweringTemplate]) -> Option<()> {
+    let ticks = |part: &LoweringTemplate| -> Option<usize> {
         let c = &part.program_template.circuit;
-        c.body(c.entry_body()).map(|b| {
-            b.ops()
+        if c.has_repeats() {
+            return None;
+        }
+        let body = c.body(c.entry_body())?;
+        Some(
+            body.ops()
                 .iter()
                 .filter(|op| matches!(op, bloq_circuit::Op::Tick))
-                .count()
-        })
+                .count(),
+        )
     };
-    let expected = ticks(&parts.first()?.1)?;
+    let expected = ticks(parts.first()?)?;
     parts
         .iter()
-        .all(|(_, p)| ticks(p) == Some(expected))
+        .all(|part| ticks(part) == Some(expected))
         .then_some(())
 }
 
@@ -103,10 +103,11 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-fn geometry(d: i32, k: i32) -> Vec<Check> {
+fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
     let g = d;
-    // Keep a full-width extension with separate interior and outer check meters.
-    let end = 2 * d;
+    // Keep the configured extension width (`d` by default) with separate
+    // interior and outer check meters.
+    let end = d + width;
     let mut checks = BTreeMap::new();
     for x in 0..=end {
         for y in 0..=d {
@@ -132,7 +133,7 @@ fn geometry(d: i32, k: i32) -> Vec<Check> {
             }
         }
     }
-    for y in k..=d {
+    for y in k..d {
         if let Some(right) = checks.remove(&(g + 1, y)) {
             let left = checks.entry((g, y)).or_default();
             for (p, b) in right {
@@ -175,14 +176,6 @@ fn axis(b: Basis) -> PauliBasis {
     PauliBasis::from(b)
 }
 
-fn cp(b: Basis) -> GateType {
-    if b == Basis::X {
-        GateType::CX
-    } else {
-        GateType::CZ
-    }
-}
-
 fn wall_check(cube_basis: Basis) -> TwoArmCheck {
     match cube_basis {
         Basis::X => TwoArmCheck::ParityMeter,
@@ -190,9 +183,14 @@ fn wall_check(cube_basis: Basis) -> TwoArmCheck {
     }
 }
 
+/// First unretired seam row `k` at zero-based round `s`.
+///
+/// When `rounds > d`, surplus rounds wait at the full opening (`k = d`) before
+/// retiring one seam site per round so active rounds always satisfy `1 <= k <= d`
+/// and the last site retires on the final round.
 fn tip_height(d: i32, s: usize, rounds: usize) -> i32 {
     if rounds as i32 > d {
-        if s == 0 { d } else { (d + 1 - s as i32).max(0) }
+        (d - (s as i32 - (rounds as i32 - d)).max(0)).max(0)
     } else {
         d - ((s as i64 * i64::from(d)) / rounds as i64) as i32
     }
@@ -205,6 +203,10 @@ pub(super) fn cube(
     rounds: u32,
     faces: Connectivity,
 ) -> Result<CompiledTemplate, CompileError> {
+    debug_assert!(rounds >= 2, "spatial_y::cube requires at least 2 rounds");
+    if rounds < 2 {
+        return Err(CompileError::SpatialYRelation);
+    }
     let primary_dir = faces
         .spatial_pipes()
         .next()
@@ -311,14 +313,16 @@ pub(super) fn compile(
     distance: u32,
     rounds: u32,
     schedule: crate::signature::LayerSchedule,
+    width: u32,
 ) -> Result<CompiledTemplate, CompileError> {
     let face = Face::new(dir.negate(), temporal, distance);
     let crate::signature::LayerSchedule::SpatialY(faces) = schedule else {
         return Err(CompileError::SpatialYRelation);
     };
     let d = distance as i32;
+    let width = width as i32;
     let g = d;
-    let end = 2 * d;
+    let end = d + width;
     let num = (end * d + 1 + d / 2) as usize;
     let reference = num - 1;
     let index = |(x, y): Point| (x * d + y) as usize;
@@ -383,7 +387,7 @@ pub(super) fn compile(
             reflected: reverse,
         };
         let next = tip_height(d, t + 1, n_rounds);
-        let checks = geometry(d, k);
+        let checks = geometry(d, k, width);
         let mut ops = vec![Vec::new(); SLOTS];
         let mut read = Vec::new();
         let mut parity_targets = BTreeMap::<i32, Vec<IVec2>>::new();
@@ -432,7 +436,7 @@ pub(super) fn compile(
                 if check.wall && b == Basis::X && anc == left {
                     parity_targets.entry(y).or_default().push(face.local(q));
                 }
-                ops[slot].push((cp(face.basis(effective)), anc, q));
+                ops[slot].push((controlled_pauli(face.basis(effective)), anc, q));
             }
             read.push((check.pos, syndrome, check.wall));
         }
@@ -674,4 +678,65 @@ pub(super) fn compile(
     )?;
     Arc::make_mut(&mut cap.program_template).readout_frames = frames;
     Ok(Arc::new(cap))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tip_height_holds_opening_for_extended_rounds_and_preserves_nominal() {
+        for d in [3, 5, 7] {
+            // R = d: k = d, d-1, ..., 1, next = 0.
+            let nom: Vec<i32> = (0..=d as usize)
+                .map(|s| tip_height(d, s, d as usize))
+                .collect();
+            assert_eq!(nom, (0..=d).rev().collect::<Vec<_>>());
+            // R = d + 1: holds k = d once at s = 0, 1, then descends to 0.
+            let plus1: Vec<i32> = (0..=(d + 1) as usize)
+                .map(|s| tip_height(d, s, (d + 1) as usize))
+                .collect();
+            assert_eq!(plus1[0], d);
+            assert_eq!(plus1[1], d);
+            assert_eq!(*plus1.last().unwrap(), 0);
+            // R = d + 3: holds k = d for s = 0..=3, active rounds stay >= 1.
+            let r = (d + 3) as usize;
+            for s in 0..r {
+                let k = tip_height(d, s, r);
+                assert!((1..=d).contains(&k), "d={d} R={r} s={s} gave k={k}");
+            }
+            assert_eq!(tip_height(d, r, r), 0);
+        }
+    }
+
+    #[test]
+    fn align_rejects_repeated_template_even_with_same_top_level_ticks() {
+        let mut flat = CoordCircuit::new();
+        flat.tick();
+        let flat_tpl = LoweringTemplate::from_chunks(
+            vec![ChunkOrLoop::Single(Box::new(Chunk {
+                circuit: flat,
+                flows: Vec::new(),
+            }))],
+            ObservableGateway::new(),
+        )
+        .unwrap();
+
+        let mut body = CoordCircuit::new();
+        body.tick();
+        let looped_tpl = LoweringTemplate::from_chunks(
+            vec![ChunkOrLoop::Loop {
+                body: vec![Chunk {
+                    circuit: body,
+                    flows: Vec::new(),
+                }],
+                repetitions: 2,
+            }],
+            ObservableGateway::new(),
+        )
+        .unwrap();
+
+        assert!(align(&[&flat_tpl, &flat_tpl]).is_some());
+        assert!(align(&[&flat_tpl, &looped_tpl]).is_none());
+    }
 }

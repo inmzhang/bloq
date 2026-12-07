@@ -1,6 +1,6 @@
 use bloq_graph::{BlockGraph, ModuleCertificationLimits};
 
-use crate::error::InvalidDistance;
+use crate::error::{CompileError, InvalidDistance};
 
 /// Largest supported surface code distance.
 ///
@@ -23,6 +23,8 @@ pub const MAX_CODE_DISTANCE: u32 = 255;
 pub struct CompileConfig {
     code_distance: u32,
     prepare_t_with_mpps: bool,
+    spatial_y_cap_width: Option<u32>,
+    y_readout_ceil_padding: bool,
     certification_limits: ModuleCertificationLimits,
 }
 
@@ -60,6 +62,8 @@ impl CompileConfig {
         Ok(Self {
             code_distance,
             prepare_t_with_mpps: false,
+            spatial_y_cap_width: None,
+            y_readout_ceil_padding: false,
             certification_limits: ModuleCertificationLimits::DEFAULT,
         })
     }
@@ -92,6 +96,42 @@ impl CompileConfig {
     #[must_use]
     pub const fn with_prepare_t_with_mpps(mut self, enabled: bool) -> Self {
         self.prepare_t_with_mpps = enabled;
+        self
+    }
+
+    /// Extension width (in data columns) for spatial Y caps; defaults to `code_distance`.
+    #[must_use]
+    pub fn spatial_y_cap_width(&self) -> u32 {
+        self.spatial_y_cap_width.unwrap_or(self.code_distance)
+    }
+
+    /// Returns this config with an explicit spatial Y cap width in `2..=code_distance + 1`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CompileError::InvalidSpatialYCapWidth`] if `width` lies outside `2..=code_distance + 1`.
+    pub fn with_spatial_y_cap_width(mut self, width: u32) -> Result<Self, CompileError> {
+        if width < 2 || width > self.code_distance + 1 {
+            return Err(CompileError::InvalidSpatialYCapWidth {
+                width,
+                distance: self.code_distance,
+            });
+        }
+        self.spatial_y_cap_width = (width != self.code_distance).then_some(width);
+        Ok(self)
+    }
+
+    /// Whether temporal Y readout blocks use `ceil(d / 2)` degenerate-bulk padding rounds
+    /// instead of the default `floor(d / 2)` baseline.
+    #[must_use]
+    pub const fn y_readout_ceil_padding(&self) -> bool {
+        self.y_readout_ceil_padding
+    }
+
+    /// Returns this config with `ceil(d / 2)` temporal Y readout padding enabled or disabled.
+    #[must_use]
+    pub const fn with_y_readout_ceil_padding(mut self, enabled: bool) -> Self {
+        self.y_readout_ceil_padding = enabled;
         self
     }
 
@@ -138,5 +178,38 @@ mod tests {
             CompileConfig::try_new(MAX_CODE_DISTANCE + 2),
             Err(InvalidDistance(MAX_CODE_DISTANCE + 2))
         );
+    }
+
+    #[test]
+    fn spatial_y_cap_width_validates_non_overlapping_range() {
+        let cfg = CompileConfig::new(5);
+        assert_eq!(cfg.spatial_y_cap_width(), 5);
+        assert_eq!(cfg.with_spatial_y_cap_width(5).unwrap(), cfg);
+        assert_eq!(
+            cfg.with_spatial_y_cap_width(2)
+                .unwrap()
+                .spatial_y_cap_width(),
+            2
+        );
+        assert_eq!(
+            cfg.with_spatial_y_cap_width(6)
+                .unwrap()
+                .spatial_y_cap_width(),
+            6
+        );
+        assert!(matches!(
+            cfg.with_spatial_y_cap_width(1),
+            Err(CompileError::InvalidSpatialYCapWidth {
+                width: 1,
+                distance: 5
+            })
+        ));
+        assert!(matches!(
+            cfg.with_spatial_y_cap_width(7),
+            Err(CompileError::InvalidSpatialYCapWidth {
+                width: 7,
+                distance: 5
+            })
+        ));
     }
 }

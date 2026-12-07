@@ -289,21 +289,37 @@ pub(crate) fn derive_block_signature(
 ) -> Result<BlockSignature, CompileError> {
     let kind = block.kind();
     let cap_clock = |cube: &Block| {
-        let faces = Direction::iter().fold(Connectivity::ISOLATED, |faces, dir| {
-            if checked_add_position(cube.pos(), dir.to_ivec3()).is_ok_and(|p| {
-                graph.get_pipe(cube.pos(), p).is_some()
-                    && (!dir.is_spatial()
-                        || graph.get_block(p).is_some_and(|b| b.kind() == BlockKind::Y))
-            }) {
-                faces.with_pipe(dir)
-            } else {
-                faces
+        let mut faces = Connectivity::ISOLATED;
+        let mut has_non_y_spatial_neighbor = false;
+        for dir in Direction::iter() {
+            let Ok(p) = checked_add_position(cube.pos(), dir.to_ivec3()) else {
+                continue;
+            };
+            if graph.get_pipe(cube.pos(), p).is_none() {
+                continue;
             }
-        });
+            if !dir.is_spatial() || graph.get_block(p).is_some_and(|b| b.kind() == BlockKind::Y) {
+                faces = faces.with_pipe(dir);
+            } else {
+                has_non_y_spatial_neighbor = true;
+            }
+        }
         let mut caps = faces.spatial_pipes();
         if let Some(first) = caps.next() {
             if caps.any(|dir| dir != first.negate()) {
                 return Err(CompileError::PerpendicularSpatialYCaps { pos: cube.pos() });
+            }
+            if has_non_y_spatial_neighbor {
+                return Err(CompileError::UnsupportedSpatialYHost {
+                    pos: cube.pos(),
+                    reason: "spatial Y host cube cannot also connect spatially to non-Y blocks or walls",
+                });
+            }
+            if matches!(cube.kind(), BlockKind::Cube(ck) if ck.is_spatial()) {
+                return Err(CompileError::UnsupportedSpatialYHost {
+                    pos: cube.pos(),
+                    reason: "spatial Y caps require a regular host cube (XZX, ZXZ, XZZ, or ZXX)",
+                });
             }
             Ok(Some(LayerSchedule::SpatialY(faces)))
         } else {

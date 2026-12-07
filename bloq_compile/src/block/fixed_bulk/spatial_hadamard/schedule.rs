@@ -129,6 +129,11 @@ fn choices(shape: Shape) -> Choices {
                 axis,
                 ..
             } => {
+                // On aligned flagged passes (`require_aligned = true`), this
+                // asymmetric target breaks ties between `(1,2;2,3)/(2,1;3,2)`
+                // (cost 2) and `(2,3;1,2)/(3,2;2,1)` (cost 4), biasing the
+                // early arm by axis; the misaligned passes pay the explicit
+                // `misaligned` violation penalty first.
                 let prefer = if *protected {
                     if *axis == UDirection::Y {
                         [[3, 2], [1, 2]]

@@ -11,7 +11,7 @@ use web_time::Instant;
 
 use crate::block::{
     LoweringTemplateId, SelectiveTemplates, SpatialHadamardKey, WallSide, compile_bell_port,
-    compile_fixed_bulk, compile_multiplex_port, compile_realignment, compile_selective,
+    compile_fixed_bulk_with_config, compile_multiplex_port, compile_realignment, compile_selective,
     validate_fixed_bulk,
 };
 use crate::config::CompileConfig;
@@ -1345,7 +1345,12 @@ impl CompileContext {
             let mut candidates = crate::FxSet::default();
             for (template_connectivity, graph_connectivity) in connectivity {
                 let schedules: &[crate::signature::LayerSchedule] =
-                    if matches!(signature.kind, BlockKind::Cube(_)) {
+                    if matches!(signature.kind, BlockKind::Cube(_))
+                        && !matches!(
+                            signature.layer_schedule,
+                            Some(crate::signature::LayerSchedule::SpatialY(_))
+                        )
+                    {
                         if template_connectivity.has_spatial_hadamard() {
                             &[crate::signature::LayerSchedule::Wall]
                         } else {
@@ -1543,11 +1548,7 @@ impl CompileContext {
     ) -> Result<TemplateRef, CompileError> {
         self.check_cancellation()?;
         let template = self.cache.get_or_compile(Signature::Block(signature), || {
-            compile_signature(
-                signature,
-                self.config.code_distance(),
-                self.config.prepare_t_with_mpps(),
-            )
+            compile_signature(signature, self.config)
         })?;
         self.check_cancellation()?;
         Ok(template)
@@ -1632,7 +1633,6 @@ impl CompileContext {
                 info.template = TemplateRef::Fixed(pool.insert(template));
             }
         }
-        let layout = BlockLayout::new(self.config.code_distance());
         for block in graph
             .blocks()
             .filter(|b| matches!(b.kind(), BlockKind::Cube(_)))
@@ -1656,32 +1656,16 @@ impl CompileContext {
                 else {
                     continue;
                 };
-                parts.push((
-                    layout.offset(*pos)?,
+                parts.push(
                     pool.get(id)
-                        .expect("compiled template id exists in lowering pool")
-                        .clone(),
-                ));
+                        .expect("compiled template id exists in lowering pool"),
+                );
             }
             if parts.len() != sites.len() {
                 continue;
             }
-            let BlockKind::Cube(kind) = block.kind() else {
-                unreachable!()
-            };
-            crate::block::fixed_bulk::spatial_y::align(
-                &mut parts,
-                layout.offset(block.pos())?,
-                kind.z(),
-                layout.distance(),
-            )
-            .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
-            for (pos, (_, template)) in sites.into_iter().zip(parts) {
-                compiled
-                    .get_mut(&pos)
-                    .expect("aligned spatial Y site exists in compiled map")
-                    .template = TemplateRef::Fixed(pool.insert(Arc::new(template)));
-            }
+            crate::block::fixed_bulk::spatial_y::align(&parts)
+                .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
         }
         Ok((walls_by_site, pool))
     }
@@ -1862,10 +1846,10 @@ fn wall_component_templates(
 /// lock: it takes only the config values it needs, never the context.
 fn compile_signature(
     signature: BlockSignature,
-    distance: u32,
-    prepare_t_with_mpps: bool,
+    config: CompileConfig,
 ) -> Result<crate::cache::CompiledTemplates, CompileError> {
     use crate::cache::CompiledTemplates;
+    let distance = config.code_distance();
 
     if let BlockKind::Selective(kind) = signature.kind {
         let boundary_basis = signature
@@ -1874,7 +1858,13 @@ fn compile_signature(
         let SelectiveTemplates {
             when_true,
             when_false,
-        } = compile_selective(signature.connectivity, distance, boundary_basis, kind)?;
+        } = compile_selective(
+            signature.connectivity,
+            distance,
+            boundary_basis,
+            kind,
+            config.y_readout_ceil_padding(),
+        )?;
         return Ok(CompiledTemplates::Selective {
             when_true,
             when_false,
@@ -1895,7 +1885,7 @@ fn compile_signature(
             boundary_basis,
             distance,
         );
-        if prepare_t_with_mpps {
+        if config.prepare_t_with_mpps() {
             return Ok(CompiledTemplates::Fixed(std::sync::Arc::new(
                 crate::block::fixed_bulk::t::prepare_t_with_mpps(&layout)?,
             )));
@@ -1907,7 +1897,7 @@ fn compile_signature(
             escape: std::sync::Arc::new(escape),
         });
     }
-    let template = compile_fixed_bulk(signature, distance)?;
+    let template = compile_fixed_bulk_with_config(signature, config)?;
     Ok(CompiledTemplates::Fixed(template))
 }
 
@@ -5023,5 +5013,41 @@ module main {
                 .load(std::sync::atomic::Ordering::Relaxed),
             0
         );
+    }
+
+    #[test]
+    fn reusable_spatial_y_module_links_via_definition_inventory() {
+        let program = BlockGraph::from_text(
+            "BLOG 1.0
+module SpatialS {
+  in q: data = 0
+  out r: data = 2
+  0: Port [0,0,-1] role=input
+  1: XZX [0,0,0]
+  2: Port [0,0,1] role=output
+  3: Y [1,0,0]
+  0 -> +Z
+  1 -> +Z
+  1 -> +X
+}
+module main {
+  in q: data = 0
+  out r: data = 3
+  0: Port [0,0,-2] role=input
+  1: XZX [0,0,-1]
+  0 -> +Z
+  s: SpatialS @ [0,0,0]
+  1 -> s.q
+  2: XZX [0,0,1]
+  3: Port [0,0,2] role=output
+  s.r -> 2
+  2 -> +Z
+}",
+        )
+        .unwrap();
+        let context = CompileContext::new(CompileConfig::new(3));
+        let linked = context.compile_and_validate(&program).unwrap().bloq;
+        let report = bloq_vm::run_bloq(&linked, 8, 7).expect("VM runs linked SpatialS module");
+        assert!(report.all_detectors_constant());
     }
 }
