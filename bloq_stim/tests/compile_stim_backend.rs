@@ -642,26 +642,39 @@ fn unsupported_spatial_y_mixed_components_are_rejected_early() {
 }
 
 #[test]
-fn extended_spatial_y_heights_hold_opening_and_preserve_distance() {
-    for height in ["height=d+2", "height=d+3"] {
-        let open_s = format!(
-            "BLOG 1.0\n0: Port [0,0,-1]\n1: XZX [0,0,0] {height}\n2: Port [0,0,1]\n3: Y [1,0,0]\n0 -> +Z\n1 -> +Z\n1 -> +X\n"
+fn non_d_spatial_y_heights_are_rejected_early() {
+    for (height, top_z) in [
+        ("height=d/2", 2),
+        ("height=d-1", 2),
+        ("height=d+1", 2),
+        ("height=d+2", 2),
+        ("height=2d", 3),
+    ] {
+        let open_s = (
+            format!(
+                "BLOG 1.0\n0: Port [0,0,0]\n1: XZX [0,0,1] {height}\n2: Port [0,0,{top_z}]\n3: Y [1,0,1]\n0 -> +Z\n1 -> +Z\n1 -> +X\n"
+            ),
+            ivec3(0, 0, 1),
         );
-        let opposed = format!(
-            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0] {height}\n2: Y [2,0,0]\n0 -> +X\n1 -> +X\n"
+        let opposed = (
+            format!(
+                "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0] {height}\n2: Y [2,0,0]\n0 -> +X\n1 -> +X\n"
+            ),
+            ivec3(1, 0, 0),
         );
-        for blog in [open_s, opposed] {
+        for (blog, expected_host) in [open_s, opposed] {
             let graph = BlockGraph::from_blog_text(&blog).unwrap();
-            for d in [3, 5] {
-                let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
-                let noise = stim::noise::UniformDepolarizing::new(1e-3).unwrap();
-                let stim_text = emit_bloq_stim_with_stim_noise(&program, &noise).unwrap();
-                let circuit: Circuit = stim_text.parse().unwrap();
-                circuit
-                    .detector_error_model_with_options(true, false, false, 0.0, false, true)
-                    .expect("strict remnant-free DEM");
-                let dist = common::graphlike_distance(&circuit).unwrap();
-                assert_eq!(dist, d as usize, "height={height} d={d}");
+            for d in [3, 5, 7] {
+                let err = make_context(d)
+                    .compile_and_validate(&graph)
+                    .expect_err(&format!("{height} at d={d} must be rejected"));
+                assert!(
+                    matches!(
+                        err,
+                        bloq_compile::CompileError::UnsupportedSpatialYHost { pos, .. } if pos == expected_host
+                    ),
+                    "{height} at d={d} returned unexpected error: {err:?}"
+                );
             }
         }
     }

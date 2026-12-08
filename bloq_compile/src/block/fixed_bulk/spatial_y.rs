@@ -183,19 +183,6 @@ fn wall_check(cube_basis: Basis) -> TwoArmCheck {
     }
 }
 
-/// First unretired seam row `k` at zero-based round `s`.
-///
-/// When `rounds > d`, surplus rounds wait at the full opening (`k = d`) before
-/// retiring one seam site per round so active rounds always satisfy `1 <= k <= d`
-/// and the last site retires on the final round.
-fn tip_height(d: i32, s: usize, rounds: usize) -> i32 {
-    if rounds as i32 > d {
-        (d - (s as i32 - (rounds as i32 - d)).max(0)).max(0)
-    } else {
-        d - ((s as i64 * i64::from(d)) / rounds as i64) as i32
-    }
-}
-
 pub(super) fn cube(
     kind: bloq_graph::CubeKind,
     conn: Connectivity,
@@ -203,8 +190,7 @@ pub(super) fn cube(
     rounds: u32,
     faces: Connectivity,
 ) -> Result<CompiledTemplate, CompileError> {
-    debug_assert!(rounds >= 2, "spatial_y::cube requires at least 2 rounds");
-    if rounds < 2 {
+    if rounds != d {
         return Err(CompileError::SpatialYRelation);
     }
     let primary_dir = faces
@@ -237,7 +223,7 @@ pub(super) fn cube(
     let mut first_ids = None;
     let mut last_ids = None;
     for t in 0..n_rounds {
-        let k = tip_height(face.d, t, n_rounds);
+        let k = face.d - t as i32;
         let patch_t = Patch::from_sorted_tiles(
             regular
                 .tiles()
@@ -315,6 +301,9 @@ pub(super) fn compile(
     schedule: crate::signature::LayerSchedule,
     width: u32,
 ) -> Result<CompiledTemplate, CompileError> {
+    if rounds != distance {
+        return Err(CompileError::SpatialYRelation);
+    }
     let face = Face::new(dir.negate(), temporal, distance);
     let crate::signature::LayerSchedule::SpatialY(faces) = schedule else {
         return Err(CompileError::SpatialYRelation);
@@ -371,7 +360,6 @@ pub(super) fn compile(
     let mut frames = Vec::new();
     let mut previous = BTreeMap::new();
     let mut previous_flags = BTreeMap::<i32, Parity>::new();
-    let mut terminal_detectors = Vec::new();
     let mut final_measured = BTreeMap::new();
     let mut final_results = BTreeMap::new();
     let n_rounds = rounds as usize;
@@ -380,13 +368,12 @@ pub(super) fn compile(
         if t > 0 {
             c.tick();
         }
-        let k = tip_height(d, t, n_rounds);
+        let k = d - t as i32;
         let clock = schedule::Round {
             d,
             k,
             reflected: reverse,
         };
-        let next = tip_height(d, t + 1, n_rounds);
         let checks = geometry(d, k, width);
         let mut ops = vec![Vec::new(); SLOTS];
         let mut read = Vec::new();
@@ -491,10 +478,8 @@ pub(super) fn compile(
                 }
             }
         }
-        let mut retired = BTreeMap::new();
-        for y in next..k {
-            retired.insert(y, c.measure(PauliBasis::Y, [face.local(data((g, y)))])[0]);
-        }
+        let retired_y = k - 1;
+        let retired = c.measure(PauliBasis::Y, [face.local(data((g, retired_y)))])[0];
         let mut current = BTreeMap::new();
         for check in &checks {
             let (x, y) = check.pos;
@@ -507,11 +492,8 @@ pub(super) fn compile(
                 );
             } else {
                 let mut value = results[&check.pos].clone();
-                if check.wall
-                    && y == k
-                    && let Some(&m) = retired.get(&(k - 1))
-                {
-                    value.toggle(m);
+                if check.wall && y == k {
+                    value.toggle(retired);
                 }
                 if let Some(mut result) = rel.measure(p, value.clone()) {
                     // Compare successive outcomes directly when the operator
@@ -548,11 +530,9 @@ pub(super) fn compile(
                 }
             }
         }
-        for (y, id) in retired {
-            let p = rel.pauli([(index((g, y)), Pauli::Y)]);
-            if let Some(v) = rel.measure(p, Parity::record(id)) {
-                flows.push(v.flow(face.local(data((g, y)))));
-            }
+        let p = rel.pauli([(index((g, retired_y)), Pauli::Y)]);
+        if let Some(v) = rel.measure(p, Parity::record(retired)) {
+            flows.push(v.flow(face.local(data((g, retired_y)))));
         }
         rel.refresh();
         if t + 1 == n_rounds {
@@ -585,15 +565,12 @@ pub(super) fn compile(
                                 v.toggle(measured[point]);
                             }
                         }
-                        terminal_detectors.push(v.clone());
                         flows.push(v.flow(q));
                     }
                 }
             }
             final_measured = measured;
-            // A shortened layer can retire several sites in its final round.
-            // Only joined checks close against the two right-arm data readouts.
-            results.retain(|&(x, y), _| x == g && y >= k && y < d);
+            results.retain(|&(x, y), _| x == g && y >= 1 && y < d);
             final_results = results;
         }
         previous_flags = flags;
@@ -608,36 +585,13 @@ pub(super) fn compile(
     };
     for (y, _, op) in &boundaries {
         let terms = [(d - 1, y - 1), (d - 1, *y)].map(|p| (index(p), Pauli::X));
-        if let Some(mut v) = rel.resolve(&rel.pauli(terms)) {
-            // In the final round, the raw wall-check measurement at (g, y)
+        if rel.resolve(&rel.pauli(terms)).is_some() {
+            // In the final round (k = 1), every boundary wall check (g, y)
             // directly measures X(d-1, y-1) X(d-1, y) Z(d+1, y-1) Z(d+1, y), so
             // closing the syndrome against the two right-arm readouts gives a local detector.
-            if let Some(syndrome) = final_results.get(&(g, *y))
-                && let (Some(&m0), Some(&m1)) = (
-                    final_measured.get(&(g + 1, y - 1)),
-                    final_measured.get(&(g + 1, *y)),
-                )
-            {
-                v = syndrome.clone();
-                v.toggle(m0);
-                v.toggle(m1);
-            } else {
-                loop {
-                    let current = v.ids.len();
-                    let best = terminal_detectors
-                        .iter()
-                        .map(|other| {
-                            let mut next = v.clone();
-                            next.xor(other);
-                            next
-                        })
-                        .min_by_key(|p| p.ids.len());
-                    match best {
-                        Some(p) if p.ids.len() < current => v = p,
-                        _ => break,
-                    }
-                }
-            }
+            let mut v = final_results[&(g, *y)].clone();
+            v.toggle(final_measured[&(g + 1, y - 1)]);
+            v.toggle(final_measured[&(g + 1, *y)]);
             if let Some(flags) = previous_flags.get(y) {
                 v.xor(flags);
             }
@@ -683,31 +637,6 @@ pub(super) fn compile(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tip_height_holds_opening_for_extended_rounds_and_preserves_nominal() {
-        for d in [3, 5, 7] {
-            // R = d: k = d, d-1, ..., 1, next = 0.
-            let nom: Vec<i32> = (0..=d as usize)
-                .map(|s| tip_height(d, s, d as usize))
-                .collect();
-            assert_eq!(nom, (0..=d).rev().collect::<Vec<_>>());
-            // R = d + 1: holds k = d once at s = 0, 1, then descends to 0.
-            let plus1: Vec<i32> = (0..=(d + 1) as usize)
-                .map(|s| tip_height(d, s, (d + 1) as usize))
-                .collect();
-            assert_eq!(plus1[0], d);
-            assert_eq!(plus1[1], d);
-            assert_eq!(*plus1.last().unwrap(), 0);
-            // R = d + 3: holds k = d for s = 0..=3, active rounds stay >= 1.
-            let r = (d + 3) as usize;
-            for s in 0..r {
-                let k = tip_height(d, s, r);
-                assert!((1..=d).contains(&k), "d={d} R={r} s={s} gave k={k}");
-            }
-            assert_eq!(tip_height(d, r, r), 0);
-        }
-    }
 
     #[test]
     fn align_rejects_repeated_template_even_with_same_top_level_ticks() {

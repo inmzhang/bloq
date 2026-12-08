@@ -321,6 +321,12 @@ pub(crate) fn derive_block_signature(
                     reason: "spatial Y caps require a regular host cube (XZX, ZXZ, XZZ, or ZXX)",
                 });
             }
+            if cube_rounds(cube, distance)? != distance {
+                return Err(CompileError::UnsupportedSpatialYHost {
+                    pos: cube.pos(),
+                    reason: "spatial Y host cube must have height resolving to exactly d rounds",
+                });
+            }
             Ok(Some(LayerSchedule::SpatialY(faces)))
         } else {
             Ok(None)
@@ -333,12 +339,13 @@ pub(crate) fn derive_block_signature(
         && let Some(cube) = graph.get_endpoint_block(pos)
         && let BlockKind::Cube(ck) = cube.kind()
     {
+        let schedule = cap_clock(cube)?.unwrap_or(layer_schedule);
         return Ok(BlockSignature {
             kind,
             rounds: Some(cube_rounds(cube, distance)?),
             connectivity,
             boundary_basis: Some(ck.z()),
-            layer_schedule: Some(cap_clock(cube)?.unwrap_or(layer_schedule)),
+            layer_schedule: Some(schedule),
             surgery_side: None,
         });
     }
