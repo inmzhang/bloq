@@ -402,7 +402,7 @@ pub(super) fn compile(
                     c.do_gate(super::utils::reset_gate(b), [face.local(q)])?;
                 }
             } else {
-                c.do_gate(GateType::RX, [face.local(left)])?;
+                c.do_gate(super::utils::reset_gate(face.basis(b)), [face.local(left)])?;
             }
             for (&p, &term) in &check.terms {
                 if check.wall && term == Pauli::Y {
@@ -423,7 +423,17 @@ pub(super) fn compile(
                 if check.wall && b == Basis::X && anc == left {
                     parity_targets.entry(y).or_default().push(face.local(q));
                 }
-                ops[slot].push((controlled_pauli(face.basis(effective)), anc, q));
+                let phys_basis = face.basis(effective);
+                if check.wall {
+                    ops[slot].push((controlled_pauli(phys_basis), anc, q));
+                } else {
+                    debug_assert_eq!(effective, b);
+                    let (ctrl, targ) = match phys_basis {
+                        Basis::X => (anc, q),
+                        Basis::Z => (q, anc),
+                    };
+                    ops[slot].push((GateType::CX, ctrl, targ));
+                }
             }
             read.push((check.pos, syndrome, check.wall));
         }
@@ -459,7 +469,12 @@ pub(super) fn compile(
                 }
                 continue;
             }
-            let id = c.measure(PauliBasis::X, [face.local(anc)])[0];
+            let meas_basis = if wall {
+                PauliBasis::X
+            } else {
+                axis(face.basis(checker(p.0, p.1)))
+            };
+            let id = c.measure(meas_basis, [face.local(anc)])[0];
             results.insert(p, Parity::record(id));
             if wall {
                 let left = IVec2::new(2 * p.0, 2 * p.1);
@@ -667,5 +682,129 @@ mod tests {
 
         assert!(align(&[&flat_tpl, &flat_tpl]).is_some());
         assert!(align(&[&flat_tpl, &looped_tpl]).is_none());
+    }
+
+    #[test]
+    fn non_wall_z_checks_use_rz_mz_and_cx_in_both_temporal_bases() {
+        let d = 3u32;
+        for temporal in [Basis::X, Basis::Z] {
+            let faces = Connectivity::ISOLATED
+                .with_pipe(Direction::XPLUS)
+                .with_pipe(Direction::ZMINUS)
+                .with_pipe(Direction::ZPLUS);
+            let tpl = compile(
+                Direction::XMINUS,
+                temporal,
+                d,
+                d,
+                crate::signature::LayerSchedule::SpatialY(faces),
+                d,
+            )
+            .unwrap();
+            let face = Face::new(Direction::XPLUS, temporal, d);
+            let circuit = &tpl.program_template.circuit;
+            let body = circuit.body(circuit.entry_body()).unwrap();
+
+            // Check that every CZ touches a mixed-wall arm ancilla (canonical x in {2d, 2d+2}
+            // and retired y >= 2*k_t) and that non-wall Z ancillas strictly use RZ/M and CX(data->anc).
+            let mut round = 0usize;
+            let mut ticks_in_round = 0usize;
+            for op in body.ops() {
+                match op {
+                    bloq_circuit::Op::Tick => {
+                        ticks_in_round += 1;
+                        if ticks_in_round == SLOTS + 2 {
+                            round += 1;
+                            ticks_in_round = 0;
+                        }
+                    }
+                    bloq_circuit::Op::Gate {
+                        gate: GateType::CZ,
+                        qubits,
+                    } => {
+                        let k = d as i32 - round as i32;
+                        for pair in qubits.chunks_exact(2) {
+                            let anc = pair[0];
+                            // Convert cap-local coordinate back to canonical coordinate
+                            let a = face.to_canonical(anc + (2 * d as i32 + 2) * face.normal);
+                            let x = a.x / 2;
+                            let y = a.y / 2;
+                            assert!(
+                                (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32,
+                                "unexpected non-wall CZ at canonical ({x}, {y}) in round {round} (k={k}, temporal={temporal:?})"
+                            );
+                        }
+                    }
+                    bloq_circuit::Op::Gate {
+                        gate: gate @ (GateType::RX | GateType::RZ),
+                        qubits,
+                    } => {
+                        let k = d as i32 - round as i32;
+                        for &q in qubits {
+                            let a = face.to_canonical(q + (2 * d as i32 + 2) * face.normal);
+                            // Ancillas have even canonical coords
+                            if a.x % 2 == 0 && a.y % 2 == 0 {
+                                let (x, y) = (a.x / 2, a.y / 2);
+                                let is_wall_arm =
+                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
+                                if !is_wall_arm {
+                                    let expected =
+                                        super::super::utils::reset_gate(face.basis(checker(x, y)));
+                                    assert_eq!(
+                                        *gate, expected,
+                                        "non-wall check ({x},{y}) reset mismatch in round {round} (temporal={temporal:?})"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    bloq_circuit::Op::Gate {
+                        gate: GateType::CX,
+                        qubits,
+                    } => {
+                        let k = d as i32 - round as i32;
+                        for pair in qubits.chunks_exact(2) {
+                            let ca = face.to_canonical(pair[0] + (2 * d as i32 + 2) * face.normal);
+                            let cb = face.to_canonical(pair[1] + (2 * d as i32 + 2) * face.normal);
+                            let a_even = ca.x % 2 == 0 && ca.y % 2 == 0;
+                            let b_even = cb.x % 2 == 0 && cb.y % 2 == 0;
+                            if a_even ^ b_even {
+                                let anc = if a_even { ca } else { cb };
+                                let (x, y) = (anc.x / 2, anc.y / 2);
+                                let is_wall_arm =
+                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
+                                if !is_wall_arm {
+                                    let phys = face.basis(checker(x, y));
+                                    assert_eq!(
+                                        a_even,
+                                        phys == Basis::X,
+                                        "non-wall check ({x},{y}) CX direction mismatch in round {round} (temporal={temporal:?})"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    bloq_circuit::Op::Measure { basis, qubits, .. } => {
+                        let k = d as i32 - round as i32;
+                        for &q in qubits {
+                            let a = face.to_canonical(q + (2 * d as i32 + 2) * face.normal);
+                            if a.x % 2 == 0 && a.y % 2 == 0 {
+                                let (x, y) = (a.x / 2, a.y / 2);
+                                let is_wall_arm =
+                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
+                                if !is_wall_arm {
+                                    assert_eq!(
+                                        *basis,
+                                        axis(face.basis(checker(x, y))),
+                                        "non-wall check ({x},{y}) measurement basis mismatch in round {round} (temporal={temporal:?})"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 }
