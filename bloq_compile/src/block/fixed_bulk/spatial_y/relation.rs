@@ -1,6 +1,5 @@
 //! Symbolic syndrome measurements on the cap. Ignoring a cube measurement
-//! dephases its support. A selected cube readout additionally updates the
-//! reference Pauli that transports the spatial gateway.
+//! dephases its support.
 use bloq_circuit::{Flow, PauliMap};
 use bloq_graph::{Pauli, PauliString, PhasedPauliString};
 use glam::IVec2;
@@ -78,7 +77,7 @@ impl Relations {
             v: Parity::default(),
         });
     }
-    fn dephase(&mut self, p: &PhasedPauliString) -> bool {
+    pub(super) fn dephase(&mut self, p: &PhasedPauliString) -> bool {
         let Some(i) = self
             .rows
             .iter()
@@ -93,16 +92,6 @@ impl Relations {
             }
         }
         true
-    }
-    pub(super) fn forget(&mut self, p: PhasedPauliString, selected: bool, reference: usize) {
-        self.dephase(&p);
-        if selected {
-            for row in &mut self.rows {
-                if row.p.paulis.get(reference) != Pauli::I {
-                    row.p.multiply_assign(&p);
-                }
-            }
-        }
     }
     /// Reduce `row` against `pivots`; returns the new leading pivot index if
     /// `row` is linearly independent of the current basis.

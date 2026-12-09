@@ -64,6 +64,17 @@ impl Connectivity {
         Direction::iter().filter(move |d| self.has_pipe(*d))
     }
 
+    /// Bitwise union of two connectivity masks.
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Whether both the X and Y spatial axes have at least one pipe.
+    pub(crate) const fn has_perpendicular_spatial_pipes(self) -> bool {
+        (self.has_pipe(Direction::XPLUS) || self.has_pipe(Direction::XMINUS))
+            && (self.has_pipe(Direction::YPLUS) || self.has_pipe(Direction::YMINUS))
+    }
+
     /// Whether this block has no connections on any face.
     pub const fn is_isolated(self) -> bool {
         self.0 == 0
@@ -108,15 +119,27 @@ impl fmt::Debug for Connectivity {
 /// Depth is a *component-wide* property: merged patches drive shared data
 /// qubits, so their syndrome rounds have to line up moment for moment. A
 /// component therefore takes the deepest schedule any of its members demands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum LayerSchedule {
     /// 4 slots — the compact schedule, for components of regular cubes only.
     #[default]
     Compact,
-    /// 5 slots — the padded schedule a spatial cube's quadrant hooks need.
+    /// 5 slots — the standard padded schedule (`TL -> BR`), shared by spatial
+    /// cubes and any non-host cubes in a spatial-Y component.
     Padded,
-    /// Component clock oriented toward a spatial Y cap.
-    SpatialY(Connectivity),
+    /// Five slots for any cube in a z-layer spatial component containing a
+    /// spatial-Y cap (unrolled flat for `d` rounds so all cubes align with the
+    /// retiring cap). The bulk runs standard `Padded` (`TL -> BR`); `rim_faces`
+    /// marks the 0/1/2-column static rim stripe(s) from directly attached caps
+    /// (`cap_faces`) or propagated across transverse spatial pipes.
+    /// On a spatial-Y block, `cap_faces` stores its host cube's connectivity.
+    SpatialY {
+        cap_faces: Connectivity,
+        rim_faces: Connectivity,
+    },
+    /// Conflicting perpendicular spatial-Y rims on a cube in one z-layer
+    /// component, rejected during signature derivation.
+    SpatialYConflict,
     /// Five slots assigned jointly to cube checks and all spatial Hadamard pipes.
     Wall,
 }
@@ -280,6 +303,67 @@ pub(crate) fn cube_rounds(block: &Block, distance: u32) -> Result<u32, CompileEr
     }
 }
 
+/// Direct spatial-Y cap directions attached to `cube` (pointing host -> cap).
+pub(crate) fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
+    let mut caps = Connectivity::ISOLATED;
+    for dir in Direction::iter().filter(|d| d.is_spatial()) {
+        let Ok(p) = checked_add_position(cube.pos(), dir.to_ivec3()) else {
+            continue;
+        };
+        if graph.get_pipe(cube.pos(), p).is_some()
+            && graph.get_block(p).is_some_and(|b| b.kind() == BlockKind::Y)
+        {
+            caps = caps.with_pipe(dir);
+        }
+    }
+    caps
+}
+
+/// Validate spatial-Y constraints on a cube (host or non-host in a spatial-Y
+/// component) and return `(cap_faces, rim_faces)` when it belongs to one.
+fn validate_spatial_y_cube(
+    graph: &BlockGraph,
+    cube: &Block,
+    distance: u32,
+    layer_schedule: LayerSchedule,
+) -> Result<Option<(Connectivity, Connectivity)>, CompileError> {
+    if !matches!(cube.kind(), BlockKind::Cube(_)) {
+        return Ok(None);
+    }
+    let caps = cube_spatial_y_caps(graph, cube);
+    if caps.has_perpendicular_spatial_pipes() {
+        return Err(CompileError::PerpendicularSpatialYCaps { pos: cube.pos() });
+    }
+    if !caps.is_isolated() && matches!(layer_schedule, LayerSchedule::Wall) {
+        return Err(CompileError::UnsupportedSpatialYHost {
+            pos: cube.pos(),
+            reason: "spatial Y host cube cannot share a spatial component with a spatial Hadamard wall",
+        });
+    }
+    if matches!(layer_schedule, LayerSchedule::SpatialYConflict) {
+        return Err(CompileError::UnsupportedSpatialYHost {
+            pos: cube.pos(),
+            reason: "spatial Y caps in this spatial component produce conflicting perpendicular rims",
+        });
+    }
+    let rim_faces = match layer_schedule {
+        LayerSchedule::SpatialY { rim_faces, .. } => rim_faces,
+        _ if !caps.is_isolated() => caps,
+        _ => return Ok(None),
+    };
+    if cube_rounds(cube, distance)? != distance {
+        return Err(CompileError::UnsupportedSpatialYHost {
+            pos: cube.pos(),
+            reason: if caps.is_isolated() {
+                "cubes sharing a spatial component with a spatial Y cap must have height resolving to exactly d rounds"
+            } else {
+                "spatial Y host cube must have height resolving to exactly d rounds"
+            },
+        });
+    }
+    Ok(Some((caps, rim_faces)))
+}
+
 pub(crate) fn derive_block_signature(
     graph: &BlockGraph,
     block: &Block,
@@ -288,50 +372,6 @@ pub(crate) fn derive_block_signature(
     surgery_side: Option<Direction>,
 ) -> Result<BlockSignature, CompileError> {
     let kind = block.kind();
-    let cap_clock = |cube: &Block| {
-        let mut faces = Connectivity::ISOLATED;
-        let mut has_non_y_spatial_neighbor = false;
-        for dir in Direction::iter() {
-            let Ok(p) = checked_add_position(cube.pos(), dir.to_ivec3()) else {
-                continue;
-            };
-            if graph.get_pipe(cube.pos(), p).is_none() {
-                continue;
-            }
-            if !dir.is_spatial() || graph.get_block(p).is_some_and(|b| b.kind() == BlockKind::Y) {
-                faces = faces.with_pipe(dir);
-            } else {
-                has_non_y_spatial_neighbor = true;
-            }
-        }
-        let mut caps = faces.spatial_pipes();
-        if let Some(first) = caps.next() {
-            if caps.any(|dir| dir != first.negate()) {
-                return Err(CompileError::PerpendicularSpatialYCaps { pos: cube.pos() });
-            }
-            if has_non_y_spatial_neighbor {
-                return Err(CompileError::UnsupportedSpatialYHost {
-                    pos: cube.pos(),
-                    reason: "spatial Y host cube cannot also connect spatially to non-Y blocks or walls",
-                });
-            }
-            if matches!(cube.kind(), BlockKind::Cube(ck) if ck.is_spatial()) {
-                return Err(CompileError::UnsupportedSpatialYHost {
-                    pos: cube.pos(),
-                    reason: "spatial Y caps require a regular host cube (XZX, ZXZ, XZZ, or ZXX)",
-                });
-            }
-            if cube_rounds(cube, distance)? != distance {
-                return Err(CompileError::UnsupportedSpatialYHost {
-                    pos: cube.pos(),
-                    reason: "spatial Y host cube must have height resolving to exactly d rounds",
-                });
-            }
-            Ok(Some(LayerSchedule::SpatialY(faces)))
-        } else {
-            Ok(None)
-        }
-    };
     let connectivity = BlockSignature::template_connectivity(block, graph);
     if kind == BlockKind::Y
         && let Some(dir) = connectivity.spatial_pipes().next()
@@ -339,19 +379,34 @@ pub(crate) fn derive_block_signature(
         && let Some(cube) = graph.get_endpoint_block(pos)
         && let BlockKind::Cube(ck) = cube.kind()
     {
-        let schedule = cap_clock(cube)?.unwrap_or(layer_schedule);
+        if validate_spatial_y_cube(graph, cube, distance, layer_schedule)?.is_none() {
+            return Err(CompileError::SpatialYRelation);
+        }
+        let host_conn = BlockSignature::template_connectivity(cube, graph);
         return Ok(BlockSignature {
             kind,
             rounds: Some(cube_rounds(cube, distance)?),
             connectivity,
             boundary_basis: Some(ck.z()),
-            layer_schedule: Some(schedule),
+            layer_schedule: Some(LayerSchedule::SpatialY {
+                cap_faces: host_conn,
+                rim_faces: Connectivity::ISOLATED,
+            }),
             surgery_side: None,
         });
     }
     let is_cube = matches!(kind, BlockKind::Cube(_));
     let layer_schedule = if is_cube {
-        cap_clock(block)?.unwrap_or(layer_schedule)
+        if let Some((cap_faces, rim_faces)) =
+            validate_spatial_y_cube(graph, block, distance, layer_schedule)?
+        {
+            LayerSchedule::SpatialY {
+                cap_faces,
+                rim_faces,
+            }
+        } else {
+            layer_schedule
+        }
     } else {
         layer_schedule
     };
@@ -369,7 +424,7 @@ pub(crate) fn derive_block_signature(
     Ok(BlockSignature {
         kind,
         rounds,
-        connectivity: BlockSignature::template_connectivity(block, graph),
+        connectivity,
         boundary_basis,
         layer_schedule: is_cube.then_some(layer_schedule),
         surgery_side,
@@ -422,7 +477,10 @@ pub(crate) fn relocatable_block_signatures(
             )?;
             signature.layer_schedule = match kind {
                 BlockKind::Cube(_)
-                    if matches!(signature.layer_schedule, Some(LayerSchedule::SpatialY(_))) =>
+                    if matches!(
+                        signature.layer_schedule,
+                        Some(LayerSchedule::SpatialY { .. })
+                    ) =>
                 {
                     signature.layer_schedule
                 }
@@ -634,10 +692,18 @@ pub(crate) fn layer_schedule_at(schedules: &LayerScheduleMap, pos: IVec3) -> Lay
 /// recorded, so the map stays empty for the common case. Components with a spatial Hadamard pipe
 /// request a jointly scheduled set of cube and pipe templates.
 pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerScheduleMap {
-    // Without a spatial cube or Hadamard wall, every component is compact.
-    if !graph
-        .blocks()
-        .any(|block| matches!(block.kind(), BlockKind::Cube(kind) if kind.is_spatial()))
+    let has_spatial_y = graph.blocks().any(|block| {
+        block.kind() == BlockKind::Y
+            && BlockSignature::template_connectivity(block, graph)
+                .spatial_pipes()
+                .next()
+                .is_some()
+    });
+    // Without a spatial cube, Hadamard wall, or spatial-Y cap, every component is compact.
+    if !has_spatial_y
+        && !graph
+            .blocks()
+            .any(|block| matches!(block.kind(), BlockKind::Cube(kind) if kind.is_spatial()))
         && !graph
             .pipes()
             .any(|pipe| pipe.is_hadamard() && pipe.dir().is_spatial())
@@ -658,9 +724,17 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
 
         // A wall requires joint scheduling of the cube tiles and wall checks.
         let mut demanded = crate::FxMap::<IVec3, LayerSchedule>::default();
+        let rank = |s: LayerSchedule| match s {
+            LayerSchedule::Compact => 0u8,
+            LayerSchedule::Padded => 1,
+            LayerSchedule::SpatialY { .. } | LayerSchedule::SpatialYConflict => 2,
+            LayerSchedule::Wall => 3,
+        };
         let mut demand = |component: IVec3, schedule: LayerSchedule| {
             let slot = demanded.entry(component).or_default();
-            *slot = (*slot).max(schedule);
+            if rank(schedule) > rank(*slot) {
+                *slot = schedule;
+            }
         };
         for (&pos, &component) in &root {
             if matches!(
@@ -671,10 +745,8 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
             }
         }
 
+        let mut cube_edges = crate::FxMap::<IVec3, Vec<(IVec3, IVec3, Direction)>>::default();
         for pipe in graph.layer(layer).spacelike_pipes() {
-            if !pipe.is_hadamard() {
-                continue;
-            }
             let (src, dst) = pipe.endpoints();
             let (Some(src), Some(dst)) =
                 (graph.get_endpoint_block(src), graph.get_endpoint_block(dst))
@@ -684,17 +756,143 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
             let (Some(&component), Some(_)) = (root.get(&src.pos()), root.get(&dst.pos())) else {
                 continue;
             };
-            demand(component, LayerSchedule::Wall);
+            if pipe.is_hadamard() {
+                demand(component, LayerSchedule::Wall);
+            } else {
+                cube_edges
+                    .entry(component)
+                    .or_default()
+                    .push((src.pos(), dst.pos(), pipe.dir()));
+            }
         }
 
-        for (&pos, component) in &root {
-            if let Some(&schedule) = demanded.get(component) {
-                schedules.insert(pos, schedule);
+        for members in &components {
+            let component = members[0];
+            if matches!(demanded.get(&component), Some(LayerSchedule::Wall)) {
+                for &pos in members {
+                    schedules.insert(pos, LayerSchedule::Wall);
+                    if let Some(block) = graph.get_block(pos) {
+                        for dir in cube_spatial_y_caps(graph, block).spatial_pipes() {
+                            if let Ok(y_pos) = checked_add_position(pos, dir.to_ivec3()) {
+                                schedules.insert(y_pos, LayerSchedule::Wall);
+                            }
+                        }
+                    }
+                }
+                continue;
             }
+            let mut caps = Vec::new();
+            for &pos in members {
+                if let Some(block) = graph.get_block(pos) {
+                    for dir in cube_spatial_y_caps(graph, block).spatial_pipes() {
+                        caps.push((pos, dir));
+                    }
+                }
+            }
+            if caps.is_empty() {
+                if let Some(&schedule) = demanded.get(&component) {
+                    for &pos in members {
+                        schedules.insert(pos, schedule);
+                    }
+                }
+                continue;
+            }
+            let edges = cube_edges.get(&component).map(Vec::as_slice).unwrap_or(&[]);
+            assign_spatial_y_rim_stripes(members, edges, &caps, &mut schedules);
         }
     }
 
     schedules
+}
+
+/// Propagate each spatial-Y cap's static rim stripe across transverse cube-cube
+/// spatial pipes (`pipe_dir` perpendicular to `cap_dir`) in one z-layer
+/// component (with no spatial Hadamard wall). Every cube in the component gets
+/// `LayerSchedule::SpatialY { cap_faces, rim_faces }` so it unrolls flat for
+/// `d` rounds and matches across all seams.
+pub(crate) fn assign_spatial_y_rim_stripes(
+    members: &[IVec3],
+    cube_edges: &[(IVec3, IVec3, Direction)],
+    caps: &[(IVec3, Direction)],
+    schedules: &mut LayerScheduleMap,
+) {
+    debug_assert!(!caps.is_empty());
+    let mut direct = crate::FxMap::<IVec3, Connectivity>::default();
+    let mut rims = crate::FxMap::<IVec3, Connectivity>::default();
+    for &(pos, dir) in caps {
+        let d_entry = direct.entry(pos).or_insert(Connectivity::ISOLATED);
+        *d_entry = d_entry.with_pipe(dir);
+        let r_entry = rims.entry(pos).or_insert(Connectivity::ISOLATED);
+        *r_entry = r_entry.with_pipe(dir);
+    }
+
+    // Fixed-point propagation of rim stripes only across transverse pipes
+    // (pipes perpendicular to the cap normal).
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(a, b, pipe_dir) in cube_edges {
+            let pipe_axis = pipe_dir.as_udirection();
+            let ra = rims.get(&a).copied().unwrap_or(Connectivity::ISOLATED);
+            let rb = rims.get(&b).copied().unwrap_or(Connectivity::ISOLATED);
+            let mut next_a = ra;
+            let mut next_b = rb;
+            for dir in ra.spatial_pipes() {
+                if dir.as_udirection() != pipe_axis {
+                    next_b = next_b.with_pipe(dir);
+                }
+            }
+            for dir in rb.spatial_pipes() {
+                if dir.as_udirection() != pipe_axis {
+                    next_a = next_a.with_pipe(dir);
+                }
+            }
+            if next_a != ra {
+                rims.insert(a, next_a);
+                changed = true;
+            }
+            if next_b != rb {
+                rims.insert(b, next_b);
+                changed = true;
+            }
+        }
+    }
+
+    let conflict = members.iter().any(|pos| {
+        rims.get(pos)
+            .copied()
+            .unwrap_or(Connectivity::ISOLATED)
+            .has_perpendicular_spatial_pipes()
+    });
+    if conflict {
+        for &pos in members {
+            schedules.insert(pos, LayerSchedule::SpatialYConflict);
+        }
+        for &(pos, dir) in caps {
+            if let Ok(y_pos) = checked_add_position(pos, dir.to_ivec3()) {
+                schedules.insert(y_pos, LayerSchedule::SpatialYConflict);
+            }
+        }
+        return;
+    }
+
+    for &pos in members {
+        let cap_faces = direct.get(&pos).copied().unwrap_or(Connectivity::ISOLATED);
+        let rim_faces = rims.get(&pos).copied().unwrap_or(Connectivity::ISOLATED);
+        schedules.insert(
+            pos,
+            LayerSchedule::SpatialY {
+                cap_faces,
+                rim_faces,
+            },
+        );
+    }
+    for &(pos, dir) in caps {
+        let host_sched = schedules[&pos];
+        if let Ok(y_pos) = checked_add_position(pos, dir.to_ivec3()) {
+            schedules.insert(y_pos, host_sched);
+        }
+    }
 }
 
 #[cfg(test)]

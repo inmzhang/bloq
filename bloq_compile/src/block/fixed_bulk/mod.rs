@@ -67,8 +67,12 @@ fn compile_cube(
     rounds: u32,
     layer_schedule: LayerSchedule,
 ) -> Result<CompiledTemplate, CompileError> {
-    if let LayerSchedule::SpatialY(faces) = layer_schedule {
-        return spatial_y::cube(kind, connectivity, distance, rounds, faces);
+    if let LayerSchedule::SpatialY {
+        cap_faces,
+        rim_faces,
+    } = layer_schedule
+    {
+        return spatial_y::cube(kind, connectivity, distance, rounds, cap_faces, rim_faces);
     }
     let (patch, init_data, meas_data) =
         build_cube_patch(kind, connectivity, distance, layer_schedule);

@@ -1,306 +1,347 @@
-//! Five entangling slots between reset and readout. In cap coordinates, `h`
-//! counts check columns from the seam, `y` is the row, and `k` is the first
-//! joined row. A corner word lists NW, NE, SW and SE slots in that order.
-//! The host uses row order for Z hooks and column order for X hooks. Turning
-//! the host through 180 degrees reverses these ranks. The extra slot at the
-//! moving tip lets both cap orientations couple their wall arms south last.
-use bloq_graph::Basis;
+//! Five entangling slots between reset and readout, built on top of `bloq`'s
+//! single universal five-slot `Padded` schedule (`TL = 0 -> BR = 4` in physical
+//! coordinates).
+//!
+//! - **Non-host neighbor cubes** and the **bulk of every host cube** (`h <= -3`
+//!   from every cap) run unmodified standard `LayerSchedule::Padded`. Because
+//!   every cube in the component stays on the same physical `TL -> BR` diagonal,
+//!   spatial-Y host cubes compose cleanly with arbitrary spatial cubes, multi-arm
+//!   networks, opposed caps, and temporal-Y blocks above/below.
+//! - **Static host rim (0, 1, or 2 columns next to a cap)**: completely
+//!   independent of round `t` and tip row `k`, adapting standard `Padded` to the
+//!   cap's south-last family (`FAM_A` for `+X`/`-Y`, `FAM_B` for `-X`/`+Y`):
+//!   - `(X, +X)` (`FAM_A`) and `(Z, +Y)` (`FAM_B`): **0** rim columns (exact match).
+//!   - `(X, -Y)` (`FAM_A`) and `(Z, -X)` (`FAM_B`): **1** static rim column (`h = -1`).
+//!   - `(Z, +X)`, `(Z, -Y)` (`FAM_A`) and `(X, -X)`, `(X, +Y)` (`FAM_B`): **2**
+//!     static rim columns (`h = -2, -1`).
+//! - **Mixed wall (`h = 0, y >= k`)**: one static `FlaggedCat` word and one
+//!   static `ParityMeter` word per family, independent of `y`, `k`, and `d`.
+//! - **Extension (`h >= 2`)**: two mirror-`Padded` words (`ext[0]`, `ext[1]`),
+//!   switching hook orientation geometrically across the wake `y >= k` and
+//!   anti-diagonal `h + y <= d`.
+use bloq_graph::{Basis, Direction};
 use glam::IVec2;
 
-const HOST_Z: [usize; 4] = [0, 1, 2, 3];
-const HOST_X: [usize; 4] = [0, 2, 1, 3];
-const EAST_Z: [usize; 4] = [1, 0, 3, 2];
-const EAST_X: [usize; 4] = [2, 0, 4, 1];
-const SHIFT_Z: [usize; 4] = [3, 1, 4, 2];
-const SHIFT_X: [usize; 4] = [2, 1, 4, 3];
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Family {
+    A,
+    B,
+}
 
+/// South-last cap schedule family (`FAM_A` or `FAM_B`).
 #[derive(Clone, Copy)]
-struct Corner {
-    east: bool,
-    south: bool,
-}
-impl Corner {
-    fn index(self) -> usize {
-        2 * usize::from(self.south) + usize::from(self.east)
-    }
-    /// Rank the corner in a row-first or column-first sweep.
-    fn rank(self, rows: bool, east_first: bool) -> usize {
-        let x = usize::from(self.east != east_first);
-        let y = usize::from(self.south);
-        if rows { 2 * y + x } else { 2 * x + y }
-    }
+struct FamilySpec {
+    /// Non-wall seam `h = 0, y < k` (`[Z, X]`).
+    seam: [[usize; 4]; 2],
+    /// Non-wall `h = 1, y < k` (`[Z, X]`).
+    seam_right: [[usize; 4]; 2],
+    /// Extension `h >= 2` universal `Padded` pair (`[H, V]`).
+    ext: [[usize; 4]; 2],
+    /// Wall `Z` (`FlaggedCat`) per arm: `(north, south, fan_in)` with `uncomp = fan_in + 3`.
+    wall_z: [(usize, usize, usize); 2],
+    /// Wall `X` (`ParityMeter`) per arm: `(north, south, link)`.
+    wall_x: [(usize, usize, usize); 2],
 }
 
-/// The three host columns bordering a cap turn row and column sweeps around
-/// the approaching seam. On the cap side only the two arm columns and their
-/// immediate neighbor need this stagger.
-fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
-    let z = b == Basis::Z;
-    let offset = y - k;
+/// Family A (`(+X, X)`, `(-Y, X)`, `(+X, Z)`, `(-Y, Z)`).
+const FAM_A: FamilySpec = FamilySpec {
+    seam: [[1, 0, 3, 2], [0, 1, 2, 4]],
+    seam_right: [[0, 2, 3, 4], [1, 2, 3, 4]],
+    ext: [[0, 2, 3, 4], [0, 2, 1, 4]],
+    wall_z: [(1, 2, 0), (2, 3, 1)],
+    wall_x: [(0, 2, 3), (2, 4, 0)],
+};
+
+/// Family B (`(+Y, Z)`, `(-X, Z)`, `(-X, X)`, `(+Y, X)`).
+const FAM_B: FamilySpec = FamilySpec {
+    seam: [[2, 0, 4, 3], [2, 1, 4, 3]],
+    seam_right: [[0, 1, 2, 3], [1, 0, 4, 2]],
+    ext: [[1, 0, 4, 2], [3, 0, 4, 2]],
+    wall_z: [(2, 3, 1), (1, 2, 0)],
+    wall_x: [(2, 4, 0), (0, 2, 3)],
+};
+
+/// Rotate a canonical `[TL, TR, BL, BR]` corner word by 180 degrees.
+const fn rot180(w: [usize; 4]) -> [usize; 4] {
+    [w[3], w[2], w[1], w[0]]
+}
+
+const fn rot180_pair(pair: [[usize; 4]; 2]) -> [[usize; 4]; 2] {
+    [rot180(pair[0]), rot180(pair[1])]
+}
+
+/// Static host-rim adapter words `[H, V]` in cap canonical coordinates.
+const FAM_A_HOST: [[usize; 4]; 2] = [[0, 1, 2, 4], [0, 3, 2, 4]];
+const FAM_B_HOST: [[usize; 4]; 2] = [[2, 0, 4, 3], [2, 0, 4, 1]];
+const FAM_B_HOST_ROT180: [[usize; 4]; 2] = rot180_pair(FAM_B_HOST);
+const RIM_A_1COL: [[usize; 4]; 2] = [[0, 1, 3, 4], [0, 3, 1, 4]];
+const RIM_B_1COL: [[usize; 4]; 2] = [[1, 0, 4, 3], [3, 0, 4, 1]];
+const RIM_A_2COL_H2: [[usize; 4]; 2] = [[3, 4, 0, 2], [1, 4, 0, 3]];
+const RIM_A_2COL_H1: [[usize; 4]; 2] = [[0, 1, 2, 4], [0, 3, 1, 4]];
+const RIM_B_2COL_H1: [[usize; 4]; 2] = rot180_pair(RIM_A_2COL_H2);
+const RIM_B_XMINUS_H2: [[usize; 4]; 2] = rot180_pair(RIM_A_2COL_H1);
+const RIM_B_YPLUS_H2: [[usize; 4]; 2] = [[3, 2, 1, 0], [4, 1, 2, 0]];
+
+const fn one_col_rim(
+    h: i32,
+    h1: [[usize; 4]; 2],
+    host: [[usize; 4]; 2],
+    hi: usize,
+) -> Option<[usize; 4]> {
     match h {
-        -3 if z => HOST_Z,
-        -3 if offset > 0 => [0, 2, 1, 4],
-        -3 => HOST_X,
-        -2 if !z => {
-            if offset >= 0 {
-                EAST_X
-            } else {
-                [0, 2, 1, 4]
-            }
-        }
-        -2 if offset > 0 => EAST_Z,
-        -2 if offset >= -1 => [1, 0, 2, 3],
-        -2 => HOST_Z,
-        -1 if z => {
-            if offset >= 0 {
-                [1, 0, 4, 3]
-            } else if offset == -1 {
-                [0, 1, 3, 4]
-            } else {
-                EAST_Z
-            }
-        }
-        -1 => {
-            if offset >= 0 {
-                SHIFT_Z
-            } else if offset == -1 {
-                [3, 0, 4, 1]
-            } else {
-                EAST_X
-            }
-        }
-        0 if z => EAST_Z,
-        0 if offset == -1 => [0, 3, 2, 4],
-        0 => SHIFT_X,
-        1 if z => {
-            if offset == -1 {
-                [0, 1, 3, 4]
-            } else {
-                HOST_Z
-            }
-        }
-        1 => match offset {
-            -2 => [2, 1, 3, 4],
-            -1 => [3, 0, 4, 2],
-            _ => [1, 2, 3, 4],
-        },
-        2 if y == 0 => HOST_Z,
-        2 if y == d => SHIFT_X,
-        2 if z => match offset {
-            1.. => [2, 0, 3, 1],
-            0 => SHIFT_Z,
-            -1 => SHIFT_X,
-            _ => HOST_Z,
-        },
-        2 => match offset {
-            1.. => [1, 0, 4, 3],
-            0 => EAST_Z,
-            -1 if h + y >= d => HOST_Z,
-            -1 => [0, 1, 2, 4],
-            _ => [0, 2, 1, 4],
-        },
-        _ => unreachable!("rim columns run from -3 to 2"),
+        -1 => Some(h1[hi]),
+        0 => Some(host[hi]),
+        _ => None,
     }
 }
 
-fn closing_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
-    if h <= 0 {
-        if b == Basis::X {
-            return HOST_X;
-        }
-        return if h == -1 && y > 1 {
-            [0, 1, 2, 4]
-        } else {
-            HOST_Z
-        };
+const fn two_col_rim(
+    h: i32,
+    d: u32,
+    h2: [[usize; 4]; 2],
+    h1: [[usize; 4]; 2],
+    host: [[usize; 4]; 2],
+    hi: usize,
+) -> Option<[usize; 4]> {
+    // At d >= 7, shift the 2-column bridge one column deeper (`h = -3, -2`)
+    // so `h = -1` runs cap-aligned universal `Padded` (`FAM_A_HOST` /
+    // `FAM_B_HOST`), keeping the `TL -> BR` diagonal away from the retiring
+    // seam even on closed-Z cubes and leaving at least one standard `Padded`
+    // column between opposed rims for all d >= 5.
+    let shift = if d >= 7 { -1 } else { 0 };
+    match h - shift {
+        -2 => Some(h2[hi]),
+        -1 => Some(h1[hi]),
+        _ if h >= shift && h <= 0 => Some(host[hi]),
+        _ => None,
     }
-    if h == 1 {
-        return HOST_Z;
-    }
-    if y == 0 && k != 1 {
-        return EAST_Z;
-    }
-    if y == d {
-        return [0, 1, 3, 4];
-    }
-    if y == 0 || y < k {
-        return HOST_Z;
-    }
-    if b == Basis::Z {
-        return [1, 3, 2, 4];
-    }
-    if y == k { [1, 2, 4, 3] } else { [0, 2, 3, 4] }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Round {
-    pub d: i32,
-    pub k: i32,
-    pub reflected: bool,
+pub(super) struct CapClock {
+    family: Family,
+    spec: FamilySpec,
 }
 
-impl Round {
-    pub(super) fn css(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
-        let c = Corner {
-            east: delta.x > 0,
-            south: delta.y < 0,
+impl CapClock {
+    /// Clock for a cap pointing in `cap_dir` (host -> cap) on a host with
+    /// temporal basis `temporal`.
+    pub(super) fn new(cap_dir: Direction, temporal: Basis) -> Self {
+        let (family, spec) = match (cap_dir, temporal) {
+            (Direction::XPLUS | Direction::YMINUS, Basis::X | Basis::Z) => (Family::A, FAM_A),
+            (Direction::XMINUS | Direction::YPLUS, Basis::X | Basis::Z) => (Family::B, FAM_B),
+            _ => unreachable!("spatial-Y cap direction must be spatial"),
         };
+        Self { family, spec }
+    }
+
+    pub(super) const fn is_fam_a(self) -> bool {
+        matches!(self.family, Family::A)
+    }
+
+    #[inline]
+    pub(super) fn corner_index(delta: IVec2) -> usize {
+        2 * usize::from(delta.y < 0) + usize::from(delta.x > 0)
+    }
+
+    /// Number of static host-rim adapter columns (0, 1, or 2) for `(cap_dir, temporal)`.
+    pub(super) fn rim_width(cap_dir: Direction, temporal: Basis) -> usize {
+        match (temporal, cap_dir) {
+            (Basis::X, Direction::XPLUS) | (Basis::Z, Direction::YPLUS) => 0,
+            (Basis::X, Direction::YMINUS) | (Basis::Z, Direction::XMINUS) => 1,
+            (Basis::Z, Direction::XPLUS | Direction::YMINUS)
+            | (Basis::X, Direction::XMINUS | Direction::YPLUS) => 2,
+            (_, Direction::ZPLUS | Direction::ZMINUS) => {
+                unreachable!("spatial-Y cap direction must be spatial")
+            }
+        }
+    }
+
+    /// Static host-rim adapter word (`[TL, TR, BL, BR]` in `cap_dir`'s canonical
+    /// coordinates) for column `h <= 0`, or `None` when the tile uses unmodified
+    /// standard `LayerSchedule::Padded`.
+    ///
+    /// At `d == 3` with opposed caps, the two interior columns (`col = 1, 2`)
+    /// form the universal `FAM_B -> FAM_A` bridge directly (`RIM_A_2COL_H2`,
+    /// `RIM_A_2COL_H1` in the `FAM_A` cap's canonical coordinates). At `d >= 5`,
+    /// the two opposed caps' rims have total width at most `2 + 1 = 3 <= d - 1`
+    /// and never overlap.
+    pub(super) fn host_rim_word(
+        cap_dir: Direction,
+        temporal: Basis,
+        d: u32,
+        h: i32,
+        canon_vertical: bool,
+    ) -> Option<[usize; 4]> {
+        let hi = usize::from(canon_vertical);
+        match (temporal, cap_dir) {
+            // 0-column exact matches with standard Padded:
+            (Basis::X, Direction::XPLUS) | (Basis::Z, Direction::YPLUS) => None,
+            // 1-column static rim (`h = 0` is only reached on non-host transverse arms):
+            (Basis::X, Direction::YMINUS) => one_col_rim(h, RIM_A_1COL, FAM_A_HOST, hi),
+            (Basis::Z, Direction::XMINUS) => one_col_rim(h, RIM_B_1COL, FAM_B_HOST, hi),
+            // 2-column static bridge:
+            (Basis::Z, Direction::XPLUS | Direction::YMINUS) => {
+                two_col_rim(h, d, RIM_A_2COL_H2, RIM_A_2COL_H1, FAM_A_HOST, hi)
+            }
+            (Basis::X, Direction::XMINUS) => {
+                two_col_rim(h, d, RIM_B_XMINUS_H2, RIM_B_2COL_H1, FAM_B_HOST, hi)
+            }
+            (Basis::X, Direction::YPLUS) => {
+                two_col_rim(h, d, RIM_B_YPLUS_H2, RIM_B_2COL_H1, FAM_B_HOST, hi)
+            }
+            (_, Direction::ZPLUS | Direction::ZMINUS) => {
+                unreachable!("spatial-Y cap direction must be spatial")
+            }
+        }
+    }
+
+    /// Exact `d == 3` opposed-cap bridge in the `FAM_A` cap's canonical coords
+    /// (`h = -2` borders the `FAM_B` cap, `h = -1` borders the `FAM_A` cap;
+    /// `h = -3, 0` are closed boundary columns on non-host transverse arms).
+    pub(super) fn opposed_d3_word(h: i32, canon_vertical: bool) -> Option<[usize; 4]> {
+        let hi = usize::from(canon_vertical);
+        match h {
+            -3 => Some(FAM_B_HOST_ROT180[hi]),
+            -2 => Some(RIM_A_2COL_H2[hi]),
+            -1 => Some(RIM_A_2COL_H1[hi]),
+            0 => Some(FAM_A_HOST[hi]),
+            _ => None,
+        }
+    }
+
+    /// Slot for a non-wall cap CSS check (`h >= 0`).
+    pub(super) fn css(self, d: i32, k: i32, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
+        debug_assert!(
+            h >= 0,
+            "host CSS checks use standard Padded or host_rim_word"
+        );
         let z = b == Basis::Z;
-        if h < -3 {
-            let rank = c.rank(z, false);
-            return if self.reflected { 3 - rank } else { rank };
-        }
-        if self.k == self.d {
-            return self.opening(h, y, z, c);
-        }
-        if h >= 3 {
-            return self.extension(h, y, z, c);
-        }
-        let corners = if self.reflected && h < 0 {
-            reflected_host(self.d, self.k, h, y, b)
-        } else if self.k <= 2 {
-            closing_rim(h, y, self.d, self.k, b)
-        } else {
-            moving_rim(h, y, self.d, self.k, b)
-        };
-        corners[c.index()]
-    }
-
-    fn opening(self, h: i32, y: i32, z: bool, c: Corner) -> usize {
-        let d = self.d;
-        if h >= 2 {
-            let rows = z && h + y <= d;
-            let rank = c.rank(rows, true);
-            return rank + usize::from(rank >= 2);
-        }
-        if self.reflected && h < 0 {
-            // Turn the two host columns into the common opening order at h=0.
-            if h == -3 {
-                return 3 - c.rank(z, false);
+        let word = if k == d && self.family == Family::A {
+            match h {
+                0 => {
+                    if z {
+                        [0, 1, 2, 3]
+                    } else {
+                        [0, 2, 1, 4]
+                    }
+                }
+                1 => {
+                    if z {
+                        [1, 0, 3, 2]
+                    } else {
+                        [2, 0, 4, 1]
+                    }
+                }
+                _ => FAM_B.ext[usize::from(!(z && h + y <= d))],
             }
-            let corners = if h == -2 {
-                if z && y + 1 == d {
-                    [4, 2, 1, 0]
-                } else {
-                    let swap = usize::from(!z && y != 1);
-                    [3, 4, 1 + swap, 2 - swap]
-                }
-            } else if !z {
-                if y + 1 == d {
-                    [3, 0, 2, 1]
-                } else {
-                    [2, 4, 0, 3]
-                }
-            } else if y == d {
-                [0, 1, 4, 2]
+        } else if h == 0 {
+            if self.family == Family::A && (k <= 2 || (y == 0 && z)) {
+                if z { [0, 1, 2, 3] } else { [0, 2, 1, 4] }
+            } else if self.family == Family::A && !z && y + 1 == k {
+                [0, 3, 2, 4]
             } else {
-                [3, 4, usize::from(y == 1), 2]
+                self.spec.seam[usize::from(!z)]
+            }
+        } else if h == 1 {
+            if self.family == Family::B && !z && y + 1 == k {
+                self.spec.ext[1]
+            } else {
+                self.spec.seam_right[usize::from(!z)]
+            }
+        } else {
+            let joined = y >= k && y > 0;
+            let horizontal = if joined {
+                !z
+            } else {
+                z && (k == 1 || h + y <= d)
             };
-            return corners[c.index()];
-        }
-        let rank = c.rank(z, h == 1);
-        if h == 0 && z && y + 1 == d && !c.south {
-            return 1 - rank;
-        }
-        rank + usize::from(!z && h >= 0 && rank == 3)
+            self.spec.ext[usize::from(!horizontal)]
+        };
+        word[Self::corner_index(delta)]
     }
 
-    /// Outside the seam the idle slot moves from the end of the sweep to
-    /// its start as the tip passes. The diagonal through the far corner
-    /// separates horizontal and vertical Z hooks ahead of the tip.
-    fn extension(self, h: i32, y: i32, z: bool, c: Corner) -> usize {
-        let offset = y - self.k;
-        let closing = self.k <= 2;
-        let joined = offset >= 0 && y > 0;
-        let diagonal = h + y;
-        if !closing && h == 3 && y > 0 && offset < 0 {
-            if !z {
-                return (if offset == -1 { [3, 0, 4, 1] } else { EAST_X })[c.index()];
-            }
-            if offset == -1 {
-                return (if diagonal >= self.d {
-                    [3, 0, 4, 1]
-                } else {
-                    [0, 1, 3, 2]
-                })[c.index()];
-            }
-        }
-        let rows = if joined {
-            !z
+    /// Data-coupling slot for a mixed-wall check (`h = 0, y >= k`).
+    pub(super) fn wall(self, b: Basis, arm: usize, south: bool) -> usize {
+        let (north, south_slot) = if b == Basis::Z {
+            let (n, s, _) = self.spec.wall_z[arm];
+            (n, s)
         } else {
-            z && (closing || diagonal <= self.d)
+            let (n, s, _) = self.spec.wall_x[arm];
+            (n, s)
         };
-        let rank = c.rank(rows, !closing);
-        let east_leads = !closing && z && offset == 0 && diagonal >= self.d && c.east;
-        rank + usize::from(joined && !east_leads)
+        if south { south_slot } else { north }
     }
-    /// Triplet of north data, south data and link slots. A flagged arm always
-    /// fans out, couples north, couples south, then uncomputes on the link.
-    fn arm(self, y: i32, b: Basis, a: usize) -> (usize, usize, usize) {
-        let closing = self.k <= 2;
-        let offset = y - self.k;
-        let tip = offset == 0;
+
+    /// Link CNOT slot for a mixed-wall check (`h = 0, y >= k`).
+    pub(super) fn link(self, b: Basis, arm: usize, uncompute: bool) -> usize {
         if b == Basis::Z {
-            let start = a ^ usize::from(!closing);
-            return (start + 1, start + 2, start);
-        }
-        // The link measures the parity of the two arm controls.
-        // Its byproduct follows the left arm through the remaining couplings.
-        if closing {
-            if a == 0 {
-                (0, if tip { 1 } else { 3 }, if tip { 3 } else { 4 })
-            } else {
-                (
-                    usize::from(!tip),
-                    3 + usize::from(!tip),
-                    3 + usize::from(tip),
-                )
-            }
-        } else if a == 0 {
-            (1, 4, 3)
+            self.spec.wall_z[arm].2 + 3 * usize::from(uncompute)
         } else {
-            (0, (offset + 1).min(3) as usize, 4)
+            self.spec.wall_x[arm].2
         }
-    }
-    pub(super) fn wall(self, y: i32, b: Basis, a: usize, south: bool) -> usize {
-        let (north, last, _) = self.arm(y, b, a);
-        if south { last } else { north }
-    }
-    pub(super) fn link(self, y: i32, b: Basis, a: usize, uncompute: bool) -> usize {
-        self.arm(y, b, a).2 + 3 * usize::from(uncompute)
     }
 }
 
-/// Three columns turn the physical host order into the same south-last wall
-/// clock on either face. The adjacent column changes corner order as the tip passes.
-fn reflected_host(d: i32, k: i32, h: i32, y: i32, b: Basis) -> [usize; 4] {
-    let z = b == Basis::Z;
-    let behind = y >= k;
-    if k > 2 {
-        return match h {
-            -3 if z => [4, 3, 1, 0],
-            -3 => [3, 1, 2, 0],
-            -2 if z => [3, 2, 1, 0],
-            -2 => [4, 1, 2, 0],
-            _ if z => [2, usize::from(y + 1 == k), 4, 3],
-            _ => [3, usize::from(behind), 4, 1 + usize::from(behind)],
-        };
-    }
-    let center = d + 2 * h == 1;
-    if h <= -2 {
-        if z {
-            return [2 - usize::from(h == -2 && !behind), 0, 4, 3];
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_valid_word(w: [usize; 4], label: &str) {
+        let mut seen = [false; 5];
+        for s in w {
+            assert!(s < 5, "{label}: slot {s} out of 0..5 in {w:?}");
+            assert!(!seen[s], "{label}: duplicate slot {s} in {w:?}");
+            seen[s] = true;
         }
-        return [3, usize::from(h == -3 || y <= k || center), 4, 2];
     }
-    if !z {
-        return if center { [3, 0, 2, 1] } else { [1, 2, 4, 3] };
+
+    #[test]
+    fn rim_and_family_words_are_valid_five_slot_permutations() {
+        for temporal in [Basis::X, Basis::Z] {
+            for dir in [
+                Direction::XPLUS,
+                Direction::XMINUS,
+                Direction::YPLUS,
+                Direction::YMINUS,
+            ] {
+                for d in [3u32, 5, 7, 9] {
+                    for h in -4..=0 {
+                        for cv in [false, true] {
+                            if let Some(w) = CapClock::host_rim_word(dir, temporal, d, h, cv) {
+                                assert_valid_word(w, "host_rim_word");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for h in -3..=0 {
+            for cv in [false, true] {
+                let w = CapClock::opposed_d3_word(h, cv).expect("d=3 bridge covers -3..=0");
+                assert_valid_word(w, "opposed_d3_word");
+            }
+        }
+        for spec in [FAM_A, FAM_B] {
+            for w in spec.seam.into_iter().chain(spec.seam_right).chain(spec.ext) {
+                assert_valid_word(w, "FamilySpec");
+            }
+        }
     }
-    if y == d {
-        return [0, 1, 4, 3];
+
+    #[test]
+    fn opposed_cap_rim_widths_never_overlap_for_d_ge_5() {
+        for temporal in [Basis::X, Basis::Z] {
+            for (a, b) in [
+                (Direction::XPLUS, Direction::XMINUS),
+                (Direction::YPLUS, Direction::YMINUS),
+            ] {
+                let sum = CapClock::rim_width(a, temporal) + CapClock::rim_width(b, temporal);
+                assert!(
+                    sum <= 3,
+                    "opposed rims ({a:?}, {b:?}, {temporal:?}) sum to {sum} > 3"
+                );
+            }
+        }
     }
-    if center {
-        return [3, 4, 1, 2];
-    }
-    [2, 1, 3 + usize::from(y == k), 3 + usize::from(y != k)]
 }

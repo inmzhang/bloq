@@ -339,6 +339,80 @@ fn spatial_y_uses_static_z_outer_boundary_and_strict_dem() {
 }
 
 #[test]
+fn spatial_y_gateway_uses_all_my_and_round_zero_z_checks() {
+    let blog = "BLOG 1.0\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [0,0,0] <In>\n  1: XZX [0,0,1]\n  2: Port [0,0,2] <Out>\n  3: Y [1,0,1]\n  0 -> +Z\n  1 -> +Z\n  1 -> +X\n  feedback Z 2\n}\n";
+    let graph = BlockGraph::from_blog_text(blog).unwrap();
+    for d in [3u32, 5, 7] {
+        let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+        let coords = program.sorted_layout_coords().unwrap();
+        let circuit: Circuit = emit_bloq_stim(&program).unwrap().parse().unwrap();
+        let flat = circuit.flattened();
+        let mut meas_meta: Vec<(usize, String, i32, i32)> = Vec::new();
+        let mut obs0_recs = std::collections::BTreeSet::new();
+        let mut round = 0usize;
+        let mut saw_meas_in_round = false;
+        for item in &flat {
+            let CircuitItem::Instruction(op) = item else {
+                unreachable!()
+            };
+            match op.name() {
+                "TICK" => {
+                    if saw_meas_in_round {
+                        round += 1;
+                        saw_meas_in_round = false;
+                    }
+                }
+                "M" | "MX" | "MY" | "MZ" => {
+                    saw_meas_in_round = true;
+                    for target in op.targets() {
+                        let q = coords[target.qubit_value().unwrap() as usize];
+                        meas_meta.push((round, op.name().to_string(), q.x, q.y));
+                    }
+                }
+                "MPP" => {
+                    let n = op.target_groups().len();
+                    for _ in 0..n {
+                        meas_meta.push((round, "MPP".to_string(), -1, -1));
+                    }
+                }
+                "OBSERVABLE_INCLUDE" if op.gate_args().first().copied() == Some(0.0) => {
+                    for target in op.targets() {
+                        if target.is_measurement_record_target() {
+                            let idx = (meas_meta.len() as i32 + target.value()) as usize;
+                            if !obs0_recs.insert(idx) {
+                                obs0_recs.remove(&idx);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let my_count = obs0_recs
+            .iter()
+            .filter(|&&idx| meas_meta[idx].1 == "MY")
+            .count();
+        assert_eq!(
+            my_count, d as usize,
+            "d={d}: expected all d MY readouts in L0"
+        );
+        // Every Z-check measurement (host M or seam M on even x <= 2*d)
+        // participating in L0 must come from Round 0.
+        let seam_check_x = 2 * d as i32;
+        for &idx in &obs0_recs {
+            let (r, ref nm, x, y) = meas_meta[idx];
+            let is_z_check = nm == "M" && x % 2 == 0 && y % 2 == 0 && x <= seam_check_x;
+            if is_z_check {
+                assert_eq!(
+                    r, 0,
+                    "d={d}: Z check ({x},{y}) taken in round {r} instead of 0"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn straight_wall_alternates_flagged_and_parity_meter_checks() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Port [0,0,0]\n1: ZXZ [0,0,1]\n2: XZX [1,0,1]\n3: Port [1,0,0]\n0 -> +Z\n1 -H> 2\n3 -> +Z\n",
@@ -593,35 +667,29 @@ fn perpendicular_spatial_y_caps_report_the_host_cube() {
 #[test]
 fn unsupported_spatial_y_mixed_components_are_rejected_early() {
     let cases = [
-        // Spatial host cube + non-Y neighbor: previously compiled silently with nondeterministic detectors at d=3.
-        (
-            "xxz_2sy_xzz",
-            "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [1,0,0]\n2: Y [-1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n0 -> -X\n0 -> +Y\n3 -> +Z\n",
-            ivec3(0, 0, 0),
-        ),
         // Collinear direct spatial Hadamard wall + spatial Y cap on one host.
         (
             "collinear_h_y_direct",
             "BLOG 1.0\n0: XZX [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n3: Y [0,0,2]\n4: ZXZ [-1,0,1]\n0 -> +Z\n1 -> +Z\n4 -H> 1\n1 -> +X\n",
-            ivec3(0, 0, 1),
+            Some(ivec3(0, 0, 1)),
         ),
         // Separated collinear spatial Hadamard wall + regular intermediary + spatial Y cap.
         (
             "collinear_h_y_separated",
             "BLOG 1.0\n0: XZX [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n3: Y [0,0,2]\n4: XZX [-1,0,1]\n5: ZXZ [-2,0,1]\n0 -> +Z\n1 -> +Z\n5 -H> 4\n4 -> 1\n1 -> +X\n",
-            ivec3(0, 0, 1),
+            Some(ivec3(0, 0, 1)),
         ),
         // Perpendicular spatial Hadamard wall + spatial Y cap on one host.
         (
             "perpendicular_h_y",
             "BLOG 1.0\n0: ZZX [0,0,0]\n1: Y [1,0,0]\n2: XZZ [0,1,0]\n0 -H> +Y\n0 -> +X\n",
-            ivec3(0, 0, 0),
+            Some(ivec3(0, 0, 0)),
         ),
-        // Regular multi-cube chain attached to a spatial Y host cube.
+        // Two cubes in one spatial component whose perpendicular cap rims intersect on one cube.
         (
-            "regular_chain_y",
-            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n0 -> +X\n1 -> +X\n",
-            ivec3(1, 0, 0),
+            "perpendicular_rim_intersection",
+            "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [1,0,0]\n2: XXZ [0,1,0]\n3: Y [0,2,0]\n4: ZXZ [-1,0,0]\n5: Port [-1,0,1]\n0 -> +X\n0 -> +Y\n2 -> +Y\n0 -> -X\n4 -> +Z\n",
+            None,
         ),
     ];
     for (name, blog, expected_host) in cases {
@@ -633,10 +701,115 @@ fn unsupported_spatial_y_mixed_components_are_rejected_early() {
             assert!(
                 matches!(
                     err,
-                    bloq_compile::CompileError::UnsupportedSpatialYHost { pos, .. } if pos == expected_host
+                    bloq_compile::CompileError::UnsupportedSpatialYHost { pos, .. }
+                        if expected_host.is_none_or(|h| pos == h)
                 ),
                 "{name} at d={d} returned unexpected error: {err:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn spatial_y_multi_arm_and_spatial_cube_topologies_preserve_five_slot_distance() {
+    let cases = [
+        (
+            "regular_chain_y_minus_x",
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Port [1,0,1]\n4: Port [2,0,1]\n0 -> +X\n1 -> +X\n1 -> +Z\n2 -> +Z\n",
+        ),
+        (
+            "regular_chain_y_plus_x",
+            "BLOG 1.0\n0: XZX [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n3: Port [0,0,1]\n4: Port [1,0,1]\n0 -> +X\n1 -> +X\n0 -> +Z\n1 -> +Z\n",
+        ),
+        (
+            "regular_chain_2y_ends",
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Y [3,0,0]\n4: Port [1,0,1]\n5: Port [2,0,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Z\n2 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_minus_x_plus_x_arm",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [1,0,0]\n3: Port [1,0,1]\n0 -> +X\n1 -> +X\n2 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_minus_x_plus_y_arm",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,1,0]\n3: Port [0,1,1]\n0 -> +X\n1 -> +Y\n2 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_plus_x_plus_y_arm_corner",
+            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,1,0]\n3: Port [0,1,1]\n1 -> +X\n1 -> +Y\n2 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_minus_x_minus_y_arm_corner",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,-1,0]\n3: Port [0,-1,1]\n0 -> +X\n1 -> -Y\n2 -> +Z\n",
+        ),
+        (
+            "xxz_2sy_xzz_plus_y",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
+        ),
+        (
+            "zzx_2sy_zxx_plus_y",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: Y [1,0,0]\n3: ZXX [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
+        ),
+        (
+            "xxz_2sy_2arm_cross",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [0,1,1]\n6: Port [0,-1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n1 -> -Y\n3 -> +Z\n4 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_3arm_cross",
+            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [-1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [-1,0,1]\n6: Port [0,1,1]\n7: Port [0,-1,1]\n1 -> +X\n1 -> -X\n1 -> +Y\n1 -> -Y\n2 -> +Z\n3 -> +Z\n4 -> +Z\n",
+        ),
+        (
+            "zzx_2sy_y_axis_x_arm",
+            "BLOG 1.0\n0: Y [0,-1,0]\n1: ZZX [0,0,0]\n2: Y [0,1,0]\n3: XZX [1,0,0]\n4: Port [1,0,1]\n0 -> +Y\n1 -> +Y\n1 -> +X\n3 -> +Z\n",
+        ),
+        (
+            "xxz_2sy_y_axis_x_arm",
+            "BLOG 1.0\n0: Y [0,-1,0]\n1: XXZ [0,0,0]\n2: Y [0,1,0]\n3: ZXZ [1,0,0]\n4: Port [1,0,1]\n0 -> +Y\n1 -> +Y\n1 -> +X\n3 -> +Z\n",
+        ),
+        (
+            "two_spatial_cubes_2y_ends",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XXZ [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,1,0]\n5: XZZ [1,1,0]\n6: Port [0,1,1]\n7: Port [1,1,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Y\n2 -> +Y\n4 -> +Z\n5 -> +Z\n",
+        ),
+        (
+            "xzx_minus_x_temporal_y_interop",
+            "BLOG 1.0\n0: Port [0,0,-1]\n1: XZX [0,0,0]\n2: Port [0,0,1]\n3: Y [-1,0,0]\n0 -> +Z\n1 -> +Z\n1 -> -X\n",
+        ),
+        (
+            "zxx_plus_y_temporal_y_interop",
+            "BLOG 1.0\n0: Port [0,0,-1]\n1: ZXX [0,0,0]\n2: Port [0,0,1]\n3: Y [0,1,0]\n0 -> +Z\n1 -> +Z\n1 -> +Y\n",
+        ),
+    ];
+    let noise = uniform_depolarizing();
+    for (name, blog) in cases {
+        let base = BlockGraph::from_blog_text(blog).expect(name);
+        let filled = base.filled_graphs().expect(name);
+        assert!(!filled.is_empty(), "{name} must produce at least one fill");
+        for d in [3u32, 5, 7] {
+            let ctx = make_context(d);
+            for (fill_idx, graph) in filled.iter().enumerate() {
+                let bloq = ctx
+                    .compile_and_validate(graph)
+                    .unwrap_or_else(|e| {
+                        panic!("{name} fill={fill_idx} d={d} compile failed: {e:?}")
+                    })
+                    .bloq;
+                let circuit: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &noise)
+                    .unwrap_or_else(|e| panic!("{name} fill={fill_idx} d={d} emit failed: {e:?}"))
+                    .parse()
+                    .unwrap();
+                assert_eq!(
+                    max_two_qubit_slots_between_readouts(&circuit),
+                    5,
+                    "{name} fill={fill_idx} d={d}"
+                );
+                circuit
+                    .detector_error_model_with_options(true, false, false, 0.0, false, true)
+                    .unwrap_or_else(|e| panic!("{name} fill={fill_idx} d={d} DEM failed: {e:?}"));
+                assert_eq!(
+                    common::graphlike_distance(&circuit).expect("find a graphlike logical error"),
+                    d as usize,
+                    "{name} fill={fill_idx} d={d}"
+                );
+            }
         }
     }
 }

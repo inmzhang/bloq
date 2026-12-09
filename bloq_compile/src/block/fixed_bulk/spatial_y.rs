@@ -16,7 +16,7 @@ use super::mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
-use super::utils::{make_surface_code_chunk, make_surface_code_cube_chunks};
+use super::utils::make_surface_code_cube_chunks;
 use crate::CompileError;
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
 use crate::block::patch::{Patch, Tile};
@@ -103,7 +103,7 @@ fn checker(x: i32, y: i32) -> Basis {
     if (x + y) % 2 == 0 { Basis::X } else { Basis::Z }
 }
 
-fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
+fn geometry(d: i32, k: i32, width: i32, open_y0: bool) -> Vec<Check> {
     let g = d;
     // Keep the configured extension width (`d` by default) with separate
     // interior and outer check meters.
@@ -127,6 +127,12 @@ fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
                         terms.insert((u, v), Pauli::from(b));
                     }
                 }
+            }
+            if open_y0 && x == g && y == 0 {
+                // When the host cube has an open transverse spatial pipe on the
+                // cap's `y = 0` side, `(g, 0)` is the shared 3-body corner check
+                // touching `(d - 1, -1)` in the transverse neighbor.
+                terms.insert((d - 1, -1), Pauli::Z);
             }
             if !terms.is_empty() {
                 checks.insert((x, y), terms);
@@ -183,30 +189,150 @@ fn wall_check(cube_basis: Basis) -> TwoArmCheck {
     }
 }
 
+/// Build one cube tile in a spatial-Y component: standard `LayerSchedule::Padded`
+/// in the bulk, or the static 0/1/2-column rim adapter on any stripe in `rim_faces`.
+pub(super) fn make_host_tile(
+    spec: &super::grid::TileSpec,
+    pos: IVec2,
+    d: u32,
+    temporal: Basis,
+    cap_faces: Connectivity,
+    rim_faces: Connectivity,
+) -> Tile {
+    let mut rim_iter = rim_faces.spatial_pipes();
+    let rims = [rim_iter.next(), rim_iter.next()];
+    debug_assert!(
+        rim_iter.next().is_none(),
+        "valid spatial-Y cubes have at most two opposite rim stripes"
+    );
+    let opposed = rims[1].is_some();
+    let to_canon_vertical = |face: &Face| {
+        if face.normal.x != 0 {
+            spec.is_vertical
+        } else {
+            !spec.is_vertical
+        }
+    };
+    let direct_cap_cv = |base_cv: bool, is_fam_a: bool, interior_y: bool| -> bool {
+        if spec.basis == temporal {
+            true
+        } else if is_fam_a && interior_y {
+            false
+        } else {
+            base_cv
+        }
+    };
+    let build_from_word = |face: &Face, a: IVec2, word: [usize; 4]| {
+        let mut slots = vec![None; SLOTS];
+        for &corner in &spec.active {
+            let q = pos + corner.to_ivec2();
+            let delta = face.to_canonical(q) - a;
+            slots[word[schedule::CapClock::corner_index(delta)]] = Some(q);
+        }
+        Tile::new(spec.basis, pos, slots)
+    };
+
+    // At d == 3 with opposed rim stripes, the cube has only two interior
+    // columns (h = -2, -1 in the FAM_A cap's canonical frame), bridged directly.
+    if opposed && d == 3 {
+        let fam_a_dir = rims
+            .into_iter()
+            .flatten()
+            .find(|&dir| schedule::CapClock::new(dir, temporal).is_fam_a())
+            .expect("opposed spatial-Y rims always contain one Family::A direction");
+        let face = Face::new(fam_a_dir, temporal, d);
+        let a = face.to_canonical(pos);
+        let h = a.x / 2 - face.d;
+        let mut cv = to_canon_vertical(&face);
+        let on_direct_cap = (h == -1 && cap_faces.has_pipe(fam_a_dir))
+            || (h == -2 && cap_faces.has_pipe(fam_a_dir.negate()));
+        if on_direct_cap {
+            cv = direct_cap_cv(cv, h == -1, a.y > 0 && a.y < 2 * face.d);
+        }
+        if let Some(word) = schedule::CapClock::opposed_d3_word(h, cv) {
+            return build_from_word(&face, a, word);
+        }
+    }
+
+    // For single rims (any d) and opposed rims at d >= 5 (whose rim widths sum
+    // to at most 3 <= d - 1 and never overlap), check each active rim stripe.
+    for dir in rims.into_iter().flatten() {
+        let face = Face::new(dir, temporal, d);
+        let a = face.to_canonical(pos);
+        let h = a.x / 2 - face.d;
+        let clock = schedule::CapClock::new(dir, temporal);
+        let interior_y = a.y > 0 && a.y < 2 * face.d;
+        let is_direct_cap = cap_faces.has_pipe(dir);
+        let base_cv = to_canon_vertical(&face);
+        let mut cv = base_cv;
+        if is_direct_cap && h == -1 {
+            cv = direct_cap_cv(base_cv, clock.is_fam_a(), interior_y);
+        } else if d <= 5
+            && is_direct_cap
+            && h == -2
+            && clock.is_fam_a()
+            && spec.basis == temporal
+            && interior_y
+            && schedule::CapClock::rim_width(dir, temporal) == 2
+        {
+            // At d <= 5, `h = -2` directly borders `h = -1` across the 2-col
+            // bridge; keep canonical-X vertical so it cannot collide `(H, H)`.
+            cv = true;
+        }
+        if let Some(word) = schedule::CapClock::host_rim_word(dir, temporal, d, h, cv) {
+            return build_from_word(&face, a, word);
+        }
+        // Even on 0-column exact-match caps ((X, +X) and (Z, +Y)), an interior
+        // `h = -1` tile on a spatial cube whose hook was adjusted above must
+        // emit the adjusted `Padded` hook.
+        if is_direct_cap && h == -1 && cv != base_cv {
+            let phys_vertical = if face.normal.x != 0 { cv } else { !cv };
+            return super::utils::make_cube_tile(
+                spec.basis,
+                pos,
+                &spec.active,
+                phys_vertical,
+                crate::signature::LayerSchedule::Padded,
+            );
+        }
+    }
+
+    super::utils::make_cube_tile(
+        spec.basis,
+        pos,
+        &spec.active,
+        spec.is_vertical,
+        crate::signature::LayerSchedule::Padded,
+    )
+}
+
 pub(super) fn cube(
     kind: bloq_graph::CubeKind,
     conn: Connectivity,
     d: u32,
     rounds: u32,
-    faces: Connectivity,
+    cap_faces: Connectivity,
+    rim_faces: Connectivity,
 ) -> Result<CompiledTemplate, CompileError> {
     if rounds != d {
         return Err(CompileError::SpatialYRelation);
     }
-    let primary_dir = faces
-        .spatial_pipes()
-        .next()
-        .ok_or(CompileError::SpatialYRelation)?;
-    let has_opposite = faces.has_pipe(primary_dir.negate());
-    let face = Face::new(primary_dir, kind.z(), d);
-    let (regular, mut init, mut meas) =
-        super::build_cube_patch(kind, conn, d, crate::signature::LayerSchedule::Compact);
+    let di = d as i32;
+    let (regular, mut init, mut meas) = super::build_cube_patch(
+        kind,
+        conn,
+        d,
+        crate::signature::LayerSchedule::SpatialY {
+            cap_faces,
+            rim_faces,
+        },
+    );
     let cube_owns = |q: IVec2| {
-        faces
+        cap_faces
             .spatial_pipes()
-            .all(|dir| (q - IVec2::splat(face.d)).dot(dir.to_ivec3().truncate()) < face.d)
+            .all(|dir| (q - IVec2::splat(di)).dot(dir.to_ivec3().truncate()) < di)
     };
-    let regular = Patch::from_sorted_tiles(
+    let patch = Patch::from_sorted_tiles(
         regular
             .tiles()
             .iter()
@@ -217,80 +343,38 @@ pub(super) fn cube(
     init.retain(|&q, _| cube_owns(q));
     meas.retain(|&q, _| cube_owns(q));
 
-    let face_opp = has_opposite.then(|| Face::new(primary_dir.negate(), kind.z(), d));
     let n_rounds = rounds as usize;
+    let built = make_surface_code_cube_chunks(&patch, Some(&init), &meas)?;
+    let (init_chunk, first_ids) = built.init.expect("init chunk built when init map provided");
     let mut chunks = Vec::with_capacity(n_rounds);
-    let mut first_ids = None;
-    let mut last_ids = None;
-    for t in 0..n_rounds {
-        let k = face.d - t as i32;
-        let patch_t = Patch::from_sorted_tiles(
-            regular
-                .tiles()
-                .iter()
-                .map(|tile| {
-                    let m = tile.measure_qubit();
-                    let opposite = face_opp
-                        .as_ref()
-                        .filter(|_| (m - IVec2::splat(face.d)).dot(face.normal) < 0);
-                    let f = opposite.unwrap_or(&face);
-                    let a = f.to_canonical(m);
-                    let mut slots = vec![None; SLOTS];
-                    for q in tile.active_data_qubits() {
-                        let delta = f.to_canonical(q) - a;
-                        let b = if tile.basis() == f.temporal {
-                            Basis::X
-                        } else {
-                            Basis::Z
-                        };
-                        let slot = schedule::Round {
-                            d: face.d,
-                            k,
-                            reflected: opposite.is_some(),
-                        }
-                        .css(a.x / 2 - face.d, a.y / 2, b, delta);
-                        slots[slot] = Some(q);
-                    }
-                    Tile::new(tile.basis(), m, slots)
-                })
-                .collect(),
-        );
-        if t == 0 {
-            let built = make_surface_code_cube_chunks(&patch_t, Some(&init), &meas)?;
-            let (chunk, ids) = built.init.expect("init chunk built when init map provided");
-            first_ids = Some(ids);
-            chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
-        } else if t + 1 == n_rounds {
-            let built = make_surface_code_cube_chunks(&patch_t, None, &meas)?;
-            last_ids = Some(built.meas_ids);
-            chunks.push(ChunkOrLoop::Single(Box::new(built.meas)));
-        } else {
-            let chunk = make_surface_code_chunk(&patch_t, None, None)?;
-            chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
-        }
+    chunks.push(ChunkOrLoop::Single(Box::new(init_chunk)));
+    for _ in 1..n_rounds.saturating_sub(1) {
+        chunks.push(ChunkOrLoop::Single(Box::new(built.bulk.clone())));
     }
+    chunks.push(ChunkOrLoop::Single(Box::new(built.meas)));
     let last = chunks.len() - 1;
-    let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
+    let mut selected = build_gateway_from_patch(kind, conn, d, &patch);
     selected.retain_qubits(cube_owns);
     let gateway = resolve_gateway_measurements_at(
         selected,
         &chunks,
         last,
-        [
-            (
-                0,
-                first_ids.expect("first round builds init measurement ids"),
-            ),
-            (
-                last,
-                last_ids.expect("final round builds meas measurement ids"),
-            ),
-        ]
-        .into_iter()
-        .collect(),
+        [(0, first_ids), (last, built.meas_ids)]
+            .into_iter()
+            .collect(),
         |key| cube_operator_faces(kind, d, key),
     );
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
+}
+
+fn dir_from_unit_2d(v: IVec2) -> Direction {
+    match (v.x, v.y) {
+        (1, 0) => Direction::XPLUS,
+        (-1, 0) => Direction::XMINUS,
+        (0, 1) => Direction::YPLUS,
+        (0, -1) => Direction::YMINUS,
+        _ => unreachable!("unit 2D vector must be a cardinal spatial direction"),
+    }
 }
 
 pub(super) fn compile(
@@ -305,30 +389,30 @@ pub(super) fn compile(
         return Err(CompileError::SpatialYRelation);
     }
     let face = Face::new(dir.negate(), temporal, distance);
-    let crate::signature::LayerSchedule::SpatialY(faces) = schedule else {
+    let crate::signature::LayerSchedule::SpatialY {
+        cap_faces: faces, ..
+    } = schedule
+    else {
         return Err(CompileError::SpatialYRelation);
     };
+    let open_y0 = faces.has_open_edge(dir_from_unit_2d(-face.tangent));
     let d = distance as i32;
     let width = width as i32;
     let g = d;
     let end = d + width;
+    let extra_y0 = (end * d) as usize;
     let num = (end * d + 1 + d / 2) as usize;
-    let reference = num - 1;
-    let index = |(x, y): Point| (x * d + y) as usize;
+    let index = |(x, y): Point| {
+        if y == -1 {
+            debug_assert_eq!(x, d - 1);
+            extra_y0
+        } else {
+            (x * d + y) as usize
+        }
+    };
     let mut rel = Relations::new(num);
     let middle = d / 2;
-    let mut input = BTreeMap::new();
-    for i in 0..d {
-        input.insert((middle, i), Pauli::Z);
-        input.insert((i, middle), Pauli::X);
-    }
-    input.insert((middle, middle), Pauli::Y);
-    rel.assume(
-        input
-            .into_iter()
-            .map(|(p, b)| (index(p), b))
-            .chain([(reference, Pauli::Z)]),
-    );
+    let y_rx = middle + (middle & 1);
     let mut c = CoordCircuit::new();
     let mut flows = Vec::new();
     let boundaries: Vec<_> = (1..d)
@@ -336,7 +420,7 @@ pub(super) fn compile(
         .enumerate()
         .map(|(j, y)| {
             let ends = [(d - 1, y - 1), (d - 1, y)];
-            let bit = (end * d) as usize + j;
+            let bit = extra_y0 + 1 + j;
             rel.assume(
                 ends.into_iter()
                     .map(|p| (index(p), Pauli::X))
@@ -363,18 +447,32 @@ pub(super) fn compile(
     let mut final_measured = BTreeMap::new();
     let mut final_results = BTreeMap::new();
     let n_rounds = rounds as usize;
-    let reverse = Some(dir.negate()) != faces.spatial_pipes().next();
+    // Construct the spatial-Y observable gateway (Y_L -> X_L) algebraically:
+    // 1. Multiply upper-seam RX initializations `y in [y_rx, d)` (+1) and all
+    //    Round-0 Z checks with `2*x > d` (host cube supplies `x < d`, cap supplies
+    //    seam `x == g`). This sweeps Z_L onto the seam, leaving X_L on the host,
+    //    `Y` on upper seam `[y_rx, d)`, and `Z` on lower seam `[0, y_rx)` with
+    //    phase `(+i) * (-i)^(d - y_rx) = (-1)^(middle - y_rx / 2)`.
+    // 2. Upper seam qubits `[y_rx, d)` cancel directly in their retiring MY (+1).
+    // 3. Each lower seam pair `{y-1, y}` (`y in {1, 3, ..., y_rx - 1}`, checker X)
+    //    retires before the final round (`rounds == d`): seam X check `(g, y)` in
+    //    `y`'s retirement round turns `Z Z -> -Y Y` (-1 phase, absorbed by both
+    //    retiring MYs) and places `X(g-1, y-1) X(g-1, y)` on the host, cancelled
+    //    in the final round by the mixed-wall parity meter `(g, y)` plus terminal
+    //    Z readouts on `(g+1, y-1..=y)`.
+    // Total phase is `(-1)^middle`, invariant under `X <-> Z` duality because
+    // the `1 + d` Y-operators involved are always even in number.
+    let mut gateway_parity = Parity {
+        ids: Default::default(),
+        negative: (middle as usize % 2) == 1,
+    };
+    let clock = schedule::CapClock::new(dir.negate(), temporal);
     for t in 0..n_rounds {
         if t > 0 {
             c.tick();
         }
         let k = d - t as i32;
-        let clock = schedule::Round {
-            d,
-            k,
-            reflected: reverse,
-        };
-        let checks = geometry(d, k, width);
+        let checks = geometry(d, k, width, open_y0);
         let mut ops = vec![Vec::new(); SLOTS];
         let mut read = Vec::new();
         let mut parity_targets = BTreeMap::<i32, Vec<IVec2>>::new();
@@ -394,7 +492,7 @@ pub(super) fn compile(
                 for (step, &(a, dest)) in kind.cx().iter().enumerate() {
                     let wires = [left, right, link];
                     let arm = if a == LINK { dest } else { a };
-                    let slot = clock.link(y, b, arm, step >= 2);
+                    let slot = clock.link(b, arm, step >= 2);
                     ops[slot].push((GateType::CX, wires[a], wires[dest]));
                 }
                 for (wire, q) in [(LINK, link), (0, left), (1, right)] {
@@ -416,9 +514,9 @@ pub(super) fn compile(
                 };
                 let q = data(p);
                 let slot = if check.wall {
-                    clock.wall(y, b, usize::from(anc == right), q.y < anc.y)
+                    clock.wall(b, usize::from(anc == right), q.y < anc.y)
                 } else {
-                    clock.css(x - d, y, b, q - anc)
+                    clock.css(d, k, x - d, y, b, q - anc)
                 };
                 if check.wall && b == Basis::X && anc == left {
                     parity_targets.entry(y).or_default().push(face.local(q));
@@ -495,16 +593,28 @@ pub(super) fn compile(
         }
         let retired_y = k - 1;
         let retired = c.measure(PauliBasis::Y, [face.local(data((g, retired_y)))])[0];
+        if t == 0 {
+            for y in 0..=d {
+                if checker(g, y) == Basis::Z
+                    && let Some(syndrome) = results.get(&(g, y))
+                {
+                    gateway_parity.xor(syndrome);
+                }
+            }
+        }
+        gateway_parity.toggle(retired);
+        if retired_y < y_rx
+            && checker(g, retired_y) == Basis::X
+            && let Some(syndrome) = results.get(&(g, retired_y))
+        {
+            gateway_parity.xor(syndrome);
+        }
         let mut current = BTreeMap::new();
         for check in &checks {
             let (x, y) = check.pos;
             let p = rel.pauli(check.terms.iter().map(|(&coord, &b)| (index(coord), b)));
             if x < d {
-                rel.forget(
-                    p,
-                    t == 0 && 2 * x > d && checker(x, y) == Basis::Z,
-                    reference,
-                );
+                rel.dephase(&p);
             } else {
                 let mut value = results[&check.pos].clone();
                 if check.wall && y == k {
@@ -585,6 +695,18 @@ pub(super) fn compile(
                 }
             }
             final_measured = measured;
+            for y in (1..y_rx).step_by(2) {
+                if let Some(syndrome) = results.get(&(g, y))
+                    && let (Some(&m0), Some(&m1)) = (
+                        final_measured.get(&(g + 1, y - 1)),
+                        final_measured.get(&(g + 1, y)),
+                    )
+                {
+                    gateway_parity.xor(syndrome);
+                    gateway_parity.toggle(m0);
+                    gateway_parity.toggle(m1);
+                }
+            }
             results.retain(|&(x, y), _| x == g && y >= 1 && y < d);
             final_results = results;
         }
@@ -621,21 +743,15 @@ pub(super) fn compile(
             flows.push(f);
         }
     }
-    let output = rel.pauli(
-        (0..d)
-            .map(|x| (index((x, middle)), Pauli::X))
-            .chain([(reference, Pauli::Z)]),
-    );
-    let v = rel.resolve(&output).ok_or(CompileError::SpatialYRelation)?;
     let mut gateway = ObservableGateway::new();
     // Conjugating all retiring Y eigenvalues flips only the logical parity.
-    gateway.spatial_y_sign = v.negative;
+    gateway.spatial_y_sign = gateway_parity.negative;
     gateway.insert(
         LocalStabilizer::new(Pauli::Y, Connectivity::ISOLATED.with_pipe(dir)),
         GatewayEntry {
             measurements: vec![ChunkMeasurements {
                 chunk_index: 0,
-                measurements: v.ids.into_iter().collect(),
+                measurements: gateway_parity.ids.into_iter().collect(),
             }],
             operator_in: PauliMap::empty(),
             operator_out: PauliMap::empty(),
@@ -697,7 +813,10 @@ mod tests {
                 temporal,
                 d,
                 d,
-                crate::signature::LayerSchedule::SpatialY(faces),
+                crate::signature::LayerSchedule::SpatialY {
+                    cap_faces: faces,
+                    rim_faces: Connectivity::ISOLATED,
+                },
                 d,
             )
             .unwrap();
@@ -707,6 +826,10 @@ mod tests {
 
             // Check that every CZ touches a mixed-wall arm ancilla (canonical x in {2d, 2d+2}
             // and retired y >= 2*k_t) and that non-wall Z ancillas strictly use RZ/M and CX(data->anc).
+            let is_wall_arm = |x: i32, y: i32, round: usize| {
+                let k = d as i32 - round as i32;
+                (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32
+            };
             let mut round = 0usize;
             let mut ticks_in_round = 0usize;
             for op in body.ops() {
@@ -722,16 +845,13 @@ mod tests {
                         gate: GateType::CZ,
                         qubits,
                     } => {
-                        let k = d as i32 - round as i32;
-                        for pair in qubits.chunks_exact(2) {
-                            let anc = pair[0];
+                        for &[anc, _] in qubits.as_chunks::<2>().0 {
                             // Convert cap-local coordinate back to canonical coordinate
                             let a = face.to_canonical(anc + (2 * d as i32 + 2) * face.normal);
-                            let x = a.x / 2;
-                            let y = a.y / 2;
+                            let (x, y) = (a.x / 2, a.y / 2);
                             assert!(
-                                (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32,
-                                "unexpected non-wall CZ at canonical ({x}, {y}) in round {round} (k={k}, temporal={temporal:?})"
+                                is_wall_arm(x, y, round),
+                                "unexpected non-wall CZ at canonical ({x}, {y}) in round {round} (temporal={temporal:?})"
                             );
                         }
                     }
@@ -739,15 +859,12 @@ mod tests {
                         gate: gate @ (GateType::RX | GateType::RZ),
                         qubits,
                     } => {
-                        let k = d as i32 - round as i32;
                         for &q in qubits {
                             let a = face.to_canonical(q + (2 * d as i32 + 2) * face.normal);
                             // Ancillas have even canonical coords
                             if a.x % 2 == 0 && a.y % 2 == 0 {
                                 let (x, y) = (a.x / 2, a.y / 2);
-                                let is_wall_arm =
-                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
-                                if !is_wall_arm {
+                                if !is_wall_arm(x, y, round) {
                                     let expected =
                                         super::super::utils::reset_gate(face.basis(checker(x, y)));
                                     assert_eq!(
@@ -762,18 +879,15 @@ mod tests {
                         gate: GateType::CX,
                         qubits,
                     } => {
-                        let k = d as i32 - round as i32;
-                        for pair in qubits.chunks_exact(2) {
-                            let ca = face.to_canonical(pair[0] + (2 * d as i32 + 2) * face.normal);
-                            let cb = face.to_canonical(pair[1] + (2 * d as i32 + 2) * face.normal);
+                        for &[q0, q1] in qubits.as_chunks::<2>().0 {
+                            let ca = face.to_canonical(q0 + (2 * d as i32 + 2) * face.normal);
+                            let cb = face.to_canonical(q1 + (2 * d as i32 + 2) * face.normal);
                             let a_even = ca.x % 2 == 0 && ca.y % 2 == 0;
                             let b_even = cb.x % 2 == 0 && cb.y % 2 == 0;
                             if a_even ^ b_even {
                                 let anc = if a_even { ca } else { cb };
                                 let (x, y) = (anc.x / 2, anc.y / 2);
-                                let is_wall_arm =
-                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
-                                if !is_wall_arm {
+                                if !is_wall_arm(x, y, round) {
                                     let phys = face.basis(checker(x, y));
                                     assert_eq!(
                                         a_even,
@@ -785,14 +899,11 @@ mod tests {
                         }
                     }
                     bloq_circuit::Op::Measure { basis, qubits, .. } => {
-                        let k = d as i32 - round as i32;
                         for &q in qubits {
                             let a = face.to_canonical(q + (2 * d as i32 + 2) * face.normal);
                             if a.x % 2 == 0 && a.y % 2 == 0 {
                                 let (x, y) = (a.x / 2, a.y / 2);
-                                let is_wall_arm =
-                                    (x == d as i32 || x == d as i32 + 1) && y >= k && y < d as i32;
-                                if !is_wall_arm {
+                                if !is_wall_arm(x, y, round) {
                                     assert_eq!(
                                         *basis,
                                         axis(face.basis(checker(x, y))),
@@ -803,6 +914,281 @@ mod tests {
                         }
                     }
                     _ => {}
+                }
+            }
+        }
+    }
+
+    /// Multiply `phase * pauli` (with `phase in {0, 1, 2, 3}` encoding `i^phase`)
+    /// on the right by `rhs` on a single qubit, updating `(phase, pauli)`.
+    fn mul_single(phase: &mut u8, lhs: &mut Pauli, rhs: Pauli) {
+        let (dp, prod) = match (*lhs, rhs) {
+            (Pauli::I, r) => (0, r),
+            (l, Pauli::I) => (0, l),
+            (l, r) if l == r => (0, Pauli::I),
+            (Pauli::X, Pauli::Y) => (1, Pauli::Z),
+            (Pauli::Y, Pauli::Z) => (1, Pauli::X),
+            (Pauli::Z, Pauli::X) => (1, Pauli::Y),
+            (Pauli::Y, Pauli::X) => (3, Pauli::Z),
+            (Pauli::Z, Pauli::Y) => (3, Pauli::X),
+            (Pauli::X, Pauli::Z) => (3, Pauli::Y),
+            _ => unreachable!(),
+        };
+        *phase = (*phase + dp) & 3;
+        *lhs = prod;
+    }
+
+    /// Conjugate a phased Pauli string by a self-inverse Clifford `CX(c, t)` or `CZ(c, t)`.
+    fn conj_two_qubit(
+        phase: &mut u8,
+        paulis: &mut BTreeMap<[i32; 2], Pauli>,
+        gate: GateType,
+        c: [i32; 2],
+        t: [i32; 2],
+    ) {
+        let pc = paulis.get(&c).copied().unwrap_or(Pauli::I);
+        let pt = paulis.get(&t).copied().unwrap_or(Pauli::I);
+        let (nc, nt, flip_sign) = match gate {
+            GateType::CX => {
+                let mut ph = 0u8;
+                let mut rc = Pauli::I;
+                let mut rt = Pauli::I;
+                let apply_c = |ph: &mut u8, rc: &mut Pauli, rt: &mut Pauli, p: Pauli| match p {
+                    Pauli::I => {}
+                    Pauli::X => {
+                        mul_single(ph, rc, Pauli::X);
+                        mul_single(ph, rt, Pauli::X);
+                    }
+                    Pauli::Z => mul_single(ph, rc, Pauli::Z),
+                    Pauli::Y => {
+                        mul_single(ph, rc, Pauli::Y);
+                        mul_single(ph, rt, Pauli::X);
+                    }
+                };
+                let apply_t = |ph: &mut u8, rc: &mut Pauli, rt: &mut Pauli, p: Pauli| match p {
+                    Pauli::I => {}
+                    Pauli::X => mul_single(ph, rt, Pauli::X),
+                    Pauli::Z => {
+                        mul_single(ph, rc, Pauli::Z);
+                        mul_single(ph, rt, Pauli::Z);
+                    }
+                    Pauli::Y => {
+                        mul_single(ph, rc, Pauli::Z);
+                        mul_single(ph, rt, Pauli::Y);
+                    }
+                };
+                apply_c(&mut ph, &mut rc, &mut rt, pc);
+                apply_t(&mut ph, &mut rc, &mut rt, pt);
+                (rc, rt, ph)
+            }
+            GateType::CZ => {
+                let mut ph = 0u8;
+                let mut rc = Pauli::I;
+                let mut rt = Pauli::I;
+                let apply_c = |ph: &mut u8, rc: &mut Pauli, rt: &mut Pauli, p: Pauli| match p {
+                    Pauli::I => {}
+                    Pauli::X => {
+                        mul_single(ph, rc, Pauli::X);
+                        mul_single(ph, rt, Pauli::Z);
+                    }
+                    Pauli::Z => mul_single(ph, rc, Pauli::Z),
+                    Pauli::Y => {
+                        mul_single(ph, rc, Pauli::Y);
+                        mul_single(ph, rt, Pauli::Z);
+                    }
+                };
+                let apply_t = |ph: &mut u8, rc: &mut Pauli, rt: &mut Pauli, p: Pauli| match p {
+                    Pauli::I => {}
+                    Pauli::X => {
+                        mul_single(ph, rc, Pauli::Z);
+                        mul_single(ph, rt, Pauli::X);
+                    }
+                    Pauli::Z => mul_single(ph, rt, Pauli::Z),
+                    Pauli::Y => {
+                        mul_single(ph, rc, Pauli::Z);
+                        mul_single(ph, rt, Pauli::Y);
+                    }
+                };
+                apply_c(&mut ph, &mut rc, &mut rt, pc);
+                apply_t(&mut ph, &mut rc, &mut rt, pt);
+                (rc, rt, ph)
+            }
+            other => panic!("unexpected two-qubit gate {other:?}"),
+        };
+        *phase = (*phase + flip_sign) & 3;
+        if nc == Pauli::I {
+            paulis.remove(&c);
+        } else {
+            paulis.insert(c, nc);
+        }
+        if nt == Pauli::I {
+            paulis.remove(&t);
+        } else {
+            paulis.insert(t, nt);
+        }
+    }
+
+    #[test]
+    fn algebraic_spatial_y_gateway_propagates_exact_signed_y_to_x() {
+        use bloq_circuit::Op;
+        for d in [3u32, 5, 7, 9] {
+            for width in [d, d + 2] {
+                for temporal in [Basis::X, Basis::Z] {
+                    for dir in [
+                        Direction::XPLUS,
+                        Direction::XMINUS,
+                        Direction::YPLUS,
+                        Direction::YMINUS,
+                    ] {
+                        let host_faces = Connectivity::ISOLATED
+                            .with_pipe(Direction::ZMINUS)
+                            .with_pipe(Direction::ZPLUS)
+                            .with_pipe(dir.negate());
+                        let template = compile(
+                            dir,
+                            temporal,
+                            d,
+                            d,
+                            crate::signature::LayerSchedule::SpatialY {
+                                cap_faces: host_faces,
+                                rim_faces: Connectivity::ISOLATED,
+                            },
+                            width,
+                        )
+                        .unwrap_or_else(|e| {
+                            panic!("compile failed for d={d} width={width} temporal={temporal:?} dir={dir:?}: {e:?}")
+                        });
+                        let entry = template
+                            .observable_gateway
+                            .lookup_ref(LocalStabilizer::new(
+                                Pauli::Y,
+                                Connectivity::ISOLATED.with_pipe(dir),
+                            ))
+                            .expect("spatial-Y gateway entry exists");
+                        let selected: std::collections::BTreeSet<u32> = entry
+                            .measurements
+                            .iter()
+                            .flat_map(|cm| cm.measurements.iter().copied())
+                            .collect();
+                        let face = Face::new(dir.negate(), temporal, d);
+                        let di = d as i32;
+                        let middle = di / 2;
+
+                        let mut paulis = BTreeMap::<[i32; 2], Pauli>::new();
+                        for x in 0..di {
+                            paulis.insert(
+                                face.local(data((x, middle))).to_array(),
+                                Pauli::from(temporal),
+                            );
+                        }
+                        let mut phase: u8 = 0;
+
+                        let circuit = &template.program_template.circuit;
+                        let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+                        for op in ops.iter().rev() {
+                            match op {
+                                Op::Tick => {}
+                                Op::Gate { gate, qubits } => match gate {
+                                    GateType::CX | GateType::CZ => {
+                                        for &[c, t] in qubits.as_chunks::<2>().0.iter().rev() {
+                                            conj_two_qubit(
+                                                &mut phase,
+                                                &mut paulis,
+                                                *gate,
+                                                c.to_array(),
+                                                t.to_array(),
+                                            );
+                                        }
+                                    }
+                                    GateType::RX | GateType::RY | GateType::RZ => {
+                                        let rb = match gate {
+                                            GateType::RX => Pauli::X,
+                                            GateType::RY => Pauli::Y,
+                                            GateType::RZ => Pauli::Z,
+                                            _ => unreachable!(),
+                                        };
+                                        for &q in qubits {
+                                            let key = q.to_array();
+                                            let cur = paulis.get(&key).copied().unwrap_or(Pauli::I);
+                                            assert!(
+                                                cur == Pauli::I || cur == rb,
+                                                "d={d} width={width} temporal={temporal:?} dir={dir:?}: reset {gate:?} on {q:?} anticommutes with {cur:?}"
+                                            );
+                                            paulis.remove(&key);
+                                        }
+                                    }
+                                    other => panic!("unexpected gate {other:?}"),
+                                },
+                                Op::Measure {
+                                    basis,
+                                    qubits,
+                                    measurements,
+                                    ..
+                                } => {
+                                    let mb = match basis {
+                                        PauliBasis::X => Pauli::X,
+                                        PauliBasis::Y => Pauli::Y,
+                                        PauliBasis::Z => Pauli::Z,
+                                    };
+                                    for (&q, &id) in qubits.iter().zip(measurements.iter()).rev() {
+                                        let key = q.to_array();
+                                        let cur = paulis.get(&key).copied().unwrap_or(Pauli::I);
+                                        assert!(
+                                            !cur.anticommutes(mb),
+                                            "d={d} width={width} temporal={temporal:?} dir={dir:?}: measurement {id} ({basis:?} on {q:?}) anticommutes with {cur:?}"
+                                        );
+                                        if selected.contains(&id) {
+                                            let mut p = cur;
+                                            mul_single(&mut phase, &mut p, mb);
+                                            if p == Pauli::I {
+                                                paulis.remove(&key);
+                                            } else {
+                                                paulis.insert(key, p);
+                                            }
+                                        }
+                                    }
+                                }
+                                other => panic!("unexpected op {other:?}"),
+                            }
+                        }
+
+                        let host_z = Pauli::from(temporal.flip());
+                        for y in 0..di {
+                            for x in [middle, di - 1] {
+                                let key = face.local(data((x, y))).to_array();
+                                let mut p = paulis.get(&key).copied().unwrap_or(Pauli::I);
+                                mul_single(&mut phase, &mut p, host_z);
+                                if p == Pauli::I {
+                                    paulis.remove(&key);
+                                } else {
+                                    paulis.insert(key, p);
+                                }
+                            }
+                        }
+
+                        let mut expected = BTreeMap::new();
+                        for i in 0..di {
+                            expected.insert(face.local(data((middle, i))).to_array(), host_z);
+                            expected.insert(
+                                face.local(data((i, middle))).to_array(),
+                                Pauli::from(temporal),
+                            );
+                        }
+                        expected.insert(face.local(data((middle, middle))).to_array(), Pauli::Y);
+                        assert_eq!(
+                            paulis, expected,
+                            "d={d} width={width} temporal={temporal:?} dir={dir:?}: Pauli support mismatch"
+                        );
+                        let expected_phase = if template.observable_gateway.spatial_y_sign {
+                            2
+                        } else {
+                            0
+                        };
+                        assert_eq!(
+                            phase, expected_phase,
+                            "d={d} width={width} temporal={temporal:?} dir={dir:?}: phase mismatch (got {phase}, expected {expected_phase})"
+                        );
+                    }
                 }
             }
         }

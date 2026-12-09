@@ -144,13 +144,27 @@ pub(super) fn build_patch_from_cells(
                 continue;
             };
             let pos = cell.pos();
-            build.tiles.push(make_cube_tile(
-                spec.basis,
-                pos,
-                &spec.active,
-                spec.is_vertical,
-                layer_schedule,
-            ));
+            let tile = match layer_schedule {
+                LayerSchedule::SpatialY {
+                    cap_faces,
+                    rim_faces,
+                } => super::spatial_y::make_host_tile(
+                    &spec,
+                    pos,
+                    distance,
+                    temporal_basis,
+                    cap_faces,
+                    rim_faces,
+                ),
+                _ => make_cube_tile(
+                    spec.basis,
+                    pos,
+                    &spec.active,
+                    spec.is_vertical,
+                    layer_schedule,
+                ),
+            };
+            build.tiles.push(tile);
 
             for &corner in &spec.active {
                 // A data qubit shared with a spatial neighbour is always

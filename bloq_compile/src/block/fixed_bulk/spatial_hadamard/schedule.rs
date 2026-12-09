@@ -26,7 +26,7 @@ type Choices = Arc<Vec<Candidate>>;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Shape {
     Cube {
-        width: usize,
+        preferred: Vec<u8>,
         flexible: bool,
     },
     Wall {
@@ -45,7 +45,7 @@ fn choices(shape: Shape) -> Choices {
         return Arc::clone(value);
     }
     let widths = match &shape {
-        Shape::Cube { width, .. } => vec![*width],
+        Shape::Cube { preferred, .. } => vec![preferred.len()],
         Shape::Wall { widths, .. } => widths.clone(),
     };
     let mut branch = Vec::new();
@@ -74,11 +74,15 @@ fn choices(shape: Shape) -> Choices {
             continue;
         }
         let ancilla = match &shape {
-            Shape::Cube { width, flexible } => {
+            Shape::Cube {
+                preferred,
+                flexible,
+            } => {
+                let width = preferred.len();
                 let ordered = slots.windows(2).all(|w| w[0] < w[1]);
                 if !ordered
                     && (!flexible
-                        || (*width == 4
+                        || (width == 4
                             && !(slots[0].max(slots[1]) < slots[2].min(slots[3])
                                 || slots[0].min(slots[1]) > slots[2].max(slots[3]))))
                 {
@@ -119,9 +123,9 @@ fn choices(shape: Shape) -> Choices {
     }
     result.sort_by_cached_key(|v| {
         let (violations, target) = match &shape {
-            Shape::Cube { .. } => (
+            Shape::Cube { preferred, .. } => (
                 v.slots.windows(2).filter(|w| w[0] > w[1]).count(),
-                (0..v.slots.len() as u8).collect::<Vec<_>>(),
+                preferred.clone(),
             ),
             Shape::Wall {
                 widths,
@@ -207,7 +211,7 @@ impl Clock {
         &self,
         walls: &[WallCheck],
         pipes: &[Pipe],
-        cubes: impl Iterator<Item = (Basis, &'a [usize])>,
+        cubes: impl Iterator<Item = (Basis, &'a [usize], &'a [u8])>,
         cancellation: Option<&CancellationToken>,
     ) -> Option<(Vec<usize>, Vec<AncillaSchedule>)> {
         let cubes: Vec<_> = cubes.collect();
@@ -219,10 +223,10 @@ impl Clock {
             }
             let mut checks: Vec<Check> = cubes
                 .iter()
-                .map(|&(b, ids)| Check {
+                .map(|&(b, ids, preferred)| Check {
                     events: ids.iter().map(|&id| (id, b)).collect(),
                     choices: choices(Shape::Cube {
-                        width: ids.len(),
+                        preferred: preferred.to_vec(),
                         flexible,
                     }),
                 })

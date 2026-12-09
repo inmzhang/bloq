@@ -165,17 +165,21 @@ pub(crate) fn compile(
             cube.kind,
             cube.connectivity,
             distance,
-            LayerSchedule::Padded,
+            LayerSchedule::Compact,
         );
-        let events: Vec<Vec<usize>> = patch
+        let events: Vec<(Vec<usize>, Vec<u8>)> = patch
             .tiles()
             .iter()
             .map(|tile| {
-                tile.data_slots()
-                    .iter()
-                    .flatten()
-                    .map(|&q| clock.add(q + cube.origin))
-                    .collect()
+                let mut ids = Vec::new();
+                let mut preferred = Vec::new();
+                for (slot, data) in tile.data_slots().iter().enumerate() {
+                    if let Some(&q) = data.as_ref() {
+                        ids.push(clock.add(q + cube.origin));
+                        preferred.push(slot as u8);
+                    }
+                }
+                (ids, preferred)
             })
             .collect();
         patches.push((patch, init, meas, events));
@@ -187,7 +191,7 @@ pub(crate) fn compile(
             .tiles()
             .iter()
             .zip(events)
-            .map(|(tile, ids)| (tile.basis(), ids.as_slice()))
+            .map(|(tile, (ids, preferred))| (tile.basis(), ids.as_slice(), preferred.as_slice()))
     });
     let solution = clock.solve(walls, pipes, checks, cancellation);
     if let Some(token) = cancellation {
@@ -206,7 +210,7 @@ pub(crate) fn compile(
             .tiles()
             .iter()
             .zip(events)
-            .map(|(tile, events)| {
+            .map(|(tile, (events, _))| {
                 let mut data = vec![None; SLOTS];
                 for id in events {
                     data[times[id]] = Some(clock.data[id] - cube.origin);

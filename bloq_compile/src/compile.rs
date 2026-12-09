@@ -1348,7 +1348,7 @@ impl CompileContext {
                     if matches!(signature.kind, BlockKind::Cube(_))
                         && !matches!(
                             signature.layer_schedule,
-                            Some(crate::signature::LayerSchedule::SpatialY(_))
+                            Some(crate::signature::LayerSchedule::SpatialY { .. })
                         )
                     {
                         if template_connectivity.has_spatial_hadamard() {
@@ -1633,39 +1633,45 @@ impl CompileContext {
                 info.template = TemplateRef::Fixed(pool.insert(template));
             }
         }
-        for block in graph
-            .blocks()
-            .filter(|b| matches!(b.kind(), BlockKind::Cube(_)))
-        {
-            let mut sites: Vec<_> = graph
-                .neighbors(block.pos())
-                .into_iter()
-                .filter(|b| b.kind() == BlockKind::Y && b.pos().z == block.pos().z)
-                .map(Block::pos)
-                .collect();
-            if sites.is_empty() {
-                continue;
+        if graph.blocks().any(|b| b.kind() == BlockKind::Y) {
+            for (_layer, components) in graph.cube_layer_components() {
+                for members in components {
+                    let mut sites: Vec<IVec3> = Vec::new();
+                    let mut has_y_cap = false;
+                    for &cube_pos in &members {
+                        sites.push(cube_pos);
+                        for nbr in graph.neighbors(cube_pos) {
+                            if nbr.kind() == BlockKind::Y && nbr.pos().z == cube_pos.z {
+                                has_y_cap = true;
+                                sites.push(nbr.pos());
+                            }
+                        }
+                    }
+                    if !has_y_cap {
+                        continue;
+                    }
+                    sites.sort_by_key(glam::IVec3::to_array);
+                    sites.dedup();
+                    let mut parts = Vec::with_capacity(sites.len());
+                    for pos in &sites {
+                        let Some(id) = compiled
+                            .get(pos)
+                            .and_then(|c| c.template.observable_template())
+                        else {
+                            continue;
+                        };
+                        parts.push(
+                            pool.get(id)
+                                .expect("compiled template id exists in lowering pool"),
+                        );
+                    }
+                    if parts.len() != sites.len() {
+                        continue;
+                    }
+                    crate::block::fixed_bulk::spatial_y::align(&parts)
+                        .ok_or(CompileError::SpatialWallSchedule { pos: members[0] })?;
+                }
             }
-            sites.push(block.pos());
-            sites.sort_by_key(glam::IVec3::to_array);
-            let mut parts = Vec::with_capacity(sites.len());
-            for pos in &sites {
-                let Some(id) = compiled
-                    .get(pos)
-                    .and_then(|c| c.template.observable_template())
-                else {
-                    continue;
-                };
-                parts.push(
-                    pool.get(id)
-                        .expect("compiled template id exists in lowering pool"),
-                );
-            }
-            if parts.len() != sites.len() {
-                continue;
-            }
-            crate::block::fixed_bulk::spatial_y::align(&parts)
-                .ok_or(CompileError::SpatialWallSchedule { pos: block.pos() })?;
         }
         Ok((walls_by_site, pool))
     }

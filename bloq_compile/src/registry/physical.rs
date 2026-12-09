@@ -524,6 +524,9 @@ struct ScheduleIncidence {
     edges: BTreeMap<(usize, usize), DecisionId>,
     demands: Vec<[DecisionId; 3]>,
     tall: Vec<bool>,
+    is_cube: Vec<bool>,
+    cube_edges: BTreeMap<(usize, usize), bloq_graph::Direction>,
+    spatial_y_caps: Vec<crate::signature::Connectivity>,
 }
 
 impl ScheduleIncidence {
@@ -541,6 +544,9 @@ impl ScheduleIncidence {
             edges: BTreeMap::new(),
             demands: vec![[ZERO; 3]; count],
             tall: vec![false; count],
+            is_cube: vec![false; count],
+            cube_edges: BTreeMap::new(),
+            spatial_y_caps: vec![crate::signature::Connectivity::ISOLATED; count],
         }
     }
 
@@ -572,23 +578,27 @@ impl ScheduleIncidence {
         {
             self.demands[index][2] = diagram.apply(BooleanOp::Or, self.demands[index][2], guard)?;
         }
-        if matches!(block.kind(), BlockKind::Cube(kind) if kind.is_spatial()) {
-            self.demands[index][0] = diagram.apply(BooleanOp::Or, self.demands[index][0], guard)?;
+        if let BlockKind::Cube(kind) = block.kind() {
+            self.is_cube[index] = true;
+            if kind.is_spatial() {
+                self.demands[index][0] =
+                    diagram.apply(BooleanOp::Or, self.demands[index][0], guard)?;
+            }
+            self.spatial_y_caps[index] = self.spatial_y_caps[index]
+                .union(crate::signature::cube_spatial_y_caps(graph, block));
         }
         for pipe in graph
             .pipes_at(position)
             .filter(|pipe| pipe.dir().is_spatial())
         {
-            let source = graph
+            let src_block = graph
                 .get_endpoint_block(pipe.src())
-                .expect("graph pipe source endpoint exists")
-                .pos();
-            let target = graph
+                .expect("graph pipe source endpoint exists");
+            let dst_block = graph
                 .get_endpoint_block(pipe.dst())
-                .expect("graph pipe target endpoint exists")
-                .pos();
-            let source = self.indices[&source];
-            let target = self.indices[&target];
+                .expect("graph pipe target endpoint exists");
+            let source = self.indices[&src_block.pos()];
+            let target = self.indices[&dst_block.pos()];
             self.groups.union(source, target);
             let edge = self
                 .edges
@@ -598,6 +608,11 @@ impl ScheduleIncidence {
             if pipe.is_hadamard() {
                 self.demands[index][1] =
                     diagram.apply(BooleanOp::Or, self.demands[index][1], guard)?;
+            } else if matches!(src_block.kind(), BlockKind::Cube(_))
+                && matches!(dst_block.kind(), BlockKind::Cube(_))
+            {
+                let (a, b) = (source.min(target), source.max(target));
+                self.cube_edges.entry((a, b)).or_insert(pipe.dir());
             }
         }
         Ok(())
@@ -649,6 +664,9 @@ impl ScheduleEnvelope {
             edges,
             mut demands,
             tall,
+            is_cube,
+            cube_edges,
+            spatial_y_caps,
         } = incidence;
         let mut possible = vec![[false; 2]; positions.len()];
         let mut tall_components = vec![false; positions.len()];
@@ -697,16 +715,55 @@ impl ScheduleEnvelope {
                 limit,
             )?;
         }
+        let mut group_members = BTreeMap::<usize, Vec<usize>>::new();
+        for index in 0..positions.len() {
+            group_members
+                .entry(groups.find(index))
+                .or_default()
+                .push(index);
+        }
+        let mut group_edges = BTreeMap::<usize, Vec<(IVec3, IVec3, bloq_graph::Direction)>>::new();
+        for ((a, b), dir) in cube_edges {
+            group_edges
+                .entry(groups.find(a))
+                .or_default()
+                .push((positions[a], positions[b], dir));
+        }
+        let mut sy_schedules = LayerScheduleMap::default();
+        for (&group, indices) in &group_members {
+            if possible[group][1] {
+                continue;
+            }
+            let mut caps = Vec::new();
+            let mut cubes = Vec::new();
+            for &idx in indices {
+                if is_cube[idx] {
+                    cubes.push(positions[idx]);
+                    for dir in spatial_y_caps[idx].spatial_pipes() {
+                        caps.push((positions[idx], dir));
+                    }
+                }
+            }
+            if !caps.is_empty() {
+                let g_edges = group_edges.get(&group).map(Vec::as_slice).unwrap_or(&[]);
+                crate::signature::assign_spatial_y_rim_stripes(
+                    &cubes,
+                    g_edges,
+                    &caps,
+                    &mut sy_schedules,
+                );
+            }
+        }
         let mut choices = crate::FxMap::default();
         let mut wall_groups = BTreeMap::<usize, Vec<IVec3>>::new();
         for (index, &position) in positions.iter().enumerate() {
-            let [padded, wall] = possible[groups.find(index)];
+            let group = groups.find(index);
+            let [padded, wall] = possible[group];
             let schedule = if wall {
-                wall_groups
-                    .entry(groups.find(index))
-                    .or_default()
-                    .push(position);
+                wall_groups.entry(group).or_default().push(position);
                 LayerSchedule::Wall
+            } else if let Some(&sy) = sy_schedules.get(&position) {
+                sy
             } else if padded {
                 LayerSchedule::Padded
             } else {
