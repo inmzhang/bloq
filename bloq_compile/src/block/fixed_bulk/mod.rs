@@ -1,4 +1,5 @@
 mod compiler;
+mod diagonal;
 mod grid;
 mod mixed_seam;
 pub(crate) mod observable;
@@ -66,23 +67,54 @@ fn compile_cube(
     distance: u32,
     rounds: u32,
     layer_schedule: LayerSchedule,
+    diagonal: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     if let LayerSchedule::SpatialY {
         cap_faces,
         rim_faces,
     } = layer_schedule
     {
-        return spatial_y::cube(kind, connectivity, distance, rounds, cap_faces, rim_faces);
+        return spatial_y::cube(
+            kind,
+            connectivity,
+            distance,
+            rounds,
+            cap_faces,
+            rim_faces,
+            diagonal,
+        );
     }
     let (patch, init_data, meas_data) =
         build_cube_patch(kind, connectivity, distance, layer_schedule);
-    compile_scheduled_cube(
+    let patch = if diagonal {
+        diagonal::map_patch(&patch, diagonal::bulk)
+    } else {
+        patch
+    };
+    let mut tpl = compile_scheduled_cube(
         kind,
         connectivity,
         distance,
         rounds,
         (patch, init_data, meas_data),
-    )
+        diagonal,
+    )?;
+    if diagonal {
+        diagonal::pipeline(Arc::make_mut(&mut tpl), diagonal::Layer::Bulk, &[]);
+    }
+    Ok(tpl)
+}
+
+// The wave needs distinct measurement ids while rounds overlap.
+fn append_bulk(chunks: &mut Vec<ChunkOrLoop>, bulk: Chunk, repetitions: u32, unroll: bool) {
+    if unroll {
+        chunks.extend((0..repetitions).map(|_| ChunkOrLoop::Single(Box::new(bulk.clone()))));
+    } else if repetitions > 0 {
+        chunks.push(ChunkOrLoop::Loop {
+            body: vec![bulk],
+            repetitions,
+        });
+    }
 }
 
 fn compile_scheduled_cube(
@@ -91,18 +123,14 @@ fn compile_scheduled_cube(
     distance: u32,
     rounds: u32,
     (patch, init_data, meas_data): grid::PatchData,
+    unroll: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     let cube = make_surface_code_cube_chunks(&patch, Some(&init_data), &meas_data)?;
     let (init, init_ids) = cube.init.expect("cube initialization was requested");
     let repetitions = cube_bulk_repetitions(rounds);
 
     let mut chunks = vec![ChunkOrLoop::Single(Box::new(init))];
-    if repetitions > 0 {
-        chunks.push(ChunkOrLoop::Loop {
-            body: vec![cube.bulk],
-            repetitions,
-        });
-    }
+    append_bulk(&mut chunks, cube.bulk, repetitions, unroll);
     chunks.push(ChunkOrLoop::Single(Box::new(cube.meas)));
     let meas_ids = cube.meas_ids;
     let measurement_chunk = stage_chunks(&chunks).count() - 1;
@@ -315,6 +343,7 @@ mod tests {
             distance,
             distance,
             isolated_layer_schedule(kind),
+            false,
         )
         .unwrap()
     }
@@ -347,6 +376,7 @@ mod tests {
             distance,
             rounds,
             LayerSchedule::Compact,
+            false,
         )
         .expect("cube compiles");
         assert_eq!(loop_repetitions(&template), repetitions);

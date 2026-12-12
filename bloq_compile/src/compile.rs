@@ -1833,8 +1833,13 @@ fn wall_component_templates(
                 })
                 .collect::<Result<Vec<_>, CompileError>>()?;
             context.check_cancellation()?;
-            let templates =
-                spatial_hadamard::compile(distance, &cubes, &pipes, context.cancellation.as_ref())?;
+            let templates = spatial_hadamard::compile(
+                distance,
+                &cubes,
+                &pipes,
+                context.cancellation.as_ref(),
+                context.config.diagonal_clock(),
+            )?;
             result.cubes.extend(templates.cubes);
             result.pipes.extend(templates.pipes);
         }

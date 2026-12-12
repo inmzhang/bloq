@@ -25,6 +25,7 @@ pub struct CompileConfig {
     prepare_t_with_mpps: bool,
     spatial_y_cap_width: Option<u32>,
     y_readout_ceil_padding: bool,
+    diagonal_clock: bool,
     certification_limits: ModuleCertificationLimits,
 }
 
@@ -64,6 +65,7 @@ impl CompileConfig {
             prepare_t_with_mpps: false,
             spatial_y_cap_width: None,
             y_readout_ceil_padding: false,
+            diagonal_clock: false,
             certification_limits: ModuleCertificationLimits::DEFAULT,
         })
     }
@@ -133,6 +135,25 @@ impl CompileConfig {
     pub const fn with_y_readout_ceil_padding(mut self, enabled: bool) -> Self {
         self.y_readout_ceil_padding = enabled;
         self
+    }
+
+    /// Enable experimental period-six diagonal extraction on fixed-bulk
+    /// cubes and spatial seams. Requires concurrent operations on disjoint
+    /// qubits and noiseless record-controlled Pauli frame updates.
+    ///
+    /// This schedule can reduce circuit distance. For example, a distance-3
+    /// spatial Y cap admits an undetected two-fault logical error. Native
+    /// temporal Y transitions and their padding retain their original clock.
+    #[must_use]
+    pub const fn with_diagonal_clock(mut self, enabled: bool) -> Self {
+        self.diagonal_clock = enabled;
+        self
+    }
+
+    /// Whether pipelined diagonal extraction is enabled (default false).
+    #[must_use]
+    pub const fn diagonal_clock(&self) -> bool {
+        self.diagonal_clock
     }
 
     /// Limits applied while certifying a module hierarchy.

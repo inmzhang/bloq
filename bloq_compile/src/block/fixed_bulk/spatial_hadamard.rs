@@ -5,6 +5,7 @@ mod extraction;
 mod geometry;
 pub(crate) use geometry::{SpatialHadamardKey, WallSide};
 mod schedule;
+mod wave;
 
 use bloq_circuit::{
     BodyId, Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap,
@@ -14,7 +15,8 @@ use bloq_ir::lowering::ReadoutFrame;
 use glam::{IVec2, IVec3};
 use std::sync::Arc;
 
-use super::mixed_seam::SLOTS;
+use super::diagonal;
+use super::mixed_seam::{SLOTS, TwoArmCheck};
 use super::utils::{reset_gate, sorted_batches};
 use super::{build_cube_patch, compile_scheduled_cube, cube_bulk_repetitions};
 use crate::block::gateway::{ChunkMeasurements, ComponentCorner, GatewayEntry};
@@ -57,6 +59,8 @@ struct WallCheck {
     links: Vec<Meter>,
     protected: bool,
     hub: Option<IVec3>,
+    // Only the period-six cat transports the syndrome from arm 1 to arm 0.
+    traveling: bool,
     // Walls whose first-round seam parity contributes to a crossing surface.
     crossings: Vec<(SpatialPipeRef, Pauli)>,
 }
@@ -74,7 +78,9 @@ impl WallCheck {
     }
 
     fn syndrome_wires(&self) -> std::ops::Range<usize> {
-        if self.protected {
+        if self.traveling {
+            0..1
+        } else if self.protected {
             self.arms.len()..self.arms.len() + self.links.len()
         } else {
             0..self.arms.len()
@@ -157,8 +163,13 @@ pub(crate) fn compile(
     cubes: &[Cube],
     pipes: &[Pipe],
     cancellation: Option<&bloq_graph::CancellationToken>,
+    diagonal: bool,
 ) -> Result<Templates, CompileError> {
     let mut clock = Clock::default();
+    if diagonal {
+        let mut geometry = wall_geometry(distance, pipes, &mut clock)?;
+        return wave::compile(cubes, pipes, distance, &mut geometry, clock.data.len());
+    }
     let mut patches = Vec::new();
     for cube in cubes {
         let (patch, init, meas) = build_cube_patch(
@@ -225,6 +236,7 @@ pub(crate) fn compile(
             distance,
             cube.rounds,
             (patch, init, meas),
+            false,
         )?;
         compiled.cubes.push((cube.position, template));
     }
@@ -237,6 +249,7 @@ pub(crate) fn compile(
             schedules: &schedules,
             protected_flags: &protected_flags,
             times: &times,
+            wave: None,
         };
         compiled
             .pipes
@@ -261,7 +274,11 @@ fn arm_flags(walls: &[WallCheck], times: &[usize]) -> ProtectedFlags {
     let mut flags = ProtectedFlags::default();
     for wall in walls.iter().filter(|s| s.protected) {
         for arm in &wall.arms {
-            let wire = arm.anc;
+            let wire = if wall.traveling && arm.anc == wall.arms[0].anc {
+                wall.links[0].site
+            } else {
+                arm.anc
+            };
             let (&data, &event) = arm
                 .data
                 .iter()
@@ -335,6 +352,7 @@ fn wall_geometry(
             links: Vec::new(),
             protected: false,
             hub: None,
+            traveling: false,
             crossings: Vec::new(),
         };
         for (owner, tile) in group {
@@ -470,6 +488,7 @@ struct PipeRound<'a> {
     schedules: &'a [AncillaSchedule],
     times: &'a [usize],
     protected_flags: &'a ProtectedFlags,
+    wave: Option<&'a diagonal::Round>,
 }
 
 /// Link wire to its controlled Pauli-frame targets on each branch.
@@ -524,13 +543,22 @@ impl PipeRound<'_> {
         let repetitions = cube_bulk_repetitions(key.rounds);
         if repetitions > 0 {
             let (bulk, _, _) = self.chunk(&empty, &empty)?;
-            chunks.push(ChunkOrLoop::Loop {
-                body: vec![bulk],
-                repetitions,
-            });
+            super::append_bulk(&mut chunks, bulk, repetitions, self.wave.is_some());
         }
         chunks.push(ChunkOrLoop::Single(Box::new(last)));
         let mut result = LoweringTemplate::from_chunks(chunks, gateway)?;
+        if let Some(wave) = self.wave {
+            wave::pipeline(
+                &mut result,
+                wave,
+                self.pipe.origin,
+                self.walls
+                    .iter()
+                    .filter(|wall| wall.pipes[0].0 == self.p)
+                    .flat_map(|wall| wall.links.iter().map(|link| link.site)),
+            );
+            return Ok(Arc::new(result));
+        }
         let template = Arc::make_mut(&mut result.program_template);
         for i in 0..template.circuit.body_count() {
             let body = template
@@ -572,7 +600,14 @@ impl PipeRound<'_> {
     ) -> Result<(Chunk, MeasurementIndex, BranchFrames), CompileError> {
         let mut c = CoordCircuit::new();
         let mut reads = MeasurementIndex::default();
-        let mut ops = vec![Vec::new(); SLOTS];
+        let mut ops = vec![
+            Vec::new();
+            if self.wave.is_some() {
+                diagonal::SLOTS
+            } else {
+                SLOTS
+            }
+        ];
         let mut anc_measure = Vec::new();
         let mut frames = BranchFrames::default();
         let mut init_data = FxMap::default();
@@ -592,7 +627,12 @@ impl PipeRound<'_> {
                 let owner = wall.arms.get(i).map_or(primary, |a| a.owner);
                 let basis = wall.wire_basis(i);
                 if owner == self.p {
-                    c.do_gate(reset_gate(basis), [q])?;
+                    let reset = if wall.traveling {
+                        diagonal::Seam { early: 1 }.reset(TwoArmCheck::FlaggedCat, i)
+                    } else {
+                        basis
+                    };
+                    c.do_gate(reset_gate(reset), [q])?;
                 }
                 // Participating instances alias the same physical readout.
                 // The hub owns the shared corner gateway.
@@ -607,7 +647,7 @@ impl PipeRound<'_> {
             for (i, arm) in wall.arms.iter().enumerate() {
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     let local = q - self.pipe.origin;
-                    if !wall.protected && arm.owner == self.p {
+                    if self.wave.is_none() && !wall.protected && arm.owner == self.p {
                         for meter in wall.links.iter().filter(|m| m.byproduct & (1 << i) != 0) {
                             frames
                                 .entry(meter.site - self.pipe.origin)

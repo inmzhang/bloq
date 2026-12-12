@@ -83,6 +83,7 @@ pub(crate) fn compile_fixed_bulk_with_config(
             signature
                 .layer_schedule
                 .expect("cube signatures include a layer schedule"),
+            config.diagonal_clock(),
         ),
         BlockKind::Y => {
             let boundary_basis = signature
@@ -100,6 +101,7 @@ pub(crate) fn compile_fixed_bulk_with_config(
                         .layer_schedule
                         .expect("spatial Y signatures include a layer schedule"),
                     config.spatial_y_cap_width(),
+                    config.diagonal_clock(),
                 );
             }
             compile_y(

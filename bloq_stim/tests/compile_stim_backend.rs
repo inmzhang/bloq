@@ -567,6 +567,126 @@ fn assert_spatial_y_schedule(blog: &str, ticks: [u64; 4]) {
     }
 }
 
+fn diagonal_circuit(blog: &str, d: u32, extra_ticks: u64) -> Circuit {
+    let graph = BlockGraph::from_blog_text(blog).expect("parse diagonal fixture");
+    let program = CompileContext::new(CompileConfig::new(d).with_diagonal_clock(true))
+        .compile_and_validate(&graph)
+        .expect("compile with diagonal clock")
+        .bloq;
+    validate_bloq_qubit_layout_for_source(&program, &graph).expect("check physical layout");
+    let coords = program
+        .sorted_layout_coords()
+        .expect("read layout coordinates");
+    let circuit: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
+        .expect("emit noisy Stim")
+        .parse()
+        .expect("parse noisy Stim");
+    assert_eq!(circuit.num_ticks(), 6 * u64::from(d) + extra_ticks);
+    let strict = circuit
+        .detector_error_model_with_options(true, false, false, 0.0, false, true)
+        .expect("decompose without remnant edges");
+    assert_eq!(
+        strict
+            .shortest_graphlike_error(false)
+            .expect("find graphlike logical error")
+            .len(),
+        d as usize
+    );
+
+    // Use the noise targets to exclude virtual Pauli-frame updates.
+    let mut busy = std::collections::HashSet::new();
+    for item in &circuit.flattened() {
+        let CircuitItem::Instruction(op) = item else {
+            unreachable!()
+        };
+        match op.name() {
+            "TICK" => busy.clear(),
+            "DEPOLARIZE2" | "R" | "RX" | "RY" | "M" | "MX" | "MY" => {
+                let targets = op.targets();
+                for t in targets {
+                    assert!(
+                        busy.insert(t.qubit_value().expect("physical target")),
+                        "collision on {t:?}"
+                    );
+                }
+                if op.name() == "DEPOLARIZE2" {
+                    for pair in targets.as_chunks::<2>().0 {
+                        let [a, b] =
+                            pair.map(|t| coords[t.qubit_value().expect("physical pair") as usize]);
+                        assert_eq!(((a.x - b.x).abs(), (a.y - b.y).abs()), (1, 1));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    circuit
+}
+
+#[test]
+fn diagonal_hadamard_and_regular_elbows_preserve_distance_and_cadence() {
+    let pipe = "BLOG 1.0\n0: Port [0,0,0]\n1: ZXZ [0,0,1]\n2: XZX [1,0,1]\n3: Port [1,0,2]\n0 -> +Z\n1 -H> 2\n2 -> +Z";
+    for d in [3, 5] {
+        let circuit = diagonal_circuit(pipe, d, 8);
+        assert_eq!(common::graphlike_distance(&circuit).unwrap(), d as usize);
+        let mut times = std::collections::BTreeMap::new();
+        let mut tick = 0;
+        for item in &circuit.flattened() {
+            let CircuitItem::Instruction(op) = item else {
+                unreachable!()
+            };
+            match op.name() {
+                "TICK" => tick += 1,
+                "DEPOLARIZE2" => {
+                    for pair in op.targets().as_chunks::<2>().0 {
+                        let key = pair.map(|t| t.qubit_value().unwrap());
+                        times.entry(key).or_insert_with(Vec::new).push(tick);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for ticks in times.values() {
+            assert_eq!(ticks.len(), d as usize);
+            assert!(ticks.windows(2).all(|w| w[1] - w[0] == 6));
+        }
+        for (center, x, y, link, extra) in [
+            ("XXZ", "XZX", "ZXX", "-H>", 8),
+            ("ZZX", "ZXZ", "XZZ", "-H>", 8),
+            ("XXZ", "ZXZ", "XZZ", "->", 4),
+            ("ZZX", "XZX", "ZXX", "->", 4),
+        ] {
+            let blog = format!(
+                "BLOG 1.0\n0: Port [1,0,0]\n1: {x} [1,0,1]\n2: {center} [0,0,1]\n3: {y} [0,1,1]\n4: Port [0,1,2]\n0 -> +Z\n2 {link} 1\n2 {link} 3\n3 -> +Z"
+            );
+            let circuit = diagonal_circuit(&blog, d, extra);
+            assert_eq!(common::graphlike_distance(&circuit).unwrap(), d as usize);
+        }
+    }
+}
+
+#[test]
+fn diagonal_opposed_y_retires_both_faces_without_collisions() {
+    // Strict decomposed distance alone does not certify raw distance.
+    let opposed = "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X";
+    let transverse = "BLOG 1.0\n0: Y [0,-1,0]\n1: XXZ [0,0,0]\n2: Y [0,1,0]\n3: ZXZ [1,0,0]\n4: Port [1,0,1]\n0 -> +Y\n1 -> +Y\n1 -> +X\n3 -> +Z";
+    for d in [3, 5, 7] {
+        for (blog, extra) in [(opposed, 7), (transverse, 8)] {
+            let circuit = diagonal_circuit(blog, d, extra);
+            let mut retired = 0;
+            for item in &circuit.flattened() {
+                let CircuitItem::Instruction(op) = item else {
+                    unreachable!()
+                };
+                if op.name() == "MY" {
+                    retired += op.targets().len();
+                }
+            }
+            assert_eq!(retired, 2 * d as usize);
+        }
+    }
+}
+
 #[test]
 fn single_spatial_y_cap_preserves_five_slot_schedule() {
     for (kind, axis) in [("XZX", "X"), ("ZXZ", "X"), ("ZXX", "Y"), ("XZZ", "Y")] {

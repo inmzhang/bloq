@@ -1026,6 +1026,7 @@ mod tests {
             distance,
             distance,
             LayerSchedule::Compact,
+            false,
         )
         .expect("compile cube");
         assert_eq!(template.observable_gateway.len(), expected_gateway_size(0));

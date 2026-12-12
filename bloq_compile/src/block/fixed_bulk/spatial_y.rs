@@ -8,10 +8,11 @@ mod schedule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, PauliBasis, PauliMap};
+use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, GateType, PauliBasis, PauliMap};
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
+use super::diagonal;
 use super::mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
@@ -92,6 +93,36 @@ impl Face {
 }
 
 type Point = (i32, i32);
+
+impl diagonal::Seam {
+    /// The two CSS checks straddling the live seam have to finish before
+    /// their ancillas become the next pair of arms. Count columns toward
+    /// the seam on both sides. The far end of the cap closes separately.
+    fn retiring(self, host: bool, b: Basis, bottom: bool, v: IVec2) -> usize {
+        let inward = (v.x > 0) == host;
+        let north = v.y > 0;
+        let forward = self.early == 1;
+        if bottom {
+            return if north {
+                1 + usize::from(inward != forward)
+            } else {
+                3
+            };
+        }
+        match (host, b) {
+            (true, Basis::X) => 4 + self.early + 2 * usize::from(!inward) + usize::from(north),
+            (true, Basis::Z) => 2 + 2 * usize::from(!north) + usize::from(inward == forward),
+            (false, Basis::Z) => {
+                1 + usize::from(inward)
+                    + usize::from(inward != north)
+                        * (1 + usize::from(inward == forward) + usize::from(!inward))
+            }
+            (false, Basis::X) if forward => 4 + 2 * usize::from(inward) + usize::from(!north),
+            (false, Basis::X) if inward => 6 + usize::from(north),
+            (false, Basis::X) => 5 + 3 * usize::from(!north),
+        }
+    }
+}
 
 struct Check {
     pos: Point,
@@ -313,6 +344,7 @@ pub(super) fn cube(
     rounds: u32,
     cap_faces: Connectivity,
     rim_faces: Connectivity,
+    diagonal: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     if rounds != d {
         return Err(CompileError::SpatialYRelation);
@@ -322,9 +354,13 @@ pub(super) fn cube(
         kind,
         conn,
         d,
-        crate::signature::LayerSchedule::SpatialY {
-            cap_faces,
-            rim_faces,
+        if diagonal {
+            crate::signature::LayerSchedule::Compact
+        } else {
+            crate::signature::LayerSchedule::SpatialY {
+                cap_faces,
+                rim_faces,
+            }
         },
     );
     let cube_owns = |q: IVec2| {
@@ -343,6 +379,31 @@ pub(super) fn cube(
     init.retain(|&q, _| cube_owns(q));
     meas.retain(|&q, _| cube_owns(q));
 
+    let patch = if diagonal {
+        // Fix the bulk frame once for the host, including an opposed pair.
+        let along_x = rim_faces
+            .spatial_pipes()
+            .next()
+            .map_or(kind.x() == kind.z(), |dir| dir.to_ivec3().x != 0);
+        let frame = Face::new(
+            if along_x {
+                Direction::XPLUS
+            } else {
+                Direction::YPLUS
+            },
+            kind.z(),
+            d,
+        );
+        diagonal::map_patch(&patch, |b, v| {
+            diagonal::Layer::SpatialY.offset()
+                + diagonal::bulk(
+                    frame.basis(b),
+                    IVec2::new(v.dot(frame.normal), v.dot(frame.tangent)),
+                )
+        })
+    } else {
+        patch
+    };
     let n_rounds = rounds as usize;
     let built = make_surface_code_cube_chunks(&patch, Some(&init), &meas)?;
     let (init_chunk, first_ids) = built.init.expect("init chunk built when init map provided");
@@ -364,7 +425,18 @@ pub(super) fn cube(
             .collect(),
         |key| cube_operator_faces(kind, d, key),
     );
-    Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
+    let mut tpl = LoweringTemplate::from_chunks(chunks, gateway)?;
+    if diagonal {
+        diagonal::pipeline(
+            &mut tpl,
+            diagonal::Layer::SpatialY,
+            &[diagonal::Round {
+                dual: kind.z() == Basis::Z,
+                ..Default::default()
+            }],
+        );
+    }
+    Ok(Arc::new(tpl))
 }
 
 fn dir_from_unit_2d(v: IVec2) -> Direction {
@@ -384,6 +456,7 @@ pub(super) fn compile(
     rounds: u32,
     schedule: crate::signature::LayerSchedule,
     width: u32,
+    diagonal: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     if rounds != distance {
         return Err(CompileError::SpatialYRelation);
@@ -467,13 +540,21 @@ pub(super) fn compile(
         negative: (middle as usize % 2) == 1,
     };
     let clock = schedule::CapClock::new(dir.negate(), temporal);
+    let seam = diagonal::Seam {
+        early: usize::from(face.normal.x + face.normal.y > 0),
+    };
+    let mut timing = Vec::new();
     for t in 0..n_rounds {
         if t > 0 {
             c.tick();
         }
         let k = d - t as i32;
         let checks = geometry(d, k, width, open_y0);
-        let mut ops = vec![Vec::new(); SLOTS];
+        let mut ops = vec![Vec::new(); if diagonal { diagonal::SLOTS } else { SLOTS }];
+        let mut wave = diagonal::Round {
+            dual: temporal == Basis::Z,
+            ..Default::default()
+        };
         let mut read = Vec::new();
         let mut parity_targets = BTreeMap::<i32, Vec<IVec2>>::new();
         for check in &checks {
@@ -487,7 +568,20 @@ pub(super) fn compile(
             let link = data((x, y));
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
-            if check.wall {
+            if check.wall && diagonal {
+                let kind = wall_check(b);
+                let wires = [left, right, link];
+                for (slot, a, dest) in seam.cap_gates(kind, wires.map(|q| face.local(q)), &mut wave)
+                {
+                    ops[slot].push((GateType::CX, wires[a], wires[dest]));
+                }
+                for (i, q) in wires.into_iter().enumerate() {
+                    c.do_gate(
+                        super::utils::reset_gate(seam.reset(kind, i)),
+                        [face.local(q)],
+                    )?;
+                }
+            } else if check.wall {
                 let kind = wall_check(b);
                 for (step, &(a, dest)) in kind.cx().iter().enumerate() {
                     let wires = [left, right, link];
@@ -513,12 +607,22 @@ pub(super) fn compile(
                     left
                 };
                 let q = data(p);
-                let slot = if check.wall {
+                let slot = if diagonal && check.wall {
+                    diagonal::Layer::SpatialY.offset()
+                        + seam.data(wall_check(b), usize::from(anc == right), q.y < anc.y)
+                } else if diagonal && x <= d + 1 {
+                    let t = seam.retiring(x == d, b, y == 0, q - anc);
+                    wave.record(face.local(anc), t);
+                    t
+                } else if diagonal {
+                    diagonal::Layer::SpatialY.offset()
+                        + diagonal::bulk(b, if seam.early == 1 { q - anc } else { anc - q })
+                } else if check.wall {
                     clock.wall(b, usize::from(anc == right), q.y < anc.y)
                 } else {
                     clock.css(d, k, x - d, y, b, q - anc)
                 };
-                if check.wall && b == Basis::X && anc == left {
+                if !diagonal && check.wall && b == Basis::X && anc == left {
                     parity_targets.entry(y).or_default().push(face.local(q));
                 }
                 let phys_basis = face.basis(effective);
@@ -549,7 +653,8 @@ pub(super) fn compile(
                 // The link records the XOR of the two arm controls. For odd
                 // parity the left arm applies the complement of the right
                 // control, leaving its data Pauli as a known byproduct.
-                // The product of the two X readouts measures the joined check.
+                // The wave instead corrects the late control before its
+                // data gates. Both clocks use the product of the X readouts.
                 let left = IVec2::new(2 * p.0, 2 * p.1);
                 let right = left + IVec2::new(2, 0);
                 let parity = c.measure(PauliBasis::Z, [face.local(anc)])[0];
@@ -557,7 +662,7 @@ pub(super) fn compile(
                 let mut syndrome = Parity::record(arms[0]);
                 syndrome.toggle(arms[1]);
                 results.insert(p, syndrome);
-                for &target in &parity_targets[&p.1] {
+                for &target in parity_targets.get(&p.1).into_iter().flatten() {
                     frames.push(bloq_ir::lowering::ReadoutFrame {
                         flag: parity,
                         ancilla: face.local(left),
@@ -567,28 +672,28 @@ pub(super) fn compile(
                 }
                 continue;
             }
-            let meas_basis = if wall {
-                PauliBasis::X
-            } else {
-                axis(face.basis(checker(p.0, p.1)))
-            };
-            let id = c.measure(meas_basis, [face.local(anc)])[0];
-            results.insert(p, Parity::record(id));
             if wall {
                 let left = IVec2::new(2 * p.0, 2 * p.1);
-                for arm in [left, left + IVec2::new(2, 0)] {
+                let arms = [left, left + IVec2::new(2, 0)];
+                let (syndrome, flag_wires) = if diagonal {
+                    (arms[1 - seam.early], [arms[seam.early], anc])
+                } else {
+                    (anc, arms)
+                };
+                let id = c.measure(PauliBasis::X, [face.local(syndrome)])[0];
+                results.insert(p, Parity::record(id));
+                for arm in flag_wires {
                     let local = face.local(arm);
                     let flag = c.measure(PauliBasis::Z, [local])[0];
-                    // Both arms visit their southern site after the opposite-basis
-                    // neighbor has crossed it. Fold the hook into that neighbor's
-                    // next comparison, including a newly joined check at the tip.
+                    // Fold the hook into the southern neighbor's next
+                    // comparison, including a newly joined check at the tip.
                     flags.entry(p.1 - 1).or_default().toggle(flag);
-                    flows.push(
-                        Flow::new(PauliMap::empty(), PauliMap::empty())
-                            .with_measurements([flag])
-                            .with_center(local),
-                    );
+                    flows.push(Parity::record(flag).flow(local));
                 }
+            } else {
+                let basis = axis(face.basis(checker(p.0, p.1)));
+                let id = c.measure(basis, [face.local(anc)])[0];
+                results.insert(p, Parity::record(id));
             }
         }
         let retired_y = k - 1;
@@ -711,6 +816,9 @@ pub(super) fn compile(
             final_results = results;
         }
         previous_flags = flags;
+        if diagonal {
+            timing.push(wave);
+        }
     }
     let future = faces.has_pipe(Direction::ZPLUS);
     let edge_readout: Vec<_> = if future {
@@ -762,6 +870,9 @@ pub(super) fn compile(
         gateway,
     )?;
     Arc::make_mut(&mut cap.program_template).readout_frames = frames;
+    if diagonal {
+        diagonal::pipeline(&mut cap, diagonal::Layer::SpatialY, &timing);
+    }
     Ok(Arc::new(cap))
 }
 
@@ -818,6 +929,7 @@ mod tests {
                     rim_faces: Connectivity::ISOLATED,
                 },
                 d,
+                false,
             )
             .unwrap();
             let face = Face::new(Direction::XPLUS, temporal, d);
@@ -1054,6 +1166,7 @@ mod tests {
                                 rim_faces: Connectivity::ISOLATED,
                             },
                             width,
+                            false,
                         )
                         .unwrap_or_else(|e| {
                             panic!("compile failed for d={d} width={width} temporal={temporal:?} dir={dir:?}: {e:?}")
