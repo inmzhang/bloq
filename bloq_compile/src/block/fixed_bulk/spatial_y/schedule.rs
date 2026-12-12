@@ -1,10 +1,8 @@
-//! In cap coordinates, `h`
-//! counts check columns from the seam, `y` is the row, and `k` is the first
-//! joined row. A corner word lists NW, NE, SW and SE slots in that order.
-//! The host uses row order for Z hooks and column order for X hooks. Turning
-//! the host through 180 degrees reverses these ranks. The short clock
-//! alternates sweep directions. The flagged clock uses an extra slot to
-//! couple both arms south last, independent of the face orientation.
+//! In cap coordinates, `h` counts check columns from the seam, `y` is the
+//! row, and `k` is the first joined row. A corner word lists NW, NE, SW
+//! and SE slots in that order. The four-slot clock alternates between
+//! opposite diagonal sweeps. The five-slot clock uses the extra slot to
+//! couple both flagged arms south last, independent of the face orientation.
 use bloq_graph::Basis;
 use glam::IVec2;
 
@@ -138,6 +136,7 @@ pub(super) struct Round {
     pub d: i32,
     pub k: i32,
     pub reflected: bool,
+    pub opposed: bool,
 }
 
 /// At small distances a short unflagged hook can cost a substantial fraction
@@ -165,18 +164,10 @@ impl Round {
         if self.reversed() { 3 - rank } else { rank }
     }
 
-    /// The reversed sweep visits the tip before its two unjoined neighbors.
-    /// Include Y on that site explicitly so the joined check commutes with both.
-    pub(super) fn tip(self, b: Basis) -> (usize, usize) {
-        debug_assert!(self.reversed());
-        let arm = usize::from(b == Basis::X);
-        (arm, self.sweep(3 - arm))
-    }
-
     /// The arm coupling to data in slots 0 and 2 can meet the link once
-    /// before and once after the second data gate.
+    /// before and once after its second data gate.
     pub(super) fn early_arm(self) -> usize {
-        usize::from(self.reversed())
+        usize::from(!self.reversed())
     }
 
     pub(super) fn css(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
@@ -186,10 +177,18 @@ impl Round {
         };
         let z = b == Basis::Z;
         if self.short() {
-            // Switch X checks to row order along a whole diagonal at a
-            // time. Adjacent X checks must swap their NE/SW ranks together.
-            let rows = z || (h >= 1 && y >= self.k + h - 1);
-            return self.sweep(c.rank(rows, false));
+            // NE and SW are fixed. NW and SE exchange ranks on a whole
+            // diagonal, so adjacent checks never demand the same data slot.
+            // The Z split points hooks along the nearest extension edge.
+            // A lone cap retains column-first X checks at the far host
+            // corner. Opposed caps share row-first X checks across the host.
+            let diagonal = h + y;
+            let rows = if z {
+                diagonal <= self.d || (self.k == self.d && diagonal == self.d + 1)
+            } else {
+                self.opposed || diagonal > 0
+            };
+            return self.sweep(c.rank(rows, true));
         }
         if h < -3 {
             let rank = c.rank(z, false);
@@ -309,23 +308,19 @@ impl Round {
     }
     pub(super) fn wall(self, y: i32, b: Basis, a: usize, south: bool) -> usize {
         if self.short() {
-            let rows = b == Basis::Z || a == 1;
+            // Both sides of every joined check lie in the row-first region.
             let c = Corner {
                 east: a == 1,
                 south,
             };
-            return self.sweep(c.rank(rows, false));
+            return self.sweep(c.rank(true, true));
         }
         let (north, last, _) = self.arm(y, b, a);
         if south { last } else { north }
     }
     pub(super) fn link(self, y: i32, b: Basis, a: usize, uncompute: bool) -> usize {
         if self.short() {
-            return if b == Basis::Z {
-                2 + usize::from(a == self.early_arm())
-            } else {
-                self.sweep(3 * (1 - a))
-            };
+            return 2 + usize::from(a == self.early_arm());
         }
         self.arm(y, b, a).2 + 3 * usize::from(uncompute)
     }

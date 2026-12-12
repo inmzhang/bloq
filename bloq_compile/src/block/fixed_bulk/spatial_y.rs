@@ -105,8 +105,14 @@ fn checker(x: i32, y: i32) -> Basis {
 
 fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
     let g = d;
-    // Keep the configured extension width (`d` by default) with separate
-    // interior and outer check meters.
+    // Match the X-prepared floor until the midpoint and the Z readout
+    // thereafter. The wider and small-distance schedules retain a static
+    // Z edge. At most one basis is measured on the exterior in each round.
+    let outer = if schedule::slots(d) == 4 && width < d && d - k < d / 2 {
+        Basis::X
+    } else {
+        Basis::Z
+    };
     let end = d + width;
     let mut checks = BTreeMap::new();
     for x in 0..=end {
@@ -115,8 +121,7 @@ fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
             if y == 0 && b != Basis::Z
                 || y == d && b != if x <= g { Basis::Z } else { Basis::X }
                 || x == 0 && b != Basis::X
-                // Keep the exterior Z boundary fixed as the interior tip retires.
-                || x == end && y < d && b != Basis::Z
+                || x == end && b != outer
             {
                 continue;
             }
@@ -144,19 +149,6 @@ fn geometry(d: i32, k: i32, width: i32) -> Vec<Check> {
     let mut out: Vec<Check> = Vec::new();
     for ((x, y), terms) in checks {
         if terms.len() < 2 && x != end {
-            continue;
-        }
-        if x == end
-            && out.iter().any(|c| {
-                c.pos.0 == end
-                    && terms
-                        .iter()
-                        .filter(|(p, b)| c.terms.get(p).is_some_and(|v| v.anticommutes(**b)))
-                        .count()
-                        % 2
-                        == 1
-            })
-        {
             continue;
         }
         out.push(Check {
@@ -248,6 +240,7 @@ pub(super) fn cube(
                             d: face.d,
                             k,
                             reflected: opposite.is_some(),
+                            opposed: has_opposite,
                         }
                         .css(a.x / 2 - face.d, a.y / 2, b, delta);
                         slots[slot] = Some(q);
@@ -374,11 +367,12 @@ pub(super) fn compile(
             d,
             k,
             reflected: reverse,
+            opposed: faces.has_pipe(dir),
         };
         let checks = geometry(d, k, width);
         let mut ops = vec![Vec::new(); schedule::slots(d)];
         let mut read = Vec::new();
-        let mut parity_targets = BTreeMap::<i32, Vec<(IVec2, PauliBasis)>>::new();
+        let mut parity_targets = BTreeMap::<i32, Vec<IVec2>>::new();
         for check in &checks {
             let (x, y) = check.pos;
             if x < d {
@@ -392,7 +386,7 @@ pub(super) fn compile(
             let syndrome = if check.wall { link } else { left };
             if check.wall {
                 let kind = wall_check(clock, b);
-                if b == Basis::Z && clock.short() {
+                if clock.short() {
                     // A fresh |0> link leaves the ideal arm unchanged. An X
                     // on the link now propagates to just the second data
                     // site and cancels out of the subsequent parity readout.
@@ -415,15 +409,10 @@ pub(super) fn compile(
             for (&p, &term) in &check.terms {
                 if check.wall && term == Pauli::Y {
                     if clock.reversed() {
-                        let (arm, slot) = clock.tip(b);
-                        let q = data(p);
-                        ops[slot].push((GateType::CY, [left, right][arm], q));
-                        if arm == 0 {
-                            parity_targets
-                                .entry(y)
-                                .or_default()
-                                .push((face.local(q), PauliBasis::Y));
-                        }
+                        // In the reversed sweep the right arm reaches the
+                        // retiring site before its two unjoined neighbors.
+                        // Include Y in the check before crossing them.
+                        ops[0].push((GateType::CY, right, data(p)));
                     }
                     continue;
                 }
@@ -444,10 +433,7 @@ pub(super) fn compile(
                     && anc == left
                     && matches!(wall_check(clock, b), TwoArmCheck::ParityMeter)
                 {
-                    parity_targets
-                        .entry(y)
-                        .or_default()
-                        .push((face.local(q), axis(phys_basis)));
+                    parity_targets.entry(y).or_default().push(face.local(q));
                 }
                 if check.wall {
                     ops[slot].push((controlled_pauli(phys_basis), anc, q));
@@ -489,12 +475,12 @@ pub(super) fn compile(
                 let mut syndrome = Parity::record(arms[0]);
                 syndrome.toggle(arms[1]);
                 results.insert(p, syndrome);
-                for &(target, pauli) in &parity_targets[&p.1] {
+                for &target in &parity_targets[&p.1] {
                     frames.push(bloq_ir::lowering::ReadoutFrame {
                         flag: parity,
                         ancilla: face.local(left),
                         target,
-                        pauli,
+                        pauli: axis(face.basis(checker(p.0, p.1))),
                     });
                 }
                 continue;
@@ -734,10 +720,12 @@ mod tests {
                 d,
                 d,
                 crate::signature::LayerSchedule::SpatialY(faces),
-                d,
+                d - 1,
             )
             .unwrap();
             let c = &tpl.program_template.circuit;
+            let face = Face::new(dir.negate(), Basis::X, d);
+            let mut outer_checks = vec![0; d as usize];
             let mut tick = 0;
             let mut retirements = Vec::new();
             let mut occupied = crate::FxSet::default();
@@ -764,6 +752,19 @@ mod tests {
                     Op::Measure { basis, qubits, .. } => {
                         assert_eq!(tick % 6, 5);
                         assert!(qubits.iter().all(|q| occupied.insert(*q)));
+                        let t = tick / 6;
+                        for q in qubits {
+                            let a = face.to_canonical(*q + (2 * face.d + 2) * face.normal);
+                            if a.x == 2 * (2 * face.d - 1) {
+                                let outer = if t < d / 2 {
+                                    PauliBasis::X
+                                } else {
+                                    PauliBasis::Z
+                                };
+                                assert_eq!(*basis, outer);
+                                outer_checks[t as usize] += 1;
+                            }
+                        }
                         if *basis == PauliBasis::Y {
                             retirements.extend(qubits.iter().map(|_| tick));
                         }
@@ -772,6 +773,7 @@ mod tests {
                 }
             }
             assert_eq!(tick + 1, 6 * d);
+            assert!(outer_checks.iter().all(|&n| n > 0));
             assert_eq!(retirements, (0..d).map(|t| 6 * t + 5).collect::<Vec<_>>());
         }
     }

@@ -99,10 +99,20 @@ impl CompileConfig {
         self
     }
 
-    /// Extension width (in data columns) for spatial Y caps; defaults to `code_distance`.
+    fn default_spatial_y_cap_width(&self) -> u32 {
+        self.code_distance - u32::from(self.code_distance > 7)
+    }
+
+    /// Extension width in data columns, including the retiring seam.
+    ///
+    /// At distances through seven, the flagged cap uses the full distance.
+    /// Larger caps default to one fewer column and a four-slot schedule.
+    /// Their shorter clock trades some circuit distance for lower measured
+    /// logical error at moderate physical error rates.
     #[must_use]
     pub fn spatial_y_cap_width(&self) -> u32 {
-        self.spatial_y_cap_width.unwrap_or(self.code_distance)
+        self.spatial_y_cap_width
+            .unwrap_or_else(|| self.default_spatial_y_cap_width())
     }
 
     /// Returns this config with an explicit spatial Y cap width in `2..=code_distance + 1`.
@@ -117,7 +127,7 @@ impl CompileConfig {
                 distance: self.code_distance,
             });
         }
-        self.spatial_y_cap_width = (width != self.code_distance).then_some(width);
+        self.spatial_y_cap_width = (width != self.default_spatial_y_cap_width()).then_some(width);
         Ok(self)
     }
 
@@ -178,6 +188,16 @@ mod tests {
             CompileConfig::try_new(MAX_CODE_DISTANCE + 2),
             Err(InvalidDistance(MAX_CODE_DISTANCE + 2))
         );
+    }
+
+    #[test]
+    fn short_spatial_y_cap_accepts_explicit_full_width() {
+        let cfg = CompileConfig::new(9);
+        assert_eq!(cfg.spatial_y_cap_width(), 8);
+        assert_eq!(cfg.with_spatial_y_cap_width(8).unwrap(), cfg);
+        let full = cfg.with_spatial_y_cap_width(9).unwrap();
+        assert_eq!(full.spatial_y_cap_width(), 9);
+        assert_eq!(full.with_spatial_y_cap_width(8).unwrap(), cfg);
     }
 
     #[test]
