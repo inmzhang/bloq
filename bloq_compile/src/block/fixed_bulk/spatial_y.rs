@@ -12,7 +12,7 @@ use bloq_circuit::{Chunk, ChunkOrLoop, CoordCircuit, Flow, GateType, PauliBasis,
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
-use super::mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
+use super::mixed_seam::{LINK, TwoArmCheck, controlled_pauli};
 use super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
@@ -176,10 +176,11 @@ fn axis(b: Basis) -> PauliBasis {
     PauliBasis::from(b)
 }
 
-fn wall_check(cube_basis: Basis) -> TwoArmCheck {
-    match cube_basis {
-        Basis::X => TwoArmCheck::ParityMeter,
-        Basis::Z => TwoArmCheck::FlaggedCat,
+fn wall_check(clock: schedule::Round, b: Basis) -> TwoArmCheck {
+    if b == Basis::Z && !clock.short() {
+        TwoArmCheck::FlaggedCat
+    } else {
+        TwoArmCheck::ParityMeter
     }
 }
 
@@ -235,7 +236,7 @@ pub(super) fn cube(
                         .filter(|_| (m - IVec2::splat(face.d)).dot(face.normal) < 0);
                     let f = opposite.unwrap_or(&face);
                     let a = f.to_canonical(m);
-                    let mut slots = vec![None; SLOTS];
+                    let mut slots = vec![None; schedule::slots(face.d)];
                     for q in tile.active_data_qubits() {
                         let delta = f.to_canonical(q) - a;
                         let b = if tile.basis() == f.temporal {
@@ -375,9 +376,9 @@ pub(super) fn compile(
             reflected: reverse,
         };
         let checks = geometry(d, k, width);
-        let mut ops = vec![Vec::new(); SLOTS];
+        let mut ops = vec![Vec::new(); schedule::slots(d)];
         let mut read = Vec::new();
-        let mut parity_targets = BTreeMap::<i32, Vec<IVec2>>::new();
+        let mut parity_targets = BTreeMap::<i32, Vec<(IVec2, PauliBasis)>>::new();
         for check in &checks {
             let (x, y) = check.pos;
             if x < d {
@@ -390,7 +391,14 @@ pub(super) fn compile(
             let right = left + IVec2::new(2, 0);
             let syndrome = if check.wall { link } else { left };
             if check.wall {
-                let kind = wall_check(b);
+                let kind = wall_check(clock, b);
+                if b == Basis::Z && clock.short() {
+                    // A fresh |0> link leaves the ideal arm unchanged. An X
+                    // on the link now propagates to just the second data
+                    // site and cancels out of the subsequent parity readout.
+                    let early = [left, right][clock.early_arm()];
+                    ops[1].push((GateType::CX, link, early));
+                }
                 for (step, &(a, dest)) in kind.cx().iter().enumerate() {
                     let wires = [left, right, link];
                     let arm = if a == LINK { dest } else { a };
@@ -406,6 +414,17 @@ pub(super) fn compile(
             }
             for (&p, &term) in &check.terms {
                 if check.wall && term == Pauli::Y {
+                    if clock.reversed() {
+                        let (arm, slot) = clock.tip(b);
+                        let q = data(p);
+                        ops[slot].push((GateType::CY, [left, right][arm], q));
+                        if arm == 0 {
+                            parity_targets
+                                .entry(y)
+                                .or_default()
+                                .push((face.local(q), PauliBasis::Y));
+                        }
+                    }
                     continue;
                 }
                 let effective = if Pauli::from(b) == term { b } else { b.flip() };
@@ -420,10 +439,16 @@ pub(super) fn compile(
                 } else {
                     clock.css(x - d, y, b, q - anc)
                 };
-                if check.wall && b == Basis::X && anc == left {
-                    parity_targets.entry(y).or_default().push(face.local(q));
-                }
                 let phys_basis = face.basis(effective);
+                if check.wall
+                    && anc == left
+                    && matches!(wall_check(clock, b), TwoArmCheck::ParityMeter)
+                {
+                    parity_targets
+                        .entry(y)
+                        .or_default()
+                        .push((face.local(q), axis(phys_basis)));
+                }
                 if check.wall {
                     ops[slot].push((controlled_pauli(phys_basis), anc, q));
                 } else {
@@ -447,7 +472,12 @@ pub(super) fn compile(
         let mut results = BTreeMap::new();
         let mut flags = BTreeMap::<i32, Parity>::new();
         for (p, anc, wall) in read {
-            if wall && checker(p.0, p.1) == Basis::X {
+            if wall
+                && matches!(
+                    wall_check(clock, checker(p.0, p.1)),
+                    TwoArmCheck::ParityMeter
+                )
+            {
                 // The link records the XOR of the two arm controls. For odd
                 // parity the left arm applies the complement of the right
                 // control, leaving its data Pauli as a known byproduct.
@@ -459,12 +489,12 @@ pub(super) fn compile(
                 let mut syndrome = Parity::record(arms[0]);
                 syndrome.toggle(arms[1]);
                 results.insert(p, syndrome);
-                for &target in &parity_targets[&p.1] {
+                for &(target, pauli) in &parity_targets[&p.1] {
                     frames.push(bloq_ir::lowering::ReadoutFrame {
                         flag: parity,
                         ancilla: face.local(left),
                         target,
-                        pauli: axis(temporal),
+                        pauli,
                     });
                 }
                 continue;
@@ -507,7 +537,7 @@ pub(super) fn compile(
                 );
             } else {
                 let mut value = results[&check.pos].clone();
-                if check.wall && y == k {
+                if check.wall && y == k && !clock.reversed() {
                     value.toggle(retired);
                 }
                 if let Some(mut result) = rel.measure(p, value.clone()) {
@@ -586,6 +616,11 @@ pub(super) fn compile(
             }
             final_measured = measured;
             results.retain(|&(x, y), _| x == g && y >= 1 && y < d);
+            // Closing against the two arms requires their bare product,
+            // without the tip Y recorded by the reversed sweep.
+            if clock.reversed() {
+                results.get_mut(&(g, k)).expect("last tip").toggle(retired);
+            }
             final_results = results;
         }
         previous_flags = flags;
@@ -685,6 +720,63 @@ mod tests {
     }
 
     #[test]
+    fn both_faces_retire_one_site_per_six_tick_round() {
+        use bloq_circuit::Op;
+
+        let d = 9;
+        let faces = Connectivity::ISOLATED
+            .with_pipe(Direction::XPLUS)
+            .with_pipe(Direction::XMINUS);
+        for dir in faces.spatial_pipes() {
+            let tpl = compile(
+                dir,
+                Basis::X,
+                d,
+                d,
+                crate::signature::LayerSchedule::SpatialY(faces),
+                d,
+            )
+            .unwrap();
+            let c = &tpl.program_template.circuit;
+            let mut tick = 0;
+            let mut retirements = Vec::new();
+            let mut occupied = crate::FxSet::default();
+            for op in c.body(c.entry_body()).unwrap().ops() {
+                match op {
+                    Op::Tick => {
+                        assert!(!occupied.is_empty());
+                        tick += 1;
+                        occupied.clear();
+                    }
+                    Op::Gate { gate, qubits } => {
+                        match gate {
+                            GateType::RX | GateType::RZ => assert_eq!(tick % 6, 0),
+                            GateType::CX | GateType::CZ | GateType::CY => {
+                                assert!((1..=4).contains(&(tick % 6)));
+                                for pair in qubits.as_chunks::<2>().0 {
+                                    assert_eq!((pair[0] - pair[1]).abs(), IVec2::ONE);
+                                }
+                            }
+                            _ => panic!("unexpected gate {gate}"),
+                        }
+                        assert!(qubits.iter().all(|q| occupied.insert(*q)));
+                    }
+                    Op::Measure { basis, qubits, .. } => {
+                        assert_eq!(tick % 6, 5);
+                        assert!(qubits.iter().all(|q| occupied.insert(*q)));
+                        if *basis == PauliBasis::Y {
+                            retirements.extend(qubits.iter().map(|_| tick));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(tick + 1, 6 * d);
+            assert_eq!(retirements, (0..d).map(|t| 6 * t + 5).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
     fn non_wall_z_checks_use_rz_mz_and_cx_in_both_temporal_bases() {
         let d = 3u32;
         for temporal in [Basis::X, Basis::Z] {
@@ -713,7 +805,7 @@ mod tests {
                 match op {
                     bloq_circuit::Op::Tick => {
                         ticks_in_round += 1;
-                        if ticks_in_round == SLOTS + 2 {
+                        if ticks_in_round == schedule::slots(d as i32) + 2 {
                             round += 1;
                             ticks_in_round = 0;
                         }
@@ -723,7 +815,7 @@ mod tests {
                         qubits,
                     } => {
                         let k = d as i32 - round as i32;
-                        for pair in qubits.chunks_exact(2) {
+                        for pair in qubits.as_chunks::<2>().0 {
                             let anc = pair[0];
                             // Convert cap-local coordinate back to canonical coordinate
                             let a = face.to_canonical(anc + (2 * d as i32 + 2) * face.normal);
@@ -763,7 +855,7 @@ mod tests {
                         qubits,
                     } => {
                         let k = d as i32 - round as i32;
-                        for pair in qubits.chunks_exact(2) {
+                        for pair in qubits.as_chunks::<2>().0 {
                             let ca = face.to_canonical(pair[0] + (2 * d as i32 + 2) * face.normal);
                             let cb = face.to_canonical(pair[1] + (2 * d as i32 + 2) * face.normal);
                             let a_even = ca.x % 2 == 0 && ca.y % 2 == 0;

@@ -1,9 +1,10 @@
-//! Five entangling slots between reset and readout. In cap coordinates, `h`
+//! In cap coordinates, `h`
 //! counts check columns from the seam, `y` is the row, and `k` is the first
 //! joined row. A corner word lists NW, NE, SW and SE slots in that order.
 //! The host uses row order for Z hooks and column order for X hooks. Turning
-//! the host through 180 degrees reverses these ranks. The extra slot at the
-//! moving tip lets both cap orientations couple their wall arms south last.
+//! the host through 180 degrees reverses these ranks. The short clock
+//! alternates sweep directions. The flagged clock uses an extra slot to
+//! couple both arms south last, independent of the face orientation.
 use bloq_graph::Basis;
 use glam::IVec2;
 
@@ -139,13 +140,57 @@ pub(super) struct Round {
     pub reflected: bool,
 }
 
+/// At small distances a short unflagged hook can cost a substantial fraction
+/// of the code distance. Keep the five-slot flagged schedule there.
+pub(super) fn slots(d: i32) -> usize {
+    if d <= 7 {
+        super::super::mixed_seam::SLOTS
+    } else {
+        4
+    }
+}
+
 impl Round {
+    pub(super) fn short(self) -> bool {
+        slots(self.d) == 4
+    }
+
+    /// Reverse the clock as well as the spatial axes on the opposed face, so
+    /// the two halves of the host agree on the middle column.
+    pub(super) fn reversed(self) -> bool {
+        self.short() && (self.reflected ^ ((self.d - self.k) % 2 != 0))
+    }
+
+    fn sweep(self, rank: usize) -> usize {
+        if self.reversed() { 3 - rank } else { rank }
+    }
+
+    /// The reversed sweep visits the tip before its two unjoined neighbors.
+    /// Include Y on that site explicitly so the joined check commutes with both.
+    pub(super) fn tip(self, b: Basis) -> (usize, usize) {
+        debug_assert!(self.reversed());
+        let arm = usize::from(b == Basis::X);
+        (arm, self.sweep(3 - arm))
+    }
+
+    /// The arm coupling to data in slots 0 and 2 can meet the link once
+    /// before and once after the second data gate.
+    pub(super) fn early_arm(self) -> usize {
+        usize::from(self.reversed())
+    }
+
     pub(super) fn css(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
         let c = Corner {
             east: delta.x > 0,
             south: delta.y < 0,
         };
         let z = b == Basis::Z;
+        if self.short() {
+            // Switch X checks to row order along a whole diagonal at a
+            // time. Adjacent X checks must swap their NE/SW ranks together.
+            let rows = z || (h >= 1 && y >= self.k + h - 1);
+            return self.sweep(c.rank(rows, false));
+        }
         if h < -3 {
             let rank = c.rank(z, false);
             return if self.reflected { 3 - rank } else { rank };
@@ -263,10 +308,25 @@ impl Round {
         }
     }
     pub(super) fn wall(self, y: i32, b: Basis, a: usize, south: bool) -> usize {
+        if self.short() {
+            let rows = b == Basis::Z || a == 1;
+            let c = Corner {
+                east: a == 1,
+                south,
+            };
+            return self.sweep(c.rank(rows, false));
+        }
         let (north, last, _) = self.arm(y, b, a);
         if south { last } else { north }
     }
     pub(super) fn link(self, y: i32, b: Basis, a: usize, uncompute: bool) -> usize {
+        if self.short() {
+            return if b == Basis::Z {
+                2 + usize::from(a == self.early_arm())
+            } else {
+                self.sweep(3 * (1 - a))
+            };
+        }
         self.arm(y, b, a).2 + 3 * usize::from(uncompute)
     }
 }
