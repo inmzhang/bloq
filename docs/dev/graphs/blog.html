@@ -43,7 +43,7 @@
       
     
         <link rel="stylesheet" type="text/css" href="../_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
-        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=8e1ee51e" />
+        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=9f4f03db" />
     <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -2895,6 +2895,14 @@ exchanges endpoint Pauli frames. Neither arrow performs automatic routing.</p>
 true and the second for false; writers canonicalize equivalent reverse
 spellings and adjust the selector. See <a class="reference internal" href="concepts.html#special-variants"><span class="std std-ref">Blocks and Pipes</span></a>
 for walking boundaries and rotation bases.</p>
+<p>The endpoints select the rotation circuit. For example, <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">Z</span> <span class="pre">[0,0,1]</span> <span class="pre">-&gt;</span> <span class="pre">[0,1,2]</span></code>
+moves along one spatial axis in <span class="math notranslate nohighlight">\(2d\)</span> rounds. Writing <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">Z</span> <span class="pre">[0,0,1]</span> <span class="pre">-&gt;</span> <span class="pre">[1,1,1]</span></code>
+selects a planar rotation in <span class="math notranslate nohighlight">\(d\)</span> rounds. In this example the first corner
+accepts <code class="docutils literal notranslate"><span class="pre">-X</span></code> or <code class="docutils literal notranslate"><span class="pre">-Y</span></code>, and the opposite corner accepts <code class="docutils literal notranslate"><span class="pre">+X</span></code> or <code class="docutils literal notranslate"><span class="pre">+Y</span></code>.
+Attach one spatial pipe to each. Reflecting the displacement reflects the
+outward spatial directions. A binding such as <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-&gt;</span> <span class="pre">child.input</span></code> uses the
+rotation’s block ID. The transformed child Port must lie at the corner it
+connects to. See <a class="reference internal" href="../circuit-constructions.html#patch-rotation"><span class="std std-ref">Patch Rotation</span></a>.</p>
 <table class="docutils data align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Attribute</p></th>
@@ -3014,7 +3022,9 @@ instance from its output. Locally declared action names cannot contain <code cla
 <p>Actions use their containing module’s names and targets. Feedback requires at
 least one target, uses <code class="docutils literal notranslate"><span class="pre">X</span></code>, <code class="docutils literal notranslate"><span class="pre">Y</span></code>, or <code class="docutils literal notranslate"><span class="pre">Z</span></code>, and acts in the selected wire endpoint
 frame. An omitted condition means unconditional feedback. A direction selects
-an edge endpoint for measurement or feedback. Named readouts require an
+an edge endpoint for measurement or feedback. For a planar rotation, its
+block ID and the selected direction identify the pipe at the corresponding
+corner. Named readouts require an
 output-safe correlation. See <a class="reference internal" href="actions.html"><span class="std std-doc">Actions</span></a> for these semantics.
 Dependencies determine execution order; source line order does not assign
 physical execution times.</p>

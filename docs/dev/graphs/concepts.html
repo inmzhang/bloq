@@ -43,7 +43,7 @@
       
     
         <link rel="stylesheet" type="text/css" href="../_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
-        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=8e1ee51e" />
+        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=9f4f03db" />
     <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -2716,9 +2716,9 @@ occupation or duration. Thumbnails show representative orientations.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code></p></td>
 <td><p><img alt="Patch rotation block with mixed boundary faces" src="../_images/rotation.svg" /></p></td>
-<td><p><span class="math notranslate nohighlight">\(2s^2\)</span></p></td>
-<td><p><span class="math notranslate nohighlight">\(2d\)</span></p></td>
-<td><p>A <span class="math notranslate nohighlight">\(90^\circ\)</span> patch-orientation rotation and one-cell spatial displacement.</p></td>
+<td><p><span class="math notranslate nohighlight">\(2s^2\)</span> axial;<br><span class="math notranslate nohighlight">\(4s^2\)</span> diagonal</p></td>
+<td><p><span class="math notranslate nohighlight">\(2d\)</span> axial;<br><span class="math notranslate nohighlight">\(d\)</span> diagonal</p></td>
+<td><p>A <span class="math notranslate nohighlight">\(90^\circ\)</span> patch-orientation rotation with an adjacent or diagonally opposite output.</p></td>
 </tr>
 <tr class="row-even"><td><p>Pipe</p></td>
 <td><p><img alt="Pipe between two hidden virtual Ports" src="../_images/pipe.svg" /></p></td>
@@ -2766,8 +2766,9 @@ graph cells in time. The reserved spatial footprint remains <span class="math no
 </tr>
 </tbody>
 </table>
-<p>At least two rounds are required. Spatially connected cubes share a height,
-and the next temporal block starts beyond the reserved cells.</p>
+<p>At least two rounds are required. Spatially connected cubes share a height.
+If the component includes a planar rotation, all its cubes must use <code class="docutils literal notranslate"><span class="pre">height=d</span></code>.
+The next temporal block starts beyond the reserved cells.</p>
 <p><strong>Port roles.</strong> A Port has exactly one pipe and leaves the logical boundary
 open for an input, output, or module connection. Its role and pipe direction
 determine which interface it exposes.</p>
@@ -2788,8 +2789,8 @@ determine which interface it exposes.</p>
 <td><p>Export the outgoing logical state</p></td>
 </tr>
 <tr class="row-even"><td><p>Spatial</p></td>
-<td><p>X or Y axis; explicit input/output role</p></td>
-<td><p>Expose a side boundary of a single-cell cube</p></td>
+<td><p>X or Y axis with an explicit input/output role</p></td>
+<td><p>Expose a side of a single-cell cube or an outward face at a planar rotation corner</p></td>
 </tr>
 <tr class="row-odd"><td><p>Multiplex</p></td>
 <td><p>Spatial; <code class="docutils literal notranslate"><span class="pre">role=multiplex</span></code></p></td>
@@ -2814,12 +2815,13 @@ allowed, while X or Y support on the retained output is rejected.</p>
 <p><strong>Y-basis initialization and measurement.</strong> A Y block with a <code class="docutils literal notranslate"><span class="pre">+Z</span></code> pipe
 initializes the future patch in <span class="math notranslate nohighlight">\(+Y\)</span>; with a <code class="docutils literal notranslate"><span class="pre">-Z</span></code> pipe it measures the past
 patch in the Y basis.</p>
-<p><strong>Moving blocks.</strong> Walking (<code class="docutils literal notranslate"><span class="pre">walk</span></code>) and patch rotation (<code class="docutils literal notranslate"><span class="pre">rotate</span></code>) are the two
-moving block families. Walking moves one spatial cell by sliding along a
-spatial axis or gliding diagonally along both axes. Patch rotation turns the
-patch orientation by <span class="math notranslate nohighlight">\(90^\circ\)</span> and moves one cell along a spatial axis.
-Both advance one graph time layer and connect to temporal pipes at their
-start and end positions.</p>
+<p><strong>Moving blocks.</strong> Walking (<code class="docutils literal notranslate"><span class="pre">walk</span></code>) moves one spatial cell by sliding along an
+axis or gliding diagonally. Its endpoints are one graph time layer apart.
+Patch rotation (<code class="docutils literal notranslate"><span class="pre">rotate</span></code>) turns the patch boundary orientation by <span class="math notranslate nohighlight">\(90^\circ\)</span>.
+An axial rotation moves to an adjacent spatial cell in the next layer and
+connects to temporal pipes. A planar rotation reserves a <span class="math notranslate nohighlight">\(2\times2\)</span> square
+in one layer and connects opposite corners. Each corner accepts one spatial
+pipe through either outward face. The choices at the two corners are independent.</p>
 <h2 id="compose-blocks">Compose blocks<a class="headerlink" href="#compose-blocks" title="Link to this heading">¶</a></h2>
 <p>Blocks acquire their logical meaning together with their pipe connections.
 For example, the following five-block layout gives the geometry of a logical S gate.

@@ -43,7 +43,7 @@
       
     
         <link rel="stylesheet" type="text/css" href="../_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
-        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=8e1ee51e" />
+        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=9f4f03db" />
     <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -2691,7 +2691,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.connect (Python method) — Connects a child quantum output to an input or a parent-local block. Endpoints are local position tuples or strings such as gate.q_out. At least one endpoint must belong to an instance. Connections do not route geometry; the completed hierarchy checks placement and boundary bases."><span>connect</span></span>
+      <span title="bloq.BlockGraph.connect (Python method) — Connects a child quantum output to an input or a parent-local block. Use a local block anchor or a string such as gate.q_out. The placed child Port selects the physical endpoint on a multi-cell parent block. At least one endpoint must belong to an instance. Connections do not route geometry; the completed hierarchy checks placement and boundary bases."><span>connect</span></span>
     </span>
   </a>
   
@@ -2847,7 +2847,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.has_block_at (Python method) — True if a block occupies pos."><span>has_<wbr>block_<wbr>at</span></span>
+      <span title="bloq.BlockGraph.has_block_at (Python method) — True if a block is anchored at pos. Use occupied_positions() to check the entire footprint of a multi-cell block."><span>has_<wbr>block_<wbr>at</span></span>
     </span>
   </a>
   
@@ -3483,7 +3483,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockKind.patch_rotation (Python method) — A patch-rotation block from a basis and an (x, y) movement of (+/-1, 0) or (0, +/-1)."><span>patch_<wbr>rotation</span></span>
+      <span title="bloq.BlockKind.patch_rotation (Python method) — Rotate patch boundaries by 90 degrees. A cardinal step joins temporal pipes across two layers in 2d syndrome rounds. A diagonal step takes d rounds in a 2 × 2 footprint with one spatial pipe at each of two opposite corners. Either outward spatial face can host the pipe."><span>patch_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -3753,7 +3753,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.Pipe.dst (Python attribute) — The destination block position (x, y, z)."><span>dst</span></span>
+      <span title="bloq.Pipe.dst (Python attribute) — The physical destination endpoint (x, y, z)."><span>dst</span></span>
     </span>
   </a>
   
@@ -3777,7 +3777,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.Pipe.src (Python attribute) — The source block position (x, y, z)."><span>src</span></span>
+      <span title="bloq.Pipe.src (Python attribute) — The physical source endpoint (x, y, z)."><span>src</span></span>
     </span>
   </a>
   
@@ -4280,7 +4280,7 @@
       <span aria-label="Python class" class="objinfo-icon objinfo-icon__data" title="Python class">class</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.FeedbackTarget (Python class) — A Pauli feedback applied to the block at pos."><span>Feedback<wbr>Target</span></span>
+      <span title="bloq.FeedbackTarget (Python class) — A Pauli correction applied to a block or a specific wire."><span>Feedback<wbr>Target</span></span>
     </span>
   </a>
   
@@ -4317,7 +4317,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.FeedbackTarget.pos (Python attribute) — The target block position (x, y, z)."><span>pos</span></span>
+      <span title="bloq.FeedbackTarget.pos (Python attribute) — The target block anchor or directed pipe endpoint (x, y, z)."><span>pos</span></span>
     </span>
   </a>
   
@@ -11123,7 +11123,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.ZXGraph.is_output_port (Python method) — True if node_id is an output port — a Port whose neighbors all sit at a lower z-coordinate."><span>is_<wbr>output_<wbr>port</span></span>
+      <span title="bloq.ZXGraph.is_output_port (Python method) — True for output and multiplex Ports. A Port with the automatic role is an output if its neighbor has a lower z-coordinate."><span>is_<wbr>output_<wbr>port</span></span>
     </span>
   </a>
   
@@ -12918,7 +12918,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.connect (Python method) — Connects a child quantum output to an input or a parent-local block. Endpoints are local position tuples or strings such as gate.q_out. At least one endpoint must belong to an instance. Connections do not route geometry; the completed hierarchy checks placement and boundary bases."><span>connect</span></span>
+      <span title="bloq.BlockGraph.connect (Python method) — Connects a child quantum output to an input or a parent-local block. Use a local block anchor or a string such as gate.q_out. The placed child Port selects the physical endpoint on a multi-cell parent block. At least one endpoint must belong to an instance. Connections do not route geometry; the completed hierarchy checks placement and boundary bases."><span>connect</span></span>
     </span>
   </a>
   
@@ -13074,7 +13074,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.has_block_at (Python method) — True if a block occupies pos."><span>has_<wbr>block_<wbr>at</span></span>
+      <span title="bloq.BlockGraph.has_block_at (Python method) — True if a block is anchored at pos. Use occupied_positions() to check the entire footprint of a multi-cell block."><span>has_<wbr>block_<wbr>at</span></span>
     </span>
   </a>
   
@@ -13710,7 +13710,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockKind.patch_rotation (Python method) — A patch-rotation block from a basis and an (x, y) movement of (+/-1, 0) or (0, +/-1)."><span>patch_<wbr>rotation</span></span>
+      <span title="bloq.BlockKind.patch_rotation (Python method) — Rotate patch boundaries by 90 degrees. A cardinal step joins temporal pipes across two layers in 2d syndrome rounds. A diagonal step takes d rounds in a 2 × 2 footprint with one spatial pipe at each of two opposite corners. Either outward spatial face can host the pipe."><span>patch_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -13980,7 +13980,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.Pipe.dst (Python attribute) — The destination block position (x, y, z)."><span>dst</span></span>
+      <span title="bloq.Pipe.dst (Python attribute) — The physical destination endpoint (x, y, z)."><span>dst</span></span>
     </span>
   </a>
   
@@ -14004,7 +14004,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.Pipe.src (Python attribute) — The source block position (x, y, z)."><span>src</span></span>
+      <span title="bloq.Pipe.src (Python attribute) — The physical source endpoint (x, y, z)."><span>src</span></span>
     </span>
   </a>
   
@@ -14507,7 +14507,7 @@
       <span aria-label="Python class" class="objinfo-icon objinfo-icon__data" title="Python class">class</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.FeedbackTarget (Python class) — A Pauli feedback applied to the block at pos."><span>Feedback<wbr>Target</span></span>
+      <span title="bloq.FeedbackTarget (Python class) — A Pauli correction applied to a block or a specific wire."><span>Feedback<wbr>Target</span></span>
     </span>
   </a>
   
@@ -14544,7 +14544,7 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.FeedbackTarget.pos (Python attribute) — The target block position (x, y, z)."><span>pos</span></span>
+      <span title="bloq.FeedbackTarget.pos (Python attribute) — The target block anchor or directed pipe endpoint (x, y, z)."><span>pos</span></span>
     </span>
   </a>
   
@@ -21350,7 +21350,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.ZXGraph.is_output_port (Python method) — True if node_id is an output port — a Port whose neighbors all sit at a lower z-coordinate."><span>is_<wbr>output_<wbr>port</span></span>
+      <span title="bloq.ZXGraph.is_output_port (Python method) — True for output and multiplex Ports. A Port with the automatic role is an output if its neighbor has a lower z-coordinate."><span>is_<wbr>output_<wbr>port</span></span>
     </span>
   </a>
   
@@ -23232,7 +23232,8 @@ Replaces the current binding and removes an unused exposed parent input.</p>
 <dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.BlockGraph.connect">
 <span class="sig-name descname"><span class="pre">connect</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.connect" title="bloq.BlockGraph.connect.source (Python parameter)"><span class="n"><span class="pre">source</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.connect" title="bloq.BlockGraph.connect.target (Python parameter)"><span class="n"><span class="pre">target</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.connect" title="bloq.BlockGraph.connect.hadamard (Python parameter)"><span class="n"><span class="pre">hadamard</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">bool</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><code class="code python default_value docutils literal highlight highlight-python"><span class="kc">False</span></code></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">None</span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.connect" title="Link to this definition">¶</a></dt>
 <dd><p>Connects a child quantum output to an input or a parent-local block.
-Endpoints are local position tuples or strings such as <code class="code docutils literal notranslate"><span class="pre">gate.q_out</span></code>.
+Use a local block anchor or a string such as <code class="code docutils literal notranslate"><span class="pre">gate.q_out</span></code>. The placed
+child Port selects the physical endpoint on a multi-cell parent block.
 At least one endpoint must belong to an instance. Connections do not route
 geometry; the completed hierarchy checks placement and boundary bases.</p>
 <dl class="field-list simple">
@@ -23493,7 +23494,8 @@ Call <code class="code docutils literal notranslate"><span class="pre">flatten()
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockGraph.has_block_at</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockGraph.has_block_at">
 <span class="sig-name descname"><span class="pre">has_block_at</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.has_block_at.pos" title="bloq.BlockGraph.has_block_at.pos (Python parameter) — The (x, y, z) lattice position."><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">bool</span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.has_block_at" title="Link to this definition">¶</a></dt>
-<dd><p><code class="code docutils literal notranslate"><span class="pre">True</span></code> if a block occupies <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<dd><p><code class="code docutils literal notranslate"><span class="pre">True</span></code> if a block is anchored at <code class="code docutils literal notranslate"><span class="pre">pos</span></code>. Use <code class="code docutils literal notranslate"><span class="pre">occupied_positions()</span></code>
+to check the entire footprint of a multi-cell block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
@@ -24218,15 +24220,19 @@ spelled as a single token; build them via <code class="code docutils literal not
 <dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.patch_rotation</span></code></p>
 <dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.BlockKind.patch_rotation">
-<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">patch_rotation</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.patch_rotation.basis" title="bloq.BlockKind.patch_rotation.basis (Python parameter) — A Basis or its &quot;X&quot; / &quot;Z&quot; letter (case-insensitive)."><span class="n"><span class="pre">basis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis."><span class="pre">Basis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.patch_rotation.movement" title="bloq.BlockKind.patch_rotation.movement (Python parameter) — The (x, y) step: (+/-1, 0) or (0, +/-1)."><span class="n"><span class="pre">movement</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation" title="Link to this definition">¶</a></dt>
-<dd><p>A patch-rotation block from a basis and an <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> movement of
-<code class="code docutils literal notranslate"><span class="pre">(+/-1,</span> <span class="pre">0)</span></code> or <code class="code docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">+/-1)</span></code>.</p>
+<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">patch_rotation</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.patch_rotation.basis" title="bloq.BlockKind.patch_rotation.basis (Python parameter) — A Basis or its &quot;X&quot; / &quot;Z&quot; letter (case-insensitive). For a diagonal step, this is the time-face basis at the start. Both spatial axes carry its opposite."><span class="n"><span class="pre">basis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis."><span class="pre">Basis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.patch_rotation.movement" title="bloq.BlockKind.patch_rotation.movement (Python parameter) — A cardinal or diagonal unit step (dx, dy)."><span class="n"><span class="pre">movement</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation" title="Link to this definition">¶</a></dt>
+<dd><p>Rotate patch boundaries by 90 degrees. A cardinal step joins temporal
+pipes across two layers in <code class="code docutils literal notranslate"><span class="pre">2d</span></code> syndrome rounds. A diagonal step
+takes <code class="code docutils literal notranslate"><span class="pre">d</span></code> rounds in a <code class="code docutils literal notranslate"><span class="pre">2</span> <span class="pre">×</span> <span class="pre">2</span></code> footprint with one spatial pipe at each
+of two opposite corners. Either outward spatial face can host the pipe.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
-<dt id="bloq.BlockKind.patch_rotation.basis"><span class="n sig-name">basis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis.">Basis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation.basis" title="Permalink to this definition">¶</a></dt><dd><p>A <code class="code docutils literal notranslate"><span class="pre">Basis</span></code> or its <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> / <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code> letter (case-insensitive).</p>
+<dt id="bloq.BlockKind.patch_rotation.basis"><span class="n sig-name">basis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis.">Basis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation.basis" title="Permalink to this definition">¶</a></dt><dd><p>A <code class="code docutils literal notranslate"><span class="pre">Basis</span></code> or its <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> / <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code> letter (case-insensitive).
+For a diagonal step, this is the time-face basis at the start.
+Both spatial axes carry its opposite. All three bases flip at the end.</p>
 </dd>
-<dt id="bloq.BlockKind.patch_rotation.movement"><span class="n sig-name">movement</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation.movement" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> step: <code class="code docutils literal notranslate"><span class="pre">(+/-1,</span> <span class="pre">0)</span></code> or <code class="code docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">+/-1)</span></code>.</p>
+<dt id="bloq.BlockKind.patch_rotation.movement"><span class="n sig-name">movement</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockKind.patch_rotation.movement" title="Permalink to this definition">¶</a></dt><dd><p>A cardinal or diagonal unit step <code class="code docutils literal notranslate"><span class="pre">(dx,</span> <span class="pre">dy)</span></code>.</p>
 </dd>
 </dl>
 </dd>
@@ -24436,7 +24442,7 @@ accepts a <code class="code docutils literal notranslate"><span class="pre">Dire
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.Pipe.dst</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.Pipe.dst">
 <span class="sig-name descname"><span class="pre">dst</span></span><a class="headerlink" href="#bloq.Pipe.dst" title="Link to this definition">¶</a></dt>
-<dd><p>The destination block position <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
+<dd><p>The physical destination endpoint <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
 </dd></dl>
 
 <dl class="py attribute objdesc">
@@ -24450,7 +24456,7 @@ accepts a <code class="code docutils literal notranslate"><span class="pre">Dire
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.Pipe.src</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.Pipe.src">
 <span class="sig-name descname"><span class="pre">src</span></span><a class="headerlink" href="#bloq.Pipe.src" title="Link to this definition">¶</a></dt>
-<dd><p>The source block position <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
+<dd><p>The physical source endpoint <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
 </dd></dl>
 
 <dl class="py attribute objdesc">
@@ -24517,14 +24523,14 @@ Prefer BLOG <code class="code docutils literal notranslate"><span class="pre">re
 <dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.Action.feedback</span></code></p>
 <dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.Action.feedback">
-<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">feedback</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.Action.feedback.targets" title="bloq.Action.feedback.targets (Python parameter) — The feedback targets; FeedbackTarget instances or (pauli, pos) tuples."><span class="n"><span class="pre">targets</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">collections.abc.Sequence</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget (Python class) — A Pauli feedback applied to the block at pos."><span class="pre">FeedbackTarget</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.PauliBasis" title="bloq.PauliBasis (Python class) — A single-qubit Pauli basis: X, Y, or Z (excludes identity)."><span class="pre">PauliBasis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.Action.feedback.condition" title="bloq.Action.feedback.condition (Python parameter) — Optional gate expression; an Expr or a variable-name str."><span class="n"><span class="pre">condition</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Expr" title="bloq.Expr (Python class) — A boolean expression over measurement outcome variables."><span class="pre">Expr</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><code class="code python default_value docutils literal highlight highlight-python"><span class="kc">None</span></code></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.Action" title="bloq.Action (Python class) — A classical action between time steps of a block-graph program."><span class="pre">Action</span></a></span></span></span><a class="headerlink" href="#bloq.Action.feedback" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">feedback</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.Action.feedback.targets" title="bloq.Action.feedback.targets (Python parameter) — The feedback targets; FeedbackTarget instances or (pauli, pos) tuples."><span class="n"><span class="pre">targets</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">collections.abc.Sequence</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget (Python class) — A Pauli correction applied to a block or a specific wire."><span class="pre">FeedbackTarget</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.PauliBasis" title="bloq.PauliBasis (Python class) — A single-qubit Pauli basis: X, Y, or Z (excludes identity)."><span class="pre">PauliBasis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.Action.feedback.condition" title="bloq.Action.feedback.condition (Python parameter) — Optional gate expression; an Expr or a variable-name str."><span class="n"><span class="pre">condition</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Expr" title="bloq.Expr (Python class) — A boolean expression over measurement outcome variables."><span class="pre">Expr</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><code class="code python default_value docutils literal highlight highlight-python"><span class="kc">None</span></code></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.Action" title="bloq.Action (Python class) — A classical action between time steps of a block-graph program."><span class="pre">Action</span></a></span></span></span><a class="headerlink" href="#bloq.Action.feedback" title="Link to this definition">¶</a></dt>
 <dd><p><code class="code docutils literal notranslate"><span class="pre">feedback</span> <span class="pre">&lt;targets&gt;</span> <span class="pre">[if</span> <span class="pre">&lt;condition&gt;]</span></code> — apply Pauli feedback, optionally
 gated. Targets accept <code class="code docutils literal notranslate"><span class="pre">FeedbackTarget</span></code> instances or <code class="code docutils literal notranslate"><span class="pre">(pauli,</span> <span class="pre">pos)</span></code>
 tuples.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
-<dt id="bloq.Action.feedback.targets"><span class="n sig-name">targets</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">collections.abc.Sequence<span class="p">[</span><a class="reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget (Python class) — A Pauli feedback applied to the block at pos.">FeedbackTarget</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>tuple<span class="p">[</span><a class="reference internal" href="#bloq.PauliBasis" title="bloq.PauliBasis (Python class) — A single-qubit Pauli basis: X, Y, or Z (excludes identity).">PauliBasis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str<span class="p">,</span><span class="w"> </span>tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span><span class="p">]</span><span class="p">]</span></span></span><a class="headerlink" href="#bloq.Action.feedback.targets" title="Permalink to this definition">¶</a></dt><dd><p>The feedback targets; <code class="code docutils literal notranslate"><span class="pre">FeedbackTarget</span></code> instances or
+<dt id="bloq.Action.feedback.targets"><span class="n sig-name">targets</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">collections.abc.Sequence<span class="p">[</span><a class="reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget (Python class) — A Pauli correction applied to a block or a specific wire.">FeedbackTarget</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>tuple<span class="p">[</span><a class="reference internal" href="#bloq.PauliBasis" title="bloq.PauliBasis (Python class) — A single-qubit Pauli basis: X, Y, or Z (excludes identity).">PauliBasis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str<span class="p">,</span><span class="w"> </span>tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span><span class="p">]</span><span class="p">]</span></span></span><a class="headerlink" href="#bloq.Action.feedback.targets" title="Permalink to this definition">¶</a></dt><dd><p>The feedback targets; <code class="code docutils literal notranslate"><span class="pre">FeedbackTarget</span></code> instances or
 <code class="code docutils literal notranslate"><span class="pre">(pauli,</span> <span class="pre">pos)</span></code> tuples.</p>
 </dd>
 <dt id="bloq.Action.feedback.condition"><span class="n sig-name">condition</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Expr" title="bloq.Expr (Python class) — A boolean expression over measurement outcome variables.">Expr</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str<span class="w"> </span><span class="p">|</span><span class="w"> </span>None</span></span><span class="w"> </span><span class="o">=</span><span class="w"> </span><code class="code python default_value docutils literal highlight highlight-python"><span class="kc">None</span></code><a class="headerlink" href="#bloq.Action.feedback.condition" title="Permalink to this definition">¶</a></dt><dd><p>Optional gate expression; an <code class="code docutils literal notranslate"><span class="pre">Expr</span></code> or a variable-name
@@ -24827,14 +24833,15 @@ by its source position and direction.</p>
 <dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.MeasureTarget.edge</span></code></p>
 <dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.MeasureTarget.edge">
-<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">edge</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.MeasureTarget.edge.src" title="bloq.MeasureTarget.edge.src (Python parameter) — The (x, y, z) source block position."><span class="n"><span class="pre">src</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.MeasureTarget.edge.direction" title="bloq.MeasureTarget.edge.direction (Python parameter) — A Direction or its BLOG spelling (&quot;+Z&quot;, ...)."><span class="n"><span class="pre">direction</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z)."><span class="pre">Direction</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.MeasureTarget" title="bloq.MeasureTarget (Python class) — The target of a measurement action: a node position, or an edge identified by its source position and direction."><span class="pre">MeasureTarget</span></a></span></span></span><a class="headerlink" href="#bloq.MeasureTarget.edge" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">edge</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.MeasureTarget.edge.src" title="bloq.MeasureTarget.edge.src (Python parameter) — The physical pipe endpoint (x, y, z)."><span class="n"><span class="pre">src</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.MeasureTarget.edge.direction" title="bloq.MeasureTarget.edge.direction (Python parameter) — A spatial Direction or its BLOG spelling, such as &quot;+X&quot;."><span class="n"><span class="pre">direction</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z)."><span class="pre">Direction</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.MeasureTarget" title="bloq.MeasureTarget (Python class) — The target of a measurement action: a node position, or an edge identified by its source position and direction."><span class="pre">MeasureTarget</span></a></span></span></span><a class="headerlink" href="#bloq.MeasureTarget.edge" title="Link to this definition">¶</a></dt>
 <dd><p>Measurement of the pipe leaving <code class="code docutils literal notranslate"><span class="pre">src</span></code> in <code class="code docutils literal notranslate"><span class="pre">direction</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
-<dt id="bloq.MeasureTarget.edge.src"><span class="n sig-name">src</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.MeasureTarget.edge.src" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> source block position.</p>
+<dt id="bloq.MeasureTarget.edge.src"><span class="n sig-name">src</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.MeasureTarget.edge.src" title="Permalink to this definition">¶</a></dt><dd><p>The physical pipe endpoint <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>. For a planar rotation,
+use the corner where the pipe attaches.</p>
 </dd>
-<dt id="bloq.MeasureTarget.edge.direction"><span class="n sig-name">direction</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z).">Direction</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.MeasureTarget.edge.direction" title="Permalink to this definition">¶</a></dt><dd><p>A <code class="code docutils literal notranslate"><span class="pre">Direction</span></code> or its BLOG spelling (<code class="code docutils literal notranslate"><span class="pre">&quot;+Z&quot;</span></code>, …).</p>
+<dt id="bloq.MeasureTarget.edge.direction"><span class="n sig-name">direction</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z).">Direction</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.MeasureTarget.edge.direction" title="Permalink to this definition">¶</a></dt><dd><p>A spatial <code class="code docutils literal notranslate"><span class="pre">Direction</span></code> or its BLOG spelling, such as <code class="code docutils literal notranslate"><span class="pre">&quot;+X&quot;</span></code>.</p>
 </dd>
 </dl>
 </dd>
@@ -24886,7 +24893,7 @@ by its source position and direction.</p>
 <p class="bloq-api-title rubric"><span class="bloq-api-kind class">class</span> <code class="docutils literal notranslate"><span class="pre">bloq.FeedbackTarget</span></code></p>
 <dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.FeedbackTarget">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">FeedbackTarget</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget.__init__.pauli (Python parameter)"><span class="n"><span class="pre">pauli</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.PauliBasis" title="bloq.PauliBasis (Python class) — A single-qubit Pauli basis: X, Y, or Z (excludes identity)."><span class="pre">PauliBasis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget.__init__.pos (Python parameter)"><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.FeedbackTarget" title="bloq.FeedbackTarget.__init__.direction (Python parameter)"><span class="n"><span class="pre">direction</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z)."><span class="pre">Direction</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><code class="code python default_value docutils literal highlight highlight-python"><span class="kc">None</span></code></em></span><span class="sig-paren">)</span><a class="headerlink" href="#bloq.FeedbackTarget" title="Link to this definition">¶</a></dt>
-<dd><p>A Pauli feedback applied to the block at <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<dd><p>A Pauli correction applied to a block or a specific wire.</p>
 <p>The <code class="code docutils literal notranslate"><span class="pre">pauli</span></code> argument accepts a <code class="code docutils literal notranslate"><span class="pre">PauliBasis</span></code> or its <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> / <code class="code docutils literal notranslate"><span class="pre">&quot;Y&quot;</span></code> / <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code>
 letter.</p>
 <p class="example rubric">Examples</p>
@@ -24914,7 +24921,7 @@ letter.</p>
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.FeedbackTarget.pos</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.FeedbackTarget.pos">
 <span class="sig-name descname"><span class="pre">pos</span></span><a class="headerlink" href="#bloq.FeedbackTarget.pos" title="Link to this definition">¶</a></dt>
-<dd><p>The target block position <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
+<dd><p>The target block anchor or directed pipe endpoint <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code>.</p>
 </dd></dl>
 
 </dd></dl>
@@ -30165,8 +30172,8 @@ multigraph: with parallel edges this returns one of them.</p>
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.ZXGraph.is_output_port</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.ZXGraph.is_output_port">
 <span class="sig-name descname"><span class="pre">is_output_port</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.ZXGraph.is_output_port.node_id" title="bloq.ZXGraph.is_output_port.node_id (Python parameter) — The node to classify."><span class="n"><span class="pre">node_id</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">int</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">bool</span></span></span></span><a class="headerlink" href="#bloq.ZXGraph.is_output_port" title="Link to this definition">¶</a></dt>
-<dd><p>True if <code class="code docutils literal notranslate"><span class="pre">node_id</span></code> is an output port — a Port whose neighbors all sit
-at a lower z-coordinate.</p>
+<dd><p>True for output and multiplex Ports. A Port with the automatic role
+is an output if its neighbor has a lower z-coordinate.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">

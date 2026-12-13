@@ -1543,7 +1543,7 @@
       "name": "dev",
       "label": "Development (0.2.1-dev)",
       "path": "docs/dev/",
-      "source": "30fc0e903497b1b71db7ed8aa276b4e71191c8b6",
+      "source": "f4613a4ef9999210af8a00cb4234effbaa308455",
       "package_version": "0.2.1-dev",
       "pages": [
         "_static/block-graphs/1d-yoked.html",
@@ -1581,6 +1581,10 @@
         "_static/block-graphs/perfect_3x3x13.html",
         "_static/block-graphs/phase_gradient-modules.html",
         "_static/block-graphs/phase_gradient.html",
+        "_static/block-graphs/planar-rotation-XX.html",
+        "_static/block-graphs/planar-rotation-ZZ.html",
+        "_static/block-graphs/planar-rotation-temporal-ports.html",
+        "_static/block-graphs/planar-rotation.html",
         "_static/block-graphs/regular-observables-XX.html",
         "_static/block-graphs/regular-observables-ZZ.html",
         "_static/block-graphs/regular-zxz-isolated-through.html",
@@ -2826,6 +2830,7 @@
         "api/rust/src/bloq_compile/block/fixed_bulk/grid.rs.html",
         "api/rust/src/bloq_compile/block/fixed_bulk/mod.rs.html",
         "api/rust/src/bloq_compile/block/fixed_bulk/observable.rs.html",
+        "api/rust/src/bloq_compile/block/fixed_bulk/planar_rotation.rs.html",
         "api/rust/src/bloq_compile/block/fixed_bulk/port.rs.html",
         "api/rust/src/bloq_compile/block/fixed_bulk/realignment.rs.html",
         "api/rust/src/bloq_compile/block/fixed_bulk/regular.rs.html",
@@ -4592,7 +4597,7 @@
   ],
   "editor": {
     "package_version": "0.2.1-dev",
-    "source": "30fc0e903497b1b71db7ed8aa276b4e71191c8b6",
+    "source": "f4613a4ef9999210af8a00cb4234effbaa308455",
     "path": "editor/"
   }
 }
