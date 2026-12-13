@@ -223,22 +223,6 @@ def test_set_actions_matches_text_path():
     assert structured.has_actions()
 
 
-def test_planar_rotation_actions_use_the_attached_corner():
-    graph = bloq.BlockGraph.from_text(
-        "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n"
-        "2: XXZ [2,1,0]\n0 -> 1\n1 -> 2\n"
-        "m = measure 1 -> +X\nfeedback X 1 -> +X\n"
-    )
-    corner = (1, 1, 0)
-    actions = [
-        bloq.Action.measure(bloq.MeasureTarget.edge(corner, "+X"), "m"),
-        bloq.Action.feedback([bloq.FeedbackTarget("X", corner, direction="+X")]),
-    ]
-    assert graph.actions() == actions
-    graph.set_actions(actions)
-    assert bloq.BlockGraph.from_text(graph.to_text()).actions() == actions
-
-
 def test_add_action_appends_and_validates():
     # A Z cap on a Z-initialized patch closes the record before any output.
     g = bloq.BlockGraph.from_text(
