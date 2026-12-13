@@ -423,12 +423,8 @@ diagonally opposite corners. In the example below, the first corner accepts
 a west or south pipe and the opposite corner accepts an east or north pipe.
 The two choices are independent.
 
-```{literalinclude} examples/viewers/planar-rotation.blog
+```{literalinclude} _static/constructions/planar-rotation.blog
 :language: blog
-```
-
-```{bloq-view} planar-rotation
-:source: examples/viewers/planar-rotation.blog
 ```
 
 For this west-to-north rotation, prepare the southern $d+1$ data rows in Z
@@ -438,9 +434,7 @@ middle data line on both faces. Changing `rotate Z` to `rotate X` exchanges
 the endpoint colors and the axes of the two cuts.
 
 First-round check outcomes and final data measurements determine the signs
-of the transported logical X and Z. To inspect those measurements, download
-the {download}`BLOG source <examples/viewers/planar-rotation.blog>` and
-[emit the Stim circuit](backends/emission.md#stim) at the desired distance.
+of the transported logical X and Z.
 
 #### Four CNOT layers
 
@@ -478,6 +472,39 @@ rotation.
 
 A [spatial Hadamard wall](#spatial-hadamard) can reduce the circuit’s fault
 distance.
+
+### Planar rotation examples
+
+Each diagram shows round 3 of a distance-five circuit. Read the six
+detector slices from left to right, starting with the top row. Ancilla
+reset is followed by four CNOT layers and ancilla readout. The downloadable
+Stim circuit includes all five rounds.
+
+::::{md-tab-set}
+:::{md-tab-item} Spatial Ports · west to north
+The input and output Ports attach directly to the two corners of the
+rotation in the same layer.
+
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+```
+
+```{detector-slices} planar-rotation
+```
+:::
+:::{md-tab-item} Temporal Ports · north to west
+The upper-right cube receives the input from the past. The rotation
+connects its south face to the east face of the lower-left cube, which
+carries the output to the future.
+
+```{bloq-view} planar-rotation-temporal-ports
+:source: _static/constructions/planar-rotation-temporal-ports.blog
+```
+
+```{detector-slices} planar-rotation-temporal-ports
+```
+:::
+::::
 
 ### Axial rotation examples
 
