@@ -3,7 +3,6 @@
 import hashlib
 import json
 from collections import defaultdict
-from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,10 +19,13 @@ FLOWS = {
     "y-measurement-zxz": ["YI"],
     "y-measurement-xzx": ["YI"],
 }
-# For temporal Y, graphlike distance is still d, but the full model drops to 6 at d=7.
+# Map patch distance to exact circuit distance. Graphlike distance remains d.
+Y_DISTANCES = {3: 3, 5: 5, 7: 6, 9: 7}
+FULL_DISTANCES = {3: 3, 5: 5, 7: 7}
 CASES = [
-    (name, d, 6 if name.startswith("y-") and d == 7 else d)
-    for name, d in product(FLOWS, (3, 5, 7))
+    (name, d, exact)
+    for name in FLOWS
+    for d, exact in (Y_DISTANCES if name.startswith("y-") else FULL_DISTANCES).items()
 ]
 
 

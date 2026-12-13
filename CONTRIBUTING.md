@@ -144,7 +144,8 @@ checks the detector error model hashes and replays each minimum fault set in
 Stim. Witness indices count error instructions from zero in the undecomposed
 model. Each record stores the patch distance `d` separately from the certified
 circuit distance `lower_bound`. For example, the temporal Y cases have a
-six-fault witness at `d = 7`. Only regeneration runs the solver.
+six-fault witness at `d = 7` and a seven-fault witness at `d = 9`.
+Only regeneration runs the solver.
 To repeat the lower bound search and refresh the certificates, use a
 clean [TropiDist](https://github.com/Fanerst/tropidist) checkout and a C compiler.
 
