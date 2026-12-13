@@ -3338,55 +3338,32 @@ module main {
     }
 
     #[test]
-    fn module_binds_the_rotation_owner_at_the_transformed_child_port() {
-        for (role, seam) in [("input", "1 -> tail.face"), ("output", "tail.face -> 1")] {
-            let port_decl = if role == "input" { "in" } else { "out" };
-            let source = format!(
-                "BLOG 1.0
-module Tail {{
-  {port_decl} face: data = 0
-  0: Port [0,0,0] role={role}
-  1: XZX [1,0,0]
-  0 -> 1
-}}
-module main {{
-  0: Port [-1,0,0] role=input
-  in i: data = 0
-  1: rotate Z [0,0,0] -> [1,1,0]
-  0 -> 1
-  tail: Tail @ [1,1,0]
-  {seam}
-}}"
-            );
-            let graph = parse_inline_graph(&source).unwrap();
-            let saved = graph.to_blog_text();
-            let flat = parse_inline_graph(&saved).unwrap().flatten().unwrap();
-            assert!(flat.has_pipe_between(IVec3::new(1, 1, 0), IVec3::new(2, 1, 0)));
-            flat.validate().unwrap();
-            // The fourth corner is workspace and cannot be used as a module Port.
-            parse_inline_graph(&source.replace("Tail @ [1,1,0]", "Tail @ [0,1,0]"))
-                .expect_err("a reserved workspace cell has no connectable endpoint");
-        }
-    }
+    fn module_binds_only_open_rotation_corners() {
+        let source = "BLOG 1.0\n\
+            module Tail {\nout face: data = 0\n0: Port [0,0,0] role=output\n1: XZX [1,0,0]\n0 -> 1\n}\n\
+            module main {\n0: ZXZ [-1,0,0]\n1: rotate Z [0,0,0] -> [1,1,0]\n0 -> 1\n\
+            tail: Tail @ [1,1,0]\ntail.face -> 1\n}";
+        let graph = parse_inline_graph(source).unwrap();
+        let flat = parse_inline_graph(&graph.to_blog_text())
+            .unwrap()
+            .flatten()
+            .unwrap();
+        assert!(flat.has_pipe_between(IVec3::new(1, 1, 0), IVec3::new(2, 1, 0)));
+        // A quarter turn must preserve the cap basis on both spatial seams.
+        flat.rotate_about_origin(UDirection::Z, 1).unwrap();
+        assert!(matches!(
+            flat.rotate_about_origin(UDirection::X, 1),
+            Err(crate::BlockGraphError::RotationWalkingRequiresTimeAxis)
+        ));
 
-    #[test]
-    fn rotation_module_cannot_tilt_its_physical_time_axis() {
-        for end in ["[1,1,0]", "[1,0,1]"] {
-            for (axis, turns) in [("X", 90), ("Y", 90), ("X", 180), ("Y", 180)] {
-                let source = format!(
-                    "BLOG 1.0\nmodule Rot {{\n0: rotate X [0,0,0] -> {end}\n}}\nmodule main {{\nr: Rot @ [0,0,0] rotate {axis} {turns}\n}}"
-                );
-                assert!(matches!(
-                    parse_inline_graph(&source),
-                    Err(ModuleError::InvalidGeometry {
-                        source: ModuleCertificationError::Graph {
-                            source: crate::BlockGraphError::RotationWalkingRequiresTimeAxis,
-                            ..
-                        },
-                        ..
-                    })
-                ));
-            }
+        for (placement, reason) in [
+            ("[0,1,0]", "connectable endpoint"),
+            ("[1,1,0] rotate Y 90", "closed face"),
+            ("[0,0,0] rotate Z -90", "one pipe"),
+        ] {
+            let invalid = source.replace("Tail @ [1,1,0]", &format!("Tail @ {placement}"));
+            let error = parse_inline_graph(&invalid).unwrap_err();
+            assert!(error.to_string().contains(reason), "{error}");
         }
     }
 

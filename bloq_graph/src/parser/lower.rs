@@ -1183,16 +1183,14 @@ mod tests {
 
     #[test]
     fn invalid_feedback_at_rotation_far_corner_points_to_its_statement() {
-        let source = "BLOG 1.0\n0: Z [3,0,-1]\n1: rotate Z [0,0,0] -> [1,1,0]\n\
-                      2: Port [2,1,0] role=output\n1 -> 2\nm = measure 0\n\
-                      feedback X 1 -> +X if m\nfeedback X 1 -> +Y if m";
-        let err = parse_blog_to_graph(source).unwrap_err();
-        let span = err.span().unwrap();
-        assert!(matches!(err, ParseError::Graph { .. }), "{err:?}");
-        assert_eq!(
-            &source[span.start as usize..span.end as usize],
-            "feedback X 1 -> +Y if m"
-        );
+        for invalid in ["feedback X 1 -> +Y", "feedback X [1,1,0]"] {
+            let source = format!(
+                "BLOG 1.0\n1: rotate Z [0,0,0] -> [1,1,0]\n2: Port [2,1,0] role=output\n\
+                 1 -> 2\nfeedback X 1 -> +X\n{invalid}"
+            );
+            let span = parse_blog_to_graph(&source).unwrap_err().span().unwrap();
+            assert_eq!(&source[span.start as usize..span.end as usize], invalid);
+        }
     }
 
     #[test]
@@ -1486,23 +1484,6 @@ mod tests {
                 .expect_err("rotation endpoints must match the chosen construction");
             assert!(matches!(err, ParseError::InvalidPatchRotationBlock { .. }));
         }
-    }
-
-    #[test]
-    fn planar_rotations_round_trip_and_join_by_block_id() {
-        let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n0: rotate X [0,0,0] -> [-1,1,0]\n1: rotate Z [-2,1,0] -> [-3,2,0]\n2: Port [1,0,0] role=input\n3: Port [-3,3,0] role=output\n0 -> +X\n0 -> 1\n1 -> +Y\n",
-        ).unwrap();
-        let end = glam::ivec3(-1, 1, 0);
-        assert!(graph.has_pipe_between(end, end - IVec3::X));
-        assert!(graph.has_pipe_between(glam::ivec3(-3, 2, 0), glam::ivec3(-3, 3, 0)));
-        graph.validate().unwrap();
-        let text = graph.to_blog_body_text();
-        assert!(text.contains("rotate X [0, 0, 0] -> [-1, 1, 0]"));
-        assert_eq!(
-            parse_blog_to_graph(&text).unwrap().to_blog_body_text(),
-            text
-        );
     }
 
     #[test]

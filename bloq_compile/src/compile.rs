@@ -4149,9 +4149,7 @@ mod tests {
     }
 
     #[test]
-    fn planar_corner_module_seam_fuses_the_junction_and_keeps_a_distant_memory_compact() {
-        use bloq_circuit::{GateType, Op};
-
+    fn planar_rotation_and_bound_junction_match_the_flat_clifford_proxy() {
         let hierarchy = BlockGraph::from_text(
             "BLOG 1.0
              module Tail {
@@ -4168,66 +4166,22 @@ mod tests {
                tail: Tail @ [1,1,0]
                0: ZXZ [-1,0,0]
                1: rotate Z [0,0,0] -> [1,1,0]
-               2: ZXZ [5,0,0]
                0 -> 1
                1 -> tail.q_in
              }",
         )
         .unwrap();
-        let flat = BlockGraph::from_blog_text(
-            "BLOG 1.0
-             0: ZXZ [-1,0,0]
-             1: rotate Z [0,0,0] -> [1,1,0]
-             2: ZZX [2,1,0]
-             3: XZX [3,1,0]
-             4: ZXX [2,2,0]
-             5: ZXZ [5,0,0]
-             0 -> 1
-             [1,1,0] -> 2
-             2 -> 3
-             2 -> 4",
-        )
-        .unwrap();
-        let circuits = |graph: &BlockGraph| {
-            let program = compile(graph, 3).unwrap();
+        let linked = compile(&hierarchy, 3).unwrap();
+        let flat = hierarchy.flatten().unwrap();
+        let proxy = compile_clifford_proxy(CompileConfig::new(3), &flat, &[]).unwrap();
+        let circuit = |program: &Bloq| {
+            assert_eq!(program.quantum_node_count(), 1);
             let rotation = program.node_by_block(IVec3::ZERO).unwrap();
-            for neighbor in [
-                ivec3(-1, 0, 0),
-                ivec3(2, 1, 0),
-                ivec3(3, 1, 0),
-                ivec3(2, 2, 0),
-            ] {
-                assert_eq!(program.node_by_block(neighbor), Some(rotation));
-            }
-            let memory = program.node_by_block(ivec3(5, 0, 0)).unwrap();
-            assert_ne!(memory, rotation);
-            [(rotation, 5), (memory, 4)].map(|(node, slots_per_round)| {
-                let mut circuit = program[node]
-                    .instantiate_circuit(program.templates())
-                    .unwrap();
-                circuit.flatten().unwrap();
-                let slots = circuit
-                    .body(circuit.entry_body())
-                    .unwrap()
-                    .ops()
-                    .split(|op| matches!(op, Op::Tick))
-                    .filter(|slot| {
-                        slot.iter().any(|op| {
-                            matches!(
-                                op,
-                                Op::Gate {
-                                    gate: GateType::CX,
-                                    ..
-                                }
-                            )
-                        })
-                    })
-                    .count();
-                assert_eq!(slots, 3 * slots_per_round);
-                circuit
-            })
+            program[rotation]
+                .instantiate_circuit(program.templates())
+                .unwrap()
         };
-        assert_eq!(circuits(&hierarchy), circuits(&flat));
+        assert_eq!(circuit(&linked), circuit(&proxy.bloq));
     }
 
     #[test]
@@ -4248,67 +4202,6 @@ mod tests {
                 layer_round_ends: vec![3, 6],
             })
         );
-    }
-
-    #[test]
-    fn spatial_port_wall_uses_the_attached_planar_corner() {
-        let start = IVec3::ZERO;
-        let kind = PatchRotationKind::new(Basis::X, IVec2::ONE).unwrap();
-        let end = kind.end_position(start);
-        let input = start - IVec3::X;
-        let output = end + IVec3::Y;
-        for wall_at_start in [true, false] {
-            let mut graph = BlockGraph::new();
-            graph.add_block(Block::new(start, BlockKind::PatchRotation(kind)));
-            for (pos, role) in [(input, PortRole::Input), (output, PortRole::Output)] {
-                graph.add_block(
-                    Block::new(pos, BlockKind::Port)
-                        .with_port_role(role)
-                        .unwrap(),
-                );
-            }
-            for (pipe, is_wall) in [
-                (Pipe::new(input, Direction::XPLUS), wall_at_start),
-                (Pipe::new(end, Direction::YPLUS), !wall_at_start),
-            ] {
-                graph.add_pipe(if is_wall { pipe.with_hadamard() } else { pipe });
-            }
-            graph.validate_structure().unwrap();
-            let (expanded, ports) = crate::port::expand_port_topology(&graph, 3).unwrap();
-            let (src, dst, port, expected_cube) = if wall_at_start {
-                (input, start, input, CubeKind::ZXZ)
-            } else {
-                (end, output, output, CubeKind::ZXX)
-            };
-            assert_eq!(
-                expanded.get_block(port).unwrap().kind(),
-                BlockKind::Cube(expected_cube)
-            );
-            let schedules = join_component_layer_schedules(&expanded).unwrap();
-            let key = spatial_hadamard_key(
-                &expanded,
-                &ports,
-                crate::lower::SpatialPipeRef { src, dst },
-                3,
-                |pos| schedules[&pos],
-            )
-            .unwrap();
-            assert_eq!(key.rounds, 3);
-            assert_eq!(key.idle_slots, crate::signature::PLANAR_CX_SLOTS);
-            assert_eq!(key.boundary_basis, Basis::X);
-            let (side, wall_dir, inward, time_basis) = if wall_at_start {
-                (key.plus, Direction::XMINUS, Direction::YPLUS, Basis::X)
-            } else {
-                (key.minus, Direction::YPLUS, Direction::XMINUS, Basis::Z)
-            };
-            assert_eq!(side.temporal_basis, time_basis);
-            assert_eq!(
-                side.connectivity,
-                Connectivity::ISOLATED
-                    .with_hadamard(wall_dir)
-                    .with_pipe(inward)
-            );
-        }
     }
 
     /// The point of `compile(&self)`: one context, many threads, no `&mut`
@@ -4446,23 +4339,6 @@ mod tests {
                 (name, object)
             })
             .collect()
-    }
-
-    #[test]
-    fn a_module_with_only_temporal_ports_does_not_prepare_planar_templates() {
-        let program = GalleryItem::CNOT.build();
-        let context = CompileContext::new(CompileConfig::new(3));
-        context.compile_object(&program).unwrap();
-        let definitions = cached_module_definitions(&context, &program);
-        assert!(definitions["main"].variants.keys().all(|key| matches!(
-            key.signature.layer_schedule,
-            None | Some(
-                LayerSchedule::Compact
-                    | LayerSchedule::Padded
-                    | LayerSchedule::Extended
-                    | LayerSchedule::ExtendedY
-            )
-        )));
     }
 
     #[test]

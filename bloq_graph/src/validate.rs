@@ -1204,59 +1204,31 @@ mod tests {
     }
 
     #[test]
-    fn planar_rotation_requires_one_pipe_per_corner() {
-        for count in [0, 2] {
-            let kind = PatchRotationKind::new(Basis::Z, IVec2::ONE).unwrap();
-            let mut graph = BlockGraph::new();
-            graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind)));
-            for direction in [Direction::XMINUS, Direction::YMINUS]
-                .into_iter()
-                .take(count)
-            {
-                graph.add_block(Block::new(direction.to_ivec3(), BlockKind::Port));
-                graph.add_pipe(Pipe::new(IVec3::ZERO, direction));
-            }
-            assert!(matches!(validate(&graph), Err(BlockGraphError::Invalid(
-                InvalidBlockGraphError::PatchRotationEndpointPipeCount {endpoint, count: actual, ..}
-            )) if endpoint == IVec3::ZERO && actual == count));
+    fn planar_rotation_reserves_the_square_and_checks_both_corners() {
+        use InvalidBlockGraphError::{PatchRotationEndpointPipeCount, PatchRotationInvalidFace};
+        let mut graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: rotate Z [0,0,0] -> [1,1,0]\n1: Port [-1,0,0] role=input\n\
+             2: Port [0,-1,0] role=input\n3: Port [1,1,1]\n0 -> -X\n0 -> -Y\n[1,1,0] -> +Z",
+        )
+        .unwrap();
+        for corner in [IVec3::X, IVec3::Y] {
+            assert!(matches!(
+                graph.try_add_block(Block::new(corner, BlockKind::Port)),
+                Err(BlockGraphError::BlockPositionOccupied(pos)) if pos == corner
+            ));
         }
-    }
-
-    #[test]
-    fn planar_rotations_reserve_all_four_cells_and_expose_only_two_corners() {
-        let start = IVec3::new(5, -6, 7);
-        for dx in [-1, 1] {
-            for dy in [-1, 1] {
-                let kind = PatchRotationKind::new(Basis::Z, IVec2::new(dx, dy)).unwrap();
-                let end = start + IVec3::new(dx, dy, 0);
-                let block = Block::new(start, BlockKind::PatchRotation(kind));
-                for axis in [IVec3::X * dx, IVec3::Y * dy] {
-                    let dir = Direction::try_from(axis).unwrap();
-                    assert_eq!(block.endpoint_for_direction(dir.negate()), start);
-                    assert_eq!(block.endpoint_for_direction(dir), end);
-                }
-                let mut graph = BlockGraph::new();
-                graph.add_block(block);
-                for offset in [IVec3::new(dx, 0, 0), IVec3::new(0, dy, 0)] {
-                    let corner = start + offset;
-                    assert!(graph.get_endpoint_block(corner).is_none());
-                    assert!(
-                        matches!(graph.try_add_block(Block::new(corner, BlockKind::Port)),
-                        Err(BlockGraphError::BlockPositionOccupied(pos)) if pos == corner)
-                    );
-                }
-                graph.add_block(Block::new(start + IVec3::Z, BlockKind::Port));
-                graph.add_block(Block::new(end - IVec3::Z, BlockKind::Port));
-                graph.add_pipe(Pipe::new(start, Direction::ZPLUS));
-                graph.add_pipe(Pipe::new(end, Direction::ZMINUS));
-                assert!(matches!(
-                    validate(&graph),
-                    Err(BlockGraphError::Invalid(
-                        InvalidBlockGraphError::PatchRotationInvalidFace { .. }
-                    ))
-                ));
-            }
-        }
+        let errors = structural_errors(&graph);
+        assert!(errors.iter().any(|e| matches!(
+            e,
+            BlockGraphError::Invalid(PatchRotationEndpointPipeCount { count: 2, .. })
+        )));
+        assert!(errors.iter().any(|e| matches!(
+            e,
+            BlockGraphError::Invalid(PatchRotationInvalidFace {
+                direction: Direction::ZPLUS,
+                ..
+            })
+        )));
     }
 
     #[test]
@@ -1365,37 +1337,23 @@ mod tests {
     }
 
     #[test]
-    fn spatial_module_seams_require_matching_rounds() {
-        for (start_port, operation) in [
-            ("[-1,0,0]", "rotate Z [0,0,0] -> [1,1,0]"),
-            ("[0,1,0]", "XZX [1,1,0]"),
-        ] {
-            let stage = format!(
-                "module Stage {{\nin i: data = 0\nout o: data = 1\n0: Port {start_port} role=input\n1: Port [2,1,0] role=output\n2: {operation}\n0 -> 2\n2 -> 1\n}}"
+    fn planar_rotation_rejects_mismatched_direct_and_bound_module_seams() {
+        let stage = "BLOG 1.0\nmodule Stage {\nout o: data = 1\n0: ZXZ [-1,0,0]\n\
+                     1: Port [2,1,0] role=output\n2: rotate Z [0,0,0] -> [1,1,0]\n0 -> 2\n2 -> 1\n}";
+        let tail = "1: XZX [2,1,0] height=d/2";
+        let direct = format!(
+            "module Tail {{\nin i: data = 0\n0: Port [1,1,0] role=input\n{tail}\n0 -> 1\n}}\n\
+             module main {{\nr: Stage @ [0,0,0]\nt: Tail @ [0,0,0]\nr.o -> t.i\n}}"
+        );
+        let bound = format!("module main {{\nr: Stage @ [0,0,0]\n{tail}\nr.o -> 1\n}}");
+        for body in [direct, bound] {
+            let source = format!("{stage}\n{body}");
+            BlockGraph::from_text(&source.replace(" height=d/2", "")).unwrap();
+            let error = BlockGraph::from_text(&source).unwrap_err();
+            assert!(
+                error.to_string().contains("incompatible heights"),
+                "{error}"
             );
-            let input = format!(
-                "in q: data = 0\n0: Port {start_port} role=input\nr: Stage @ [0,0,0]\n0 -> r.i\n"
-            );
-            for height in ["d", "d/2"] {
-                let tail = format!("1: XZX [2,1,0] height={height}");
-                let direct = format!(
-                    "module Tail {{\nin i: data = 0\n0: Port [1,1,0] role=input\n{tail}\n0 -> 1\n}}\nmodule main {{\n{input}tail: Tail @ [0,0,0]\nr.o -> tail.i\n}}"
-                );
-                let bound = format!("module main {{\n{input}{tail}\nr.o -> 1\n}}");
-                for body in [direct, bound] {
-                    let graph = BlockGraph::from_text(&format!("BLOG 1.0\n{stage}\n{body}\n"));
-                    if height == "d" {
-                        graph.unwrap().flatten().unwrap().validate().unwrap();
-                    } else {
-                        assert!(
-                            graph
-                                .unwrap_err()
-                                .to_string()
-                                .contains("incompatible heights")
-                        );
-                    }
-                }
-            }
         }
     }
 

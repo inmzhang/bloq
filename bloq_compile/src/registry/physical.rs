@@ -703,68 +703,19 @@ mod tests {
     }
 
     #[test]
-    fn planar_slots_follow_guarded_spatial_joins_across_a_module() {
-        let graph = BlockGraph::from_text(
-            "BLOG 1.0
-module Route {
-  0: XZX [-2,0,0]
-  1: XZX [-1,0,0]
-  2: ZXZ [2,1,0]
-  3: ZXZ [5,4,0]
-  0 -> +X
-  branch b {
-    false {
-      4: ZZX [0,0,0]
-      5: ZZX [0,1,0]
-      6: ZXZ [1,1,0]
-      1 -> +X
-      4 -> +Y
-      5 -H> +X
-      6 -> +X
-    }
-    true {
-      7: rotate X [0,0,0] -> [1,1,0]
-      1 -> +X
-      [1,1,0] -> +X
-    }
-  }
-  m = measure 3
-  resolve b if m
-}
-module main {
-  route: Route @ [0,0,0]
-}
-",
-        )
-        .unwrap()
-        .flatten()
-        .unwrap();
-        let mut topology =
-            GuardedTopology::new(&graph, ModuleCertificationLimits::DEFAULT).unwrap();
-        let family = ScheduledFamily::new(&mut topology, crate::CompileConfig::new(3)).unwrap();
-        assert!(family.cases.len() > 1);
-        for case in &family.cases {
-            for (&pos, &schedule) in &case.schedules {
-                let expected = if pos == IVec3::new(5, 4, 0) {
-                    LayerSchedule::Compact
-                } else {
-                    // The alternative arm contributes its X-oriented Hadamard wall.
-                    LayerSchedule::PlanarExtended
-                };
-                assert_eq!(schedule, expected, "site {pos}");
-            }
-        }
-    }
-
-    #[test]
-    fn branch_diagonals_at_the_same_anchor_select_a_common_schedule() {
+    fn guarded_rotation_shares_its_schedule_with_the_alternative_arm() {
+        let turn = |dy, tail| {
+            format!("5: rotate X [0,0,0] -> [1,{dy},0]\n6: {tail} [2,{dy},0]\n1 -> 5\n5 -> 6")
+        };
         let frame = glam::ivec2(1, -1);
-        for (dy, tail, expected) in [
-            (-1, "ZXZ", LayerSchedule::planar_hooks(frame, false)),
-            // Only the true arm introduces a spatial cube. Its fifth slot
-            // must still be available to the shared cube in both arms.
-            (-1, "XXZ", LayerSchedule::planar_hooks(frame, true)),
-            (1, "ZXZ", LayerSchedule::Planar),
+        for (alternative, expected) in [
+            (turn(-1, "ZXZ"), LayerSchedule::planar_hooks(frame, false)),
+            (turn(-1, "XXZ"), LayerSchedule::planar_hooks(frame, true)),
+            (turn(1, "ZXZ"), LayerSchedule::Planar),
+            (
+                "5: ZXZ [0,0,0]\n1 -H> 5".into(),
+                LayerSchedule::PlanarExtended,
+            ),
         ] {
             let graph = BlockGraph::from_text(&format!(
                 "BLOG 1.0
@@ -772,19 +723,16 @@ module main {{
   0: XZX [-2,0,0]
   1: XZX [-1,0,0]
   2: ZXZ [5,0,0]
-  0 -> +X
+  0 -> 1
   branch b {{
     false {{
       3: rotate X [0,0,0] -> [1,-1,0]
       4: ZXZ [2,-1,0]
-      1 -> +X
-      [1,-1,0] -> +X
+      1 -> 3
+      3 -> 4
     }}
     true {{
-      5: rotate X [0,0,0] -> [1,{dy},0]
-      6: {tail} [2,{dy},0]
-      1 -> +X
-      [1,{dy},0] -> +X
+      {alternative}
     }}
   }}
   m = measure 2
@@ -797,17 +745,13 @@ module main {{
             let mut topology =
                 GuardedTopology::new(&graph, ModuleCertificationLimits::DEFAULT).unwrap();
             let family = ScheduledFamily::new(&mut topology, crate::CompileConfig::new(3)).unwrap();
-            for case in &family.cases {
-                for (&pos, &schedule) in &case.schedules {
-                    assert_eq!(
-                        schedule,
-                        if pos == IVec3::new(5, 0, 0) {
-                            LayerSchedule::Compact
-                        } else {
-                            expected
-                        },
-                        "site {pos} with dy={dy} and tail={tail}"
-                    );
+            for case in family.cases {
+                for (pos, schedule) in case.schedules {
+                    if pos == IVec3::new(5, 0, 0) {
+                        assert_eq!(schedule, LayerSchedule::Compact);
+                    } else {
+                        assert_eq!(schedule, expected, "site {pos}, arm {alternative}");
+                    }
                 }
             }
         }

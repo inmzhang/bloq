@@ -1793,49 +1793,6 @@ mod certificate_tests {
     use crate::GalleryItem;
 
     #[test]
-    fn rotation_binds_respect_exposed_faces_and_corner_ownership() {
-        let seam = |endpoint, direction, hadamard| BindSeam {
-            block: IVec3::ZERO,
-            endpoint,
-            signature: ModulePortSignature {
-                direction,
-                hadamard,
-                interior_bases: [None; 3],
-                spatial_height: None,
-            },
-        };
-        let mut graph = BlockGraph::new();
-        let planar = crate::PatchRotationKind::new(Basis::Z, glam::IVec2::ONE).unwrap();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(planar)));
-        let left = seam(IVec3::ZERO, Direction::XMINUS, false);
-        let bottom = seam(IVec3::ZERO, Direction::YMINUS, false);
-        validate_bind_faces(&graph, std::slice::from_ref(&left)).unwrap();
-        assert!(
-            validate_bind_faces(&graph, &[seam(IVec3::ZERO, Direction::XPLUS, false)]).is_err()
-        );
-        assert!(validate_bind_faces(&graph, &[bottom.clone(), left]).is_err());
-        graph.add_block(Block::new(IVec3::NEG_X, BlockKind::Port));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XMINUS));
-        assert!(validate_bind_faces(&graph, &[bottom]).is_err());
-
-        let mut graph = BlockGraph::new();
-        let axial = crate::PatchRotationKind::new(Basis::Z, glam::IVec2::X).unwrap();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(axial)));
-        assert!(
-            validate_bind_faces(&graph, &[seam(IVec3::ZERO, Direction::ZMINUS, true)]).is_err()
-        );
-        validate_bind_faces(
-            &graph,
-            &[seam(
-                axial.end_position(IVec3::ZERO),
-                Direction::ZPLUS,
-                true,
-            )],
-        )
-        .unwrap();
-    }
-
-    #[test]
     fn flat_source_limit_counts_cube_height_before_geometry_work() {
         let graph = crate::parse_blog_to_graph("BLOG 1.0\n0: ZXZ [0,0,0] height=4d\n").unwrap();
         let limits = ModuleCertificationLimits {

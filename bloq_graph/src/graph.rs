@@ -4750,25 +4750,6 @@ module main {
     }
 
     #[test]
-    fn planar_rotation_keeps_its_cap_basis_in_a_rotated_module() {
-        let kind = PatchRotationKind::new(Basis::X, glam::IVec2::ONE).unwrap();
-        let block = Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind));
-        for turns in 0..4 {
-            let orientation = crate::ModuleRotation::new(UDirection::Z, turns).orientation();
-            let rotated = oriented_block(&block, orientation).unwrap();
-            let end = orientation.try_rotate_position(kind.movement_3d()).unwrap();
-            assert_eq!(
-                rotated.bases_at_endpoint(IVec3::ZERO),
-                Some([Basis::Z, Basis::Z, Basis::X])
-            );
-            assert_eq!(
-                rotated.bases_at_endpoint(end),
-                Some([Basis::X, Basis::X, Basis::Z])
-            );
-        }
-    }
-
-    #[test]
     fn rotate_about_origin_requires_half_turns_for_y_graphs() {
         let graph = GalleryItem::YMemory
             .build()

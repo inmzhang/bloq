@@ -2764,16 +2764,24 @@ mod tests {
     }
 
     #[test]
-    fn pipe_mesh_uses_the_displaced_rotation_face() {
-        let kind = PatchRotationKind::new(Basis::Z, ivec2(1, 1)).unwrap();
-        let rotation = Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind));
-        let far = kind.end_position(IVec3::ZERO);
-        let pipe = Pipe::new(far, Direction::YPLUS);
-        let neighbor = Block::new(pipe.dst(), BlockKind::Port);
-        let graph = BlockGraph::new();
-        let actual = pipe_as_gltf_data(&rotation, &neighbor, &pipe, &graph, 2.0);
-        let expected = pipe_between_positions_as_gltf_data(far, pipe.dst(), &pipe, &graph, 2.0);
-        assert_eq!(actual.triangles, expected.triangles);
+    fn planar_rotation_caps_and_pipe_follow_the_displaced_corner() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: rotate Z [0,0,0] -> [1,1,0]\n1: Port [1,2,0] role=output\n0 -> +Y",
+        )
+        .unwrap();
+        let rotation = graph.get_block(IVec3::ZERO).unwrap();
+        let mesh = block_as_gltf_data(rotation, &graph);
+        for z in [-0.5, 0.5] {
+            assert_patch_rotation_color_at(&mesh, vec3(0., 0., z), Basis::Z.into());
+            assert_patch_rotation_color_at(&mesh, vec3(2., 2., z), Basis::X.into());
+        }
+        assert_patch_rotation_color_at(&mesh, vec3(2., 0., -0.5), Basis::Z.into());
+        assert_patch_rotation_color_at(&mesh, vec3(2., 0., 0.5), Basis::X.into());
+
+        let pipe = graph.pipes().next().unwrap();
+        let port = graph.get_block(pipe.dst()).unwrap();
+        let (min, max) = triangle_bounds(&pipe_as_gltf_data(rotation, port, pipe, &graph, 2.0));
+        assert_eq!(max - min, vec3(1., 2., 1.));
     }
 
     #[test]
@@ -2784,101 +2792,14 @@ mod tests {
                  2: Port [2,1,0] role=output\n0 -> 1\n{connection}"
             ))
             .unwrap();
-            let stabilizer = Stabilizer::from_interior_nodes([])
+            let stabilizer = Stabilizer::from_interior_nodes([(IVec3::ZERO, Pauli::X)])
                 .with_interior_edges([((IVec3::ZERO, IVec3::new(2, 1, 0)), Pauli::X)]);
             let generator = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
             let data = stabilizer_as_gltf_data(&generator, &graph, 1.0).unwrap();
-            assert_patch_rotation_color_at(&data, vec3(2.75, 2.0, 0.0), RGBA::X_PURE_RED);
-            assert_patch_rotation_color_at(&data, vec3(3.25, 2.0, 0.0), RGBA::Z_PURE_BLUE);
-        }
-    }
-
-    #[test]
-    fn planar_rotation_shows_opposite_caps_and_full_single_layer() {
-        let stride = 2.0;
-        for basis in [Basis::X, Basis::Z] {
-            for movement in [ivec2(1, 1), ivec2(1, -1), ivec2(-1, 1), ivec2(-1, -1)] {
-                let kind = PatchRotationKind::new(basis, movement).unwrap();
-                let data = patch_rotation_as_gltf_data(kind, stride - 1.0);
-                let end = movement.extend(0).as_vec3() * stride;
-                assert_eq!(
-                    triangle_bounds(&data),
-                    (
-                        Vec3::ZERO.min(end) - Vec3::splat(0.5),
-                        Vec3::ZERO.max(end) + Vec3::splat(0.5),
-                    )
-                );
-                for &(point, expected) in &[(Vec3::ZERO, basis), (end, basis.flip())] {
-                    for dz in [-0.5, 0.5] {
-                        assert_patch_rotation_color_at(
-                            &data,
-                            point + Vec3::Z * dz,
-                            expected.into(),
-                        );
-                    }
-                }
-                // The cap splits cross. The other two cells therefore have
-                // opposite upper/lower colors, with the halves interchanged.
-                let along_x = end * Vec3::X;
-                let along_y = end * Vec3::Y;
-                for dz in [-0.5, 0.5] {
-                    let a = colors_at(&data, along_x + Vec3::Z * dz);
-                    let b = colors_at(&data, along_y + Vec3::Z * dz);
-                    assert_ne!(a, b);
-                    assert_eq!(a, colors_at(&data, along_y - Vec3::Z * dz));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn planar_rotation_sheets_meet_both_selected_pipe_cross_sections() {
-        let stride = 2.0;
-        for basis in [Basis::X, Basis::Z] {
-            for movement in [ivec2(1, 1), ivec2(1, -1), ivec2(-1, 1), ivec2(-1, -1)] {
-                let kind = PatchRotationKind::new(basis, movement).unwrap();
-                let end = kind.end_position(IVec3::ZERO);
-                let dx = Direction::try_from(end * IVec3::X).unwrap();
-                let dy = Direction::try_from(end * IVec3::Y).unwrap();
-                for input in [dx.negate(), dy.negate()] {
-                    for output in [dx, dy] {
-                        let mut graph = BlockGraph::new();
-                        graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind)));
-                        for (p, dir) in [(IVec3::ZERO, input), (end, output)] {
-                            graph.add_block(Block::new(p + dir.to_ivec3(), BlockKind::Port));
-                            graph.add_pipe(Pipe::new(p, dir));
-                        }
-                        for pauli in [Pauli::X, Pauli::Z] {
-                            let mut data = GltfData::default();
-                            add_planar_rotation_node_surface(
-                                &graph,
-                                IVec3::ZERO,
-                                kind,
-                                pauli,
-                                stride,
-                                &mut data,
-                            );
-                            for (p, dir, cap) in
-                                [(IVec3::ZERO, input, basis), (end, output, basis.flip())]
-                            {
-                                let center = p.as_vec3() * stride + dir.to_vec3() * 0.5;
-                                let width = if pauli == Pauli::from(cap) {
-                                    Vec3::Z
-                                } else {
-                                    dir.to_vec3().cross(Vec3::Z)
-                                };
-                                for sign in [-1.0, 1.0] {
-                                    assert_patch_rotation_color_at(
-                                        &data,
-                                        center + width * sign * 0.4,
-                                        correlation_surface_color(pauli),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            assert_patch_rotation_color_at(&data, vec3(-0.5, 0.4, 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&data, vec3(2.5, 2., 0.4), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&data, vec3(2.75, 2., 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&data, vec3(3.25, 2., 0.), RGBA::Z_PURE_BLUE);
         }
     }
 

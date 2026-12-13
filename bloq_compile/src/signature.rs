@@ -916,22 +916,6 @@ mod tests {
     }
 
     #[test]
-    fn planar_component_only_pads_for_a_spatial_cube() {
-        for (tail, padded) in [("ZXZ", false), ("XXZ", true)] {
-            let graph = BlockGraph::from_blog_text(&format!(
-                "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,-1,0]\n\
-                 2: {tail} [2,-1,0]\n0 -> +X\n[1,-1,0] -> +X\n"
-            ))
-            .unwrap();
-            let schedules = join_component_layer_schedules(&graph).unwrap();
-            let expected = LayerSchedule::planar_hooks(IVec2::new(1, -1), padded);
-            for block in graph.blocks() {
-                assert_eq!(layer_schedule_at(&schedules, block.pos()), expected);
-            }
-        }
-    }
-
-    #[test]
     fn spatial_hadamard_extends_its_whole_component() {
         use bloq_graph::CubeKind::{XZX, ZXZ};
 

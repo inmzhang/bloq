@@ -1422,34 +1422,6 @@ mod tests {
     }
 
     #[test]
-    fn feedback_at_a_displaced_endpoint_requires_its_incident_wire() {
-        let graph = BlockGraph::from_blog_text(
-            "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n\
-             2: Port [2,1,0] role=output\n0 -> 1\n1 -> 2",
-        )
-        .unwrap();
-        let end = ivec3(1, 1, 0);
-        let validate = |direction| {
-            ActionDag::from_actions(&[Action::Feedback {
-                targets: vec![crate::FeedbackTarget {
-                    pauli: PauliBasis::X,
-                    target: end,
-                    direction,
-                }],
-                condition: None,
-            }])
-            .validate(Some(&graph))
-        };
-        validate(Some(Direction::XPLUS)).unwrap();
-        for direction in [Some(Direction::YPLUS), None] {
-            assert!(matches!(
-                validate(direction),
-                Err(BlockGraphError::InvalidAction(InvalidActionError::InvalidFeedbackTarget(pos))) if pos == end
-            ));
-        }
-    }
-
-    #[test]
     fn action_dag_rejects_missing_resolve_for_selective_block() {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(

@@ -880,19 +880,18 @@ mod tests {
     }
 
     #[test]
-    fn planar_rotation_far_pipe_has_one_directed_column_per_side() {
-        use glam::IVec3;
-        let graph = BlockGraph::from_blog_text("BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n2: XXZ [2,1,0]\n0 -> 1\n1 -> 2\nm = measure 1 -> +X\n").unwrap();
+    fn measurement_uses_the_displaced_rotation_pipe() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n\
+             2: XXZ [2,1,0]\n0 -> 1\n1 -> 2\nm = measure 1 -> +X",
+        )
+        .unwrap();
         let zx = graph.to_zx_graph().unwrap();
-        let far = glam::ivec3(1, 1, 0);
-        let port = far + IVec3::X;
-        assert!(zx.node_at(far).is_none());
-        let forward = zx.edge_at(far, Direction::XPLUS).unwrap();
-        let reverse = zx.edge_at(port, Direction::XMINUS).unwrap();
-        assert_eq!(zx.nodes()[forward.n1].pos, IVec3::ZERO);
-        assert_eq!((forward.n1, forward.n2), (reverse.n2, reverse.n1));
-        assert!(zx.edge_at(IVec3::ZERO, Direction::XPLUS).is_none());
-        assert_eq!(zx.measurement_columns()["m"], forward.id);
+        let column = zx.measurement_columns()["m"];
+        assert_eq!(
+            zx.edge_at(ivec3(1, 1, 0), Direction::XPLUS).unwrap().id,
+            column
+        );
         #[cfg(feature = "gltf")]
         assert_eq!(
             zx.measurement_outcome_position("m"),

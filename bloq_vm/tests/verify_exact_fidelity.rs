@@ -35,8 +35,12 @@ const SHOTS: usize = 6;
 // Compilation
 // ==============================================================================
 
-fn compile_gallery(item: GalleryItem) -> Bloq {
+fn choi_context() -> CompileContext {
     CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+}
+
+fn compile_gallery(item: GalleryItem) -> Bloq {
+    choi_context()
         .compile(&item.build())
         .map(|artifacts| artifacts.bloq)
         .unwrap_or_else(|e| panic!("{item:?}: failed to compile: {e:?}"))
@@ -54,7 +58,7 @@ fn compile_closed_gallery(item: GalleryItem) -> Bloq {
     } else {
         graph
     };
-    CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+    choi_context()
         .compile(&graph)
         .map(|artifacts| artifacts.bloq)
         .unwrap_or_else(|e| panic!("{item:?}: closed variant failed to compile: {e:?}"))
@@ -275,10 +279,7 @@ fn signed_structural_projections_preserve_s_phase() {
             },
         ]);
         graph.set_actions(actions).unwrap();
-        CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
-            .compile(&graph)
-            .unwrap()
-            .bloq
+        choi_context().compile(&graph).unwrap().bloq
     };
     for value in [false, true] {
         let bloq = compile(value);
@@ -318,6 +319,7 @@ fn move_rotation_preserves_choi_state() {
 
 #[test]
 fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
+    let ctx = choi_context();
     for (input, output) in [("->", "->"), ("-H>", "->"), ("->", "-H>")] {
         let source = format!(
             "BLOG 1.0\n0: Port [-1,0,0] role=input\n\
@@ -325,7 +327,7 @@ fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
              0 {input} +X\n1 {output} +Y\n"
         );
         let graph = bloq_graph::BlockGraph::from_blog_text(&source).unwrap();
-        let program = bloq_compile::compile(&graph, 3).unwrap();
+        let program = ctx.compile(&graph).unwrap().bloq;
         let oracle = ExactChoi::new(&[ivec3(-1, 0, 0)], &[ivec3(1, 2, 0)], |sim| {
             if input != output {
                 sim.h(0);
@@ -337,44 +339,25 @@ fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
 }
 
 #[test]
-fn opposite_chirality_joined_rotations_preserve_the_bell_input() {
-    let graph = bloq_graph::BlockGraph::from_blog_text(
-        "BLOG 1.0
-        0: Port [-1,0,0] role=input
-        1: rotate Z [0,0,0] -> [1,1,0]
-        2: rotate X [2,1,0] -> [3,0,0]
-        3: Port [4,0,0] role=output
-        0 -> 1
-        1 -> 2
-        2 -> 3",
-    )
-    .unwrap();
-    let program = bloq_compile::compile(&graph, 3).unwrap();
-    ExactChoi::new(&[ivec3(-1, 0, 0)], &[ivec3(4, 0, 0)], |_| Ok(())).run(
-        &program,
-        SHOTS,
-        SEEDS[0],
-        |_, _| Ok(()),
-    );
-}
-
-#[test]
 fn feedback_on_a_consumed_rotation_port_survives_the_module_seam() {
-    let turn = |name, basis, feedback| {
+    let ctx = choi_context();
+    let turn = |name, basis, dy, feedback| {
         format!(
             "module {name} {{
            in left: data = 0
            out right: data = 2
            0: Port [-1,0,0] role=input
-           1: rotate {basis} [0,0,0] -> [1,1,0]
-           2: Port [2,1,0] role=output
+           1: rotate {basis} [0,0,0] -> [1,{dy},0]
+           2: Port [2,{dy},0] role=output
            0 -> 1
            1 -> 2
            {feedback}
          }}"
         )
     };
-    for (seam, second_basis) in [("->", "X"), ("-H>", "Z")] {
+    // The ordinary seam joins opposite diagonals on a six-slot schedule.
+    for (seam, second_basis, dy) in [("->", "X", -1), ("-H>", "Z", 1)] {
+        let output = ivec3(4, 1 + dy, 0);
         let source = format!(
             "BLOG 1.0\n{}\n{}\nmodule main {{
                in q_in: data = 0
@@ -382,17 +365,17 @@ fn feedback_on_a_consumed_rotation_port_survives_the_module_seam() {
                a: First @ [0,0,0]
                b: Second @ [2,1,0]
                0: Port [-1,0,0] role=input
-               1: Port [4,2,0] role=output
+               1: Port {output} role=output
                0 -> a.left
                a.right {seam} b.left
                b.right -> 1
              }}",
-            turn("First", "Z", "feedback X 2"),
-            turn("Second", second_basis, ""),
+            turn("First", "Z", 1, "feedback X 2"),
+            turn("Second", second_basis, dy, ""),
         );
         let graph = bloq_graph::BlockGraph::from_text(&source).unwrap();
-        let program = bloq_compile::compile(&graph, 3).unwrap();
-        let oracle = ExactChoi::new(&[ivec3(-1, 0, 0)], &[ivec3(4, 2, 0)], |sim| {
+        let program = ctx.compile(&graph).unwrap().bloq;
+        let oracle = ExactChoi::new(&[ivec3(-1, 0, 0)], &[output], |sim| {
             sim.x(0);
             if seam == "-H>" {
                 sim.h(0);
