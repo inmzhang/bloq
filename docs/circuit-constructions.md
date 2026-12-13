@@ -293,6 +293,13 @@ construction.
 
 ![Twist transition and degenerate patches for Y readout](assets/paper/y-block-patches.png)
 
+For all four examples below, [TropiDist](https://github.com/Fanerst/tropidist)
+certifies circuit distances **3, 5 and 6** at patch distances **3, 5 and 7**
+under uniform depolarizing noise at $p = 0.001$. At $d = 7$ the graphlike
+search gives 7. The full detector error model includes faults that trigger
+more than two detectors. Replaying six faults in Stim flips the logical Y
+parity without triggering a detector.
+
 ### Examples
 
 ::::{md-tab-set}

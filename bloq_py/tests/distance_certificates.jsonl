@@ -1,3 +1,15 @@
-{"name": "planar-rotation", "lower_bound": 3, "dem_sha256": "053c2cd4f2254da15ed462319a7c6863c11b0a1fe68fe5c1b746abc09c27c2b2", "witness": [0, 6, 14]}
-{"name": "planar-rotation", "lower_bound": 5, "dem_sha256": "c1e41cdeb6ed25cffd1dd7d1d8030eee71da7951d45aa8e7e61f13e9d8da0c12", "witness": [0, 6, 14, 34, 51]}
-{"name": "planar-rotation", "lower_bound": 7, "dem_sha256": "f860c6f1378389e6e11eacaeaef6d5d5ef2de7301957166637b286e7c99360f6", "witness": [0, 6, 14, 34, 51, 71, 88]}
+{"name": "planar-rotation", "d": 3, "lower_bound": 3, "dem_sha256": "053c2cd4f2254da15ed462319a7c6863c11b0a1fe68fe5c1b746abc09c27c2b2", "witness": [0, 6, 14]}
+{"name": "planar-rotation", "d": 5, "lower_bound": 5, "dem_sha256": "c1e41cdeb6ed25cffd1dd7d1d8030eee71da7951d45aa8e7e61f13e9d8da0c12", "witness": [0, 6, 14, 34, 51]}
+{"name": "planar-rotation", "d": 7, "lower_bound": 7, "dem_sha256": "f860c6f1378389e6e11eacaeaef6d5d5ef2de7301957166637b286e7c99360f6", "witness": [0, 6, 14, 34, 51, 71, 88]}
+{"name": "y-initialization-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "9582aed50f01eaf31619d774494d840224c3b1f50d6a7401d79955b566a2722d", "witness": [37, 39, 167]}
+{"name": "y-initialization-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "493d4607a4959c28435801950c7d3312b56443659cf806a30604e51b172c503a", "witness": [4, 18, 145, 552, 981]}
+{"name": "y-initialization-zxz", "d": 7, "lower_bound": 6, "dem_sha256": "e17cf37631d81a4fb9c9037c731752f49965ff7f3f8764c3acb7c330d3fc961f", "witness": [247, 250, 1261, 2225, 3164, 3183]}
+{"name": "y-initialization-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "2f8882619933fa45ed9cbd71a84c2dbcf8f934a7ce7a871d990a892e9cee11e5", "witness": [78, 84, 228]}
+{"name": "y-initialization-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "d7ff5fd4cb344d159f8e395d81a74155a34a170cae8a1a4ea8431a674a3cd8e8", "witness": [36, 61, 576, 971, 988]}
+{"name": "y-initialization-xzx", "d": 7, "lower_bound": 6, "dem_sha256": "cf8ee79cd47e0061c47ddd969985f40285bb3ce4b8a98df7b6bda8ed6e6b33b4", "witness": [175, 216, 1333, 2299, 3021, 3033]}
+{"name": "y-measurement-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "407415c8e8b2b063873e950d8caed6e2d60d5c3bab40fc888146edd2f861e3a9", "witness": [0, 1, 49]}
+{"name": "y-measurement-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "eee17ee5b0444b22e29357d057dd8a1545f4d37c05139f21905cd9ad8d5f35fb", "witness": [0, 2, 76, 123, 361]}
+{"name": "y-measurement-zxz", "d": 7, "lower_bound": 6, "dem_sha256": "9944acaca43109c600f89e7a490e8fee1a36dcc05fe3d5a433d4d12a28b56660", "witness": [6633, 6650, 7438, 7945, 8739, 9576]}
+{"name": "y-measurement-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "5ade0b3550ad63c2bc89df443f6818f11ad496f1d93fd9ec83f0aac50dd6acc0", "witness": [0, 2, 30]}
+{"name": "y-measurement-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "525cd32cfe3bc16ac9be34a1454126faf88951ab96f9a6751367c5f3cde8c4bd", "witness": [0, 3, 56, 146, 147]}
+{"name": "y-measurement-xzx", "d": 7, "lower_bound": 6, "dem_sha256": "2825ddc7d7a2a56d1af1635fae4835c4cc06fe0cb7fde6d68411e5fdcc152091", "witness": [6614, 6632, 7342, 7947, 8733, 9497]}
