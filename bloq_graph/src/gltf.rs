@@ -1846,77 +1846,66 @@ fn add_patch_rotation_node_surface(
     }
 }
 
-/// Span the two pipe cross sections with a disk. Its boundary on each cap runs
-/// parallel to that cap's color split until it reaches a side of the same basis.
+/// The first check round deforms the preparation string into the readout
+/// string. As on spatial pipes, the horizontal sheet marks the check parity.
 fn add_planar_rotation_node_surface(
     graph: &BlockGraph,
     pos: IVec3,
     kind: PatchRotationKind,
-    pauli: Pauli,
+    support: Pauli,
     stride: f32,
     data: &mut GltfData,
 ) {
     let Ok(end) = kind.try_end_position(pos) else {
         return;
     };
-    let direction = |corner| {
+    let arm = |corner| {
         graph
-            .neighbor_positions(corner)
-            .into_iter()
-            .find_map(|neighbor| {
-                let d = Direction::try_from(neighbor.checked_sub(corner)?).ok()?;
-                kind.planar_exposes_face(pos, corner, d).then_some(d)
-            })
+            .pipes_at(pos)
+            .filter_map(|pipe| pipe.direction_from(corner))
+            .find(|&dir| kind.planar_exposes_face(pos, corner, dir))
     };
-    let (Some(input), Some(output)) = (direction(pos), direction(end)) else {
+    let (Some(start_arm), Some(end_arm)) = (arm(pos), arm(end)) else {
         return;
     };
-    // The basis on the start cap spans the time axis at the input and the
-    // transverse spatial axis at the output. Its dual runs the reverse way.
-    let (from, from_dir, to, to_dir) = if pauli == Pauli::from(kind.basis()) {
-        (pos, input, end, output)
-    } else {
-        (end, output, pos, input)
+    let mut face = |origin: Vec3, u: Vec3, v: Vec3, p| {
+        data.add_prism_face(
+            [origin, origin + u, origin + u + v, origin + v],
+            correlation_surface_color(p),
+            FaceStyle::Fill,
+        );
     };
-    let tip = to.as_vec3() * stride;
-    let origin = from.as_vec3() * stride + from_dir.to_vec3() * 0.5;
-    let corner = tip + (to - from).as_vec3() * 0.5;
-    let port_center = tip + to_dir.to_vec3() * 0.5;
-    let port_inner = 2.0 * port_center - corner;
+    let start = pos.as_vec3() * stride;
+    let step = kind.movement_3d().as_vec3();
+    // Both check quadrants cover the rectangle between patch centers.
+    // Draw it once so a Y product has no overlapping coplanar faces.
+    let span = step * stride;
+    face(start, span * Vec3::X, span * Vec3::Y, support);
+    for pauli in support.iter_xz() {
+        let (center, arm, inward) = if pauli == Pauli::from(kind.basis()) {
+            (start, start_arm, step)
+        } else {
+            (end.as_vec3() * stride, end_arm, -step)
+        };
+        let x = inward * Vec3::X;
+        let y = inward * Vec3::Y;
+        let reach = stride + 0.5;
+        // Extend the quadrant to both far walls, including the opposite pipe.
+        face(center + x * stride, x * 0.5, y * reach, pauli);
+        face(center + y * stride, x * stride, y * 0.5, pauli);
 
-    // On the upright +Y prism the mixed side splits along the movement axis.
-    // Tilting sends that side to the top or bottom, depending on chirality.
-    let top_wall = usize::from(kind.planar_readout_axis() == Some(UDirection::X));
-    let bottom_wall = 1 - top_wall;
-    let mut via_top = origin;
-    via_top[top_wall] = corner[top_wall];
-    let mut via_bottom = origin;
-    via_bottom[bottom_wall] = corner[bottom_wall];
-
-    let (top_end, bottom_end) = if to_dir.as_udirection().index() == top_wall {
-        (port_inner, corner)
-    } else {
-        (corner, port_inner)
-    };
-    let half_height = Vec3::Z * 0.5;
-    let boundary = [
-        origin + half_height,
-        via_top + half_height,
-        via_top,
-        top_end,
-        bottom_end,
-        via_bottom,
-        via_bottom - half_height,
-        origin - half_height,
-    ];
-    let center = (pos.as_vec3() + end.as_vec3()) * (0.5 * stride);
-    data.add_triangles(
-        correlation_surface_color(pauli),
-        boundary
-            .iter()
-            .zip(boundary.iter().cycle().skip(1))
-            .map(|(&a, &b)| [center, a, b]),
-    );
+        // The strings share the path from the aperture to the patch center.
+        // From there, readout follows the stripe perpendicular to the split axis.
+        let (prep, readout) = if kind.planar_readout_axis() == Some(UDirection::X) {
+            (x, y)
+        } else {
+            (y, x)
+        };
+        let half = Vec3::Z * 0.5;
+        face(center + half, arm.to_vec3() * 0.5, Vec3::NEG_Z, pauli);
+        face(center - half, prep * reach, half, pauli);
+        face(center, readout * reach, half, pauli);
+    }
 }
 
 fn patch_rotation_stabilizer_shape(kind: PatchRotationKind, pauli: Pauli) -> Option<Pauli> {
@@ -2071,13 +2060,18 @@ fn generate_interior_node_surfaces(
             .ok_or(BlockGraphError::BlockNotFound(pos))?;
         let center = pos.as_vec3() * stride;
 
+        if let BlockKind::PatchRotation(kind) = block.kind
+            && kind.is_planar()
+            && p != Pauli::I
+        {
+            add_planar_rotation_node_surface(g, pos, kind, p, stride, data);
+            continue;
+        }
+
         for pauli in p.iter_xz() {
             match block.kind {
                 BlockKind::Walking(kind) => {
                     add_walking_node_surface(pos, kind, pauli, stride, data);
-                }
-                BlockKind::PatchRotation(kind) if kind.is_planar() => {
-                    add_planar_rotation_node_surface(g, pos, kind, pauli, stride, data);
                 }
                 BlockKind::PatchRotation(kind) => {
                     add_patch_rotation_node_surface(pos, kind, pauli, stride, data);
@@ -2785,21 +2779,35 @@ mod tests {
     }
 
     #[test]
-    fn planar_hadamard_surface_keeps_its_frame_when_the_pipe_is_reversed() {
+    fn planar_surfaces_follow_the_cap_stripes_and_hadamard_frame() {
         for connection in ["1 -H> 2", "2 -H> 1"] {
             let graph = BlockGraph::from_blog_text(&format!(
                 "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n\
-                 2: Port [2,1,0] role=output\n0 -> 1\n{connection}"
+                 2: Port [1,2,0] role=output\n0 -> 1\n{connection}"
             ))
             .unwrap();
-            let stabilizer = Stabilizer::from_interior_nodes([(IVec3::ZERO, Pauli::X)])
-                .with_interior_edges([((IVec3::ZERO, IVec3::new(2, 1, 0)), Pauli::X)]);
-            let generator = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
-            let data = stabilizer_as_gltf_data(&generator, &graph, 1.0).unwrap();
-            assert_patch_rotation_color_at(&data, vec3(-0.5, 0.4, 0.), RGBA::X_PURE_RED);
-            assert_patch_rotation_color_at(&data, vec3(2.5, 2., 0.4), RGBA::X_PURE_RED);
-            assert_patch_rotation_color_at(&data, vec3(2.75, 2., 0.), RGBA::X_PURE_RED);
-            assert_patch_rotation_color_at(&data, vec3(3.25, 2., 0.), RGBA::Z_PURE_BLUE);
+            let surface = |p| {
+                let stabilizer = Stabilizer::from_interior_nodes([(IVec3::ZERO, p)])
+                    .with_interior_edges([((IVec3::ZERO, IVec3::new(1, 2, 0)), p)]);
+                let row = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
+                stabilizer_as_gltf_data(&row, &graph, 1.0).unwrap()
+            };
+            let x = surface(Pauli::X);
+            assert_patch_rotation_color_at(&x, vec3(-0.5, 0.4, 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 0.5, 0.4), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 2.75, 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 3.25, 0.), RGBA::Z_PURE_BLUE);
+
+            let z = surface(Pauli::Z);
+            for point in [vec3(1., 0., -0.4), vec3(-0.25, 0., 0.4), vec3(0., 1., 0.4)] {
+                assert_patch_rotation_color_at(&z, point, RGBA::Z_PURE_BLUE);
+            }
+            assert!(colors_at(&z, vec3(-0.5, 1., 0.5)).is_empty());
+            assert_patch_rotation_color_at(
+                &surface(Pauli::Y),
+                vec3(1., 1., 0.),
+                RGBA::Y_PURE_GREEN,
+            );
         }
     }
 

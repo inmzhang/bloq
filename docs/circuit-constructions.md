@@ -433,8 +433,27 @@ columns in Z and the eastern $d$ columns in X. The first corner owns the
 middle data line on both faces. Changing `rotate Z` to `rotate X` exchanges
 the endpoint colors and the axes of the two cuts.
 
-First-round check outcomes and final data measurements determine the signs
-of the transported logical X and Z.
+In each correlation surface, the horizontal sheet marks the quadrant of
+first-round checks whose product deforms the logical string. The lower and
+upper edges trace the preparation and readout paths. The sheet's height is
+schematic. At readout, X runs straight south from the north pipe. Z enters
+from the west, turns north at the center of the southwest patch, and reaches
+the far wall. The check outcomes and final data parities fix the two signs.
+
+::::{md-tab-set}
+:::{md-tab-item} X correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: XX
+```
+:::
+:::{md-tab-item} Z correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: ZZ
+```
+:::
+::::
 
 #### Four CNOT layers
 
