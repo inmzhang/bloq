@@ -871,6 +871,23 @@ impl EditorState {
         self.hovered_preview_source = None;
     }
 
+    /// Release the clicked block when the pipe cursor stops or moves to the next endpoint.
+    pub(crate) fn finish_pipe_step(&mut self, graph: &BlockGraph, next: Option<IVec3>) {
+        if let Some(block) = self
+            .pipe_start
+            .and_then(|pos| graph.get_endpoint_block(pos))
+        {
+            let anchor = GraphElement::Block(block.pos());
+            self.selected_elements.remove(&anchor);
+            if self.hovered_element == Some(anchor) {
+                self.hovered_element = None;
+            }
+        }
+        self.pipe_start = next;
+        self.last_element_click = None;
+        self.clear_preview_hover();
+    }
+
     pub(crate) fn moving_click_position(&self, grid: Option<IVec3>) -> Option<IVec3> {
         self.walking_start
             .and(self.hovered_preview_endpoint)

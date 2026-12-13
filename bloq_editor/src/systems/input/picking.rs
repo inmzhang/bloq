@@ -527,16 +527,19 @@ mod observer_tests {
     }
 
     #[test]
-    fn shift_click_on_preview_does_not_place_a_pipe() {
+    fn pipe_anchor_stays_highlighted_until_a_plain_click_places_the_pipe() {
+        let anchor = GraphElement::Block(IVec3::ZERO);
         for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
             let (mut app, window) = observer_app();
             app.add_observer(on_preview_endpoint_click);
             *app.world_mut().resource_mut::<EditorState>() = EditorState {
                 mode: EditorMode::Edit,
                 placement_tool: PlacementTool::Pipe,
-                pipe_start: Some(IVec3::ZERO),
+                hovered_element: Some(anchor),
                 ..Default::default()
             };
+            let cube = app.world_mut().spawn(anchor).observe(on_element_click).id();
+            click(&mut app, cube, window, PointerButton::Primary);
             let preview = app
                 .world_mut()
                 .spawn(PreviewEndpointMesh {
@@ -555,20 +558,18 @@ mod observer_tests {
                 before
             );
             assert_eq!(app.world().resource::<GraphState>().revision, 0);
-            assert_eq!(
-                app.world().resource::<EditorState>().pipe_start,
-                Some(IVec3::ZERO)
-            );
+            let editor = app.world().resource::<EditorState>();
+            assert_eq!(editor.pipe_start, Some(IVec3::ZERO));
+            assert!(editor.is_selected(anchor));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .release(shift);
             click(&mut app, preview, window, PointerButton::Primary);
-            assert!(
-                app.world()
-                    .resource::<GraphState>()
-                    .graph
-                    .has_pipe_between(IVec3::ZERO, IVec3::Z)
-            );
+            let graph = &app.world().resource::<GraphState>().graph;
+            assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::Z));
+            let editor = app.world().resource::<EditorState>();
+            assert!(pipe_mode_selected_elements(editor, graph).is_empty());
+            assert_eq!(editor.hovered_element_for_highlight(), None);
         }
     }
 

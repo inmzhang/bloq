@@ -1924,15 +1924,20 @@ mod tests {
         );
 
         editor.set_placement_tool(PlacementTool::Pipe);
-        for (key, port, role) in [
-            (KeyCode::KeyS, input, PortRole::Input),
-            (KeyCode::KeyA, output, PortRole::Output),
+        for (cursor, key, port, role) in [
+            (end, KeyCode::KeyS, input, PortRole::Input),
+            (start, KeyCode::KeyA, output, PortRole::Output),
         ] {
-            editor.pipe_start = Some(start);
+            editor.pipe_start = Some(cursor);
+            editor.select_element(GraphElement::Block(start), false);
             let mut keys = ButtonInput::default();
             keys.press(key);
             handle_pipe_keyboard_placement(&keys, &mut editor, &mut graph, &mut notices);
             assert_eq!(graph.graph.get_block(port).unwrap().port_role(), Some(role));
+            assert_eq!(
+                pipe_mode_selected_elements(&editor, &graph.graph),
+                HashSet::from([GraphElement::Block(port)])
+            );
         }
         graph.graph.validate_structure().unwrap();
     }

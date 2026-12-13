@@ -118,8 +118,7 @@ fn promote_port_to_walking_block(
     {
         Ok(()) => {
             graph_state.commit();
-            editor_state.pipe_start = None;
-            editor_state.clear_preview_hover();
+            editor_state.finish_pipe_step(&graph_state.graph, None);
             editor_state.sync_after_graph_edit(graph_state);
             notifications.push_info(format!(
                 "Promoted port at {start} to walking block ending at {}",
@@ -171,14 +170,14 @@ pub(super) fn place_pipe_or_walking_target(
     notifications: &mut Notifications,
 ) {
     if start.manhattan_distance(target) == 1 {
-        place_pipe_between(
-            start,
-            target,
-            force_hadamard,
-            editor_state,
-            graph_state,
-            notifications,
-        );
+        if place_pipe(start, target, force_hadamard, graph_state, notifications) {
+            editor_state.last_pipe_placement = Some((start, target));
+            editor_state.finish_pipe_step(&graph_state.graph, None);
+            editor_state.sync_after_graph_edit(graph_state);
+        } else {
+            editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
+        }
     } else if allow_walking
         && let Some(walking_kind) =
             walking_port_promotion_candidate(&graph_state.graph, start, target)
@@ -194,22 +193,6 @@ pub(super) fn place_pipe_or_walking_target(
         editor_state.pipe_start = Some(target);
         notifications.push_warn("Pipe endpoints must be adjacent");
     }
-}
-
-fn place_pipe_between(
-    start: IVec3,
-    end: IVec3,
-    force_hadamard: bool,
-    editor_state: &mut EditorState,
-    graph_state: &mut GraphState,
-    notifications: &mut Notifications,
-) {
-    if place_pipe(start, end, force_hadamard, graph_state, notifications) {
-        editor_state.last_pipe_placement = Some((start, end));
-        editor_state.sync_after_graph_edit(graph_state);
-    }
-    editor_state.pipe_start = None;
-    editor_state.clear_preview_hover();
 }
 
 pub(super) fn place_pipe(
@@ -307,22 +290,20 @@ pub(super) fn handle_pipe_keyboard_placement(
     // Existing edges are navigation, not failed insertion. This also avoids
     // changing a Hadamard edge when retracing it with a different tool setting.
     if graph_state.graph.has_pipe_between(start, end) {
-        editor_state.pipe_start = Some(end);
-        editor_state.last_pipe_placement = Some((start, end));
         notifications.push_info(format!("Pipe cursor moved to {end}"));
-        return true;
-    }
-    if place_pipe(
+    } else if place_pipe(
         start,
         end,
         editor_state.pipe_hadamard || is_hadamard_pipe_modifier_pressed(keys),
         graph_state,
         notifications,
     ) {
-        editor_state.last_pipe_placement = Some((start, end));
-        editor_state.pipe_start = Some(end);
         editor_state.sync_after_graph_edit(graph_state);
+    } else {
+        return true;
     }
+    editor_state.last_pipe_placement = Some((start, end));
+    editor_state.finish_pipe_step(&graph_state.graph, Some(end));
     true
 }
 
@@ -557,6 +538,8 @@ mod tests {
             pipe_start: Some(IVec3::X),
             ..EditorState::default()
         };
+        let other = GraphElement::Block(2 * IVec3::X);
+        editor.replace_selection([GraphElement::Block(IVec3::X), other]);
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::KeyA);
         assert!(handle_pipe_keyboard_placement(
@@ -566,6 +549,7 @@ mod tests {
             &mut Notifications::default()
         ));
         assert_eq!(editor.pipe_start, Some(IVec3::ZERO));
+        assert_eq!(editor.selected_element_set(), &HashSet::from([other]));
         assert_eq!(graph.graph.to_blog_text(), before);
         assert_eq!(graph.revision, revision);
     }
