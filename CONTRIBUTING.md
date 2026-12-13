@@ -135,9 +135,26 @@ Full website assembly runs daily or on demand. CI uses a faster Windows smoke
 build without LTO; release binaries retain the production profile. Release-only
 recipes live in `tools/release.just`, so editing them does not select native builds.
 
-Use `just test-full` for ignored or slow tests in release mode, and `just fidelity`
-for both physical Choi suites. Graph-level logical checks use QuiZX;
-non-Clifford physical execution checks belong in `bloq_vm/tests`.
+Use `just test-full` for ignored or slow tests in release mode. `just fidelity`
+checks signed Clifford generators, exact non-Clifford states and the larger
+stabilizer instruments in `bloq_vm/tests`. Graph-level checks use QuiZX.
+
+`just py-test` recompiles the cases in `bloq_py/tests/test_distance_certificates.py`,
+checks the detector error model hashes and replays each minimum fault set in
+Stim. Witness indices count error instructions from zero in the undecomposed
+model. Each record stores the patch distance `d` separately from the certified
+circuit distance `lower_bound`. For example, the temporal Y cases have a
+six-fault witness at `d = 7` and a seven-fault witness at `d = 9`.
+Only regeneration runs the solver.
+To repeat the lower bound search and refresh the certificates, use a
+clean [TropiDist](https://github.com/Fanerst/tropidist) checkout and a C compiler.
+
+```sh
+git clone https://github.com/Fanerst/tropidist.git target/tropidist
+git -C target/tropidist checkout --detach b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58
+just distance-certificates
+```
+
 Use ideal T-source proxies for ordinary VM tests: set
 `CompileConfig::with_prepare_t_with_mpps(true)` in Rust or
 `prepare_t_with_mpps=True` in Python. Execute full cultivation circuits when

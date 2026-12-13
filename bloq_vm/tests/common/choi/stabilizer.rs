@@ -18,14 +18,14 @@ pub(crate) fn physical_qubit(qubit: usize, width: usize) -> OutputLogical {
 
 /// Read one signed logical Pauli, including each output's correction frame.
 /// A partial set of these assertions does not certify a complete Choi state.
-pub(crate) fn assert_pauli_expectation(
+pub(crate) fn pauli_expectation(
     sim: &Simulator,
     outputs: &[(&OutputLogical, (bool, bool))],
     logical: &EnginePauliString,
-    expected: f64,
-) {
+) -> f64 {
     assert_eq!(logical.nqubits, outputs.len());
     let mut product = EnginePauliString::new(sim.num_qubits());
+    // The engine already includes i for every Y in i^phase X^x Z^z.
     product.set_phase(logical.phase_exponent());
     for (index, (output, (x, z))) in outputs.iter().enumerate() {
         assert!(!output.consumed, "capture logical outputs before reuse");
@@ -38,25 +38,17 @@ pub(crate) fn assert_pauli_expectation(
             product = &product * &super::widen(&output.logical_z, sim.num_qubits());
             product.set_phase(product.phase_exponent() + 2 * i32::from(*x));
         }
-        if axis == EnginePauli::Y {
-            product.set_phase(product.phase_exponent() + 1);
-        }
     }
-    let actual = sim
-        .peek_observable_expectation(&product)
-        .expect("Choi observable is Hermitian on live qubits");
-    assert!(
-        (actual - expected).abs() < 1e-9,
-        "logical {logical:?}: {actual} != {expected}"
-    );
+    sim.peek_observable_expectation(&product)
+        .expect("Choi observable is Hermitian on live qubits")
 }
 
 /// Signed +1 generators must have full rank, so they determine the whole state.
-pub(crate) fn assert_stabilizer_state(
+pub(crate) fn check_stabilizers(
     sim: &Simulator,
     outputs: &[(&OutputLogical, (bool, bool))],
     generators: &[EnginePauliString],
-) {
+) -> Result<(), (usize, f64)> {
     let operators = outputs
         .iter()
         .flat_map(|(output, _)| [&output.logical_x, &output.logical_z])
@@ -72,8 +64,11 @@ pub(crate) fn assert_stabilizer_state(
         }
     }
     let mut pivots = BTreeMap::<usize, BTreeSet<usize>>::new();
-    for generator in generators {
-        assert_pauli_expectation(sim, outputs, generator, 1.0);
+    for (i, generator) in generators.iter().enumerate() {
+        let actual = pauli_expectation(sim, outputs, generator);
+        if !actual.is_finite() || (actual - 1.0).abs() >= 1e-9 {
+            return Err((i, actual));
+        }
         let mut columns = BTreeSet::new();
         for index in 0..outputs.len() {
             let axis = generator.get(index);
@@ -97,4 +92,5 @@ pub(crate) fn assert_stabilizer_state(
         outputs.len(),
         "complete independent Choi stabilizers"
     );
+    Ok(())
 }
