@@ -1378,8 +1378,10 @@ fn action_stmt_elements(
         ActionStmt::Feedback(feedback) => feedback
             .targets
             .iter()
-            .filter_map(|target| resolve_ref(&target.target.node, blocks))
-            .map(GraphElement::Block)
+            .filter_map(|target| match &target.direction {
+                Some(dir) => pipe_from_ref(&target.target.node, dir.node, blocks, graph),
+                None => resolve_ref(&target.target.node, blocks).map(GraphElement::Block),
+            })
             .collect(),
         ActionStmt::Let(_) | ActionStmt::DiscardIf(_) => HashSet::new(),
     }
@@ -3028,6 +3030,21 @@ module main {
             elements,
             HashSet::from([GraphElement::Pipe(ivec3(0, 0, 0), ivec3(1, 0, 0)).canonical()])
         );
+    }
+
+    #[test]
+    fn directed_feedback_highlights_the_rotation_pipe_by_id_or_endpoint() {
+        for target in ["1", "[1,1,0]"] {
+            let blog = format!(
+                "BLOG 1.0\nmodule main {{\n0: Port [-1,0,0] role=input\n\
+                 1: rotate Z [0,0,0] -> [1,1,0]\n2: Port [2,1,0] role=output\n\
+                 0 -> 1\n1 -> 2\nfeedback X {target} -> +X\n}}"
+            );
+            assert_eq!(
+                elements_at_blog_cursor(&blog, cursor_on_line(&blog, "feedback")),
+                HashSet::from([GraphElement::Pipe(ivec3(1, 1, 0), ivec3(2, 1, 0)).canonical()])
+            );
+        }
     }
 
     #[test]

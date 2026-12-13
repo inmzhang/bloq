@@ -188,7 +188,7 @@ pub(crate) fn translate_selected_elements_by(
     }
     let mut actions = graph.actions();
     for action in &mut actions {
-        translate_action_targets(action, &selected_blocks, offset)?;
+        translate_action_targets(action, graph, &selected_blocks, offset)?;
     }
     transform_selected_subgraph(graph, selected_elements, actions, |subgraph| {
         subgraph
@@ -316,12 +316,16 @@ fn transform_selected_subgraph(
 
 fn translate_action_targets(
     action: &mut Action,
+    graph: &BlockGraph,
     selected_blocks: &HashSet<IVec3>,
     offset: IVec3,
 ) -> eyre::Result<()> {
     // Branch regions move only with the whole graph.
     let shift_if_selected = |target: &mut IVec3| -> eyre::Result<()> {
-        if selected_blocks.contains(target) {
+        if graph
+            .get_endpoint_block(*target)
+            .is_some_and(|block| selected_blocks.contains(&block.pos()))
+        {
             *target = bloq_graph::checked_add_position(*target, offset)?;
         }
         Ok(())

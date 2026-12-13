@@ -860,16 +860,8 @@ fn hovered_elements(
 }
 
 fn source_pipe_for_zx_edge(a: IVec3, b: IVec3, graph_state: &GraphState) -> Option<GraphElement> {
-    let a_block = graph_state.graph.get_endpoint_block(a)?;
-    let b_block = graph_state.graph.get_endpoint_block(b)?;
-    if graph_state
-        .graph
-        .has_pipe_between(a_block.pos(), b_block.pos())
-    {
-        Some(GraphElement::Pipe(a_block.pos(), b_block.pos()).canonical())
-    } else {
-        None
-    }
+    let pipe = graph_state.graph.get_pipe_between_blocks(a, b)?;
+    Some(GraphElement::Pipe(pipe.src(), pipe.dst()).canonical())
 }
 
 fn distance_to_segment(point: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -1859,6 +1851,24 @@ mod tests {
         assert_eq!(
             source_pipe_for_zx_edge(a, b, &graph_state),
             Some(GraphElement::Pipe(IVec3::ZERO, IVec3::X).canonical())
+        );
+    }
+
+    #[test]
+    fn zx_edge_hover_finds_the_pipe_at_the_far_corner() {
+        let state = GraphState {
+            graph: BlockGraph::from_blog_text(
+                "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n\
+                 2: XXZ [2,1,0]\n0 -> 1\n2 -> 1",
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        let far = IVec3::new(1, 1, 0);
+        let output = far + IVec3::X;
+        assert_eq!(
+            source_pipe_for_zx_edge(IVec3::ZERO, output, &state),
+            Some(GraphElement::Pipe(far, output).canonical())
         );
     }
 

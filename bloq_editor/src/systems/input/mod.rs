@@ -1089,6 +1089,27 @@ mod tests {
     }
 
     #[test]
+    fn translating_a_rotation_moves_actions_at_its_far_corner() {
+        let mut graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n2: XXZ [2,1,0]\n\
+             0 -> 1\n1 -> 2\nm = measure 1 -> +X\nfeedback X 1 -> +X",
+        )
+        .unwrap();
+        let selected = GraphElement::all_in(&graph).collect();
+        graph.add_block(Block::new(IVec3::X * 10, BlockKind::Cube(CubeKind::ZXZ)));
+        let result = translate_selected_elements(&graph, &selected, UDirection::Y, 1).unwrap();
+        assert_eq!(
+            result.graph.actions(),
+            graph
+                .actions()
+                .iter()
+                .map(|a| a.with_shift(IVec3::Y))
+                .collect::<Vec<_>>()
+        );
+        assert!(result.graph.action_graph_error().is_none());
+    }
+
+    #[test]
     fn translations_allow_a_stale_feedback_target() {
         let source = GalleryItem::T.build().flatten().unwrap();
         let (mut graph, selected) = insert_graph_without_overlap(&source, &source).unwrap();

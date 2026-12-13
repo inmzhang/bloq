@@ -703,10 +703,13 @@ fn node_source_elements(
                 .collect::<HashSet<_>>();
             for (lhs_index, lhs) in members.iter().enumerate() {
                 for rhs in members.iter().skip(lhs_index + 1) {
-                    if source_graph.has_pipe_between(lhs.pos, rhs.pos) {
+                    if let Some(pipe) = source_graph.get_pipe_between_blocks(lhs.pos, rhs.pos) {
                         elements.insert(
-                            GraphElement::Pipe(lhs.pos + source_offset, rhs.pos + source_offset)
-                                .canonical(),
+                            GraphElement::Pipe(
+                                pipe.src() + source_offset,
+                                pipe.dst() + source_offset,
+                            )
+                            .canonical(),
                         );
                     }
                 }
@@ -1617,6 +1620,29 @@ mod tests {
             view.nodes[0]
                 .source_elements
                 .contains(&GraphElement::Pipe(ivec3(0, 0, 0), ivec3(1, 0, 0)).canonical())
+        );
+    }
+
+    #[test]
+    fn component_highlights_only_internal_pipes_at_their_physical_endpoints() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n\
+             2: XXZ [2,1,0]\n0 -> 1\n2 -> 1",
+        )
+        .unwrap();
+        let node = BloqNode::from_members(vec![
+            SourceBlockRef { pos: IVec3::ZERO },
+            SourceBlockRef {
+                pos: ivec3(2, 1, 0),
+            },
+        ]);
+        assert_eq!(
+            super::node_source_elements(&node, &graph, IVec3::Z),
+            HashSet::from([
+                GraphElement::Block(IVec3::Z),
+                GraphElement::Block(ivec3(2, 1, 1)),
+                GraphElement::Pipe(ivec3(1, 1, 1), ivec3(2, 1, 1)).canonical(),
+            ])
         );
     }
 
