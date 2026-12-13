@@ -28,7 +28,7 @@ mod retry;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod recovery;
 
-// Like Bloq IR, session layouts may change while the version stays at 1.
+// Editor sessions use a JSON schema version independent of the binary Bloq IR.
 const SESSION_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

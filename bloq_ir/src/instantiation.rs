@@ -384,6 +384,9 @@ impl BloqNode {
         quantum
             .instances
             .retain(|instance| instances.get(&instance.id).copied().unwrap_or(true));
+        if quantum.instances.is_empty() {
+            quantum.timeline = None;
+        }
         let mut index = 0u32;
         quantum.detectors.retain(|_| {
             let enabled = detectors.get(&index).copied().unwrap_or(true);

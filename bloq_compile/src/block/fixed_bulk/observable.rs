@@ -488,8 +488,8 @@ pub(crate) fn resolve_gateway_measurements(
     )
 }
 
-/// Resolve a cube gateway when the measurement round is not the conventional
-/// third stage (extended layers insert alternating bulk stages before it).
+/// Resolve a cube gateway at its actual measurement stage. Two-round
+/// cubes have no intervening bulk loop.
 ///
 /// `known_ids` seeds the per-stage index cache with whatever the chunk builder
 /// already recorded at emission time; stages absent from it are recovered by
@@ -634,7 +634,7 @@ mod tests {
                 CubeKind::XXZ,
                 distance,
                 connectivity,
-                LayerSchedule::Extended,
+                LayerSchedule::Wall,
             );
             let key = LocalStabilizer::new(
                 Pauli::from(CubeKind::XXZ.z()),

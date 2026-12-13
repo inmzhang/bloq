@@ -8,8 +8,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use bloq_graph::{
-    Action, Expr, GuardedReadoutPlan, GuardedSurfaceKind, Pauli, PauliBasis, StabilizerRowKind,
-    SurfaceSupport,
+    Action, Direction, Expr, GuardedReadoutPlan, GuardedSurfaceKind, Pauli, PauliBasis,
+    StabilizerRowKind, SurfaceSupport,
 };
 use bloq_ir::lowering::{InstanceBoundaryOperator, InstanceMeasurement, TemplateInstanceId};
 use bloq_ir::{
@@ -192,6 +192,65 @@ thread_local! {
     static BINDING_CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Keep the profile index because Boolean garbage collection can renumber its guard.
+struct CornerPacket {
+    profile: usize,
+    crossings: Vec<(crate::lower::SpatialPipeRef, Pauli)>,
+    parity: ParityPacket,
+}
+
+/// Visit each wall at its negative-axis endpoint, once per guarded projection.
+fn corner_packets(
+    profiles: &[Profile],
+    diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+) -> Result<Vec<CornerPacket>, CompileError> {
+    let mut packets = Vec::new();
+    for (index, profile) in profiles.iter().enumerate() {
+        let projection = &profile.projection;
+        if projection.physical.wall_templates.is_empty() {
+            continue;
+        }
+        // A planar rotation's positive face can be at its second corner.
+        let block = projection
+            .physical
+            .geometry
+            .graph
+            .get_block(profile.position)
+            .expect("profile owns a block");
+        for dir in [Direction::XPLUS, Direction::YPLUS] {
+            let src = block.endpoint_for_direction(dir);
+            let Ok(dst) = bloq_graph::checked_add_position(src, dir.to_ivec3()) else {
+                continue;
+            };
+            let wall = crate::lower::SpatialPipeRef::new(src, dst);
+            let Some(&template) = projection.physical.wall_templates.get(&wall) else {
+                continue;
+            };
+            for corner in &projection.physical.pool[template]
+                .observable_gateway
+                .component_corners
+            {
+                let instance = projection.sites[&ChunkSiteSource::SpatialPipe(wall)];
+                let records = corner
+                    .readout
+                    .measurements
+                    .iter()
+                    .map(|&measurement| InstanceMeasurement {
+                        instance,
+                        measurement,
+                    })
+                    .collect::<Vec<_>>();
+                packets.push(CornerPacket {
+                    profile: index,
+                    crossings: corner.crossings.clone(),
+                    parity: ParityPacket::new(&records, diagram)?,
+                });
+            }
+        }
+    }
+    Ok(packets)
+}
+
 pub(super) fn lower(
     plan: &mut GuardedReadoutPlan,
     profiles: &mut [Profile],
@@ -255,6 +314,7 @@ pub(super) fn lower(
     for (surface, consumer) in last_use.into_iter().enumerate() {
         releases[consumer].push(surface);
     }
+    let component_corners = corner_packets(profiles, &mut plan.topology.diagram)?;
     let mut next_collection = next_readout_collection(0, witness_limit);
     for (index, finished_queries) in releases.into_iter().enumerate() {
         // Named values and terminal frames compare the same source instrument.
@@ -546,6 +606,39 @@ pub(super) fn lower(
                     BooleanOp::Xor,
                     reference_offset,
                     fragment.offset,
+                )?;
+            }
+        }
+        // Component corners span multiple local query fragments. Combine their
+        // crossing predicates on the final surface before adding its one packet.
+        for corner in &component_corners {
+            let mut enabled = ZERO;
+            let profile = &profiles[corner.profile];
+            let graph = &profile.projection.physical.geometry.graph;
+            for &(wall, basis) in &corner.crossings {
+                let owner = graph
+                    .get_endpoint_block(wall.src)
+                    .expect("wall endpoint has an owner");
+                for case in plan.local_cases(index, owner.pos(), profile.guard)? {
+                    if crate::block::gateway::ComponentCorner::crosses(
+                        graph,
+                        wall,
+                        basis,
+                        &case.surface,
+                    ) {
+                        enabled =
+                            plan.topology
+                                .diagram
+                                .apply(BooleanOp::Or, enabled, case.guard)?;
+                    }
+                }
+            }
+            if enabled != ZERO {
+                accumulate_packet(
+                    &mut packets,
+                    &corner.parity,
+                    enabled,
+                    &mut plan.topology.diagram,
                 )?;
             }
         }

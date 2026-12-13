@@ -47,6 +47,37 @@ def test_construction_subset_retains_other_diagrams_and_checks_settings():
     assert updated["examples"] == previous["examples"]
 
 
+def test_wall_svg_centers_measurements_and_separates_feedback():
+    stim = pytest.importorskip("stim")
+    renderer = runpy.run_path(str(API_RST.parents[2] / "tools/render_construction_slices.py"))
+    # Two controls on one qubit shift the following MX in native Stim diagrams.
+    circuit = stim.Circuit("""
+        QUBIT_COORDS(0, 0) 0
+        QUBIT_COORDS(1, 1) 1
+        QUBIT_COORDS(2, 2) 2
+        REPEAT 4 {
+            TICK
+        }
+        M 0
+        CZ rec[-1] 1
+        CX rec[-1] 1
+        MX 2
+    """)
+    stage = renderer["stage"]("Readout", 1, 5)
+    svg = renderer["compose"](circuit, [stage], "Wall", pin_wall_readouts=True)
+    panel = ET.fromstring(svg).find("{*}svg")
+    ids = [node.get("id") for node in panel.iter() if "id" in node.attrib]
+    assert len(ids) == len(set(ids))
+    labels = {"".join(node.itertext()): (float(node.get("x")), float(node.get("y")))
+              for node in panel.findall("{*}text")}
+    dots = {node.get("id"): (float(node.get("cx")), float(node.get("cy")))
+            for node in panel.find("{*}g[@id='p0-qubit_dots']")}
+    assert labels["MX"] == dots["p0-qubit_dot:2:4"]
+    x, y = dots["p0-qubit_dot:1:4"]
+    assert labels["Zrec"][0] < x < labels["Xrec"][0]
+    assert labels["Zrec"][1] == labels["Xrec"][1] == y
+
+
 def _run_doctests(module):
     result = doctest.testmod(
         module,

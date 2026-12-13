@@ -102,10 +102,10 @@ Each spatial pipe extends checks across its seam. A missing pipe closes that
 edge with weight-two checks; corners can have weight-three checks. The compiler
 builds these checks from the full set of connections.
 
-Syndrome rounds use five CNOT layers. Their order varies between quadrants to
-keep ancilla faults from creating short logical errors. Regular cubes in the
-same component use this schedule too. A straight two-arm junction reduces to
-a regular cube with four CNOT layers.
+Without a Hadamard wall, syndrome rounds use five CNOT layers. Their order
+varies between quadrants to keep ancilla faults from creating short logical
+errors. Regular cubes in the same component use this schedule too. A straight
+two-arm junction reduces to a regular cube with four CNOT layers.
 
 Horizontal correlation surfaces select first-round stabilizers whose product
 gives the joint operator on the connected patches. Vertical surfaces select
@@ -499,10 +499,7 @@ rotation.
 | Regular neighbors and rotations with the same signed displacement | 4 | Reflected horizontal and vertical hooks |
 | A spatial junction cube with matching rotation displacements | 5 | One extra slot accommodates the junction’s changes in hook direction |
 | Rotations with different signed displacements and ordinary pipes | 6 | A common [diagonal-hook schedule](https://arxiv.org/abs/2602.09099) |
-| A spatial Hadamard wall | 12 | Six wall and neighboring-patch layers, then six rotation layers |
-
-A [spatial Hadamard wall](#spatial-hadamard) can reduce the circuit’s fault
-distance.
+| A [spatial Hadamard wall](#spatial-hadamard) | 11 | Five shared layers for walls and neighboring patches followed by six rotation layers |
 
 ### Planar rotation examples
 
@@ -662,27 +659,90 @@ distance. The other ancilla outcomes form stabilizer detectors.
 
 ## Spatial Hadamard
 
-A spatial Hadamard pipe joins neighboring cubes across a domain wall that
-exchanges logical X and Z.
+A spatial Hadamard pipe exchanges logical X and Z across a domain wall.
+Cubes and pipes in the connected spatial component share **seven moments
+per syndrome round**. Ancilla preparation and readout surround five slots
+of nearest-neighbor CX and CZ gates. Walls along X and Y run concurrently,
+even when they meet at a corner.
 
-Stretched checks use both CX and CZ gates across the wall. The connected
-component uses six entangling layers per syndrome round, alternating their
-direction between rounds. Each connected component has one wall axis per
-spatial layer; separate components can use different axes.
-For surfaces closed by initialization, selected first-round wall-check outcomes
-contribute to the logical parity. Final data readout contributes through the
-neighboring cubes.
+If the component also contains a [planar rotation](#planar-rotation), the
+compiler reserves six more slots for the rotation before readout. The whole
+component then uses **thirteen moments per round**.
+
+The compiler starts each cube with the compact four-slot bulk schedule.
+At a straight wall, checks in the column next to the seam can shift a
+coupling into slot 5. Across the component, the scheduler keeps gates on a
+shared qubit in separate slots. It preserves the hook orientation of
+weight-four plaquettes and orders anticommuting couplings so their phases
+cancel in pairs.
+
+### Wall checks
+
+A wall check has an ancilla on each side of the seam. Each ancilla controls
+CX gates on the X part of the check or CZ gates on the Z part. Full interior
+checks alternate between parity meters and flagged checks along a straight
+wall. An end check with a shortened arm uses a parity meter.
+
+**Parity meter.** Both arms start in X and drive CNOTs into a link prepared
+in Z. The XOR of the arm X measurements gives the syndrome. An odd link
+measurement in Z signals a known Pauli product on one arm. The compiler
+propagates each factor from its data interaction through the rest of the
+component's schedule, including gates on neighboring pipes. It folds
+[readout flips](backends/ir.md#pauli-byproducts) into measurement parities.
+Data qubits that stay live receive conditional Paulis during the same readout
+moment.
+
+**Flagged check.** A fault on an ancilla can spread to two data qubits,
+creating a hook error. On the checks where such hooks could shorten a
+logical path, a link L controls two arms A and B. The staggered CNOTs
+entangle each arm with L before its two data gates and undo that coupling
+afterward.
+
+| Moment | Link L | Arm A | Arm B |
+| --- | --- | --- | --- |
+| Prepare | X | Z | Z |
+| 1 | CX to A | Target | |
+| 2 | CX to B | First data gate | Target |
+| 3 | | Second data gate | First data gate |
+| 4 | CX to A | Target | Second data gate |
+| 5 | CX to B | | Target |
+| Read out | X syndrome | Z flag | Z flag |
+
+Each flag is a detector by itself. Where an adjacent opposite-basis wall
+check touches the arm's last data site, the flag also enters a comparison
+of that check's syndromes. The order of the two gates at the shared site
+determines which comparison receives the flag.
+
+### Corners
+
+In the XXZ elbow below, two walls share one corner check with three arms.
+The compiler connects the arms with two parity meters and takes the XOR of
+all three X readouts. The ZZX elbow has the opposite checkerboard color at
+the corner, so the checks end separately.
+
+More generally, a spanning tree of links measures the relative parities of
+the arms. Each odd link parity contributes a frame on a minimum-weight side
+of the cut, counting data qubits. The common cube supplies the corner
+syndrome to logical surfaces. If four walls surround a square, one pipe
+supplies it instead. A surface that needs the first-round corner syndrome
+includes it once, even when it crosses more than one participating arm.
 
 ### Distance boundary
 
-:::{important}
-This construction can reduce circuit distance. In one crossing fixture,
-requested distance five gives graphlike distance four. Prefer a
-[Temporal Hadamard](#temporal-hadamard) or a different layout when preserving
-distance is required.
-:::
+For the four straight pipes and two elbows below, the circuit distance is $d$
+at $d = 3, 5, 7$ under Bloq's uniform depolarizing noise at $p = 0.001$.
+[TropiDist](https://github.com/Fanerst/tropidist/tree/b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58)
+excludes smaller logical faults in each full detector error model, including
+faults that trigger more than two detectors. The tests replay a set of $d$
+faults in Stim and check that it flips a logical observable without firing
+any detectors. Other layouts and noise models need their own checks.
 
 ### Examples
+
+Each diagram shows the first round, one repeated bulk round and the final
+round. Gray Pauli labels with a `rec` superscript mark classical corrections
+on live data. For measured qubits, the corresponding link records appear in
+the affected `DETECTOR` and `OBSERVABLE_INCLUDE` parities in the Stim files.
 
 ::::{md-tab-set}
 :::{md-tab-item} +X · ZXZ → XZX
@@ -715,6 +775,22 @@ distance is required.
 ```
 
 ```{detector-slices} spatial-hadamard-y-xzx
+```
+:::
+:::{md-tab-item} X/Y elbow · ZZX hub
+```{bloq-view} spatial-hadamard-elbow-zzx
+:source: _static/constructions/spatial-hadamard-elbow-zzx.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-zzx
+```
+:::
+:::{md-tab-item} X/Y elbow · XXZ hub
+```{bloq-view} spatial-hadamard-elbow-xxz
+:source: _static/constructions/spatial-hadamard-elbow-xxz.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-xxz
 ```
 :::
 ::::

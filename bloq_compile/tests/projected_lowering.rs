@@ -243,3 +243,66 @@ fn selective_y_arm_keeps_spatial_hadamard_records() {
         "selected {selected}: spatial wall records remain in the readout"
     );
 }
+
+#[test]
+fn independent_guarded_wall_pairs_share_one_spatial_clock() {
+    use std::fmt::Write;
+
+    // Thirteen selectors have 8192 joint assignments, more than the default
+    // structural pattern budget. Each pair of walls meets the next via a plain pipe.
+    let mut source = String::from(
+        "BLOG 1.0
+module main {
+ in q_in: data = 500
+ out q_out: data = 502
+ 500: Port [-1,0,2]
+ 501: ZXZ [-1,0,3]
+ 502: Port [40,0,4]
+ 503: ZXZ [40,0,3]
+ 500 -> 501
+ 501 -> 0
+ 13 -> 503
+ 503 -> 502
+",
+    );
+    for i in 0..=13 {
+        writeln!(source, "{i}: XXZ [{},0,3]", 3 * i).unwrap();
+    }
+    for i in 0..13 {
+        let (left, right, next) = (3 * i + 1, 3 * i + 2, i + 1);
+        let (plain, flipped, end, control) = (100 + i, 200 + i, 300 + i, 400 + i);
+        writeln!(
+            source,
+            "{control}: ZXZ [{i},5,0]
+{end}: XXZ [{right},0,3]
+{end} -> {next}
+branch ctrl{i} {{
+  false {{
+    {plain}: XXZ [{left},0,3]
+    {i} -> {plain}
+    {plain} -> {end}
+  }}
+  true {{
+    {flipped}: ZZX [{left},0,3]
+    {i} -H> {flipped}
+    {flipped} -H> {end}
+  }}
+}}
+m{i} = measure {control}
+resolve ctrl{i} if m{i}"
+        )
+        .unwrap();
+    }
+    source.push_str("}\n");
+    let graph = bloq_graph::BlockGraph::from_blog_text(&source).unwrap();
+    let bloq = bloq_compile::compile(&graph, 3).unwrap();
+    bloq.validate().unwrap();
+    for mask in [0, 1, 0x1555, 0x0aaa, 0x1fff] {
+        let pins = (0..13)
+            .map(|i| (format!("ctrl{i}"), mask & (1 << i) != 0))
+            .collect();
+        let pinned = bloq.pin_membership(&pins).unwrap();
+        let circuit: stim::Circuit = bloq_stim::emit_bloq_stim(&pinned).unwrap().parse().unwrap();
+        circuit.detector_error_model().unwrap();
+    }
+}

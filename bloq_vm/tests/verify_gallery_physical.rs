@@ -23,9 +23,9 @@ use bloq_vm::{ExecError, PreparationContext, ShotContext, Simulator, run_bloq, r
 
 mod common;
 
-use common::choi::exact::{ExactChoi, Flows, IDENTITY};
+use common::choi::exact::{ExactChoi, Flows, HADAMARD, IDENTITY};
 use common::choi::stabilizer::check_stabilizers;
-use glam::IVec3;
+use glam::{IVec3, ivec3};
 
 /// Shots per case. Noiseless post-selection never discards (see module docs),
 /// so the factories need no larger sample than any other fixture.
@@ -255,6 +255,108 @@ fn assert_logical_flows(
             report.all_detectors_constant(),
             "{input} to {output} at d={d}"
         );
+    }
+}
+
+/// A single wall implements H. Turning through two preserves both Pauli signs.
+#[test]
+fn spatial_hadamard_pipes_exchange_axes_and_elbows_preserve_them() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/_static/constructions");
+    let x = ivec3(1, 0, 2);
+    let y = ivec3(0, 1, 2);
+    for (layout, input, output, flows) in [
+        ("x-zxz", IVec3::ZERO, x, HADAMARD),
+        ("y-zxz", IVec3::ZERO, y, HADAMARD),
+        ("x-xzx", IVec3::ZERO, x, HADAMARD),
+        ("y-xzx", IVec3::ZERO, y, HADAMARD),
+        ("elbow-xxz", IVec3::X, y, IDENTITY),
+        ("elbow-zzx", IVec3::X, y, IDENTITY),
+    ] {
+        let graph = BlockGraph::load(dir.join(format!("spatial-hadamard-{layout}.blog")))
+            .unwrap()
+            .fix_shadowed_faces();
+        assert_logical_flows(&graph, input, output, flows, &[3, 5, 7, 9, 11, 13], SHOTS);
+    }
+}
+
+/// The staircase crosses five walls. Stacking two restores the identity.
+#[test]
+fn connected_wall_networks_on_bell_inputs() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bloq_test/assets/spatial_wall_stress");
+    for (name, output, flows) in [
+        ("ring", ivec3(2, 1, 2), IDENTITY),
+        ("staircase", ivec3(4, 2, 2), HADAMARD),
+        ("stacked-staircase", ivec3(-1, 0, 3), IDENTITY),
+    ] {
+        let graph = BlockGraph::load(dir.join(format!("{name}.blog"))).unwrap();
+        assert_logical_flows(&graph, -IVec3::X, output, flows, &[3, 5], 8);
+    }
+}
+
+/// The same four-way readout is instantiated twice, in different positions.
+#[test]
+fn linked_wall_rings_have_distinct_corner_records() {
+    let ring = include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog");
+    let source = ring.replace("module main", "module Ring")
+        + r#"
+module main {
+  in q_in: data = 0
+  out q_out: data = 1
+  0: Port [-1,0,0] role=input
+  1: Port [5,2,3] role=output
+  a: Ring @ [0,0,0]
+  b: Ring @ [3,1,1]
+  0 -> a.p0
+  a.p1 -> b.p0
+  b.p1 -> 1
+}"#;
+    let graph = BlockGraph::from_text(&source).unwrap();
+    assert_logical_flows(&graph, -IVec3::X, ivec3(5, 2, 3), IDENTITY, &[3, 5], 8);
+}
+
+#[test]
+fn independent_guarded_wall_layers_transmit_the_bell_input() {
+    let source =
+        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-rings.blog");
+    let oracle = ExactChoi::flows(&[ivec3(-1, 0, 2)], &[ivec3(-1, 0, 5)], IDENTITY);
+    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
+    for (lower, upper) in [(false, false), (false, true), (true, false), (true, true)] {
+        let source = source
+            .replace("if m", if lower { "if !m" } else { "if m" })
+            .replace("if n", if upper { "if !n" } else { "if n" });
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        let program = ctx.compile_and_validate(&graph).unwrap().bloq;
+        let report = oracle.run(&program, 2, SEED, |_, shot| {
+            assert!(shot.named_branch_selectors.contains(&("walls", lower)));
+            assert!(shot.named_branch_selectors.contains(&("upper", upper)));
+            Ok(())
+        });
+        assert!(report.all_detectors_constant());
+    }
+}
+
+#[test]
+fn pinned_tall_ring_aligns_only_the_selected_rounds() {
+    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-ring.blog")
+        .replace("[2,1,4]", "[2,1,5]")
+        .replace(",3]\n", ",3] height=2d\n");
+    let graph = BlockGraph::from_blog_text(&source).unwrap();
+    let bloq = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+        .compile_and_validate(&graph)
+        .unwrap()
+        .bloq;
+    let options = bloq_stim::BloqStimOptions::new().with_align_moments(true);
+    for walls in [false, true] {
+        let pinned = bloq
+            .pin_membership(&[("walls".into(), walls)].into())
+            .unwrap();
+        pinned.validate().unwrap();
+        bloq_stim::emit_bloq_stim_with(&pinned, &options).unwrap();
+        bloq_vm::lower(&pinned, &bloq_vm::LoweringConfig::default()).unwrap();
     }
 }
 

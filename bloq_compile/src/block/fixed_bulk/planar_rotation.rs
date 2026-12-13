@@ -257,11 +257,7 @@ pub(super) fn compile(
 ) -> Result<CompiledTemplate, CompileError> {
     let layout = Layout::new(kind, distance)?;
     let data = layout.patch(conn, schedule);
-    super::compile_patch_rounds(
-        &data,
-        schedule.is_extended().then_some(&data.0),
-        distance,
-        layout.gateway(&data, conn),
-        |_| (PauliMap::empty(), PauliMap::empty()),
-    )
+    super::compile_patch_rounds(&data, distance, layout.gateway(&data, conn), |_| {
+        (PauliMap::empty(), PauliMap::empty())
+    })
 }

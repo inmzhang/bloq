@@ -275,6 +275,7 @@ fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
         ("->", "->", IDENTITY),
         ("-H>", "->", HADAMARD),
         ("->", "-H>", HADAMARD),
+        ("-H>", "-H>", IDENTITY),
     ] {
         let source = format!(
             "BLOG 1.0\n0: Port [-1,0,0] role=input\n\

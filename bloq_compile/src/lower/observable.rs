@@ -7,7 +7,7 @@ use bloq_graph::{
 };
 use bloq_ir::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, BoundaryFace, ClassicalNode,
-    lowering::{InstanceBoundaryOperator, InstanceMeasurement, TemplateInstanceId},
+    lowering::{InstanceBoundaryOperator, TemplateInstanceId},
 };
 use glam::IVec3;
 use itertools::Itertools;
@@ -15,7 +15,7 @@ use petgraph::graph::NodeIndex;
 use smallvec::SmallVec;
 
 use crate::CompileError;
-use crate::block::gateway::GatewayEntry;
+use crate::block::gateway::{ComponentCorner, GatewayEntry};
 use crate::block::{LocalStabilizer, LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::CompiledTemplateMap;
 use crate::port::PortExpansionMap;
@@ -35,9 +35,9 @@ pub(super) struct ResolvedObservable {
     /// The plan node that produced these measurements (the read-after-measure
     /// source). Resolved to a `BloqNodeId` at materialization.
     producer: NodeIndex,
-    /// Owning instance for boundary bindings.
+    /// Owning instance for the measurement IDs and boundary bindings.
     instance: TemplateInstanceId,
-    measurements: Vec<InstanceMeasurement>,
+    measurements: Vec<u32>,
     operator_in: PauliMap,
     operator_out: PauliMap,
 }
@@ -446,6 +446,42 @@ pub(super) fn resolve_spatial_port_observable_insertions(
     Ok(insertions)
 }
 
+/// Enclosed corners belong to a wall instance but depend on the whole surface.
+pub(super) fn component_corners<'a>(
+    walls: &crate::FxMap<super::SpatialPipeRef, LoweringTemplateId>,
+    pool: &'a LoweringTemplatePool,
+) -> Vec<(super::SpatialPipeRef, &'a ComponentCorner)> {
+    let mut corners: Vec<_> = walls
+        .iter()
+        .flat_map(|(&wall, &template)| {
+            pool[template]
+                .observable_gateway
+                .component_corners
+                .iter()
+                .map(move |corner| (wall, corner))
+        })
+        .collect();
+    corners.sort_by_key(|(wall, _)| (wall.src.to_array(), wall.dst.to_array()));
+    corners
+}
+
+pub(super) fn matching_corner_measurements<'a>(
+    graph: &BlockGraph,
+    corners: &[(super::SpatialPipeRef, &'a ComponentCorner)],
+    surface: &impl SurfaceSupport,
+) -> impl Iterator<
+    Item = (
+        ChunkSiteSource,
+        &'a crate::block::gateway::ChunkMeasurements,
+    ),
+> {
+    corners.iter().filter_map(move |&(wall, corner)| {
+        corner
+            .supports(graph, surface)
+            .then_some((ChunkSiteSource::SpatialPipe(wall), &corner.readout))
+    })
+}
+
 /// Resolve every observable generator into owned [`ResolvedObservable`] records.
 /// Runs the same insertion resolution + seam cancellation as
 /// before, then relabels each surviving insertion into instance-global refs,
@@ -473,6 +509,7 @@ pub(super) fn resolve_observables(
         generators,
     )?;
     insertions.extend(pipe_insertions);
+    let corners = component_corners(context.input.wall_templates, context.input.template_pool);
     for (index, generator) in generators.iter().enumerate() {
         let wall_sign = push_wall_observable_insertions(
             context.input.graph,
@@ -483,6 +520,16 @@ pub(super) fn resolve_observables(
             index as u32,
             &mut insertions,
         )?;
+        for (site, readout) in
+            matching_corner_measurements(context.input.graph, &corners, &generator.stabilizer)
+        {
+            push_measurement_insertions(
+                &mut insertions,
+                site,
+                std::slice::from_ref(readout),
+                index,
+            );
+        }
         if matches!(generator.kind, StabilizerRowKind::Logical)
             && (wall_sign ^ port_transpose_sign(&generator.stabilizer, context.input.ports, None))
         {
@@ -494,7 +541,7 @@ pub(super) fn resolve_observables(
 
     let resolved = insertions
         .into_iter()
-        .map(|insertion| resolve_observable_insertion(&insertion, context))
+        .map(|insertion| resolve_observable_insertion(insertion, context))
         .collect::<Result<_, _>>()?;
     Ok((resolved, reference_offsets))
 }
@@ -539,7 +586,7 @@ pub(super) fn materialize_observable_nodes(
     node_map: &[Option<BloqNodeId>],
 ) -> MaterializedObservables {
     type Row = (
-        Vec<Vec<InstanceMeasurement>>,
+        Vec<(TemplateInstanceId, Vec<u32>)>,
         Vec<InstanceBoundaryOperator>,
         crate::FxSet<BloqNodeId>,
     );
@@ -547,7 +594,7 @@ pub(super) fn materialize_observable_nodes(
     for observable in resolved {
         let (groups, operators, owners) = rows.entry(observable.index).or_default();
         if !observable.measurements.is_empty() {
-            groups.push(observable.measurements);
+            groups.push((observable.instance, observable.measurements));
             owners
                 .insert(node_map[observable.producer.index()].expect("producing node was lowered"));
         }
@@ -568,11 +615,8 @@ pub(super) fn materialize_observable_nodes(
         rows.entry(index).or_default();
     }
     let mut observable_by_index = crate::FxMap::default();
-    for (index, (mut groups, operators, owners)) in rows {
-        // Each template chunk is ordered; sort ranges before concatenation.
-        groups.sort_unstable_by_key(|group| group[0]);
-        let measurements = groups.into_iter().flatten().collect::<Vec<_>>();
-        debug_assert!(measurements.is_sorted());
+    for (index, (groups, operators, owners)) in rows {
+        let measurements = super::gateway::xor_merge_measurements(groups);
         let observable = bloq.add_node(
             BloqNode::classical(ClassicalNode::Observable {
                 index: Some(index),
@@ -849,7 +893,7 @@ pub(super) fn cancel_seam_operators_in_plan(
 }
 
 fn resolve_observable_insertion(
-    insertion: &ObservableChunkInsertion,
+    insertion: ObservableChunkInsertion,
     context: &BloqLowerContext<'_>,
 ) -> Result<ResolvedObservable, CompileError> {
     let producer = context.site_node(insertion.site);
@@ -862,14 +906,7 @@ fn resolve_observable_insertion(
         index: insertion.observable_index,
         producer,
         instance: instance.instance.id,
-        measurements: insertion
-            .measurements
-            .iter()
-            .map(|&measurement| InstanceMeasurement {
-                instance: instance.instance.id,
-                measurement,
-            })
-            .collect(),
+        measurements: insertion.measurements,
         operator_in: insertion.operator_in.try_translated(offset)?,
         operator_out: insertion.operator_out.try_translated(offset)?,
     })
@@ -1372,6 +1409,7 @@ fn incident_edge_pauli(
 #[cfg(test)]
 mod tests {
     use bloq_graph::{Basis, BlockKind, CubeKind, PatchRotationKind, Pipe, Stabilizer};
+    use bloq_ir::lowering::InstanceMeasurement;
     use glam::{ivec2, ivec3};
 
     use super::*;
@@ -1397,10 +1435,7 @@ mod tests {
             index: 0,
             producer: NodeIndex::new(producer_slot),
             instance: TemplateInstanceId(0),
-            measurements: vec![InstanceMeasurement {
-                instance: TemplateInstanceId(0),
-                measurement,
-            }],
+            measurements: vec![measurement],
             operator_in: PauliMap::empty(),
             operator_out: PauliMap::empty(),
         };

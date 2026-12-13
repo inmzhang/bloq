@@ -14,6 +14,12 @@ EXAMPLES = Path(__file__).parents[2] / "docs/_static/constructions"
 CERTIFICATES = Path(__file__).with_name("distance_certificates.jsonl")
 FLOWS = {
     "planar-rotation": ["XX", "ZZ"],
+    "spatial-hadamard-x-zxz": ["XZ", "ZX"],
+    "spatial-hadamard-x-xzx": ["XZ", "ZX"],
+    "spatial-hadamard-y-zxz": ["XZ", "ZX"],
+    "spatial-hadamard-y-xzx": ["XZ", "ZX"],
+    "spatial-hadamard-elbow-xxz": ["XX", "ZZ"],
+    "spatial-hadamard-elbow-zzx": ["XX", "ZZ"],
     "y-initialization-zxz": ["IY"],
     "y-initialization-xzx": ["IY"],
     "y-measurement-zxz": ["YI"],
