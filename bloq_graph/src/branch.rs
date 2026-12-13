@@ -149,8 +149,27 @@ impl BranchArm {
         ))
     }
 
-    /// Swap X/Z bases, including Hadamards at fixed T/Y endpoints. The source
-    /// graph supplies block kinds at external cut endpoints outside this arm.
+    /// Swap X/Z bases after checking this arm and its external cuts.
+    /// The source graph supplies block kinds outside the arm.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BlockGraphError::BasisFlipUnsupportedSpatialY`] for a spatial
+    /// Y cap or [`BlockGraphError::CoordinateOverflow`] for an invalid endpoint.
+    pub fn try_flip_xz_basis(&self, source: &BlockGraph) -> Result<Self, BlockGraphError> {
+        self.validate_basis_flip(source)?;
+        Ok(self.flip_xz_basis(source))
+    }
+
+    pub(crate) fn validate_basis_flip(&self, source: &BlockGraph) -> Result<(), BlockGraphError> {
+        crate::graph::validate_flip_pipes(self.pipes(), |p| {
+            self.block_at(p, source).is_some_and(|b| b.kind().is_y())
+        })
+    }
+
+    /// Swap X/Z bases on an arm known to have no spatial Y caps. Temporal
+    /// pipes at fixed T/Y endpoints toggle their Hadamards. Use
+    /// [`Self::try_flip_xz_basis`] for an unchecked arm.
     #[must_use]
     pub fn flip_xz_basis(&self, source: &BlockGraph) -> Self {
         Self::new(
@@ -175,12 +194,16 @@ impl BranchArm {
         )
     }
 
-    fn is_fixed_resource_at(&self, pos: IVec3, source: &BlockGraph) -> bool {
+    fn block_at<'a>(&'a self, pos: IVec3, source: &'a BlockGraph) -> Option<&'a Block> {
         self.blocks
             .binary_search_by_key(&pos.to_array(), |block| block.pos().to_array())
             .map(|index| &self.blocks[index])
             .ok()
             .or_else(|| source.get_block(pos))
+    }
+
+    fn is_fixed_resource_at(&self, pos: IVec3, source: &BlockGraph) -> bool {
+        self.block_at(pos, source)
             .is_some_and(|block| matches!(block.kind(), crate::BlockKind::T | crate::BlockKind::Y))
     }
 }
@@ -2801,6 +2824,47 @@ module main {
                 graph.to_blog_text()
             );
         }
+    }
+
+    #[test]
+    fn basis_flip_checks_hidden_spatial_y_caps_and_shared_cuts() {
+        let cap = IVec3::X;
+        let seam = Pipe::new(IVec3::ZERO, Direction::XPLUS);
+        let y = Block::new(cap, BlockKind::Y);
+        for shared in [false, true] {
+            let mut graph = BlockGraph::new();
+            graph.add_block(cube(IVec3::ZERO));
+            let hidden = BranchArm::new(
+                vec![y.clone()],
+                if shared { vec![] } else { vec![seam.clone()] },
+            );
+            let shown = BranchArm::new(
+                vec![cube(cap)],
+                if shared { vec![] } else { vec![seam.clone()] },
+            );
+            graph
+                .try_add_branch_regions(
+                    vec![("cap".into(), hidden, shown)],
+                    if shared { vec![seam.clone()] } else { vec![] },
+                )
+                .unwrap();
+            assert_ne!(graph.get_block(cap).unwrap().kind(), BlockKind::Y);
+            assert!(matches!(
+                graph.flip_xz_basis_lenient(),
+                Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == cap
+            ));
+        }
+
+        let mut graph = BlockGraph::new();
+        graph.add_block(cube(IVec3::NEG_Z));
+        let input = Pipe::new(IVec3::NEG_Z, Direction::ZPLUS);
+        let hidden = BranchArm::new(vec![cube(IVec3::ZERO), y], vec![input.clone(), seam]);
+        let shown = BranchArm::new(vec![cube(IVec3::ZERO)], vec![input]);
+        graph.try_add_branch_region("cap", hidden, shown).unwrap();
+        assert!(matches!(
+            graph.flip_xz_basis_lenient(),
+            Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == cap
+        ));
     }
 
     #[test]

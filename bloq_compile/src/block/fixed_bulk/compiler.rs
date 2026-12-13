@@ -2,7 +2,7 @@ use bloq_graph::{BlockKind, Direction};
 
 use crate::CompileError;
 use crate::block::CompiledTemplate;
-use crate::signature::BlockSignature;
+use crate::signature::{BlockSignature, YBoundaryMode};
 
 use crate::block::walk::compile_walking;
 
@@ -23,6 +23,18 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
     }
     let past = connectivity.has_pipe(Direction::ZMINUS);
     let future = connectivity.has_pipe(Direction::ZPLUS);
+    if signature.kind == BlockKind::Y
+        && !past
+        && !future
+        && connectivity.spatial_pipes().count() == 1
+        && !connectivity.has_spatial_hadamard()
+        && matches!(
+            signature.y_boundary,
+            Some(YBoundaryMode::SpatialYCap { .. })
+        )
+    {
+        return Ok(());
+    }
     let valid_temporal = match signature.kind {
         BlockKind::Cube(_) | BlockKind::Walking(_) => return Ok(()),
         BlockKind::PatchRotation(kind) if kind.is_planar() => {
@@ -59,8 +71,10 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
 
 pub(crate) fn compile_fixed_bulk(
     signature: BlockSignature,
-    distance: u32,
+    config: crate::CompileConfig,
+    cancellation: Option<&bloq_graph::CancellationToken>,
 ) -> Result<CompiledTemplate, CompileError> {
+    let distance = config.code_distance();
     match signature.kind {
         BlockKind::Cube(kind) => compile_cube(
             kind,
@@ -77,7 +91,25 @@ pub(crate) fn compile_fixed_bulk(
             let boundary_basis = signature
                 .boundary_basis
                 .expect("fixed-bulk validation requires a Y boundary basis");
-            compile_y(boundary_basis, signature.connectivity, distance)
+            if let Some(dir) = signature.connectivity.spatial_pipes().next() {
+                let Some(YBoundaryMode::SpatialYCap { host }) = signature.y_boundary else {
+                    return Err(CompileError::SpatialYRelation);
+                };
+                return super::spatial_y::compile(
+                    dir,
+                    boundary_basis,
+                    distance,
+                    host,
+                    config.spatial_y_cap_width(),
+                    cancellation,
+                );
+            }
+            let ceil = if signature.connectivity.has_pipe(Direction::ZPLUS) {
+                signature.y_boundary == Some(YBoundaryMode::CappedPreparation)
+            } else {
+                config.y_readout_ceil_padding()
+            };
+            compile_y(boundary_basis, signature.connectivity, distance, ceil)
         }
         BlockKind::Measurement(basis) => {
             let boundary_basis = signature
@@ -135,6 +167,7 @@ mod tests {
             connectivity,
             boundary_basis,
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: Some(Direction::YMINUS),
         }
     }
@@ -177,13 +210,15 @@ mod tests {
             connectivity,
             boundary_basis,
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
         let zminus = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
         let valid = signature(zminus, Some(Basis::Z));
 
         validate_fixed_bulk(valid).expect("past-facing fixed measurement validates");
-        compile_fixed_bulk(valid, 3).expect("fixed measurement compiles through the ordinary path");
+        compile_fixed_bulk(valid, crate::CompileConfig::new(3), None)
+            .expect("fixed measurement compiles through the ordinary path");
 
         let zplus = Connectivity::ISOLATED.with_pipe(Direction::ZPLUS);
         assert!(matches!(

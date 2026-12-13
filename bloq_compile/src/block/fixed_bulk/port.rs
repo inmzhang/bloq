@@ -87,6 +87,7 @@ pub(crate) fn compile_bell_port(
         gateway.insert(
             LocalStabilizer::new(pauli, connectivity),
             GatewayEntry {
+                sign: false,
                 measurements: vec![ChunkMeasurements {
                     chunk_index: 0,
                     measurements: vec![measurement],
@@ -231,6 +232,7 @@ fn build_port_observable_gateway(
         gateway.insert(
             LocalStabilizer::new(pauli, connectivity),
             GatewayEntry {
+                sign: false,
                 measurements: Vec::new(),
                 operator_in: line.clone(),
                 operator_out: line,

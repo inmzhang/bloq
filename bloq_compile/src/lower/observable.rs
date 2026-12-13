@@ -160,6 +160,7 @@ pub(super) fn resolve_observable_insertions(
         &Default::default(),
         template_pool,
     )
+    .map(|(insertions, _)| insertions)
 }
 
 fn resolve_observable_insertions_with_ports(
@@ -169,8 +170,9 @@ fn resolve_observable_insertions_with_ports(
     ports: &PortExpansionMap,
     port_templates: &crate::compile::CompiledTemplateMap,
     template_pool: &LoweringTemplatePool,
-) -> Result<Vec<ObservableChunkInsertion>, CompileError> {
+) -> Result<(Vec<ObservableChunkInsertion>, Vec<u32>), CompileError> {
     let mut insertions = Vec::new();
+    let mut inverted_rows = Vec::new();
     for (obs_index, stabilizer) in generators.iter().enumerate() {
         // Resolve every block touched by either node or edge support through one
         // gateway path. Edge-only algebraic support is not a different physical
@@ -200,7 +202,7 @@ fn resolve_observable_insertions_with_ports(
             .collect();
         support_positions.sort_unstable_by_key(|pos| (pos.x, pos.y, pos.z));
         support_positions.dedup();
-        insertions.extend(resolve_observable_insertions_at_positions_with_ports(
+        let (blocks, invert) = resolve_observable_insertions_at_positions_with_ports(
             graph,
             &stabilizer.stabilizer,
             &stabilizer.kind,
@@ -212,7 +214,11 @@ fn resolve_observable_insertions_with_ports(
             ports,
             None,
             None,
-        )?);
+        )?;
+        insertions.extend(blocks);
+        if invert {
+            inverted_rows.push(obs_index as u32);
+        }
 
         insertions.extend(resolve_spatial_port_observable_insertions(
             &stabilizer.stabilizer,
@@ -225,7 +231,7 @@ fn resolve_observable_insertions_with_ports(
         )?);
     }
 
-    Ok(insertions)
+    Ok((insertions, inverted_rows))
 }
 
 #[expect(
@@ -244,8 +250,9 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
     ports: &PortExpansionMap,
     selected_template: Option<(IVec3, LoweringTemplateId)>,
     anchor: Option<super::BoundDynamicAnchor<'_>>,
-) -> Result<Vec<ObservableChunkInsertion>, CompileError> {
+) -> Result<(Vec<ObservableChunkInsertion>, bool), CompileError> {
     let mut insertions = Vec::new();
+    let mut invert = false;
     for &node_pos in support_positions {
         let pauli = stabilizer.node_pauli(node_pos);
         let Some(compiled) = compiled_blocks.get(&node_pos) else {
@@ -316,6 +323,7 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
                     local_stabilizer: query.to_string(),
                 });
             };
+            invert ^= entry.sign;
             push_measurement_insertions(
                 &mut insertions,
                 ChunkSiteSource::Block(t_pos),
@@ -331,6 +339,7 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
                 local_stabilizer: local_flow.to_string(),
             });
         };
+        invert ^= entry.sign;
         push_measurement_insertions(
             &mut insertions,
             ChunkSiteSource::Block(node_pos),
@@ -365,7 +374,7 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
             operator_out,
         ));
     }
-    Ok(insertions)
+    Ok((insertions, invert))
 }
 
 pub(super) fn resolve_spatial_port_observable_insertions(
@@ -445,6 +454,12 @@ pub(super) fn resolve_spatial_port_observable_insertions(
     Ok(insertions)
 }
 
+pub(super) struct ResolvedObservables {
+    pub(super) observables: Vec<ResolvedObservable>,
+    pub(super) reference_offsets: crate::FxSet<u32>,
+    pub(super) inverted_rows: Vec<u32>,
+}
+
 /// Resolve every observable generator into owned [`ResolvedObservable`] records.
 /// Runs the same insertion resolution + seam cancellation as
 /// before, then relabels each surviving insertion into instance-global refs,
@@ -453,9 +468,9 @@ pub(super) fn resolve_spatial_port_observable_insertions(
 pub(super) fn resolve_observables(
     stabilizers: &StabilizerGenerators,
     context: &BloqLowerContext<'_>,
-) -> Result<(Vec<ResolvedObservable>, crate::FxSet<u32>), CompileError> {
+) -> Result<ResolvedObservables, CompileError> {
     let generators = &stabilizers.generators;
-    let mut insertions = resolve_observable_insertions_with_ports(
+    let (mut insertions, inverted_rows) = resolve_observable_insertions_with_ports(
         context.input.graph,
         generators,
         context.input.compiled,
@@ -495,7 +510,11 @@ pub(super) fn resolve_observables(
         .into_iter()
         .map(|insertion| resolve_observable_insertion(insertion, context))
         .collect::<Result<_, _>>()?;
-    Ok((resolved, reference_offsets))
+    Ok(ResolvedObservables {
+        observables: resolved,
+        reference_offsets,
+        inverted_rows,
+    })
 }
 
 /// Bending a wire transposes its Pauli: X/Z are unchanged and Y gains a minus.
@@ -1334,6 +1353,7 @@ fn incident_edge_pauli(
 
 #[cfg(test)]
 mod tests {
+    use crate::block::gateway::GatewayEntry;
     use bloq_graph::{Basis, BlockKind, CubeKind, PatchRotationKind, Pipe, Stabilizer};
     use bloq_ir::lowering::InstanceMeasurement;
     use glam::{ivec2, ivec3};
@@ -1427,6 +1447,53 @@ mod tests {
         assert_eq!(upper_local.arm_basis(Direction::ZMINUS), Pauli::Z);
         assert!(!lower_local.has_hadamard(Direction::ZPLUS));
         assert!(!upper_local.has_hadamard(Direction::ZMINUS));
+    }
+
+    #[test]
+    fn signed_gateway_is_counted_once_per_cap_on_the_surface() {
+        use crate::block::{LoweringTemplate, ObservableGateway};
+
+        let mut graph = BlockGraph::new();
+        let mut pool = LoweringTemplatePool::default();
+        let mut compiled = CompiledTemplateMap::default();
+        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZX)));
+        for dir in [Direction::XMINUS, Direction::XPLUS] {
+            let pos = dir.to_ivec3();
+            graph.add_block(Block::new(pos, BlockKind::Y));
+            graph.add_pipe(Pipe::new(IVec3::ZERO, dir));
+            let connectivity = Connectivity::ISOLATED.with_pipe(dir.negate());
+            let mut gateway = ObservableGateway::new();
+            gateway.insert(
+                LocalStabilizer::new(Pauli::Y, connectivity),
+                GatewayEntry {
+                    sign: true,
+                    ..GatewayEntry::default()
+                },
+            );
+            let template = LoweringTemplate::from_chunks(vec![], gateway).unwrap();
+            compiled.insert(
+                pos,
+                CompiledTemplateInfo {
+                    graph_connectivity: connectivity,
+                    template: crate::compile::TemplateRef::Fixed(pool.insert(template.into())),
+                },
+            );
+        }
+        let row = |caps: &[IVec3]| {
+            let surface = Stabilizer::from_interior_nodes(caps.iter().map(|&p| (p, Pauli::Y)))
+                .with_interior_edges(caps.iter().map(|&p| ((IVec3::ZERO, p), Pauli::Y)));
+            StabilizerGenerator::new(surface, StabilizerRowKind::Logical)
+        };
+        let (_, inverted) = resolve_observable_insertions_with_ports(
+            &graph,
+            &[row(&[IVec3::X]), row(&[-IVec3::X, IVec3::X])],
+            &compiled,
+            &Default::default(),
+            &Default::default(),
+            &pool,
+        )
+        .unwrap();
+        assert_eq!(inverted, [0]);
     }
 
     #[test]
@@ -1661,9 +1728,11 @@ mod tests {
                 connectivity,
                 boundary_basis: None,
                 layer_schedule: None,
+                y_boundary: None,
                 surgery_side: None,
             },
-            3,
+            crate::CompileConfig::new(3),
+            None,
         )
         .expect("patch rotation compiles");
         let mut template_pool = LoweringTemplatePool::default();
@@ -1776,8 +1845,10 @@ mod tests {
     #[test]
     fn bounded_gateway_binds_distant_t_records_and_their_hadamard_frame() {
         use crate::block::ObservableGateway;
-        use crate::block::gateway::{ChunkMeasurements, GatewayEntry};
-        use crate::lower::{BoundDynamicAnchor, LocalSurfaceContext, TSourceGateway};
+        use crate::block::gateway::ChunkMeasurements;
+        use crate::lower::{
+            BoundDynamicAnchor, LocalSurfaceContext, ResolvedSurface, TSourceGateway,
+        };
 
         let center = IVec3::ZERO;
         let connectivity = Connectivity::ISOLATED
@@ -1790,9 +1861,11 @@ mod tests {
                 connectivity,
                 boundary_basis: None,
                 layer_schedule: Some(crate::signature::LayerSchedule::Compact),
+                y_boundary: None,
                 surgery_side: None,
             },
-            3,
+            crate::CompileConfig::new(3),
+            None,
         )
         .unwrap();
         let mut pool = LoweringTemplatePool::default();
@@ -1841,7 +1914,12 @@ mod tests {
         assert!(graph.get_block(source).is_none());
         assert!(!compiled.contains_key(&source));
         for (flipped, expected) in [(false, vec![7, 9]), (true, vec![11])] {
-            let (records, boundaries, sign) = context
+            let ResolvedSurface {
+                measurements: records,
+                boundaries,
+                transport_sign: sign,
+                invert,
+            } = context
                 .resolve(
                     &[center],
                     &surface,
@@ -1871,6 +1949,7 @@ mod tests {
             );
             assert!(boundaries.is_empty());
             assert!(!sign);
+            assert!(!invert);
         }
     }
 
@@ -1892,9 +1971,11 @@ mod tests {
                 connectivity,
                 boundary_basis: None,
                 layer_schedule: Some(crate::signature::LayerSchedule::Compact),
+                y_boundary: None,
                 surgery_side: None,
             },
-            3,
+            crate::CompileConfig::new(3),
+            None,
         )
         .expect("piped cube compiles");
         let mut template_pool = LoweringTemplatePool::default();
@@ -1964,9 +2045,11 @@ mod tests {
                 connectivity,
                 boundary_basis: None,
                 layer_schedule: Some(crate::signature::LayerSchedule::Compact),
+                y_boundary: None,
                 surgery_side: None,
             },
-            3,
+            crate::CompileConfig::new(3),
+            None,
         )
         .expect("piped cube compiles");
         let mut template_pool = LoweringTemplatePool::default();

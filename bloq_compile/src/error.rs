@@ -9,6 +9,39 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CompileError {
+    /// The spatial Y extraction failed to transport its correlation surface.
+    #[error("spatial Y gateway has no deterministic transport")]
+    SpatialYRelation,
+    /// The capped component cannot share a collision-free, commuting clock.
+    #[error("no compatible five-slot spatial Y schedule for component at {pos:?}")]
+    SpatialYSchedule {
+        /// Representative cube in the affected component.
+        pos: IVec3,
+    },
+    /// A host cube has spatial Y caps on both spatial axes.
+    #[error(
+        "perpendicular multi-cap Spatial-Y attachments on host cube {pos:?} are unsupported. Use a single cap or an opposed same-axis pair"
+    )]
+    PerpendicularSpatialYCaps {
+        /// Position of the host cube.
+        pos: IVec3,
+    },
+    /// The capped host has incompatible pipes, intersecting rims or a nonstandard height.
+    #[error("unsupported Spatial-Y attachment on host cube {pos:?}: {reason}")]
+    UnsupportedSpatialYHost {
+        /// Position of the host cube.
+        pos: IVec3,
+        /// Explanation of the unsupported host geometry.
+        reason: &'static str,
+    },
+    /// The requested spatial Y cap width is outside the non-overlapping single-block range.
+    #[error("invalid spatial Y cap width {width} at distance {distance}: must be in 2..={max}", max = distance + 1)]
+    InvalidSpatialYCapWidth {
+        /// Requested cap width in data columns.
+        width: u32,
+        /// Surface code distance.
+        distance: u32,
+    },
     /// The caller cancelled compilation at a safe checkpoint.
     #[error("{0}")]
     Cancelled(#[from] bloq_graph::ComputationCancelled),

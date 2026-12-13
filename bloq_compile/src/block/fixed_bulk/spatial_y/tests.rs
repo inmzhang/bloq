@@ -1,0 +1,388 @@
+//! Physical slot, detector and signed observable regressions.
+use super::*;
+use bloq_graph::CubeKind;
+
+#[test]
+fn opposed_host_rotates_the_central_couplings_each_round() {
+    use bloq_circuit::Op;
+    let faces = Connectivity::ISOLATED
+        .with_pipe(Direction::XPLUS)
+        .with_pipe(Direction::XMINUS);
+    for d in [9, 11, 13, 15, 17] {
+        let template = cube(
+            CubeKind::XZX,
+            faces,
+            d,
+            faces,
+            faces,
+            Connectivity::ISOLATED,
+        )
+        .unwrap();
+        let circuit = &template.program_template.circuit;
+        let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+        let mut rounds = vec![crate::FxSet::default(); d as usize];
+        let center = IVec2::splat(d as i32);
+        // The outermost transition pair in the wide junction is
+        // already rotationally symmetric. The inner columns change
+        // their coupling order, with at least four changing at any d.
+        let radius = 3.max(d as i32 - 12);
+        for (t, moment) in ops.split(|op| matches!(op, Op::Tick)).enumerate() {
+            for op in moment {
+                if let Op::Gate {
+                    gate: GateType::CX,
+                    qubits,
+                } = op
+                {
+                    for &[a, b] in qubits.as_chunks::<2>().0 {
+                        let anc = if a.x % 2 == 0 { a } else { b };
+                        if (anc.x - center.x).abs() <= radius {
+                            rounds[t / (SLOTS + 2)].insert((
+                                t % (SLOTS + 2),
+                                a - center,
+                                b - center,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let changed: crate::FxSet<_> = rounds[0]
+            .difference(&rounds[1])
+            .map(|&(_, a, b)| if a.x % 2 != 0 { a.x } else { b.x })
+            .collect();
+        assert_eq!(changed.len(), (radius + 1) as usize, "d={d}");
+        for pair in rounds.windows(2) {
+            let rotated: crate::FxSet<_> =
+                pair[0].iter().map(|&(slot, a, b)| (slot, -a, -b)).collect();
+            assert_eq!(rotated, pair[1], "d={d}");
+        }
+    }
+}
+
+#[test]
+fn component_schedule_rejects_repeated_templates() {
+    let mut flat = CoordCircuit::new();
+    for _ in 1..3 * (SLOTS + 2) {
+        flat.tick();
+    }
+    let flat_tpl = LoweringTemplate::from_chunks(
+        vec![ChunkOrLoop::Single(Box::new(Chunk {
+            circuit: flat,
+            flows: Vec::new(),
+        }))],
+        ObservableGateway::new(),
+    )
+    .unwrap();
+
+    let mut body = CoordCircuit::new();
+    body.tick();
+    let looped_tpl = LoweringTemplate::from_chunks(
+        vec![ChunkOrLoop::Loop {
+            body: vec![Chunk {
+                circuit: body,
+                flows: Vec::new(),
+            }],
+            repetitions: 2,
+        }],
+        ObservableGateway::new(),
+    )
+    .unwrap();
+
+    let schedule = |template| {
+        schedule_component(
+            &[Part {
+                position: glam::IVec3::ZERO,
+                temporal: Some(Basis::X),
+                template,
+            }],
+            3,
+            None,
+            None,
+        )
+    };
+    schedule(&flat_tpl).unwrap();
+    assert!(matches!(
+        schedule(&looped_tpl),
+        Err(CompileError::SpatialYSchedule { .. })
+    ));
+}
+
+#[test]
+fn ordinary_checks_use_native_reset_measurement_and_cx_direction_in_both_frames() {
+    let d = 3u32;
+    for temporal in [Basis::X, Basis::Z] {
+        let faces = Connectivity::ISOLATED
+            .with_pipe(Direction::XPLUS)
+            .with_pipe(Direction::ZMINUS)
+            .with_pipe(Direction::ZPLUS);
+        let tpl = compile(Direction::XMINUS, temporal, d, faces, d, None).unwrap();
+        let face = Face::new(Direction::XPLUS, temporal, d);
+        let circuit = &tpl.program_template.circuit;
+        let body = circuit.body(circuit.entry_body()).unwrap();
+
+        let canonical = |q| face.to_canonical(q + (2 * face.d + 2) * face.normal);
+        for (t, tick) in body
+            .ops()
+            .split(|op| matches!(op, bloq_circuit::Op::Tick))
+            .enumerate()
+        {
+            use bloq_circuit::Op;
+            let k = face.d - (t / (SLOTS + 2)) as i32;
+            let is_wall = |a: IVec2| {
+                a.x % 2 == 0
+                    && a.y % 2 == 0
+                    && (face.d..=face.d + 1).contains(&(a.x / 2))
+                    && (k..face.d).contains(&(a.y / 2))
+            };
+            let ordinary = |q| {
+                let a = canonical(q);
+                (a.x % 2 == 0 && a.y % 2 == 0 && !is_wall(a))
+                    .then(|| face.basis(checker(a.x / 2, a.y / 2)))
+            };
+            for op in tick {
+                match op {
+                    Op::Gate {
+                        gate: GateType::CZ,
+                        qubits,
+                    } => {
+                        for &[anc, _] in qubits.as_chunks::<2>().0 {
+                            assert!(is_wall(canonical(anc)), "CZ at {anc:?} in tick {t}");
+                        }
+                    }
+                    Op::Gate {
+                        gate: GateType::CX,
+                        qubits,
+                    } => {
+                        for &[a, b] in qubits.as_chunks::<2>().0 {
+                            if let Some(basis) = ordinary(a) {
+                                assert_eq!(basis, Basis::X, "CX control {a:?} in tick {t}");
+                            }
+                            if let Some(basis) = ordinary(b) {
+                                assert_eq!(basis, Basis::Z, "CX target {b:?} in tick {t}");
+                            }
+                        }
+                    }
+                    Op::Gate { gate, qubits } => {
+                        for basis in qubits.iter().copied().filter_map(ordinary) {
+                            assert_eq!(*gate, reset_gate(basis));
+                        }
+                    }
+                    Op::Measure { basis, qubits, .. } => {
+                        for b in qubits.iter().copied().filter_map(ordinary) {
+                            assert_eq!(*basis, PauliBasis::from(b));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn mul_single(phase: &mut u8, lhs: &mut Pauli, rhs: Pauli) {
+    *phase = (*phase + lhs.product_phase(rhs)) & 3;
+    *lhs = *lhs ^ rhs;
+}
+
+/// Conjugate a signed tensor product, multiplying the image of the
+/// control before the image of the target to preserve their phase.
+fn conj_two_qubit(
+    phase: &mut u8,
+    paulis: &mut BTreeMap<[i32; 2], Pauli>,
+    gate: GateType,
+    c: [i32; 2],
+    t: [i32; 2],
+) {
+    let mut control = paulis.remove(&c).unwrap_or(Pauli::I);
+    let target = paulis.remove(&t).unwrap_or(Pauli::I);
+    let axis = match gate {
+        GateType::CX => Pauli::X,
+        GateType::CZ => Pauli::Z,
+        _ => unreachable!(),
+    };
+    let mut propagated = if control & Pauli::X { axis } else { Pauli::I };
+    if target.anticommutes(axis) {
+        mul_single(phase, &mut control, Pauli::Z);
+    }
+    mul_single(phase, &mut propagated, target);
+    if control != Pauli::I {
+        paulis.insert(c, control);
+    }
+    if propagated != Pauli::I {
+        paulis.insert(t, propagated);
+    }
+}
+
+#[test]
+fn algebraic_spatial_y_gateway_propagates_exact_signed_y_to_x() {
+    for d in [3, 5, 7, 9] {
+        for width in [2, d, d + 1] {
+            for temporal in [Basis::X, Basis::Z] {
+                for dir in Direction::iter().filter(|dir| dir.is_spatial()) {
+                    check_gateway(d, width, temporal, dir);
+                }
+            }
+        }
+    }
+}
+
+fn check_gateway(d: u32, width: u32, temporal: Basis, dir: Direction) {
+    use bloq_circuit::Op;
+    let host_faces = Connectivity::ISOLATED
+        .with_pipe(Direction::ZMINUS)
+        .with_pipe(Direction::ZPLUS)
+        .with_pipe(dir.negate());
+    let template = compile(dir, temporal, d, host_faces, width, None).unwrap_or_else(|e| {
+        panic!("compile failed for d={d} width={width} temporal={temporal:?} dir={dir:?}: {e:?}")
+    });
+    let entry = template
+        .observable_gateway
+        .lookup_ref(LocalStabilizer::new(
+            Pauli::Y,
+            Connectivity::ISOLATED.with_pipe(dir),
+        ))
+        .expect("spatial-Y gateway entry exists");
+    let mut selected: std::collections::BTreeSet<u32> = entry
+        .measurements
+        .iter()
+        .flat_map(|cm| cm.measurements.iter().copied())
+        .collect();
+    let face = Face::new(dir.negate(), temporal, d);
+    let di = d as i32;
+    let middle = di / 2;
+
+    let mut paulis = BTreeMap::<[i32; 2], Pauli>::new();
+    for x in 0..di {
+        paulis.insert(
+            face.local(data((x, middle))).to_array(),
+            Pauli::from(temporal),
+        );
+    }
+    let mut phase: u8 = 0;
+
+    let circuit = &template.program_template.circuit;
+    let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+    for op in ops.iter().rev() {
+        match op {
+            Op::Tick => {}
+            Op::Gate { gate, qubits } => match gate {
+                GateType::CX | GateType::CZ => {
+                    for &[c, t] in qubits.as_chunks::<2>().0.iter().rev() {
+                        conj_two_qubit(&mut phase, &mut paulis, *gate, c.to_array(), t.to_array());
+                    }
+                }
+                GateType::RX | GateType::RY | GateType::RZ => {
+                    let rb = match gate {
+                        GateType::RX => Pauli::X,
+                        GateType::RY => Pauli::Y,
+                        GateType::RZ => Pauli::Z,
+                        _ => unreachable!(),
+                    };
+                    for &q in qubits {
+                        let key = q.to_array();
+                        let cur = paulis.get(&key).copied().unwrap_or(Pauli::I);
+                        assert!(
+                            cur == Pauli::I || cur == rb,
+                            "d={d} width={width} temporal={temporal:?} dir={dir:?}: reset {gate:?} on {q:?} anticommutes with {cur:?}"
+                        );
+                        paulis.remove(&key);
+                    }
+                }
+                other => panic!("unexpected gate {other:?}"),
+            },
+            Op::Measure {
+                basis,
+                qubits,
+                measurements,
+                ..
+            } => {
+                let mb = Pauli::from(*basis);
+                for (&q, &id) in qubits.iter().zip(measurements.iter()).rev() {
+                    let key = q.to_array();
+                    let cur = paulis.get(&key).copied().unwrap_or(Pauli::I);
+                    assert!(
+                        !cur.anticommutes(mb),
+                        "d={d} width={width} temporal={temporal:?} dir={dir:?}: measurement {id} ({basis:?} on {q:?}) anticommutes with {cur:?}"
+                    );
+                    if selected.contains(&id) {
+                        let mut p = cur;
+                        mul_single(&mut phase, &mut p, mb);
+                        if p == Pauli::I {
+                            paulis.remove(&key);
+                        } else {
+                            paulis.insert(key, p);
+                        }
+                    }
+                }
+            }
+            Op::ConditionalPauli(corrections) => {
+                // Conjugating an anticommuting observable adds the control
+                // record to its parity. Two such contributions cancel.
+                for correction in corrections {
+                    if paulis
+                        .get(&correction.target.to_array())
+                        .is_some_and(|p| p.anticommutes(correction.pauli.into()))
+                        && !selected.remove(&correction.control)
+                    {
+                        selected.insert(correction.control);
+                    }
+                }
+            }
+            other => panic!("unexpected op {other:?}"),
+        }
+    }
+
+    let host_z = Pauli::from(temporal.flip());
+    for y in 0..di {
+        for x in [middle, di - 1] {
+            let key = face.local(data((x, y))).to_array();
+            let mut p = paulis.get(&key).copied().unwrap_or(Pauli::I);
+            mul_single(&mut phase, &mut p, host_z);
+            if p == Pauli::I {
+                paulis.remove(&key);
+            } else {
+                paulis.insert(key, p);
+            }
+        }
+    }
+
+    let mut expected = BTreeMap::new();
+    for i in 0..di {
+        expected.insert(face.local(data((middle, i))).to_array(), host_z);
+        expected.insert(
+            face.local(data((i, middle))).to_array(),
+            Pauli::from(temporal),
+        );
+    }
+    expected.insert(face.local(data((middle, middle))).to_array(), Pauli::Y);
+    assert_eq!(
+        paulis, expected,
+        "d={d} width={width} temporal={temporal:?} dir={dir:?}: Pauli support mismatch"
+    );
+    let expected_phase = if entry.sign { 2 } else { 0 };
+    assert_eq!(
+        phase, expected_phase,
+        "d={d} width={width} temporal={temporal:?} dir={dir:?}: phase mismatch (got {phase}, expected {expected_phase})"
+    );
+}
+
+#[test]
+fn cancellation_stops_the_opening_and_the_next_seam_advance() {
+    let token = CancellationToken::new();
+    let faces = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
+    let mut cap = Cap::prepare(
+        Face::new(Direction::XPLUS, Basis::X, 5),
+        5,
+        faces,
+        Some(&token),
+    )
+    .unwrap();
+    cap.round(5).unwrap();
+    token.cancel();
+    assert!(cap.round(4).unwrap_err().is_cancelled());
+    assert!(
+        compile(Direction::XMINUS, Basis::X, 5, faces, 5, Some(&token))
+            .unwrap_err()
+            .is_cancelled()
+    );
+}

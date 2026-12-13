@@ -164,6 +164,51 @@ fn prepared_rotated_yoke_preserves_source_choi_correlations(
 }
 
 #[test]
+fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
+    // The algebraic cap parity alternates sign as `(-1)^((d - 1) / 2)`. Compare
+    // corrected physical outcomes against the same signed source channel.
+    for (distance, negative) in [(3, true), (5, false), (7, true)] {
+        let compiler = CompileContext::new(CompileConfig::new(distance));
+        for (terminal, action) in [("Port", ""), ("X", "m = measure 2")] {
+            let graph = BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0
+                0: Port [0,0,0]
+                1: XZX [0,0,1]
+                2: {terminal} [0,0,2]
+                3: Y [1,0,1]
+                0 -> +Z
+                1 -> +Z
+                1 -> +X
+                {action}"
+            ))
+            .unwrap()
+            .with_inferred_interface()
+            .unwrap();
+            let bloq = compiler.compile_and_validate(&graph).unwrap().bloq;
+            let (parity, _) = bloq
+                .top()
+                .nodes()
+                .find(|(_, node)| {
+                    matches!(
+                        node.provenance,
+                        NodeProvenance::OutputFrame {
+                            basis: bloq_ir::Basis::Z,
+                            ..
+                        } | NodeProvenance::Action { .. }
+                    )
+                })
+                .unwrap();
+            let value = bloq
+                .resolve_classical(parity, bloq_ir::ClassicalAssignment::Uniform(false))
+                .unwrap();
+            assert_eq!(value.sign, negative, "{terminal} at d={distance}");
+            bloq_vm::lower(&bloq, &bloq_vm::LoweringConfig::default()).unwrap();
+            common::choi::assert_channel(&graph, &bloq, 4);
+        }
+    }
+}
+
+#[test]
 fn junction_feedback_uses_the_same_source_wire_in_graph_and_module_frames() {
     let source = "BLOG 1.0
         0: Port [0,0,-1] role=input
@@ -1345,4 +1390,117 @@ fn named_t_merge_is_not_read_through_repeated_merges() {
         values.contains(&false) && values.contains(&true),
         "{values:?}"
     );
+}
+
+#[test]
+fn spatial_y_multi_arm_and_spatial_cube_detectors_are_constant() {
+    let cases = [
+        (
+            "zzx_transverse_and_opposite_arms",
+            "BLOG 1.0\n0: ZZX [0,0,0]\n1: Y [0,1,0]\n2: XZX [1,0,0]\n3: Port [1,0,1]\n4: ZXX [0,-1,0]\n5: Port [0,-1,1]\n0 -> +Y\n0 -> +X\n2 -> +Z\n0 -> -Y\n4 -> +Z\n",
+        ),
+        (
+            "offset_caps",
+            "BLOG 1.0\n0: XXZ [0,0,0]\n1: XXZ [0,1,0]\n2: Y [-1,0,0]\n3: Y [1,1,0]\n4: XZZ [0,-1,0]\n5: XZZ [0,2,0]\n6: Port [0,-1,1]\n7: Port [0,2,1]\n0 -> 1\n0 -> 2\n1 -> 3\n0 -> 4\n1 -> 5\n4 -> 6\n5 -> 7\n",
+        ),
+        (
+            "regular_chain_2y_ends",
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Y [3,0,0]\n4: Port [1,0,1]\n5: Port [2,0,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Z\n2 -> +Z\n",
+        ),
+        (
+            "xxz_2sy_xzz_plus_y",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
+        ),
+        (
+            "zzx_2sy_zxx_plus_y",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: Y [1,0,0]\n3: ZXX [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
+        ),
+        (
+            "xxz_2sy_2arm_cross",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [0,1,1]\n6: Port [0,-1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n1 -> -Y\n3 -> +Z\n4 -> +Z\n",
+        ),
+        (
+            "xxz_1sy_3arm_cross",
+            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [-1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [-1,0,1]\n6: Port [0,1,1]\n7: Port [0,-1,1]\n1 -> +X\n1 -> -X\n1 -> +Y\n1 -> -Y\n2 -> +Z\n3 -> +Z\n4 -> +Z\n",
+        ),
+        (
+            "two_spatial_cubes_2y_ends",
+            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XXZ [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,1,0]\n5: XZZ [1,1,0]\n6: Port [0,1,1]\n7: Port [1,1,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Y\n2 -> +Y\n4 -> +Z\n5 -> +Z\n",
+        ),
+    ];
+    let ctx = CompileContext::new(CompileConfig::new(3));
+    for (name, blog) in cases {
+        let base = BlockGraph::from_blog_text(blog).expect(name);
+        let open = base.clone().with_inferred_interface().unwrap();
+        let program = ctx.compile_and_validate(&open).expect(name).bloq;
+        bloq_vm::lower(&program, &bloq_vm::LoweringConfig::default()).expect(name);
+        common::choi::assert_channel(&open, &program, 4);
+        for (fill_idx, graph) in base.filled_graphs().expect(name).into_iter().enumerate() {
+            let bloq = ctx
+                .compile_and_validate(&graph)
+                .unwrap_or_else(|e| panic!("{name} fill={fill_idx} compile failed: {e:?}"))
+                .bloq;
+            let report = run_bloq(&bloq, 16, 0x5EED + fill_idx as u64)
+                .unwrap_or_else(|e| panic!("{name} fill={fill_idx} VM failed: {e:?}"));
+            assert!(
+                report.all_detectors_constant(),
+                "{name} fill={fill_idx} had non-constant detectors"
+            );
+            assert!(
+                !report.observables.is_empty(),
+                "{name} fill={fill_idx} should emit at least one observable"
+            );
+            for (obs_idx, obs) in report.observables.iter().enumerate() {
+                assert!(
+                    obs.per_shot.iter().all(|&v| v == obs.per_shot[0]),
+                    "{name} fill={fill_idx} observable {obs_idx} was non-deterministic: {:?}",
+                    obs.per_shot
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_closed_spatial_y_rows_agree_for_native_named_and_proxy_readouts() {
+    // A closed S with a terminal Y, a Y preparation feeding a cap, and
+    // the closed opposed pair have eigenvalues -1, +1 and -1 respectively.
+    let source = "BLOG 1.0
+0: XZX [0,0,0]
+1: XZX [0,0,1]
+2: Y [1,0,1]
+3: Y [0,0,2]
+0 -> 1
+1 -> 2
+1 -> 3
+4: Y [4,0,0]
+5: XZX [4,0,1]
+6: Y [5,0,1]
+4 -> 5
+5 -> 6
+7: Y [7,1,1]
+8: ZXZ [8,1,1]
+9: Y [9,1,1]
+7 -> 8
+8 -> 9
+";
+    for names in [
+        "",
+        "a = measure 3\nb = measure 6\nc = measure 9\n",
+        "c = measure 9\nb = measure 6\na = measure 3\n",
+    ] {
+        let g = BlockGraph::from_blog_text(&format!("{source}{names}")).unwrap();
+        for d in [3, 5, 7] {
+            let cfg = CompileConfig::new(d);
+            let native = CompileContext::new(cfg).compile_and_validate(&g).unwrap();
+            let proxy = bloq_compile::compile_clifford_proxy(cfg, &g, &[]).unwrap();
+            for program in [&native.bloq, &proxy.bloq] {
+                let report = run_bloq(program, 8, 0x5eed).unwrap();
+                assert_eq!(report.observables.len(), 3);
+                for (row, expected) in report.observables.iter().zip([true, false, true]) {
+                    assert_eq!(row.per_shot, [expected; 8]);
+                }
+            }
+        }
+    }
 }

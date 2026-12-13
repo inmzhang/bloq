@@ -20,7 +20,9 @@ use crate::port::PortExpansionMap;
 mod classify;
 mod detector;
 mod gateway;
-pub(crate) use gateway::{BoundDynamicAnchor, LocalSurfaceContext, TSourceGateway};
+pub(crate) use gateway::{
+    BoundDynamicAnchor, LocalSurfaceContext, ResolvedSurface, TSourceGateway,
+};
 mod leaves;
 mod observable;
 pub(crate) use observable::physical_neighbor;

@@ -1042,6 +1042,7 @@ fn build_gateway(
                  operator_in: PauliMap,
                  operator_out: PauliMap| {
         GatewayEntry {
+            sign: false,
             measurements: vec![
                 ChunkMeasurements {
                     chunk_index: MERGE_CHUNK,

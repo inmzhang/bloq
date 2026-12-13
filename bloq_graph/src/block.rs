@@ -622,7 +622,7 @@ pub enum BlockKind {
     /// A 90-degree axial or planar patch rotation.
     #[strum(to_string = "PatchRotation")]
     PatchRotation(PatchRotationKind),
-    /// A Y-basis state injection block.
+    /// A Y-basis preparation, readout or spatial cap.
     Y,
     /// A fixed terminal transversal measurement in the X or Z basis.
     #[strum(to_string = "{0}")]
@@ -663,7 +663,7 @@ impl BlockKind {
         matches!(self, BlockKind::Port)
     }
 
-    /// Returns whether this is a Y-state block.
+    /// Returns whether this is a native Y boundary.
     pub const fn is_y(&self) -> bool {
         matches!(self, BlockKind::Y)
     }

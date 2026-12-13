@@ -228,6 +228,8 @@ pub(crate) struct ChunkMeasurements {
 /// operator support and binds template records to instance measurements.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct GatewayEntry {
+    /// Constant XOR in the native measurement parity of this relation.
+    pub(crate) sign: bool,
     pub(crate) measurements: Vec<ChunkMeasurements>,
     pub(crate) operator_in: PauliMap,
     pub(crate) operator_out: PauliMap,
@@ -245,7 +247,9 @@ impl GatewayEntry {
         let mut by_chunk: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
         let mut operator_in = PauliMap::empty();
         let mut operator_out = PauliMap::empty();
+        let mut sign = false;
         for entry in entries {
+            sign ^= entry.sign;
             for chunk_measurements in &entry.measurements {
                 by_chunk
                     .entry(chunk_measurements.chunk_index)
@@ -268,6 +272,7 @@ impl GatewayEntry {
             .collect();
 
         Self {
+            sign,
             measurements,
             operator_in,
             operator_out,
@@ -396,6 +401,17 @@ fn arm_offset(dir: Direction) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_xor_tracks_the_sign_of_each_relation() {
+        let negative = GatewayEntry {
+            sign: true,
+            ..GatewayEntry::default()
+        };
+        let positive = GatewayEntry::default();
+        assert!(GatewayEntry::xor([&positive, &negative]).sign);
+        assert!(!GatewayEntry::xor([&negative, &negative]).sign);
+    }
 
     fn gateway_entry(qubit_x: i32) -> GatewayEntry {
         GatewayEntry {

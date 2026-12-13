@@ -2,13 +2,14 @@
 //!
 //! Reference: arXiv:2302.07395 "Inplace Access to the Surface Code Y Basis"
 //!
-//! Y blocks perform in-place Y-basis initialization or measurement. They connect
-//! to cubes via temporal (Z-axis) pipes only, with at most 1 neighbor.
+//! A temporal Y boundary prepares or measures one neighboring cube through a
+//! Z-axis pipe. Spatial Y caps have their own retiring-seam construction.
 //!
 //! The compiled circuit has 3 chunks:
 //! - **Transition**: diagonal twist round, with the final ancilla basis changes
 //!   folded into the measurement layer
-//! - **Degenerate bulk** (loop, `d//2` repetitions): standard syndrome extraction on rotated patch
+//! - **Degenerate bulk**: standard syndrome extraction for floor(d/2) rounds,
+//!   rounded up for preparation feeding a capped host and opt-in readout.
 //! - **Final**: syndrome extraction + mixed-basis data measurement
 //!
 //! Initialization = time_reversed(Measurement).
@@ -59,11 +60,14 @@ pub(super) fn compile_y(
     boundary_basis: Basis,
     connectivity: Connectivity,
     distance: u32,
+    ceil_padding: bool,
 ) -> Result<CompiledTemplate, CompileError> {
     let is_init = connectivity.has_pipe(Direction::ZPLUS);
-
-    // padding_rounds >= 1 because distance >= 3 (odd) so distance / 2 >= 1.
-    let padding_rounds = distance / 2;
+    let padding_rounds = if ceil_padding {
+        distance.div_ceil(2)
+    } else {
+        distance / 2
+    };
     let (chunks, gateway) = build_y_chunks(boundary_basis, distance, padding_rounds, is_init)?;
 
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
@@ -177,6 +181,7 @@ fn build_y_observable_gateway(
     gateway.insert(
         key,
         GatewayEntry {
+            sign: false,
             measurements,
             operator_in,
             operator_out,
@@ -1117,9 +1122,10 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_pipe(Direction::ZMINUS),
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
-        let template = compile_fixed_bulk(sig, 3).unwrap();
+        let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
         assert!(template.program_template.circuit.num_measurements() > 0);
     }
 
@@ -1134,6 +1140,7 @@ mod tests {
             connectivity,
             boundary_basis: None,
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
         assert!(matches!(
@@ -1152,11 +1159,12 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_hadamard(dir),
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
 
         validate_fixed_bulk(sig).expect("temporal H is owned by the realignment pipe node");
-        let template = compile_fixed_bulk(sig, 3).unwrap();
+        let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
         let key = template.observable_gateway.keys().next().unwrap();
         assert!(key.has_arm(dir));
         assert!(!key.connectivity().has_hadamard(dir));
@@ -1179,6 +1187,7 @@ mod tests {
             connectivity,
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
         assert!(matches!(

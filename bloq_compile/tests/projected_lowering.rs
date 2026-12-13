@@ -243,3 +243,161 @@ fn selective_y_arm_keeps_spatial_hadamard_records() {
         "selected {selected}: spatial wall records remain in the readout"
     );
 }
+
+#[test]
+fn independent_spatial_y_layers_only_select_local_cap_geometry() {
+    use std::fmt::Write;
+
+    // A complete expansion would need 8192 assignments. Each temporal join
+    // needs only the two adjoining layers and their selected cap locations.
+    let mut source = String::from(
+        "BLOG 1.0
+module main {
+ in q_in: data = 500
+ out q_out: data = 501
+ 500: Port [0,0,1]
+ 501: Port [0,0,29]
+ 500 -> 0
+ 13 -> 501
+",
+    );
+    for i in 0..=13 {
+        writeln!(source, "{i}: XZX [0,0,{}]", 2 * i + 2).unwrap();
+    }
+    for i in 0..13 {
+        let (z, next, control) = (2 * i + 3, i + 1, 400 + i);
+        let (a, b, left, right) = (100 + i, 200 + i, 300 + i, 350 + i);
+        writeln!(
+            source,
+            "{control}: ZXZ [{i},5,0]
+branch cap{i} {{
+  false {{
+    {a}: XZX [0,0,{z}]
+    {left}: Y [-1,0,{z}]
+    {i} -> {a}
+    {a} -> {left}
+    {a} -> {next}
+  }}
+  true {{
+    {b}: XZX [0,0,{z}]
+    {right}: Y [1,0,{z}]
+    {i} -> {b}
+    {b} -> {right}
+    {b} -> {next}
+  }}
+}}
+m{i} = measure {control}
+resolve cap{i} if m{i}"
+        )
+        .unwrap();
+    }
+    source.push_str("}\n");
+    let graph = bloq_graph::BlockGraph::from_blog_text(&source).unwrap();
+    let bloq = bloq_compile::compile(&graph, 3).unwrap();
+    bloq.validate().unwrap();
+    for mask in [0, 0x1555, 0x1fff] {
+        let pins = (0..13)
+            .map(|i| (format!("cap{i}"), mask & (1 << i) != 0))
+            .collect();
+        let pinned = bloq.pin_membership(&pins).unwrap();
+        let circuit: stim::Circuit = bloq_stim::emit_bloq_stim(&pinned).unwrap().parse().unwrap();
+        circuit.detector_error_model().unwrap();
+    }
+}
+
+#[test]
+fn spatial_y_sweep_crosses_a_public_module_seam() {
+    let program = bloq_graph::BlockGraph::from_text(
+        "BLOG 1.0
+module A {
+  out q: data = 1
+  0: XXZ [0,0,0]
+  1: Port [1,0,0] role=output <q>
+  2: Y [0,1,0]
+  0 -> +X
+  0 -> +Y
+}
+module B {
+  in q: data = 0
+  0: Port [-1,0,0] role=input <q>
+  1: ZXZ [0,0,0]
+  0 -> +X
+}
+module main {
+  a: A @ [0,0,0]
+  b: B @ [1,0,0]
+  a.q -> b.q
+}",
+    )
+    .unwrap();
+    let linked = bloq_compile::compile(&program, 3).unwrap();
+    let flat = bloq_compile::compile(&program.flatten().unwrap(), 3).unwrap();
+    assert_eq!(
+        bloq_stim::emit_bloq_stim(&linked).unwrap(),
+        bloq_stim::emit_bloq_stim(&flat).unwrap()
+    );
+}
+
+#[test]
+fn private_y_preparation_tracks_a_cap_linked_through_the_host() {
+    use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
+    use bloq_graph::BlockGraph;
+
+    let stage = "BLOG 1.0
+module Stage {
+ out q: data = 1
+ 0: XZX [0,0,0]
+ 1: Port [1,0,0] role=output
+ 3: Y [0,0,-1]
+ 0 -> +X
+ 3 -> +Z
+}
+module main {
+ s: Stage @ [0,0,0]
+ 2: CAP [1,0,0]
+ s.q -> 2
+}";
+    let inner = "BLOG 1.0
+module Inner {
+ out s: data = 2
+ out r: data = 3
+ 0: Y [0,0,-1]
+ 1: XZX [0,0,0]
+ 2: Port [1,0,0] role=output <s>
+ 3: Port [0,0,1] role=output <r>
+ 0 -> +Z
+ 1 -> +X
+ 1 -> +Z
+}
+module main {
+ out r: data = 5
+ a: Inner @ [0,0,0]
+ 4: CAP [1,0,0]
+ 5: Port [0,0,1] role=output <r>
+ a.s -> 4
+ a.r -> 5
+}";
+    for src in [stage, inner] {
+        for kind in ["XZX", "ZXZ"] {
+            for d in [3, 5] {
+                let cfg = CompileConfig::new(d);
+                let cache = SharedCompileCache::default();
+                for neighbor in ["Y", kind, "Y"] {
+                    let program =
+                        BlockGraph::from_text(&src.replace("XZX", kind).replace("CAP", neighbor))
+                            .unwrap();
+                    let flat = program.flatten().unwrap();
+                    let emit = |ctx: &CompileContext, graph: &BlockGraph| {
+                        let compiled = ctx.compile_and_validate(graph).unwrap();
+                        bloq_stim::emit_bloq_stim(&compiled.bloq).unwrap()
+                    };
+                    let cold = emit(&CompileContext::new(cfg), &program);
+                    let warm = CompileContext::with_shared_cache(cfg, &cache);
+                    let expected = emit(&warm, &flat);
+                    assert_eq!(cold, expected);
+                    assert_eq!(emit(&warm, &program), expected);
+                }
+            }
+        }
+    }
+}

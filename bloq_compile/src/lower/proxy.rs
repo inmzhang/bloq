@@ -5,7 +5,7 @@ use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalExpr, ClassicalNode, Nod
 
 use super::leaves::ExprLeaves;
 use super::observable::{
-    MaterializedObservables, materialize_observable_nodes, resolve_observables,
+    MaterializedObservables, ResolvedObservables, materialize_observable_nodes, resolve_observables,
 };
 use super::{
     ChunkSiteSource, LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram,
@@ -24,7 +24,11 @@ pub(crate) fn lower_clifford_proxy(
     )?;
     let mut placed = PlacedPlan::new(input)?;
     placed.compose_detectors()?;
-    let (observables, reference_offsets) = resolve_observables(stabilizers, &placed.context())?;
+    let ResolvedObservables {
+        observables,
+        reference_offsets,
+        inverted_rows,
+    } = resolve_observables(stabilizers, &placed.context())?;
     let PhysicalProgram {
         mut bloq,
         placements,
@@ -41,6 +45,18 @@ pub(crate) fn lower_clifford_proxy(
         &node_map,
     );
     materialized.reference_offsets = reference_offsets;
+    if !inverted_rows.is_empty() {
+        let one = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
+            expr: ClassicalExpr::Const(true),
+        }));
+        for index in inverted_rows {
+            bloq.add_edge(
+                one,
+                materialized.observable_by_index[&index],
+                BloqEdge::value(0),
+            );
+        }
+    }
     emit_frames(input, stabilizers, &placements, &materialized, &mut bloq)?;
     let interface = super::LogicalInterface::bind(
         &bloq,
@@ -129,7 +145,7 @@ fn emit_frames(
             .collect::<Vec<_>>();
         positions.sort_unstable_by_key(glam::IVec3::to_array);
         positions.dedup();
-        let (records, _, mut sign) = context.resolve(
+        let resolved = context.resolve(
             &positions,
             &surface,
             None,
@@ -137,6 +153,8 @@ fn emit_frames(
             index as u32,
             None,
         )?;
+        let records = resolved.measurements;
+        let mut sign = resolved.transport_sign ^ resolved.invert;
         let predecessors = records
             .iter()
             .map(|record| owners[&record.instance])

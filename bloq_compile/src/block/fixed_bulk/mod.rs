@@ -1,5 +1,8 @@
+mod byproducts;
 mod compiler;
+mod coupling;
 mod grid;
+mod mixed_seam;
 pub(crate) mod observable;
 mod planar_rotation;
 pub(crate) mod port;
@@ -9,6 +12,7 @@ mod rotation;
 mod selective;
 mod spatial;
 pub(crate) mod spatial_hadamard;
+pub(crate) mod spatial_y;
 pub(crate) mod t;
 pub(super) mod utils;
 mod ybasis;
@@ -65,6 +69,14 @@ fn compile_cube(
     rounds: u32,
     layer_schedule: LayerSchedule,
 ) -> Result<CompiledTemplate, CompileError> {
+    if let LayerSchedule::SpatialY {
+        cap_faces,
+        rim_faces,
+        junction,
+    } = layer_schedule
+    {
+        return spatial_y::cube(kind, connectivity, distance, cap_faces, rim_faces, junction);
+    }
     compile_scheduled_cube(
         kind,
         connectivity,
@@ -286,6 +298,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED,
             boundary_basis: None,
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         }
     }
@@ -300,6 +313,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_pipe(pipe_dir),
             boundary_basis: Some(boundary_basis),
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         }
     }
@@ -450,6 +464,7 @@ mod tests {
                 .with_pipe(spatial_dir),
             boundary_basis: Some(bloq_graph::Basis::Z),
             layer_schedule: None,
+            y_boundary: None,
             surgery_side: None,
         };
         let error = validate_fixed_bulk(sig).expect_err("spatial port should be rejected");
@@ -470,7 +485,7 @@ mod tests {
     ) {
         let sig = temporal_port_signature(pipe_dir, boundary_basis);
         validate_fixed_bulk(sig).expect("temporal port validates");
-        let template = compile_fixed_bulk(sig, 3).unwrap();
+        let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
         assert!(template.program_template.circuit.num_measurements() > 0);
         assert_eq!(template.observable_gateway.len(), 2);
     }
