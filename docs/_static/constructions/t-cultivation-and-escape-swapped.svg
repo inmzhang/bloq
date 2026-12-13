@@ -2,158 +2,158 @@
 <rect x="0.0" y="0.0" width="3697.94" height="7706.53" fill="white" /><g id="p0-slice:7:2">
 <path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2256.26,1166.12 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2165.75,1256.63 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip0"><path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2256.26,1166.12 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2165.75,1256.63 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" /></clipPath>
-<circle clip-path="url(#p0-clip0)" cx="2075.24" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2120.5" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2120.5" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2165.75" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2165.75" cy="1166.12" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2211.01" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2211.01" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1347.14" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip0)" cx="2346.77" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip0)" cx="2075.24" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2120.5" cy="1211.37" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2120.5" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2165.75" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2165.75" cy="1166.12" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2211.01" cy="1211.37" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2211.01" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1347.14" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2256.26" cy="1166.12" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip0)" cx="2346.77" cy="1166.12" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2256.26,1166.12 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2165.75,1256.63 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:3">
 <path d="M3391.67,1211.37 L3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3617.94,1166.12 L3482.18,1211.37 L3527.43,1256.63 L3527.43,1347.14 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip1"><path d="M3391.67,1211.37 L3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3617.94,1166.12 L3482.18,1211.37 L3527.43,1256.63 L3527.43,1347.14 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37" /></clipPath>
-<circle clip-path="url(#p0-clip1)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3436.92" cy="1166.12" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip1)" cx="3617.94" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip1)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3436.92" cy="1166.12" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip1)" cx="3617.94" cy="1166.12" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M3391.67,1211.37 L3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3617.94,1166.12 L3482.18,1211.37 L3527.43,1256.63 L3527.43,1347.14 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:1">
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip2"><path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" /></clipPath>
-<circle clip-path="url(#p0-clip2)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="849.332" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip2)" cx="1075.61" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip2)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="849.332" cy="1211.37" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip2)" cx="1075.61" cy="1166.12" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:4">
 <path d="M849.332,2690.71 L894.587,2735.96 L939.842,2690.71 L1075.61,2735.96 L939.842,2781.22 L985.097,2826.47 L985.097,2916.98 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip3"><path d="M849.332,2690.71 L894.587,2735.96 L939.842,2690.71 L1075.61,2735.96 L939.842,2781.22 L985.097,2826.47 L985.097,2916.98 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" /></clipPath>
-<circle clip-path="url(#p0-clip3)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip3)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip3)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip3)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip3)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip3)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip3)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip3)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip3)" cx="1075.61" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip3)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip3)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip3)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip3)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip3)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip3)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip3)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip3)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip3)" cx="1075.61" cy="2735.96" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M849.332,2690.71 L894.587,2735.96 L939.842,2690.71 L1075.61,2735.96 L939.842,2781.22 L985.097,2826.47 L985.097,2916.98 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:5">
 <path d="M2165.75,2735.96 L2120.5,2690.71 L2211.01,2690.71 L2346.77,2735.96 C2319.62 2754.07,2319.62 2754.07,2301.52 2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 L2256.26,2916.98 L2211.01,2781.22 L2075.24,2826.47 L2165.75,2735.96" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip4"><path d="M2165.75,2735.96 L2120.5,2690.71 L2211.01,2690.71 L2346.77,2735.96 C2319.62 2754.07,2319.62 2754.07,2301.52 2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 L2256.26,2916.98 L2211.01,2781.22 L2075.24,2826.47 L2165.75,2735.96" /></clipPath>
-<circle clip-path="url(#p0-clip4)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2120.5" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2256.26" cy="2916.98" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip4)" cx="2346.77" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip4)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2120.5" cy="2690.71" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2256.26" cy="2916.98" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip4)" cx="2346.77" cy="2735.96" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M2165.75,2735.96 L2120.5,2690.71 L2211.01,2690.71 L2346.77,2735.96 C2319.62 2754.07,2319.62 2754.07,2301.52 2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 L2256.26,2916.98 L2211.01,2781.22 L2075.24,2826.47 L2165.75,2735.96" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:6">
 <path d="M3391.67,2690.71 L3482.18,2781.22 L3482.18,2690.71 L3617.94,2735.96 C3590.79 2754.07,3590.79 2754.07,3572.69 2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 L3527.43,2916.98 L3482.18,2871.73 L3346.41,2826.47 L3391.67,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip5"><path d="M3391.67,2690.71 L3482.18,2781.22 L3482.18,2690.71 L3617.94,2735.96 C3590.79 2754.07,3590.79 2754.07,3572.69 2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 L3527.43,2916.98 L3482.18,2871.73 L3346.41,2826.47 L3391.67,2690.71" /></clipPath>
-<circle clip-path="url(#p0-clip5)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip5)" cx="3617.94" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip5)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip5)" cx="3617.94" cy="2735.96" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M3391.67,2690.71 L3482.18,2781.22 L3482.18,2690.71 L3617.94,2735.96 C3590.79 2754.07,3590.79 2754.07,3572.69 2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 L3527.43,2916.98 L3482.18,2871.73 L3346.41,2826.47 L3391.67,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:8">
 <path d="M2120.5,4260.56 L2211.01,4351.07 L2211.01,4260.56 L2346.77,4305.81 C2319.62 4323.92,2319.62 4323.92,2301.52 4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 L2256.26,4486.83 L2211.01,4441.58 L2075.24,4396.32 L2120.5,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip6"><path d="M2120.5,4260.56 L2211.01,4351.07 L2211.01,4260.56 L2346.77,4305.81 C2319.62 4323.92,2319.62 4323.92,2301.52 4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 L2256.26,4486.83 L2211.01,4441.58 L2075.24,4396.32 L2120.5,4260.56" /></clipPath>
-<circle clip-path="url(#p0-clip6)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip6)" cx="2346.77" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip6)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip6)" cx="2346.77" cy="4305.81" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M2120.5,4260.56 L2211.01,4351.07 L2211.01,4260.56 L2346.77,4305.81 C2319.62 4323.92,2319.62 4323.92,2301.52 4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 L2256.26,4486.83 L2211.01,4441.58 L2075.24,4396.32 L2120.5,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:9">
 <path d="M3391.67,4260.56 L3482.18,4351.07 L3482.18,4260.56 L3617.94,4305.81 C3590.79 4323.92,3590.79 4323.92,3572.69 4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 L3527.43,4486.83 L3482.18,4441.58 L3346.41,4396.32 L3391.67,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip7"><path d="M3391.67,4260.56 L3482.18,4351.07 L3482.18,4260.56 L3617.94,4305.81 C3590.79 4323.92,3590.79 4323.92,3572.69 4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 L3527.43,4486.83 L3482.18,4441.58 L3346.41,4396.32 L3391.67,4260.56" /></clipPath>
-<circle clip-path="url(#p0-clip7)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip7)" cx="3617.94" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip7)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip7)" cx="3617.94" cy="4305.81" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M3391.67,4260.56 L3482.18,4351.07 L3482.18,4260.56 L3617.94,4305.81 C3590.79 4323.92,3590.79 4323.92,3572.69 4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 L3527.43,4486.83 L3482.18,4441.58 L3346.41,4396.32 L3391.67,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:10">
 <path d="M849.332,5830.41 L939.842,5920.92 L939.842,5830.41 L1075.61,5875.66 C1048.45 5893.76,1048.45 5893.76,1030.35 5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 L985.097,6056.68 L939.842,6011.43 L804.077,5966.17 L849.332,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip8"><path d="M849.332,5830.41 L939.842,5920.92 L939.842,5830.41 L1075.61,5875.66 C1048.45 5893.76,1048.45 5893.76,1030.35 5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 L985.097,6056.68 L939.842,6011.43 L804.077,5966.17 L849.332,5830.41" /></clipPath>
-<circle clip-path="url(#p0-clip8)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip8)" cx="849.332" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip8)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip8)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip8)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip8)" cx="985.097" cy="6056.68" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip8)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip8)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip8)" cx="1075.61" cy="5875.66" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip8)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip8)" cx="849.332" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip8)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip8)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip8)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip8)" cx="985.097" cy="6056.68" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip8)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip8)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip8)" cx="1075.61" cy="5875.66" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M849.332,5830.41 L939.842,5920.92 L939.842,5830.41 L1075.61,5875.66 C1048.45 5893.76,1048.45 5893.76,1030.35 5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 L985.097,6056.68 L939.842,6011.43 L804.077,5966.17 L849.332,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:11">
 <path d="M2120.5,5830.41 L2211.01,5920.92 L2211.01,5830.41 L2346.77,5875.66 C2319.62 5893.76,2319.62 5893.76,2301.52 5920.92 C2274.37 5939.02,2274.37 5939.02,2256.26 5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17 L2120.5,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip9"><path d="M2120.5,5830.41 L2211.01,5920.92 L2211.01,5830.41 L2346.77,5875.66 C2319.62 5893.76,2319.62 5893.76,2301.52 5920.92 C2274.37 5939.02,2274.37 5939.02,2256.26 5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17 L2120.5,5830.41" /></clipPath>
-<circle clip-path="url(#p0-clip9)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2120.5" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="6011.43" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2256.26" cy="6056.68" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip9)" cx="2346.77" cy="5875.66" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip9)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2120.5" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="6011.43" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2256.26" cy="6056.68" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip9)" cx="2346.77" cy="5875.66" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M2120.5,5830.41 L2211.01,5920.92 L2211.01,5830.41 L2346.77,5875.66 C2319.62 5893.76,2319.62 5893.76,2301.52 5920.92 C2274.37 5939.02,2274.37 5939.02,2256.26 5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17 L2120.5,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:7:12">
 <path d="M3391.67,5830.41 L3482.18,5920.92 L3482.18,5830.41 L3617.94,5875.66 C3590.79 5893.76,3590.79 5893.76,3572.69 5920.92 C3545.53 5939.02,3545.53 5939.02,3527.43 5966.17 L3527.43,6056.68 L3482.18,6011.43 L3346.41,5966.17 L3391.67,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip10"><path d="M3391.67,5830.41 L3482.18,5920.92 L3482.18,5830.41 L3617.94,5875.66 C3590.79 5893.76,3590.79 5893.76,3572.69 5920.92 C3545.53 5939.02,3545.53 5939.02,3527.43 5966.17 L3527.43,6056.68 L3482.18,6011.43 L3346.41,5966.17 L3391.67,5830.41" /></clipPath>
-<circle clip-path="url(#p0-clip10)" cx="3346.41" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3391.67" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="6011.43" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3527.43" cy="6056.68" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3527.43" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3572.69" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p0-clip10)" cx="3617.94" cy="5875.66" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p0-clip10)" cx="3346.41" cy="5966.17" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3391.67" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="6011.43" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="5920.92" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3482.18" cy="5830.41" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3527.43" cy="6056.68" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3527.43" cy="5966.17" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3572.69" cy="5920.92" r="43" stroke="none" fill="url(#p0-zgrad)" />
+<circle clip-path="url(#p0-clip10)" cx="3617.94" cy="5875.66" r="43" stroke="none" fill="url(#p0-ygrad)" />
 <path d="M3391.67,5830.41 L3482.18,5920.92 L3482.18,5830.41 L3617.94,5875.66 C3590.79 5893.76,3590.79 5893.76,3572.69 5920.92 C3545.53 5939.02,3545.53 5939.02,3527.43 5966.17 L3527.43,6056.68 L3482.18,6011.43 L3346.41,5966.17 L3391.67,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:2:2">
@@ -171,14 +171,14 @@
 <g id="p0-slice:7:7">
 <path d="M939.842,4351.07 L849.332,4260.56 L939.842,4260.56 L1075.61,4305.81 L1030.35,4351.07 L985.097,4486.83 L939.842,4441.58 L804.077,4396.32 L939.842,4351.07" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p0-clip11"><path d="M939.842,4351.07 L849.332,4260.56 L939.842,4260.56 L1075.61,4305.81 L1030.35,4351.07 L985.097,4486.83 L939.842,4441.58 L804.077,4396.32 L939.842,4351.07" /></clipPath>
-<circle clip-path="url(#p0-clip11)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip11)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p0-clip11)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip11)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p0-clip11)" cx="1075.61" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p0-clip11)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip11)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4351.07" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip11)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url(#p0-ygrad)" />
+<circle clip-path="url(#p0-clip11)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip11)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url(#p0-xgrad)" />
+<circle clip-path="url(#p0-clip11)" cx="1075.61" cy="4305.81" r="43" stroke="none" fill="url(#p0-xgrad)" />
 <path d="M939.842,4351.07 L849.332,4260.56 L939.842,4260.56 L1075.61,4305.81 L1030.35,4351.07 L985.097,4486.83 L939.842,4441.58 L804.077,4396.32 L939.842,4351.07" stroke="black" fill="none" />
 </g>
 <g id="p0-slice:0:2">
@@ -4019,36 +4019,36 @@
 <rect x="0.0" y="0.0" width="3697.94" height="6136.68" fill="white" /><g id="p1-slice:7:16">
 <path d="M3391.67,1120.86 L3482.18,1211.37 L3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3617.94,1166.12 C3590.79 1184.22,3590.79 1184.22,3572.69 1211.37 C3545.53 1229.47,3545.53 1229.47,3527.43 1256.63 L3527.43,1347.14 L3482.18,1301.88 L3391.67,1301.88 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip0"><path d="M3391.67,1120.86 L3482.18,1211.37 L3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3617.94,1166.12 C3590.79 1184.22,3590.79 1184.22,3572.69 1211.37 C3545.53 1229.47,3545.53 1229.47,3527.43 1256.63 L3527.43,1347.14 L3482.18,1301.88 L3391.67,1301.88 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1120.86" /></clipPath>
-<circle clip-path="url(#p1-clip0)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3391.67" cy="1301.88" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1301.88" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3572.69" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip0)" cx="3617.94" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p1-clip0)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3391.67" cy="1301.88" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1301.88" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3527.43" cy="1166.12" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3572.69" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip0)" cx="3617.94" cy="1166.12" r="43" stroke="none" fill="url(#p1-xgrad)" />
 <path d="M3391.67,1120.86 L3482.18,1211.37 L3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3617.94,1166.12 C3590.79 1184.22,3590.79 1184.22,3572.69 1211.37 C3545.53 1229.47,3545.53 1229.47,3527.43 1256.63 L3527.43,1347.14 L3482.18,1301.88 L3391.67,1301.88 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:7:21">
 <path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2301.52,4260.56 L2256.26,4305.81 L2301.52,4351.07 L2211.01,4351.07 L2256.26,4396.32 L2256.26,4486.83 L2120.5,4441.58 L2075.24,4396.32 L2120.5,4351.07 L2120.5,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip1"><path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2301.52,4260.56 L2256.26,4305.81 L2301.52,4351.07 L2211.01,4351.07 L2256.26,4396.32 L2256.26,4486.83 L2120.5,4441.58 L2075.24,4396.32 L2120.5,4351.07 L2120.5,4260.56" /></clipPath>
-<circle clip-path="url(#p1-clip1)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4441.58" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip1)" cx="2301.52" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip1)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4441.58" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip1)" cx="2301.52" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2301.52,4260.56 L2256.26,4305.81 L2301.52,4351.07 L2211.01,4351.07 L2256.26,4396.32 L2256.26,4486.83 L2120.5,4441.58 L2075.24,4396.32 L2120.5,4351.07 L2120.5,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:4:15">
@@ -4058,65 +4058,65 @@
 <g id="p1-slice:7:15">
 <path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2301.52,1120.86 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2120.5,1301.88 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip2"><path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2301.52,1120.86 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2120.5,1301.88 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" /></clipPath>
-<circle clip-path="url(#p1-clip2)" cx="2075.24" cy="1256.63" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1301.88" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2165.75" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2211.01" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2211.01" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2256.26" cy="1347.14" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2256.26" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2301.52" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip2)" cx="2346.77" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p1-clip2)" cx="2075.24" cy="1256.63" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1301.88" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1211.37" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2120.5" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2165.75" cy="1166.12" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2211.01" cy="1211.37" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2211.01" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2256.26" cy="1347.14" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2256.26" cy="1256.63" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2301.52" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip2)" cx="2346.77" cy="1166.12" r="43" stroke="none" fill="url(#p1-xgrad)" />
 <path d="M2120.5,1120.86 L2165.75,1166.12 L2211.01,1120.86 L2301.52,1120.86 L2346.77,1166.12 L2211.01,1211.37 L2256.26,1256.63 L2256.26,1347.14 L2120.5,1301.88 L2075.24,1256.63 L2120.5,1211.37 L2120.5,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:7:17">
 <path d="M894.587,2735.96 C876.485 2708.81,876.485 2708.81,849.332 2690.71 L939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 L849.332,2871.73 C876.485 2853.63,876.485 2853.63,894.587 2826.47 C921.74 2808.37,921.74 2808.37,939.842 2781.22 C921.74 2754.07,921.74 2754.07,894.587 2735.96" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip3"><path d="M894.587,2735.96 C876.485 2708.81,876.485 2708.81,849.332 2690.71 L939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 L849.332,2871.73 C876.485 2853.63,876.485 2853.63,894.587 2826.47 C921.74 2808.37,921.74 2808.37,939.842 2781.22 C921.74 2754.07,921.74 2754.07,894.587 2735.96" /></clipPath>
-<circle clip-path="url(#p1-clip3)" cx="849.332" cy="2871.73" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip3)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip3)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip3)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip3)" cx="1030.35" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip3)" cx="849.332" cy="2871.73" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip3)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip3)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip3)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip3)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip3)" cx="1030.35" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M894.587,2735.96 C876.485 2708.81,876.485 2708.81,849.332 2690.71 L939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 L849.332,2871.73 C876.485 2853.63,876.485 2853.63,894.587 2826.47 C921.74 2808.37,921.74 2808.37,939.842 2781.22 C921.74 2754.07,921.74 2754.07,894.587 2735.96" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:7:19">
 <path d="M3436.92,2735.96 L3391.67,2690.71 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 L3527.43,2826.47 L3527.43,2916.98 L3482.18,2781.22 C3427.87 2817.42,3427.87 2817.42,3391.67 2871.73 C3418.82 2853.63,3418.82 2853.63,3436.92 2826.47 L3436.92,2735.96" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip4"><path d="M3436.92,2735.96 L3391.67,2690.71 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 L3527.43,2826.47 L3527.43,2916.98 L3482.18,2781.22 C3427.87 2817.42,3427.87 2817.42,3391.67 2871.73 C3418.82 2853.63,3418.82 2853.63,3436.92 2826.47 L3436.92,2735.96" /></clipPath>
-<circle clip-path="url(#p1-clip4)" cx="3391.67" cy="2871.73" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip4)" cx="3572.69" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip4)" cx="3391.67" cy="2871.73" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip4)" cx="3572.69" cy="2690.71" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M3436.92,2735.96 L3391.67,2690.71 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 L3527.43,2826.47 L3527.43,2916.98 L3482.18,2781.22 C3427.87 2817.42,3427.87 2817.42,3391.67 2871.73 C3418.82 2853.63,3418.82 2853.63,3436.92 2826.47 L3436.92,2735.96" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:7:20">
 <path d="M849.332,4260.56 L939.842,4260.56 L939.842,4351.07 L1030.35,4260.56 L1030.35,4351.07 L985.097,4396.32 L985.097,4486.83 L939.842,4441.58 L849.332,4441.58 L894.587,4396.32 L804.077,4396.32 L849.332,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip5"><path d="M849.332,4260.56 L939.842,4260.56 L939.842,4351.07 L1030.35,4260.56 L1030.35,4351.07 L985.097,4396.32 L985.097,4486.83 L939.842,4441.58 L849.332,4441.58 L894.587,4396.32 L804.077,4396.32 L849.332,4260.56" /></clipPath>
-<circle clip-path="url(#p1-clip5)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip5)" cx="849.332" cy="4441.58" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip5)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip5)" cx="1030.35" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip5)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip5)" cx="849.332" cy="4441.58" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4351.07" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip5)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip5)" cx="1030.35" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M849.332,4260.56 L939.842,4260.56 L939.842,4351.07 L1030.35,4260.56 L1030.35,4351.07 L985.097,4396.32 L985.097,4486.83 L939.842,4441.58 L849.332,4441.58 L894.587,4396.32 L804.077,4396.32 L849.332,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:515:21">
@@ -4126,31 +4126,31 @@
 <g id="p1-slice:7:14">
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L849.332,1301.88 L804.077,1256.63 L849.332,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip6"><path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L849.332,1301.88 L804.077,1256.63 L849.332,1120.86" /></clipPath>
-<circle clip-path="url(#p1-clip6)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="849.332" cy="1301.88" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip6)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip6)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip6)" cx="1030.35" cy="1120.86" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip6)" cx="1075.61" cy="1166.12" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip6)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="849.332" cy="1301.88" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip6)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip6)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip6)" cx="1030.35" cy="1120.86" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip6)" cx="1075.61" cy="1166.12" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 L1075.61,1166.12 L939.842,1211.37 L985.097,1256.63 L985.097,1347.14 L849.332,1301.88 L804.077,1256.63 L849.332,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:7:22">
 <path d="M3391.67,4351.07 L3391.67,4260.56 C3436.92 4269.61,3436.92 4269.61,3482.18 4260.56 C3527.43 4269.61,3527.43 4269.61,3572.69 4260.56 C3545.53 4278.66,3545.53 4278.66,3527.43 4305.81 C3500.28 4323.92,3500.28 4323.92,3482.18 4351.07 L3527.43,4396.32 L3527.43,4486.83 L3391.67,4441.58 L3346.41,4396.32 L3391.67,4351.07" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p1-clip7"><path d="M3391.67,4351.07 L3391.67,4260.56 C3436.92 4269.61,3436.92 4269.61,3482.18 4260.56 C3527.43 4269.61,3527.43 4269.61,3572.69 4260.56 C3545.53 4278.66,3545.53 4278.66,3527.43 4305.81 C3500.28 4323.92,3500.28 4323.92,3482.18 4351.07 L3527.43,4396.32 L3527.43,4486.83 L3391.67,4441.58 L3346.41,4396.32 L3391.67,4351.07" /></clipPath>
-<circle clip-path="url(#p1-clip7)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p1-clip7)" cx="3572.69" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p1-clip7)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4441.58" r="43" stroke="none" fill="url(#p1-xgrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url(#p1-ygrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url(#p1-zgrad)" />
+<circle clip-path="url(#p1-clip7)" cx="3572.69" cy="4260.56" r="43" stroke="none" fill="url(#p1-ygrad)" />
 <path d="M3391.67,4351.07 L3391.67,4260.56 C3436.92 4269.61,3436.92 4269.61,3482.18 4260.56 C3527.43 4269.61,3527.43 4269.61,3572.69 4260.56 C3545.53 4278.66,3545.53 4278.66,3527.43 4305.81 C3500.28 4323.92,3500.28 4323.92,3482.18 4351.07 L3527.43,4396.32 L3527.43,4486.83 L3391.67,4441.58 L3346.41,4396.32 L3391.67,4351.07" stroke="black" fill="none" />
 </g>
 <g id="p1-slice:0:15">
@@ -7444,17 +7444,17 @@
 <rect x="0.0" y="0.0" width="3697.94" height="7706.53" fill="white" /><g id="p2-slice:7:24">
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 C1003.2 1138.96,1003.2 1138.96,985.097 1166.12 C957.944 1184.22,957.944 1184.22,939.842 1211.37 L985.097,1256.63 L985.097,1347.14 L939.842,1301.88 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip0"><path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 C1003.2 1138.96,1003.2 1138.96,985.097 1166.12 C957.944 1184.22,957.944 1184.22,939.842 1211.37 L985.097,1256.63 L985.097,1347.14 L939.842,1301.88 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" /></clipPath>
-<circle clip-path="url(#p2-clip0)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="849.332" cy="1211.37" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip0)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1301.88" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1166.12" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip0)" cx="1030.35" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip0)" cx="804.077" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="849.332" cy="1211.37" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip0)" cx="849.332" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="894.587" cy="1166.12" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1301.88" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1211.37" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="939.842" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1347.14" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip0)" cx="985.097" cy="1166.12" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip0)" cx="1030.35" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M849.332,1120.86 L894.587,1166.12 L939.842,1120.86 L1030.35,1120.86 C1003.2 1138.96,1003.2 1138.96,985.097 1166.12 C957.944 1184.22,957.944 1184.22,939.842 1211.37 L985.097,1256.63 L985.097,1347.14 L939.842,1301.88 L804.077,1256.63 L849.332,1211.37 L849.332,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:7:25">
@@ -7464,212 +7464,212 @@
 <g id="p2-slice:513:27">
 <path d="M849.332,2781.22 C876.485 2763.12,876.485 2763.12,894.587 2735.96 L939.842,2781.22 L985.097,2735.96 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 C966.995 2889.83,966.995 2889.83,939.842 2871.73 C921.74 2844.58,921.74 2844.58,894.587 2826.47 L804.077,2826.47 C831.23 2808.37,831.23 2808.37,849.332 2781.22" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip1"><path d="M849.332,2781.22 C876.485 2763.12,876.485 2763.12,894.587 2735.96 L939.842,2781.22 L985.097,2735.96 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 C966.995 2889.83,966.995 2889.83,939.842 2871.73 C921.74 2844.58,921.74 2844.58,894.587 2826.47 L804.077,2826.47 C831.23 2808.37,831.23 2808.37,849.332 2781.22" /></clipPath>
-<circle clip-path="url(#p2-clip1)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip1)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip1)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip1)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip1)" cx="939.842" cy="2871.73" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip1)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip1)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip1)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip1)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip1)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip1)" cx="894.587" cy="2735.96" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip1)" cx="939.842" cy="2871.73" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip1)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2916.98" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip1)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip1)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M849.332,2781.22 C876.485 2763.12,876.485 2763.12,894.587 2735.96 L939.842,2781.22 L985.097,2735.96 L1030.35,2781.22 L985.097,2826.47 L985.097,2916.98 C966.995 2889.83,966.995 2889.83,939.842 2871.73 C921.74 2844.58,921.74 2844.58,894.587 2826.47 L804.077,2826.47 C831.23 2808.37,831.23 2808.37,849.332 2781.22" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:33">
 <path d="M849.332,5920.92 C876.485 5902.81,876.485 5902.81,894.587 5875.66 L939.842,5920.92 L985.097,5875.66 L1030.35,5920.92 L985.097,5966.17 L985.097,6056.68 C966.995 6029.53,966.995 6029.53,939.842 6011.43 C921.74 5984.27,921.74 5984.27,894.587 5966.17 L804.077,5966.17 C831.23 5948.07,831.23 5948.07,849.332 5920.92" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip2"><path d="M849.332,5920.92 C876.485 5902.81,876.485 5902.81,894.587 5875.66 L939.842,5920.92 L985.097,5875.66 L1030.35,5920.92 L985.097,5966.17 L985.097,6056.68 C966.995 6029.53,966.995 6029.53,939.842 6011.43 C921.74 5984.27,921.74 5984.27,894.587 5966.17 L804.077,5966.17 C831.23 5948.07,831.23 5948.07,849.332 5920.92" /></clipPath>
-<circle clip-path="url(#p2-clip2)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip2)" cx="849.332" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip2)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip2)" cx="894.587" cy="5875.66" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip2)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip2)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip2)" cx="985.097" cy="6056.68" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip2)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip2)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip2)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip2)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip2)" cx="849.332" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip2)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip2)" cx="894.587" cy="5875.66" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip2)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip2)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip2)" cx="985.097" cy="6056.68" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip2)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip2)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip2)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M849.332,5920.92 C876.485 5902.81,876.485 5902.81,894.587 5875.66 L939.842,5920.92 L985.097,5875.66 L1030.35,5920.92 L985.097,5966.17 L985.097,6056.68 C966.995 6029.53,966.995 6029.53,939.842 6011.43 C921.74 5984.27,921.74 5984.27,894.587 5966.17 L804.077,5966.17 C831.23 5948.07,831.23 5948.07,849.332 5920.92" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:512:28">
 <path d="M2120.5,2690.71 L2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2211.01,2781.22 L2256.26,2826.47 C2211.01 2817.42,2211.01 2817.42,2165.75 2826.47 C2120.5 2817.42,2120.5 2817.42,2075.24 2826.47 L2120.5,2781.22 L2120.5,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip3"><path d="M2120.5,2690.71 L2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2211.01,2781.22 L2256.26,2826.47 C2211.01 2817.42,2211.01 2817.42,2165.75 2826.47 C2120.5 2817.42,2120.5 2817.42,2075.24 2826.47 L2120.5,2781.22 L2120.5,2690.71" /></clipPath>
-<circle clip-path="url(#p2-clip3)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2120.5" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2120.5" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip3)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip3)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2120.5" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2120.5" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip3)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M2120.5,2690.71 L2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2211.01,2781.22 L2256.26,2826.47 C2211.01 2817.42,2211.01 2817.42,2165.75 2826.47 C2120.5 2817.42,2120.5 2817.42,2075.24 2826.47 L2120.5,2781.22 L2120.5,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:28">
 <path d="M2120.5,2781.22 C2147.65 2763.12,2147.65 2763.12,2165.75 2735.96 L2211.01,2781.22 L2256.26,2735.96 L2301.52,2781.22 L2256.26,2916.98 C2238.16 2889.83,2238.16 2889.83,2211.01 2871.73 C2192.91 2844.58,2192.91 2844.58,2165.75 2826.47 L2075.24,2826.47 C2102.4 2808.37,2102.4 2808.37,2120.5 2781.22" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip4"><path d="M2120.5,2781.22 C2147.65 2763.12,2147.65 2763.12,2165.75 2735.96 L2211.01,2781.22 L2256.26,2735.96 L2301.52,2781.22 L2256.26,2916.98 C2238.16 2889.83,2238.16 2889.83,2211.01 2871.73 C2192.91 2844.58,2192.91 2844.58,2165.75 2826.47 L2075.24,2826.47 C2102.4 2808.37,2102.4 2808.37,2120.5 2781.22" /></clipPath>
-<circle clip-path="url(#p2-clip4)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2120.5" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2211.01" cy="2871.73" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2256.26" cy="2916.98" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip4)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip4)" cx="2075.24" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2120.5" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2211.01" cy="2871.73" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2256.26" cy="2916.98" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip4)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M2120.5,2781.22 C2147.65 2763.12,2147.65 2763.12,2165.75 2735.96 L2211.01,2781.22 L2256.26,2735.96 L2301.52,2781.22 L2256.26,2916.98 C2238.16 2889.83,2238.16 2889.83,2211.01 2871.73 C2192.91 2844.58,2192.91 2844.58,2165.75 2826.47 L2075.24,2826.47 C2102.4 2808.37,2102.4 2808.37,2120.5 2781.22" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:516:28">
 <path d="M2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2301.52,2690.71 L2301.52,2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 C2229.11 2844.58,2229.11 2844.58,2211.01 2871.73 L2165.75,2826.47 L2211.01,2781.22 L2165.75,2735.96" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip5"><path d="M2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2301.52,2690.71 L2301.52,2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 C2229.11 2844.58,2229.11 2844.58,2211.01 2871.73 L2165.75,2826.47 L2211.01,2781.22 L2165.75,2735.96" /></clipPath>
-<circle clip-path="url(#p2-clip5)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2871.73" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip5)" cx="2301.52" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip5)" cx="2165.75" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2165.75" cy="2735.96" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2871.73" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2781.22" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2211.01" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2256.26" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2256.26" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2301.52" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip5)" cx="2301.52" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M2165.75,2735.96 L2211.01,2690.71 L2256.26,2735.96 L2301.52,2690.71 L2301.52,2781.22 C2274.37 2799.32,2274.37 2799.32,2256.26 2826.47 C2229.11 2844.58,2229.11 2844.58,2211.01 2871.73 L2165.75,2826.47 L2211.01,2781.22 L2165.75,2735.96" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:512:29">
 <path d="M3391.67,2690.71 L3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3482.18,2781.22 L3527.43,2826.47 C3482.18 2817.42,3482.18 2817.42,3436.92 2826.47 C3391.67 2817.42,3391.67 2817.42,3346.41 2826.47 L3391.67,2781.22 L3391.67,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip6"><path d="M3391.67,2690.71 L3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3482.18,2781.22 L3527.43,2826.47 C3482.18 2817.42,3482.18 2817.42,3436.92 2826.47 C3391.67 2817.42,3391.67 2817.42,3346.41 2826.47 L3391.67,2781.22 L3391.67,2690.71" /></clipPath>
-<circle clip-path="url(#p2-clip6)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3391.67" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip6)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip6)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3391.67" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3391.67" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip6)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M3391.67,2690.71 L3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3482.18,2781.22 L3527.43,2826.47 C3482.18 2817.42,3482.18 2817.42,3436.92 2826.47 C3391.67 2817.42,3391.67 2817.42,3346.41 2826.47 L3391.67,2781.22 L3391.67,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:29">
 <path d="M3391.67,2781.22 C3418.82 2763.12,3418.82 2763.12,3436.92 2735.96 L3482.18,2781.22 L3527.43,2735.96 L3572.69,2781.22 L3527.43,2916.98 C3509.33 2889.83,3509.33 2889.83,3482.18 2871.73 C3464.07 2844.58,3464.07 2844.58,3436.92 2826.47 L3346.41,2826.47 C3373.56 2808.37,3373.56 2808.37,3391.67 2781.22" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip7"><path d="M3391.67,2781.22 C3418.82 2763.12,3418.82 2763.12,3436.92 2735.96 L3482.18,2781.22 L3527.43,2735.96 L3572.69,2781.22 L3527.43,2916.98 C3509.33 2889.83,3509.33 2889.83,3482.18 2871.73 C3464.07 2844.58,3464.07 2844.58,3436.92 2826.47 L3346.41,2826.47 C3373.56 2808.37,3373.56 2808.37,3391.67 2781.22" /></clipPath>
-<circle clip-path="url(#p2-clip7)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3391.67" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip7)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip7)" cx="3346.41" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3391.67" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3527.43" cy="2916.98" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip7)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M3391.67,2781.22 C3418.82 2763.12,3418.82 2763.12,3436.92 2735.96 L3482.18,2781.22 L3527.43,2735.96 L3572.69,2781.22 L3527.43,2916.98 C3509.33 2889.83,3509.33 2889.83,3482.18 2871.73 C3464.07 2844.58,3464.07 2844.58,3436.92 2826.47 L3346.41,2826.47 C3373.56 2808.37,3373.56 2808.37,3391.67 2781.22" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:516:29">
 <path d="M3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 C3500.28 2844.58,3500.28 2844.58,3482.18 2871.73 L3436.92,2826.47 L3482.18,2781.22 L3436.92,2735.96" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip8"><path d="M3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 C3500.28 2844.58,3500.28 2844.58,3482.18 2871.73 L3436.92,2826.47 L3482.18,2781.22 L3436.92,2735.96" /></clipPath>
-<circle clip-path="url(#p2-clip8)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip8)" cx="3572.69" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip8)" cx="3436.92" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3436.92" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2871.73" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2781.22" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3482.18" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3527.43" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3527.43" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3572.69" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip8)" cx="3572.69" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M3436.92,2735.96 L3482.18,2690.71 L3527.43,2735.96 L3572.69,2690.71 L3572.69,2781.22 C3545.53 2799.32,3545.53 2799.32,3527.43 2826.47 C3500.28 2844.58,3500.28 2844.58,3482.18 2871.73 L3436.92,2826.47 L3482.18,2781.22 L3436.92,2735.96" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:512:31">
 <path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2211.01,4351.07 L2256.26,4396.32 C2211.01 4387.27,2211.01 4387.27,2165.75 4396.32 C2120.5 4387.27,2120.5 4387.27,2075.24 4396.32 L2120.5,4351.07 L2120.5,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip9"><path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2211.01,4351.07 L2256.26,4396.32 C2211.01 4387.27,2211.01 4387.27,2165.75 4396.32 C2120.5 4387.27,2120.5 4387.27,2075.24 4396.32 L2120.5,4351.07 L2120.5,4260.56" /></clipPath>
-<circle clip-path="url(#p2-clip9)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip9)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip9)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2120.5" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip9)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M2120.5,4260.56 L2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2211.01,4351.07 L2256.26,4396.32 C2211.01 4387.27,2211.01 4387.27,2165.75 4396.32 C2120.5 4387.27,2120.5 4387.27,2075.24 4396.32 L2120.5,4351.07 L2120.5,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:31">
 <path d="M2120.5,4351.07 C2147.65 4332.97,2147.65 4332.97,2165.75 4305.81 L2211.01,4351.07 L2256.26,4305.81 L2301.52,4351.07 L2256.26,4486.83 C2238.16 4459.68,2238.16 4459.68,2211.01 4441.58 C2192.91 4414.43,2192.91 4414.43,2165.75 4396.32 L2075.24,4396.32 C2102.4 4378.22,2102.4 4378.22,2120.5 4351.07" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip10"><path d="M2120.5,4351.07 C2147.65 4332.97,2147.65 4332.97,2165.75 4305.81 L2211.01,4351.07 L2256.26,4305.81 L2301.52,4351.07 L2256.26,4486.83 C2238.16 4459.68,2238.16 4459.68,2211.01 4441.58 C2192.91 4414.43,2192.91 4414.43,2165.75 4396.32 L2075.24,4396.32 C2102.4 4378.22,2102.4 4378.22,2120.5 4351.07" /></clipPath>
-<circle clip-path="url(#p2-clip10)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip10)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip10)" cx="2075.24" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2120.5" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2256.26" cy="4486.83" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip10)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M2120.5,4351.07 C2147.65 4332.97,2147.65 4332.97,2165.75 4305.81 L2211.01,4351.07 L2256.26,4305.81 L2301.52,4351.07 L2256.26,4486.83 C2238.16 4459.68,2238.16 4459.68,2211.01 4441.58 C2192.91 4414.43,2192.91 4414.43,2165.75 4396.32 L2075.24,4396.32 C2102.4 4378.22,2102.4 4378.22,2120.5 4351.07" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:516:31">
 <path d="M2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2301.52,4260.56 L2301.52,4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 C2229.11 4414.43,2229.11 4414.43,2211.01 4441.58 L2165.75,4396.32 L2211.01,4351.07 L2165.75,4305.81" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip11"><path d="M2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2301.52,4260.56 L2301.52,4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 C2229.11 4414.43,2229.11 4414.43,2211.01 4441.58 L2165.75,4396.32 L2211.01,4351.07 L2165.75,4305.81" /></clipPath>
-<circle clip-path="url(#p2-clip11)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip11)" cx="2301.52" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip11)" cx="2165.75" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2165.75" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4441.58" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4351.07" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2211.01" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2256.26" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2256.26" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2301.52" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip11)" cx="2301.52" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M2165.75,4305.81 L2211.01,4260.56 L2256.26,4305.81 L2301.52,4260.56 L2301.52,4351.07 C2274.37 4369.17,2274.37 4369.17,2256.26 4396.32 C2229.11 4414.43,2229.11 4414.43,2211.01 4441.58 L2165.75,4396.32 L2211.01,4351.07 L2165.75,4305.81" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:512:32">
 <path d="M3391.67,4260.56 L3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3482.18,4351.07 L3527.43,4396.32 C3482.18 4387.27,3482.18 4387.27,3436.92 4396.32 C3391.67 4387.27,3391.67 4387.27,3346.41 4396.32 L3391.67,4351.07 L3391.67,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip12"><path d="M3391.67,4260.56 L3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3482.18,4351.07 L3527.43,4396.32 C3482.18 4387.27,3482.18 4387.27,3436.92 4396.32 C3391.67 4387.27,3391.67 4387.27,3346.41 4396.32 L3391.67,4351.07 L3391.67,4260.56" /></clipPath>
-<circle clip-path="url(#p2-clip12)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip12)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip12)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3391.67" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip12)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M3391.67,4260.56 L3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3482.18,4351.07 L3527.43,4396.32 C3482.18 4387.27,3482.18 4387.27,3436.92 4396.32 C3391.67 4387.27,3391.67 4387.27,3346.41 4396.32 L3391.67,4351.07 L3391.67,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:32">
 <path d="M3391.67,4351.07 C3418.82 4332.97,3418.82 4332.97,3436.92 4305.81 L3482.18,4351.07 L3527.43,4305.81 L3572.69,4351.07 L3527.43,4486.83 C3509.33 4459.68,3509.33 4459.68,3482.18 4441.58 C3464.07 4414.43,3464.07 4414.43,3436.92 4396.32 L3346.41,4396.32 C3373.56 4378.22,3373.56 4378.22,3391.67 4351.07" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip13"><path d="M3391.67,4351.07 C3418.82 4332.97,3418.82 4332.97,3436.92 4305.81 L3482.18,4351.07 L3527.43,4305.81 L3572.69,4351.07 L3527.43,4486.83 C3509.33 4459.68,3509.33 4459.68,3482.18 4441.58 C3464.07 4414.43,3464.07 4414.43,3436.92 4396.32 L3346.41,4396.32 C3373.56 4378.22,3373.56 4378.22,3391.67 4351.07" /></clipPath>
-<circle clip-path="url(#p2-clip13)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip13)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip13)" cx="3346.41" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3391.67" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3527.43" cy="4486.83" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip13)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M3391.67,4351.07 C3418.82 4332.97,3418.82 4332.97,3436.92 4305.81 L3482.18,4351.07 L3527.43,4305.81 L3572.69,4351.07 L3527.43,4486.83 C3509.33 4459.68,3509.33 4459.68,3482.18 4441.58 C3464.07 4414.43,3464.07 4414.43,3436.92 4396.32 L3346.41,4396.32 C3373.56 4378.22,3373.56 4378.22,3391.67 4351.07" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:516:32">
 <path d="M3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3572.69,4260.56 L3572.69,4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 C3500.28 4414.43,3500.28 4414.43,3482.18 4441.58 L3436.92,4396.32 L3482.18,4351.07 L3436.92,4305.81" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip14"><path d="M3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3572.69,4260.56 L3572.69,4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 C3500.28 4414.43,3500.28 4414.43,3482.18 4441.58 L3436.92,4396.32 L3482.18,4351.07 L3436.92,4305.81" /></clipPath>
-<circle clip-path="url(#p2-clip14)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip14)" cx="3572.69" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip14)" cx="3436.92" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3436.92" cy="4305.81" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4441.58" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4351.07" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3482.18" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3527.43" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3527.43" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3572.69" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip14)" cx="3572.69" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M3436.92,4305.81 L3482.18,4260.56 L3527.43,4305.81 L3572.69,4260.56 L3572.69,4351.07 C3545.53 4369.17,3545.53 4369.17,3527.43 4396.32 C3500.28 4414.43,3500.28 4414.43,3482.18 4441.58 L3436.92,4396.32 L3482.18,4351.07 L3436.92,4305.81" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:26">
 <path d="M3346.41,1256.63 L3436.92,1256.63 L3391.67,1211.37 C3436.92 1220.42,3436.92 1220.42,3482.18 1211.37 C3527.43 1220.42,3527.43 1220.42,3572.69 1211.37 L3527.43,1256.63 L3527.43,1347.14 L3482.18,1301.88 L3346.41,1256.63" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip15"><path d="M3346.41,1256.63 L3436.92,1256.63 L3391.67,1211.37 C3436.92 1220.42,3436.92 1220.42,3482.18 1211.37 C3527.43 1220.42,3527.43 1220.42,3572.69 1211.37 L3527.43,1256.63 L3527.43,1347.14 L3482.18,1301.88 L3346.41,1256.63" /></clipPath>
-<circle clip-path="url(#p2-clip15)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3482.18" cy="1301.88" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip15)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip15)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3482.18" cy="1301.88" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3527.43" cy="1347.14" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip15)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M3346.41,1256.63 L3436.92,1256.63 L3391.67,1211.37 C3436.92 1220.42,3436.92 1220.42,3482.18 1211.37 C3527.43 1220.42,3527.43 1220.42,3572.69 1211.37 L3527.43,1256.63 L3527.43,1347.14 L3482.18,1301.88 L3346.41,1256.63" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:515:26">
@@ -7683,14 +7683,14 @@
 <g id="p2-slice:516:27">
 <path d="M939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 C1003.2 2799.32,1003.2 2799.32,985.097 2826.47 C957.944 2844.58,957.944 2844.58,939.842 2871.73 L894.587,2826.47 L939.842,2781.22 L939.842,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip16"><path d="M939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 C1003.2 2799.32,1003.2 2799.32,985.097 2826.47 C957.944 2844.58,957.944 2844.58,939.842 2871.73 L894.587,2826.47 L939.842,2781.22 L939.842,2690.71" /></clipPath>
-<circle clip-path="url(#p2-clip16)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2871.73" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip16)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip16)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip16)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip16)" cx="1030.35" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip16)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2871.73" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip16)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip16)" cx="985.097" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip16)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip16)" cx="1030.35" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip16)" cx="1030.35" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M939.842,2690.71 L985.097,2735.96 L1030.35,2690.71 L1030.35,2781.22 C1003.2 2799.32,1003.2 2799.32,985.097 2826.47 C957.944 2844.58,957.944 2844.58,939.842 2871.73 L894.587,2826.47 L939.842,2781.22 L939.842,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:511:28">
@@ -7704,40 +7704,40 @@
 <g id="p2-slice:512:30">
 <path d="M849.332,4260.56 L894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L985.097,4396.32 C939.842 4387.27,939.842 4387.27,894.587 4396.32 C849.332 4387.27,849.332 4387.27,804.077 4396.32 L849.332,4351.07 L849.332,4260.56" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip17"><path d="M849.332,4260.56 L894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L985.097,4396.32 C939.842 4387.27,939.842 4387.27,894.587 4396.32 C849.332 4387.27,849.332 4387.27,804.077 4396.32 L849.332,4351.07 L849.332,4260.56" /></clipPath>
-<circle clip-path="url(#p2-clip17)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip17)" cx="849.332" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip17)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip17)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip17)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip17)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip17)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip17)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip17)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip17)" cx="849.332" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip17)" cx="849.332" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip17)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip17)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip17)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip17)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip17)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M849.332,4260.56 L894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L985.097,4396.32 C939.842 4387.27,939.842 4387.27,894.587 4396.32 C849.332 4387.27,849.332 4387.27,804.077 4396.32 L849.332,4351.07 L849.332,4260.56" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:30">
 <path d="M849.332,4351.07 C876.485 4332.97,876.485 4332.97,894.587 4305.81 L985.097,4305.81 L1030.35,4351.07 L985.097,4486.83 C966.995 4459.68,966.995 4459.68,939.842 4441.58 C921.74 4414.43,921.74 4414.43,894.587 4396.32 L804.077,4396.32 C831.23 4378.22,831.23 4378.22,849.332 4351.07" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip18"><path d="M849.332,4351.07 C876.485 4332.97,876.485 4332.97,894.587 4305.81 L985.097,4305.81 L1030.35,4351.07 L985.097,4486.83 C966.995 4459.68,966.995 4459.68,939.842 4441.58 C921.74 4414.43,921.74 4414.43,894.587 4396.32 L804.077,4396.32 C831.23 4378.22,831.23 4378.22,849.332 4351.07" /></clipPath>
-<circle clip-path="url(#p2-clip18)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip18)" cx="849.332" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip18)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip18)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip18)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip18)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip18)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip18)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip18)" cx="804.077" cy="4396.32" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip18)" cx="849.332" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip18)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip18)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip18)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip18)" cx="985.097" cy="4486.83" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip18)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip18)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M849.332,4351.07 C876.485 4332.97,876.485 4332.97,894.587 4305.81 L985.097,4305.81 L1030.35,4351.07 L985.097,4486.83 C966.995 4459.68,966.995 4459.68,939.842 4441.58 C921.74 4414.43,921.74 4414.43,894.587 4396.32 L804.077,4396.32 C831.23 4378.22,831.23 4378.22,849.332 4351.07" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:516:30">
 <path d="M894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L1030.35,4260.56 L1030.35,4351.07 C1003.2 4369.17,1003.2 4369.17,985.097 4396.32 C957.944 4414.43,957.944 4414.43,939.842 4441.58 L894.587,4396.32 L894.587,4305.81" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip19"><path d="M894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L1030.35,4260.56 L1030.35,4351.07 C1003.2 4369.17,1003.2 4369.17,985.097 4396.32 C957.944 4414.43,957.944 4414.43,939.842 4441.58 L894.587,4396.32 L894.587,4305.81" /></clipPath>
-<circle clip-path="url(#p2-clip19)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip19)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip19)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip19)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip19)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip19)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip19)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip19)" cx="1030.35" cy="4260.56" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip19)" cx="894.587" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip19)" cx="894.587" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip19)" cx="939.842" cy="4441.58" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip19)" cx="939.842" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip19)" cx="985.097" cy="4396.32" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip19)" cx="985.097" cy="4305.81" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip19)" cx="1030.35" cy="4351.07" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip19)" cx="1030.35" cy="4260.56" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M894.587,4305.81 L939.842,4260.56 L985.097,4305.81 L1030.35,4260.56 L1030.35,4351.07 C1003.2 4369.17,1003.2 4369.17,985.097 4396.32 C957.944 4414.43,957.944 4414.43,939.842 4441.58 L894.587,4396.32 L894.587,4305.81" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:511:32">
@@ -7755,27 +7755,27 @@
 <g id="p2-slice:516:33">
 <path d="M939.842,5830.41 L985.097,5875.66 L1030.35,5830.41 L1030.35,5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 C957.944 5984.27,957.944 5984.27,939.842 6011.43 L894.587,5966.17 L939.842,5920.92 L939.842,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip20"><path d="M939.842,5830.41 L985.097,5875.66 L1030.35,5830.41 L1030.35,5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 C957.944 5984.27,957.944 5984.27,939.842 6011.43 L894.587,5966.17 L939.842,5920.92 L939.842,5830.41" /></clipPath>
-<circle clip-path="url(#p2-clip20)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip20)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip20)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url('#xgrad')" />
-<circle clip-path="url(#p2-clip20)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip20)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip20)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip20)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip20)" cx="1030.35" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip20)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip20)" cx="939.842" cy="6011.43" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip20)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url(#p2-xgrad)" />
+<circle clip-path="url(#p2-clip20)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip20)" cx="985.097" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip20)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip20)" cx="1030.35" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip20)" cx="1030.35" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M939.842,5830.41 L985.097,5875.66 L1030.35,5830.41 L1030.35,5920.92 C1003.2 5939.02,1003.2 5939.02,985.097 5966.17 C957.944 5984.27,957.944 5984.27,939.842 6011.43 L894.587,5966.17 L939.842,5920.92 L939.842,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:513:34">
 <path d="M2075.24,5966.17 L2165.75,5966.17 L2120.5,5920.92 C2165.75 5929.97,2165.75 5929.97,2211.01 5920.92 C2256.26 5929.97,2256.26 5929.97,2301.52 5920.92 L2256.26,5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip21"><path d="M2075.24,5966.17 L2165.75,5966.17 L2120.5,5920.92 C2165.75 5929.97,2165.75 5929.97,2211.01 5920.92 C2256.26 5929.97,2256.26 5929.97,2301.52 5920.92 L2256.26,5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17" /></clipPath>
-<circle clip-path="url(#p2-clip21)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2120.5" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2211.01" cy="6011.43" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2256.26" cy="6056.68" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip21)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
+<circle clip-path="url(#p2-clip21)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2120.5" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2211.01" cy="6011.43" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2256.26" cy="6056.68" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip21)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
 <path d="M2075.24,5966.17 L2165.75,5966.17 L2120.5,5920.92 C2165.75 5929.97,2165.75 5929.97,2211.01 5920.92 C2256.26 5929.97,2256.26 5929.97,2301.52 5920.92 L2256.26,5966.17 L2256.26,6056.68 L2211.01,6011.43 L2075.24,5966.17" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:515:34">
@@ -7793,13 +7793,13 @@
 <g id="p2-slice:512:26">
 <path d="M3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3482.18,1211.37 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37 L3391.67,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip22"><path d="M3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3482.18,1211.37 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37 L3391.67,1120.86" /></clipPath>
-<circle clip-path="url(#p2-clip22)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3436.92" cy="1166.12" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip22)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip22)" cx="3346.41" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3391.67" cy="1211.37" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3391.67" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3436.92" cy="1166.12" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip22)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M3391.67,1120.86 L3436.92,1166.12 L3482.18,1120.86 L3482.18,1211.37 L3436.92,1256.63 L3346.41,1256.63 L3391.67,1211.37 L3391.67,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:514:26">
@@ -7809,25 +7809,25 @@
 <g id="p2-slice:516:26">
 <path d="M3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3572.69,1211.37 L3527.43,1256.63 L3436.92,1256.63 L3482.18,1211.37 L3482.18,1120.86" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip23"><path d="M3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3572.69,1211.37 L3527.43,1256.63 L3436.92,1256.63 L3482.18,1211.37 L3482.18,1120.86" /></clipPath>
-<circle clip-path="url(#p2-clip23)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3527.43" cy="1166.12" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip23)" cx="3572.69" cy="1120.86" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip23)" cx="3436.92" cy="1256.63" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3482.18" cy="1211.37" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3482.18" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3527.43" cy="1256.63" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3527.43" cy="1166.12" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3572.69" cy="1211.37" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip23)" cx="3572.69" cy="1120.86" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M3482.18,1120.86 L3527.43,1166.12 L3572.69,1120.86 L3572.69,1211.37 L3527.43,1256.63 L3436.92,1256.63 L3482.18,1211.37 L3482.18,1120.86" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:512:27">
 <path d="M849.332,2690.71 L939.842,2690.71 L985.097,2735.96 C957.944 2754.07,957.944 2754.07,939.842 2781.22 C912.689 2799.32,912.689 2799.32,894.587 2826.47 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip24"><path d="M849.332,2690.71 L939.842,2690.71 L985.097,2735.96 C957.944 2754.07,957.944 2754.07,939.842 2781.22 C912.689 2799.32,912.689 2799.32,894.587 2826.47 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" /></clipPath>
-<circle clip-path="url(#p2-clip24)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip24)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip24)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip24)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip24)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip24)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip24)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip24)" cx="804.077" cy="2826.47" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip24)" cx="849.332" cy="2781.22" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip24)" cx="849.332" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip24)" cx="894.587" cy="2826.47" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip24)" cx="939.842" cy="2781.22" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip24)" cx="939.842" cy="2690.71" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip24)" cx="985.097" cy="2735.96" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M849.332,2690.71 L939.842,2690.71 L985.097,2735.96 C957.944 2754.07,957.944 2754.07,939.842 2781.22 C912.689 2799.32,912.689 2799.32,894.587 2826.47 L804.077,2826.47 L849.332,2781.22 L849.332,2690.71" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:514:28">
@@ -7865,13 +7865,13 @@
 <g id="p2-slice:512:33">
 <path d="M849.332,5830.41 L939.842,5830.41 L985.097,5875.66 C957.944 5893.76,957.944 5893.76,939.842 5920.92 C912.689 5939.02,912.689 5939.02,894.587 5966.17 L804.077,5966.17 L849.332,5920.92 L849.332,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip25"><path d="M849.332,5830.41 L939.842,5830.41 L985.097,5875.66 C957.944 5893.76,957.944 5893.76,939.842 5920.92 C912.689 5939.02,912.689 5939.02,894.587 5966.17 L804.077,5966.17 L849.332,5920.92 L849.332,5830.41" /></clipPath>
-<circle clip-path="url(#p2-clip25)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip25)" cx="849.332" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip25)" cx="849.332" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip25)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip25)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip25)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip25)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url('#xgrad')" />
+<circle clip-path="url(#p2-clip25)" cx="804.077" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip25)" cx="849.332" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip25)" cx="849.332" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip25)" cx="894.587" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip25)" cx="939.842" cy="5920.92" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip25)" cx="939.842" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip25)" cx="985.097" cy="5875.66" r="43" stroke="none" fill="url(#p2-xgrad)" />
 <path d="M849.332,5830.41 L939.842,5830.41 L985.097,5875.66 C957.944 5893.76,957.944 5893.76,939.842 5920.92 C912.689 5939.02,912.689 5939.02,894.587 5966.17 L804.077,5966.17 L849.332,5920.92 L849.332,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:511:34">
@@ -7881,13 +7881,13 @@
 <g id="p2-slice:512:34">
 <path d="M2120.5,5830.41 L2165.75,5875.66 L2211.01,5830.41 L2211.01,5920.92 L2165.75,5966.17 L2075.24,5966.17 L2120.5,5920.92 L2120.5,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip26"><path d="M2120.5,5830.41 L2165.75,5875.66 L2211.01,5830.41 L2211.01,5920.92 L2165.75,5966.17 L2075.24,5966.17 L2120.5,5920.92 L2120.5,5830.41" /></clipPath>
-<circle clip-path="url(#p2-clip26)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2120.5" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2120.5" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2165.75" cy="5875.66" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip26)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip26)" cx="2075.24" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2120.5" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2120.5" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2165.75" cy="5875.66" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip26)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M2120.5,5830.41 L2165.75,5875.66 L2211.01,5830.41 L2211.01,5920.92 L2165.75,5966.17 L2075.24,5966.17 L2120.5,5920.92 L2120.5,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:514:34">
@@ -7897,13 +7897,13 @@
 <g id="p2-slice:516:34">
 <path d="M2211.01,5830.41 L2256.26,5875.66 L2301.52,5830.41 L2301.52,5920.92 L2256.26,5966.17 L2165.75,5966.17 L2211.01,5920.92 L2211.01,5830.41" stroke="none" fill-opacity="0.75" fill="#AAAAAA" />
 <clipPath id="p2-clip27"><path d="M2211.01,5830.41 L2256.26,5875.66 L2301.52,5830.41 L2301.52,5920.92 L2256.26,5966.17 L2165.75,5966.17 L2211.01,5920.92 L2211.01,5830.41" /></clipPath>
-<circle clip-path="url(#p2-clip27)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url('#ygrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2256.26" cy="5875.66" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url('#zgrad')" />
-<circle clip-path="url(#p2-clip27)" cx="2301.52" cy="5830.41" r="43" stroke="none" fill="url('#ygrad')" />
+<circle clip-path="url(#p2-clip27)" cx="2165.75" cy="5966.17" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2211.01" cy="5920.92" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2211.01" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2256.26" cy="5966.17" r="43" stroke="none" fill="url(#p2-ygrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2256.26" cy="5875.66" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2301.52" cy="5920.92" r="43" stroke="none" fill="url(#p2-zgrad)" />
+<circle clip-path="url(#p2-clip27)" cx="2301.52" cy="5830.41" r="43" stroke="none" fill="url(#p2-ygrad)" />
 <path d="M2211.01,5830.41 L2256.26,5875.66 L2301.52,5830.41 L2301.52,5920.92 L2256.26,5966.17 L2165.75,5966.17 L2211.01,5920.92 L2211.01,5830.41" stroke="black" fill="none" />
 </g>
 <g id="p2-slice:511:27">

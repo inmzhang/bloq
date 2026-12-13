@@ -25,6 +25,8 @@ import stim
 
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
+# Stim quotes gradient references (url('#xgrad')) but leaves clip paths unquoted.
+SVG_URL = re.compile(r"""url\(\s*(['"]?)#([^'")\s]+)\1\s*\)""")
 
 
 @dataclass
@@ -394,8 +396,8 @@ def compose(circuit: stim.Circuit, stages: list[dict], title: str, *, pin_wall_r
                 if key == "id":
                     element.set(key, f"p{i}-{value}")
                 else:
-                    value = re.sub(r"url\(#([^)]+)\)",
-                                   lambda m, i=i, ids=ids: f"url(#p{i}-{m[1]})" if m[1] in ids else m[0], value)
+                    value = SVG_URL.sub(
+                        lambda m, i=i, ids=ids: f"url(#p{i}-{m[2]})" if m[2] in ids else m[0], value)
                     if value.startswith("#") and value[1:] in ids:
                         value = f"#p{i}-{value[1:]}"
                     element.set(key, value)

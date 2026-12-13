@@ -78,6 +78,34 @@ def test_wall_svg_centers_measurements_and_separates_feedback():
     assert labels["Zrec"][1] == labels["Xrec"][1] == y
 
 
+def test_mixed_stabilizer_corners_use_panel_local_gradients():
+    stim = pytest.importorskip("stim")
+    renderer = runpy.run_path(str(API_RST.parents[2] / "tools/render_construction_slices.py"))
+    compose, stage = renderer["compose"], renderer["stage"]
+
+    circuit = stim.Circuit("""
+        QUBIT_COORDS(0, 0) 0
+        QUBIT_COORDS(1, 0) 1
+        QUBIT_COORDS(0, 1) 2
+        MPP X0*Y1*Z2
+        REPEAT 3 {
+            TICK
+        }
+        MPP X0*Y1*Z2
+        DETECTOR rec[-1] rec[-2]
+    """)
+    stages = [stage("First", 1, 2), stage("Second", 2, 3)]
+    panels = ET.fromstring(compose(circuit, stages, "Mixed")).findall("{*}svg")
+    assert len(panels) == 2
+    for panel in panels:
+        gradients = {f"url(#{g.get('id')})" for g in panel.findall(".//{*}radialGradient")}
+        clip_id = panel.find(".//{*}clipPath").get("id")
+        corners = panel.findall(".//{*}circle[@clip-path]")
+        assert len(gradients) == 3
+        assert {c.get("fill") for c in corners} == gradients
+        assert {c.get("clip-path") for c in corners} == {f"url(#{clip_id})"}
+
+
 def _run_doctests(module):
     result = doctest.testmod(
         module,
