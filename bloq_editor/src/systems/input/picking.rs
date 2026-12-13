@@ -144,6 +144,18 @@ pub(super) fn handle_element_click(
         }
     }
 
+    if editor_state.is_moving_block_tool_active()
+        && editor_state.walking_start.is_none()
+        && let GraphElement::Block(pos) = element
+        && graph_state
+            .graph
+            .get_block(pos)
+            .is_some_and(|block| block.kind().is_port())
+    {
+        begin_moving_block(pos, editor_state, &graph_state.graph, notifications);
+        return;
+    }
+
     if !editor_state.is_pipe_tool_active() {
         if matches!(editor_state.mode, EditorMode::View | EditorMode::Edit) {
             editor_state.click_select_element(element, false);

@@ -225,12 +225,10 @@ fn mode_shortcut_hints(editor_state: &EditorState) -> ShortcutHints {
         EditorMode::Edit => {
             let mut hints = match editor_state.placement_tool {
                 PlacementTool::Block => {
-                    if editor_state.block_kind.is_walking()
-                        || editor_state.block_kind.is_patch_rotation()
-                    {
+                    if editor_state.is_moving_block_tool_active() {
                         vec![
                             if editor_state.walking_start.is_none() {
-                                ("Click", "Place start")
+                                ("Click", "Start on grid or Port")
                             } else if editor_state.block_kind.is_planar_rotation() {
                                 ("Click", "Place diagonal corner")
                             } else {

@@ -287,13 +287,13 @@ fn dock_item_hint(item: DockItem) -> &'static str {
             "Click a starting block, then an adjacent endpoint. WASD / Up / Down extend or follow existing pipes. Enable Hadamard in the toolbar instead of holding H."
         }
         DockItem::Block(kind) if kind.is_planar_rotation() => {
-            "Click a start cell, then a diagonal corner on the same layer. The rotation uses 2 × 2 cells for d rounds. Connect a spatial pipe at each chosen corner."
+            "Start on an empty cell or a spatial Port. Choose a highlighted diagonal corner on the same layer. The 2 × 2 rotation keeps the existing pipe."
         }
         DockItem::Block(kind) if kind.is_patch_rotation() => {
-            "Click a start cell, then a cardinal neighbor on the next layer. The rotation uses 1 × 2 cells for 2d rounds. Connect a temporal pipe at each end."
+            "Start on an empty cell or a Port with a non-Hadamard pipe from below. Choose a highlighted cardinal neighbor on the next layer."
         }
         DockItem::Block(kind) if kind.is_walking() => {
-            "Place on an empty grid cell, then choose a highlighted endpoint. Double-click an existing block to edit its attributes."
+            "Start on an empty cell or a Port with a pipe from below. Choose a highlighted endpoint on the next layer."
         }
         DockItem::Block(_) => {
             "Click an empty grid cell to place. Double-click an existing block to edit its attributes. J/K change the placement layer."

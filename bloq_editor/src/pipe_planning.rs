@@ -386,11 +386,16 @@ pub(crate) fn validate_pipe_edit_structure(
 ) -> Result<(), PipePlanError> {
     // Role selection happens in the element editor after pipe placement. `Auto`
     // is an allowed incomplete editor state, though compilation still rejects it.
-    let blocks_edit = |err: &BlockGraphError| {
-        !matches!(
-            err,
-            BlockGraphError::Invalid(InvalidBlockGraphError::SpatialPortRoleRequired(_))
-        )
+    let blocks_edit = |err: &BlockGraphError| match err {
+        BlockGraphError::Invalid(InvalidBlockGraphError::SpatialPortRoleRequired(_)) => false,
+        // Placing a rotation over a Port leaves its unused ends open, just
+        // like placing one on the grid. Existing rotations still need both pipes.
+        BlockGraphError::Invalid(InvalidBlockGraphError::PatchRotationEndpointPipeCount {
+            pos,
+            count: 0,
+            ..
+        }) => !before.get_block(*pos).is_some_and(|b| b.kind().is_port()),
+        _ => true,
     };
     let existing: HashSet<String> = before
         .structural_errors()

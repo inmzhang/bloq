@@ -20,89 +20,83 @@ pub(super) fn place_single_block(
     }
 }
 
+pub(super) fn begin_moving_block(
+    pos: IVec3,
+    editor: &mut EditorState,
+    graph: &BlockGraph,
+    notifications: &mut Notifications,
+) {
+    let kind = editor.block_kind;
+    let label = crate::resources::placement_block_label(kind);
+    if !moving_block_start_has_candidate(editor, graph, pos) {
+        if let Some(port) = graph.get_block(pos).filter(|b| b.kind().is_port()) {
+            let reason = if port.port_role() == Some(bloq_graph::PortRole::Multiplex) {
+                "A multiplex Port must retain its separate output"
+            } else if kind.is_planar_rotation() {
+                "Choose a spatial Port with room for a 2 × 2 rotation"
+            } else if kind.is_patch_rotation() {
+                "Choose a Port with a plain pipe from below and a free axial step"
+            } else {
+                "Choose a Port with a pipe from below and a free walking step"
+            };
+            notifications.push_warn(reason);
+        } else {
+            notifications.push_warn(format!("No room for {label} at {pos}"));
+        }
+        return;
+    }
+    editor.walking_start = Some(pos);
+    editor.clear_preview_hover();
+    editor.last_element_click = None;
+    editor.plane_height = if kind.is_planar_rotation() {
+        pos.z
+    } else {
+        pos.z + 1
+    };
+    notifications.push_info(format!(
+        "{label} starts at {pos}. Choose a highlighted endpoint."
+    ));
+}
+
 pub(super) fn place_moving_block_click(
     pos: IVec3,
     editor_state: &mut EditorState,
     graph_state: &mut GraphState,
     notifications: &mut Notifications,
 ) {
-    let (name, title, step) = match editor_state.block_kind {
-        BlockKind::Walking(_) => (
-            "walking",
-            "Walking",
-            "one spatial step on the next time layer",
-        ),
-        BlockKind::PatchRotation(rotation) if rotation.is_planar() => (
-            "planar rotation",
-            "Planar rotation",
-            "one diagonal step on the current layer",
-        ),
-        BlockKind::PatchRotation(_) => (
-            "axial rotation",
-            "Axial rotation",
-            "one cardinal step on the next layer",
-        ),
-        _ => return,
+    let Some(start) = editor_state.walking_start else {
+        begin_moving_block(pos, editor_state, &graph_state.graph, notifications);
+        return;
     };
+    if start == pos {
+        editor_state.walking_start = None;
+        editor_state.clear_preview_hover();
+        notifications.push_info("Placement cancelled");
+        return;
+    }
 
-    if let Some(start) = editor_state.walking_start {
-        if start == pos {
+    // Grid clicks and preview markers must accept exactly the same moves.
+    let graph = &mut graph_state.graph;
+    let Some(kind) = moving_block_candidate_kind(editor_state, graph, pos) else {
+        notifications.push_warn("Choose a highlighted endpoint or press Esc to cancel");
+        return;
+    };
+    let result = if graph.has_block_at(start) {
+        graph.set_block_kind(start, kind)
+    } else {
+        graph.try_add_block(Block::new(start, kind)).map(|_| ())
+    };
+    match result {
+        Ok(()) => {
+            graph_state.commit();
             editor_state.walking_start = None;
             editor_state.clear_preview_hover();
-            notifications.push_info(format!("Cancelled {name} placement"));
-            return;
+            editor_state.sync_after_graph_edit(graph_state);
+            let label = crate::resources::placement_block_label(kind);
+            notifications.push_info(format!("Added {label} from {start} to {pos}"));
         }
-        let movement =
-            movement_between(start, pos, moving_block_movements(editor_state.block_kind));
-        let Some(movement) = movement else {
-            notifications.push_warn(format!("{title} end must be {step}"));
-            return;
-        };
-        // The movement table and the constructor's rules live in separate
-        // modules; degrade to a toast instead of crashing if they drift.
-        let kind = match moving_block_kind(editor_state.block_kind, movement) {
-            Ok(kind) => kind,
-            Err(err) => {
-                notifications.push_error(format!("Cannot place {name} block: {err}"));
-                return;
-            }
-        };
-        let block = Block::new(start, kind);
-        match graph_state.graph.try_add_block(block) {
-            Ok(_) => {
-                graph_state.commit();
-                editor_state.walking_start = None;
-                editor_state.clear_preview_hover();
-                editor_state.sync_after_graph_edit(graph_state);
-                notifications.push_info(format!("Added {name} block from {start} to {pos}"));
-            }
-            Err(err) => {
-                notifications.push_error(format!("Failed to add {name} block: {err}"));
-            }
-        }
-        return;
+        Err(err) => notifications.push_error(format!("Failed to place block: {err}")),
     }
-
-    if !moving_block_start_has_candidate(editor_state, &graph_state.graph, pos) {
-        notifications.push_error(format!("No available {name} footprint starts at {pos}"));
-        return;
-    }
-    editor_state.walking_start = Some(pos);
-    editor_state.plane_height = if editor_state.block_kind.is_planar_rotation() {
-        pos.z
-    } else {
-        pos.z.saturating_add(1)
-    };
-    graph_state.needs_rerender = true;
-    notifications.push_info(format!(
-        "{title} start set at {pos}. Choose an endpoint {step}."
-    ));
-}
-
-/// Returns the in-plane displacement of a legal spacetime step.
-pub(super) fn movement_between(start: IVec3, end: IVec3, allowed: &[IVec3]) -> Option<IVec2> {
-    let delta = end.checked_sub(start)?;
-    allowed.contains(&delta).then_some(delta.truncate())
 }
 
 fn promote_port_to_walking_block(

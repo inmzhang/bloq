@@ -30,7 +30,7 @@ use bloq_graph::{
     Block, BlockGraph, BlockKind, PatchRotationKind, UDirection, WalkingBoundaryKind, WalkingKind,
 };
 use color_eyre::eyre::{self, ContextCompat, WrapErr, bail};
-use glam::{IVec2, IVec3, Vec2};
+use glam::{IVec3, Vec2};
 use std::collections::HashSet;
 
 /// Drag-rectangle selection in the viewport.
@@ -110,7 +110,7 @@ pub(crate) use picking::{
     on_preview_endpoint_out, on_preview_endpoint_over,
 };
 pub(crate) use probing::{
-    PIPE_HINT_OFFSETS, WALKING_MOVEMENTS, moving_block_candidate_kind, moving_block_movements,
+    PIPE_HINT_OFFSETS, WALKING_MOVEMENTS, moving_block_candidates,
     moving_block_start_has_candidate, patch_rotation_pipe_hint_target,
     pipe_candidate_at_with_snapshot, pipe_hint_target_with_snapshot, tall_cube_pipe_hint_target,
     walking_pipe_hint_target, walking_port_promotion_candidate,
@@ -560,7 +560,7 @@ fn edit_system(
         && editor_state.hovered_element.is_none()
         && let Some(pos) = editor_state.moving_click_position(pick_grid_pos)
     {
-        if editor_state.block_kind.is_walking() || editor_state.block_kind.is_patch_rotation() {
+        if editor_state.is_moving_block_tool_active() {
             place_moving_block_click(pos, &mut editor_state, &mut graph_state, &mut notifications);
         } else {
             place_single_block(pos, &mut editor_state, &mut graph_state, &mut notifications);
@@ -1326,14 +1326,16 @@ mod tests {
         graph.add_block(Block::new(IVec3::ZERO, BlockKind::Port));
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::ZMINUS));
 
-        let candidate = walking_port_promotion_candidate(&graph, IVec3::ZERO, IVec3::new(1, 1, 1))
+        let candidate = walking_port_promotion_candidate(&graph, IVec3::ZERO, IVec3::ONE)
             .expect("past-connected start port can become walking");
 
         assert_eq!(candidate.boundary(), WalkingBoundaryKind::ZXZ);
-        assert_eq!(candidate.movement(), IVec2::new(1, 1));
-        assert!(
-            walking_port_promotion_candidate(&graph, IVec3::ZERO, IVec3::new(0, 0, 1)).is_none()
-        );
+        assert_eq!(candidate.movement(), IVec2::ONE);
+        assert!(walking_port_promotion_candidate(&graph, IVec3::ZERO, IVec3::Z).is_none());
+        graph
+            .set_port_role(IVec3::ZERO, bloq_graph::PortRole::Multiplex)
+            .unwrap();
+        assert!(walking_port_promotion_candidate(&graph, IVec3::ZERO, IVec3::ONE).is_none());
     }
 
     #[test]
@@ -2442,7 +2444,7 @@ mod tests {
 #[cfg(test)]
 mod ergonomics_tests {
     use super::*;
-    use bloq_graph::CubeKind;
+    use bloq_graph::{Basis, CubeKind, Direction, Pipe};
 
     #[test]
     fn command_and_camera_modifiers_never_trigger_plain_shortcuts() {
@@ -2562,33 +2564,60 @@ mod ergonomics_tests {
     }
 
     #[test]
-    fn block_tool_click_selects_existing_port_without_changing_its_kind() {
-        let mut graph = GraphState::default();
-        graph
-            .graph
-            .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        let mut editor = EditorState {
-            mode: EditorMode::Edit,
-            ..Default::default()
-        };
-        editor.set_placement_tool(PlacementTool::Block);
-        editor.block_kind = BlockKind::Cube(CubeKind::XZZ);
-        let mut target = TargetState::default();
-        let mut action = ActionEditState::default();
-        let mut notices = Notifications::default();
-        handle_element_click(
-            GraphElement::Block(IVec3::ZERO),
-            0.0,
-            &mut editor,
-            &graph,
-            &mut target,
-            &mut action,
-            &mut notices,
-            &ButtonInput::default(),
-        );
-        assert!(!target.open_window);
-        assert_eq!(editor.selection_count(), 1);
-        assert!(graph.graph.get_block(IVec3::ZERO).unwrap().kind().is_port());
+    fn only_two_click_tools_can_extend_a_port() {
+        for kind in crate::resources::placement_block_kinds() {
+            let (dir, end) = match kind {
+                BlockKind::PatchRotation(r) if r.is_planar() => {
+                    (Direction::XMINUS, IVec3::X + IVec3::Y)
+                }
+                BlockKind::PatchRotation(_) => (Direction::ZMINUS, IVec3::X + IVec3::Z),
+                BlockKind::Walking(_) => (Direction::ZMINUS, IVec3::ONE),
+                _ => (Direction::ZMINUS, IVec3::ZERO),
+            };
+            let start = IVec3::ZERO;
+            let neighbor = dir.to_ivec3();
+            let mut graph = GraphState::default();
+            graph
+                .graph
+                .add_block(Block::new(neighbor, BlockKind::Cube(CubeKind::ZXZ)));
+            graph.graph.add_block(Block::new(start, BlockKind::Port));
+            graph.graph.add_pipe(Pipe::new(start, dir));
+            graph.commit();
+            let before = graph.graph.to_blog_text();
+            let mut editor = EditorState {
+                mode: EditorMode::Edit,
+                block_kind: kind,
+                ..Default::default()
+            };
+            let mut notices = Notifications::default();
+            let anchor = GraphElement::Block(start);
+            handle_element_click(
+                anchor,
+                0.0,
+                &mut editor,
+                &graph,
+                &mut TargetState::default(),
+                &mut ActionEditState::default(),
+                &mut notices,
+                &ButtonInput::default(),
+            );
+            assert_eq!(graph.graph.to_blog_text(), before);
+            if end == start {
+                assert!(editor.is_selected(anchor));
+                assert!(editor.walking_start.is_none());
+                continue;
+            }
+            assert_eq!(editor.plane_height, end.z);
+            let preview = moving_block_candidate_kind(&editor, &graph.graph, end).unwrap();
+            if let BlockKind::PatchRotation(rotation) = preview {
+                assert_eq!(rotation.basis(), Basis::Z);
+            }
+            place_moving_block_click(end, &mut editor, &mut graph, &mut notices);
+            assert_eq!(graph.graph.get_endpoint_block(end).unwrap().kind(), preview);
+            assert!(graph.graph.has_pipe_between(start, neighbor));
+            graph.undo();
+            assert_eq!(graph.graph.to_blog_text(), before);
+        }
     }
 
     #[test]

@@ -198,7 +198,9 @@ fn translation_enabled(editor: &EditorState, graph: &GraphState) -> bool {
     match editor.mode {
         EditorMode::Module => true,
         EditorMode::View | EditorMode::Edit => {
-            !editor.is_pipe_tool_active() && !graph.is_composed()
+            !editor.is_pipe_tool_active()
+                && !editor.is_moving_block_tool_active()
+                && !graph.is_composed()
         }
         EditorMode::Bloq => false,
     }

@@ -25,8 +25,8 @@ const HELP_BINDINGS: &[(&str, &str)] = &[
     ("Accept / Dismiss Completion", "Enter / Esc (BLOG)"),
     ("BLOG Format", "Format button (BLOG)"),
     (
-        "Place Planar Rotation",
-        "Edit dock → Planar rotation, then click opposite corners on one layer",
+        "Place Rotation or Walking Block",
+        "Click an empty cell or compatible Port, then a highlighted endpoint",
     ),
     ("Pipe Placement Tool", "P"),
     (

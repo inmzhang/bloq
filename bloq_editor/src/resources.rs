@@ -914,6 +914,11 @@ impl EditorState {
         self.mode == EditorMode::Edit && self.placement_tool == PlacementTool::Block
     }
 
+    pub(crate) fn is_moving_block_tool_active(&self) -> bool {
+        self.is_block_tool_active()
+            && (self.block_kind.is_walking() || self.block_kind.is_patch_rotation())
+    }
+
     pub(crate) fn select_block_kind(&mut self, kind: BlockKind) {
         if self.block_kind != kind {
             self.walking_start = None;
