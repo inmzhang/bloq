@@ -22,13 +22,11 @@
 
 use bloq_compile::{CompileConfig, compile_clifford_proxy};
 use bloq_graph::{BlockGraph, BlockKind, GalleryCategory, PauliBasis};
-use bloq_stim::emit_bloq_stim_with_stim_noise;
 use bloq_test::{TestFixture, compile_fixtures, select_test_cases_for_fixture};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use stim::Circuit;
 
 mod common;
-use common::uniform_depolarizing;
+use common::checked_noisy_circuit;
 
 fn pin_combos(graph: &BlockGraph, samples: usize, first_seed: u64) -> Vec<Vec<bool>> {
     // Match the compiler's ordered_blocks pin order.
@@ -91,10 +89,8 @@ fn min_proxy_distance(graph: &BlockGraph, distance: u32, samples: usize, first_s
         let bloq = compile_clifford_proxy(config, graph, &pins)
             .unwrap_or_else(|error| panic!("d={distance} pins={pins:?}: proxy compiles: {error}"))
             .bloq;
-        let noisy: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &uniform_depolarizing())
-            .expect("proxy program emits")
-            .parse()
-            .expect("noisy proxy Stim parses");
+        let noisy = checked_noisy_circuit(&bloq)
+            .unwrap_or_else(|error| panic!("d={distance} pins={pins:?}: {error}"));
         assert!(
             noisy.num_observables() > 0,
             "d={distance} pins={pins:?}: at least one observable \
@@ -243,12 +239,8 @@ fn spatial_cube_diagonal_hooks_preserve_proxy_distance() {
         let bloq = compile_clifford_proxy(CompileConfig::new(5), &fixture.build(), &pins)
             .unwrap()
             .bloq;
-        let noisy: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &uniform_depolarizing())
-            .unwrap()
-            .parse()
-            .unwrap();
         assert_eq!(
-            common::graphlike_distance(&noisy).unwrap(),
+            common::noisy_graphlike_distance(&bloq),
             5,
             "{fixture:?} pins={pins:?}"
         );

@@ -184,14 +184,16 @@ test-full:
     PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run --release --workspace --exclude bloq_py --all-features --locked --run-ignored all --no-fail-fast
     PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run --release -p bloq_py --all-features --locked --run-ignored all --no-fail-fast
 
-# Exact Choi checks for small logical maps and state preparations.
-# Larger stabilizer instruments live in verify_choi; graph oracles remain independent.
-# Run both physical Choi suites, including ignored CCZ factories and the
-# large native instrument sweep.
+# Signed Clifford flows, small exact maps, factories and the native stabilizer sweep.
 [group('development')]
 fidelity:
-    cargo nextest run --release -p bloq_vm --test verify_exact_fidelity --all-features --locked --run-ignored all --no-fail-fast
-    cargo nextest run --release -p bloq_vm --test verify_choi --all-features --locked --run-ignored all --no-fail-fast
+    cargo nextest run --release -p bloq_vm --test verify_exact_fidelity --test verify_gallery_physical --test verify_choi --all-features --locked --run-ignored all --no-fail-fast
+
+# Recompute full DEM distances and replay minimum fault sets (see CONTRIBUTING.md).
+[group('development')]
+distance-certificates tropidist="target/tropidist": py-develop
+    test "$(git -C "{{tropidist}}" rev-parse HEAD)" = b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58
+    PYTHONPATH="{{tropidist}}" OMP_NUM_THREADS=1 uv run --project bloq_py --no-sync python bloq_py/tests/test_distance_certificates.py
 
 [group('development')]
 upgrade:

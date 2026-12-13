@@ -16,15 +16,16 @@
 //! must be evaluated in every shot to rule out vacuous success.
 //!
 use bloq_compile::{CompileConfig, CompileContext, CompileError};
-use bloq_graph::GalleryCategory;
+use bloq_graph::{BlockGraph, GalleryCategory};
 use bloq_test::{TestFixture, compile_fixtures, select_test_cases_for_fixture};
 use bloq_vm::verify::VerifyReport;
 use bloq_vm::{ExecError, PreparationContext, ShotContext, Simulator, run_bloq, run_bloq_with_io};
 
 mod common;
 
-use common::choi::exact::ExactChoi;
-use common::choi::stabilizer::assert_stabilizer_state;
+use common::choi::exact::{ExactChoi, Flows, IDENTITY};
+use common::choi::stabilizer::check_stabilizers;
+use glam::IVec3;
 
 /// Shots per case. Noiseless post-selection never discards (see module docs),
 /// so the factories need no larger sample than any other fixture.
@@ -78,7 +79,7 @@ fn assert_basis_state(sim: &Simulator, ctx: &ShotContext<'_>, expected: &[(glam:
             generator
         })
         .collect::<Vec<_>>();
-    assert_stabilizer_state(sim, &outputs, &generators);
+    check_stabilizers(sim, &outputs, &generators).expect("signed stabilizer (index, expectation)");
 }
 
 fn verify_fixture(fixture: TestFixture) -> Result<(), String> {
@@ -235,49 +236,43 @@ fn non_clifford_gallery_d3() {
     assert!(count > 0, "non-Clifford fixture selection was empty");
 }
 
-fn assert_identity_choi(source: &str, input_port: glam::IVec3, output_port: glam::IVec3) {
-    let graph = bloq_graph::BlockGraph::from_blog_text(source)
-        .expect("identity graph parses")
-        .fix_shadowed_faces();
-    let bloq = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
-        .compile(&graph)
-        .expect("identity graph compiles")
-        .bloq;
-    ExactChoi::new(&[input_port], &[output_port], |_| Ok(())).run(&bloq, 2, SEED, |_, _| Ok(()));
+fn assert_logical_flows(
+    graph: &BlockGraph,
+    input: IVec3,
+    output: IVec3,
+    flows: Flows,
+    distances: &[u32],
+    shots: usize,
+) {
+    let choi = ExactChoi::flows(&[input], &[output], flows);
+    for &d in distances {
+        let program = CompileContext::new(CompileConfig::new(d).with_prepare_t_with_mpps(true))
+            .compile_and_validate(graph)
+            .unwrap_or_else(|e| panic!("{input} to {output} at d={d}: {e}"))
+            .bloq;
+        let report = choi.run(&program, shots, SEED, |_, _| Ok(()));
+        assert!(
+            report.all_detectors_constant(),
+            "{input} to {output} at d={d}"
+        );
+    }
 }
 
 #[test]
 fn execution_hooks_handle_temporal_and_spatial_ports() {
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [0,0,0]\n\
-         \x20 1: ZXZ [0,0,1]\n\
-         \x20 2: Port [0,0,2]\n\
-         \x20 [0,0,0] -> +Z\n\
-         \x20 [0,0,1] -> +Z\n",
-        glam::ivec3(0, 0, 0),
-        glam::ivec3(0, 0, 2),
-    );
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [-1,0,0] role=input\n\
-         \x20 1: ZXZ [0,0,0]\n\
-         \x20 2: Port [0,0,1]\n\
-         \x20 [-1,0,0] -> +X\n\
-         \x20 [0,0,0] -> +Z\n",
-        glam::ivec3(-1, 0, 0),
-        glam::ivec3(0, 0, 1),
-    );
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [0,0,0]\n\
-         \x20 1: ZXZ [0,0,1]\n\
-         \x20 2: Port [1,0,1] role=output\n\
-         \x20 [0,0,0] -> +Z\n\
-         \x20 [0,0,1] -> +X\n",
-        glam::ivec3(0, 0, 0),
-        glam::ivec3(1, 0, 1),
-    );
+    for (input, cube, output) in [
+        (IVec3::ZERO, IVec3::Z, 2 * IVec3::Z),
+        (-IVec3::X, IVec3::ZERO, IVec3::Z),
+        (IVec3::ZERO, IVec3::Z, IVec3::X + IVec3::Z),
+    ] {
+        let source = format!(
+            "BLOG 1.0\n0: Port {input} role=input\n1: ZXZ {cube}\n2: Port {output} role=output\n0 -> 1\n1 -> 2"
+        );
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        assert_logical_flows(&graph, input, output, IDENTITY, &[3], 2);
+    }
 }
 
 #[test]

@@ -1,9 +1,7 @@
 use bloq_compile::{CompileConfig, CompileContext, validate_bloq_qubit_layout_for_source};
 use bloq_graph::BlockGraph;
 use bloq_ir::{Bloq, LevelPath, MemoryRoundTarget};
-use bloq_stim::{
-    BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with, emit_bloq_stim_with_stim_noise,
-};
+use bloq_stim::{BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with};
 use bloq_test::{
     CompileReadyCase, TestCaseError, TestFixture, compile_fixtures, select_test_cases_for_fixture,
 };
@@ -11,7 +9,7 @@ use glam::{IVec3, ivec3};
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
 
 mod common;
-use common::uniform_depolarizing;
+use common::{check_schedule, checked_noisy_circuit};
 
 fn make_context(distance: u32) -> CompileContext {
     CompileContext::new(CompileConfig::new(distance))
@@ -44,14 +42,8 @@ fn validate_backend_case(
         ));
     }
 
-    let noisy_stim_text = emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
-        .map_err(|error| format!("{}@d{distance}: emit noisy Stim: {error}", case.id()))?;
-    let noisy_stim: Circuit = noisy_stim_text.parse().map_err(|error| {
-        format!(
-            "{}@d{distance}: parse noisy emitted Stim: {error}",
-            case.id()
-        )
-    })?;
+    let noisy_stim = checked_noisy_circuit(&artifacts.bloq)
+        .map_err(|error| format!("{}@d{distance}: {error}", case.id()))?;
     validate_matchable_wall_dem(case, distance, &noisy_stim)?;
     let actual = common::graphlike_distance(&noisy_stim).map_err(|error| {
         format!(
@@ -282,10 +274,7 @@ module main {
                     .unwrap();
                 program.validate().unwrap();
             }
-            let noisy: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
-                .unwrap()
-                .parse()
-                .unwrap();
+            let noisy = checked_noisy_circuit(&program).unwrap();
             // The only logical surface joins the left and upper arms through
             // the junction. Before the closing round, its d7 fault weight was 6.
             assert_eq!(noisy.num_observables(), 1);
@@ -299,8 +288,32 @@ module main {
 }
 
 #[test]
+fn physical_schedule_distinguishes_feedback_and_neighbor_pairs() {
+    let coords = [glam::IVec2::ZERO, glam::IVec2::ONE, glam::ivec2(2, 0)];
+    let check = |ops: &str| check_schedule(&ops.parse().unwrap(), &coords);
+    check("M 0\nTICK\nCX rec[-1] 2 0 1").unwrap();
+    assert!(check("M 0\nTICK\nCX rec[-1] 1 0 2").is_err());
+    assert!(check("REPEAT 2 {\nCX 0 1\n}").is_err());
+    assert!(check("M 0 1\nCX rec[-1] 0").is_err());
+}
+
+#[test]
 fn all_clifford_fixtures_d3() {
     run_backend_fixtures(clifford_fixtures(), 3);
+}
+
+fn aligned_circuit(program: &Bloq) -> Circuit {
+    let aligned: Circuit =
+        emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(true))
+            .expect("emit aligned circuit")
+            .parse()
+            .expect("parse aligned Stim");
+    check_schedule(&aligned, program.sorted_layout_coords().expect("layout"))
+        .expect("aligned schedule");
+    aligned
+        .detector_error_model()
+        .expect("deterministic aligned circuit");
+    aligned
 }
 
 fn check_planar_rotation(
@@ -315,32 +328,11 @@ fn check_planar_rotation(
         .compile(&graph)
         .unwrap_or_else(|e| panic!("{source}: {e}"))
         .bloq;
-    let aligned: Circuit =
-        emit_bloq_stim_with(&program, &BloqStimOptions::new().with_align_moments(true))
-            .expect("emit aligned rotation")
-            .parse()
-            .expect("parse aligned rotation");
+    let aligned = aligned_circuit(&program);
     // Two port projections enclose d rounds of reset, interactions and readout.
     let rounds = u64::from(ctx.config().code_distance());
     assert_eq!(aligned.num_ticks(), 2 + rounds * (layers + 2), "{source}");
     assert_eq!(aligned.num_observables(), observables, "{source}");
-    let mut busy = vec![false; aligned.num_qubits()];
-    for item in &aligned {
-        let CircuitItem::Instruction(op) = item else {
-            panic!("aligned circuit is flat")
-        };
-        if op.name() == "TICK" {
-            busy.fill(false);
-        } else if op.gate().is_single_qubit_gate() || op.gate().is_two_qubit_gate() {
-            for q in op.targets().iter().filter_map(|t| t.qubit_value()) {
-                assert!(
-                    !busy[q as usize],
-                    "{source}: overlapping gates on qubit {q}"
-                );
-                busy[q as usize] = true;
-            }
-        }
-    }
     assert_eq!(
         common::noisy_graphlike_distance(&program),
         distance,
@@ -414,22 +406,20 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
     let compile = |source: &str| {
         bloq_compile::compile(&BlockGraph::from_blog_text(source).unwrap(), 3).unwrap()
     };
-    let emit = |program: &Bloq, align| -> Circuit {
-        emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(align))
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
     let program = compile(&format!("{hadamard}{peer}"));
-    let aligned = emit(&program, true);
+    let aligned = aligned_circuit(&program);
+    let plain: Circuit = emit_bloq_stim(&program).unwrap().parse().unwrap();
 
     assert_eq!(
         aligned.num_measurements(),
-        emit(&program, false).num_measurements() + 8,
+        plain.num_measurements() + 8,
         "one d3 memory round on the ordinary temporal seam"
     );
     let hadamard_only = compile(hadamard);
-    assert_eq!(aligned.num_ticks(), emit(&hadamard_only, true).num_ticks());
+    assert_eq!(
+        aligned.num_ticks(),
+        aligned_circuit(&hadamard_only).num_ticks()
+    );
 
     let coords = program.sorted_layout_coords().unwrap();
     let hadamard_max_x = hadamard_only
@@ -466,7 +456,6 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
             "both patches share {gate}"
         );
     }
-    aligned.detector_error_model().unwrap();
 }
 
 #[test]
@@ -484,15 +473,11 @@ fn ghz_walks_emit_deterministic_aligned_stim() {
                 .unwrap()
                 .bloq,
             ] {
-                let text =
-                    emit_bloq_stim_with(&program, &BloqStimOptions::new().with_align_moments(true))
-                        .unwrap();
-                let aligned: Circuit = text.parse().unwrap();
+                let aligned = aligned_circuit(&program);
                 assert_eq!(
                     aligned.num_observables() as usize,
                     case.expected_observables().unwrap()
                 );
-                aligned.detector_error_model().unwrap();
             }
         }
     }
@@ -540,10 +525,7 @@ fn spatial_hadamard_undetectable_distance_d7() {
             }
             let case = CompileReadyCase::from_test_case(case).expect("selected wall case builds");
             let bloq = ctx.compile(&case.graph).expect("compile").bloq;
-            let noisy: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &uniform_depolarizing())
-                .expect("emit noisy Stim")
-                .parse()
-                .expect("parse noisy Stim");
+            let noisy = checked_noisy_circuit(&bloq).unwrap();
             let actual = noisy
                 .search_for_undetectable_logical_errors(3, 3, false, true)
                 .expect("search")
