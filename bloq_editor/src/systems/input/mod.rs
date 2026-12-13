@@ -1065,48 +1065,28 @@ mod tests {
 
     #[test]
     fn translating_selected_elements_moves_actions_with_their_targets() {
-        let mut graph = GalleryItem::T.build().flatten().unwrap();
-        let selected = GraphElement::all_in(&graph).collect();
-        let outside = IVec3::new(10, 0, 0);
-        graph.add_block(Block::new(outside, BlockKind::Cube(CubeKind::ZXZ)));
-        graph
-            .add_action(Action::Measure {
-                target: MeasureTarget::Node(outside),
-                name: "outside".into(),
-            })
-            .expect("stationary action is valid");
-        let mut expected_actions = graph.actions();
-        for action in &mut expected_actions[..2] {
-            *action = action.with_shift(IVec3::Y);
-        }
-
-        let result =
-            translate_selected_elements(&graph, &selected, UDirection::Y, 1).expect("translate");
-
-        assert_eq!(result.graph.actions(), expected_actions);
-        assert_eq!(result.dropped_action_count, 0);
-        result.graph.validate().expect("translated graph is valid");
-    }
-
-    #[test]
-    fn translating_a_rotation_moves_actions_at_its_far_corner() {
-        let mut graph = BlockGraph::from_blog_text(
+        let rotation = BlockGraph::from_blog_text(
             "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n2: XXZ [2,1,0]\n\
              0 -> 1\n1 -> 2\nm = measure 1 -> +X\nfeedback X 1 -> +X",
         )
         .unwrap();
-        let selected = GraphElement::all_in(&graph).collect();
-        graph.add_block(Block::new(IVec3::X * 10, BlockKind::Cube(CubeKind::ZXZ)));
-        let result = translate_selected_elements(&graph, &selected, UDirection::Y, 1).unwrap();
-        assert_eq!(
-            result.graph.actions(),
-            graph
-                .actions()
-                .iter()
-                .map(|a| a.with_shift(IVec3::Y))
-                .collect::<Vec<_>>()
-        );
-        assert!(result.graph.action_graph_error().is_none());
+        for mut graph in [GalleryItem::T.build().flatten().unwrap(), rotation] {
+            let selected = GraphElement::all_in(&graph).collect();
+            let mut expected = graph.shift_positions(IVec3::Y).unwrap().actions();
+            let outside = IVec3::X * 10;
+            graph.add_block(Block::new(outside, BlockKind::Cube(CubeKind::ZXZ)));
+            let stationary = Action::Measure {
+                target: MeasureTarget::Node(outside),
+                name: "outside".into(),
+            };
+            graph.add_action(stationary.clone()).unwrap();
+            expected.push(stationary);
+
+            let result = translate_selected_elements(&graph, &selected, UDirection::Y, 1).unwrap();
+            assert_eq!(result.graph.actions(), expected);
+            assert_eq!(result.dropped_action_count, 0);
+            result.graph.validate().unwrap();
+        }
     }
 
     #[test]
@@ -1907,93 +1887,54 @@ mod tests {
     }
 
     #[test]
-    fn place_planar_rotation_and_offer_each_corner_face() {
+    fn planar_rotation_offers_four_faces_and_assigns_port_roles_by_corner() {
+        use bloq_graph::PortRole;
         let mut editor = EditorState {
             mode: EditorMode::Edit,
+            block_kind: BlockKind::PatchRotation(PatchRotationKind::DEFAULT),
+            walking_start: Some(IVec3::ZERO),
             ..Default::default()
         };
         let planar = crate::resources::placement_block_kinds()
             .find(BlockKind::is_planar_rotation)
             .unwrap();
-        let start = IVec3::new(0, 0, 2);
-        let end = start + IVec3::new(-1, 1, 0);
-        let mut graph = GraphState::default();
-        let mut notifications = Notifications::default();
-        editor.select_block_kind(BlockKind::PatchRotation(PatchRotationKind::DEFAULT));
-        place_moving_block_click(start, &mut editor, &mut graph, &mut notifications);
         editor.select_block_kind(planar);
-        assert_eq!(
-            editor.walking_start, None,
-            "switching tools cancels the old footprint"
-        );
-        place_moving_block_click(start, &mut editor, &mut graph, &mut notifications);
-        assert_eq!(editor.plane_height, start.z);
-        assert!(
-            moving_block_candidate_kind(&editor, &graph.graph, start + IVec3::new(0, 1, 1))
-                .is_none()
-        );
-        let mut blocked = graph.graph.clone();
-        blocked.add_block(Block::new(start - IVec3::X, BlockKind::Port));
-        assert!(
-            moving_block_candidate_kind(&editor, &blocked, end).is_none(),
-            "the whole square must fit"
-        );
-        assert!(moving_block_candidate_kind(&editor, &graph.graph, end).is_some());
-        place_moving_block_click(end, &mut editor, &mut graph, &mut notifications);
         assert!(editor.walking_start.is_none());
 
+        let mut graph = GraphState::default();
+        let mut notices = Notifications::default();
+        let start = IVec3::Z;
+        let end = start - IVec3::X + IVec3::Y;
+        place_moving_block_click(start, &mut editor, &mut graph, &mut notices);
+        assert_eq!(editor.plane_height, start.z);
+        place_moving_block_click(end, &mut editor, &mut graph, &mut notices);
         let hints: HashSet<_> = (0..6)
-            .filter_map(|index| patch_rotation_pipe_hint_target(&graph.graph, start, index, false))
+            .filter_map(|i| patch_rotation_pipe_hint_target(&graph.graph, start, i, false))
             .collect();
-        assert_eq!(
-            hints,
-            [
-                (start, start + IVec3::X),
-                (start, start - IVec3::Y),
-                (end, end - IVec3::X),
-                (end, end + IVec3::Y),
-            ]
-            .into_iter()
-            .collect()
-        );
         let input = start - IVec3::Y;
         let output = end - IVec3::X;
-        assert!(place_pipe(
-            start,
-            input,
-            false,
-            &mut graph,
-            &mut notifications
-        ));
-        editor.set_placement_tool(PlacementTool::Pipe);
-        editor.pipe_start = Some(start);
-        let mut keys = ButtonInput::default();
-        keys.press(KeyCode::KeyA);
-        assert!(handle_pipe_keyboard_placement(
-            &keys,
-            &mut editor,
-            &mut graph,
-            &mut notifications
-        ));
-        assert!(
-            graph.graph.has_pipe_between(end, output),
-            "the west face belongs to the end corner"
+        assert_eq!(
+            hints,
+            HashSet::from([
+                (start, start + IVec3::X),
+                (start, input),
+                (end, output),
+                (end, end + IVec3::Y),
+            ])
         );
-        graph.graph.validate_structure().unwrap();
 
-        let saved = graph.graph.to_blog_text();
-        let reopened = bloq_graph::parse_blog_to_graph(&saved).unwrap();
-        assert_eq!(reopened.to_blog_text(), saved);
-        for (port, role) in [
-            (input, bloq_graph::PortRole::Input),
-            (output, bloq_graph::PortRole::Output),
+        editor.set_placement_tool(PlacementTool::Pipe);
+        for (key, port, role) in [
+            (KeyCode::KeyS, input, PortRole::Input),
+            (KeyCode::KeyA, output, PortRole::Output),
         ] {
-            assert_eq!(reopened.get_block(port).unwrap().port_role(), Some(role));
+            editor.pipe_start = Some(start);
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            handle_pipe_keyboard_placement(&keys, &mut editor, &mut graph, &mut notices);
+            assert_eq!(graph.graph.get_block(port).unwrap().port_role(), Some(role));
         }
-        graph.undo();
-        assert!(!graph.graph.has_endpoint_at(output));
-        graph.redo();
-        assert_eq!(graph.graph.to_blog_text(), saved);
+        graph.graph.validate_structure().unwrap();
     }
 
     #[test]

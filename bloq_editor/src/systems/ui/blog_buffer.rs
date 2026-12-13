@@ -3033,42 +3033,22 @@ module main {
     }
 
     #[test]
-    fn directed_feedback_highlights_the_rotation_pipe_by_id_or_endpoint() {
+    fn feedback_highlights_blocks_and_directed_pipes_by_id_or_endpoint() {
         for target in ["1", "[1,1,0]"] {
             let blog = format!(
                 "BLOG 1.0\nmodule main {{\n0: Port [-1,0,0] role=input\n\
                  1: rotate Z [0,0,0] -> [1,1,0]\n2: Port [2,1,0] role=output\n\
-                 0 -> 1\n1 -> 2\nfeedback X {target} -> +X\n}}"
+                 0 -> 1\n1 -> 2\nfeedback X 0, Z 2, X {target} -> +X if m\n}}"
             );
             assert_eq!(
                 elements_at_blog_cursor(&blog, cursor_on_line(&blog, "feedback")),
-                HashSet::from([GraphElement::Pipe(ivec3(1, 1, 0), ivec3(2, 1, 0)).canonical()])
+                HashSet::from([
+                    GraphElement::Block(ivec3(-1, 0, 0)),
+                    GraphElement::Block(ivec3(2, 1, 0)),
+                    GraphElement::Pipe(ivec3(1, 1, 0), ivec3(2, 1, 0)).canonical(),
+                ])
             );
         }
-    }
-
-    #[test]
-    fn feedback_action_maps_to_all_target_blocks() {
-        let blog = "\
-BLOG 1.0
-
-module main {
-  0: ZXZ [0, 0, 0]
-  1: ZXZ [1, 0, 0]
-
-  feedback X 0, Z 1 if m
-}
-";
-
-        let elements = elements_at_blog_cursor(blog, cursor_on_line(blog, "feedback"));
-
-        assert_eq!(
-            elements,
-            HashSet::from([
-                GraphElement::Block(ivec3(0, 0, 0)),
-                GraphElement::Block(ivec3(1, 0, 0)),
-            ])
-        );
     }
 
     #[test]

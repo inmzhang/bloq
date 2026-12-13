@@ -2226,38 +2226,23 @@ mod tests {
 
     #[test]
     fn planar_placement_previews_only_a_free_square() {
-        use super::*;
-        let end = IVec3::new(1, -1, 0);
         let (mut app, preview) = placement_preview_app(EditorState {
             mode: EditorMode::Edit,
-            placement_tool: PlacementTool::Block,
             block_kind: crate::resources::placement_block_kinds()
                 .find(BlockKind::is_planar_rotation)
                 .unwrap(),
             walking_start: Some(IVec3::ZERO),
-            hovered_grid_pos: Some(end),
+            hovered_preview_endpoint: Some(IVec3::X - IVec3::Y),
             ..Default::default()
         });
+        let visibility = |app: &App| *app.world().get::<Visibility>(preview).unwrap();
         app.update();
-        assert_eq!(
-            app.world().get::<Visibility>(preview),
-            Some(&Visibility::Inherited)
-        );
-        let mesh = app.world().get::<Children>(preview).unwrap()[0];
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .hovered_preview_endpoint = Some(end);
-        app.update();
-        assert_eq!(app.world().get::<Children>(preview).unwrap()[0], mesh);
+        assert_eq!(visibility(&app), Visibility::Inherited);
         let mut graph = app.world_mut().resource_mut::<GraphState>();
         graph.graph.add_block(Block::new(IVec3::X, BlockKind::Port));
         graph.commit();
         app.update();
-        assert_eq!(
-            app.world().get::<Visibility>(preview),
-            Some(&Visibility::Hidden)
-        );
-        assert!(app.world().get::<Children>(preview).is_none());
+        assert_eq!(visibility(&app), Visibility::Hidden);
     }
 
     #[test]

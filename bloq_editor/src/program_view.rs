@@ -1000,7 +1000,7 @@ fn qubit_index(coord_to_qubit: &HashMap<IVec2, u32>, coord: IVec2) -> u32 {
 mod tests {
     use super::*;
     use bloq_circuit::{CircuitBody, ConditionalCorrection, GateType};
-    use bloq_graph::{Block, BlockKind, CubeKind, Direction, Pipe};
+    use bloq_graph::{Block, BlockKind, CubeKind};
     use bloq_ir::{
         BoundaryFace, ClassicalExpr, MomentKind, QuantumTimeline, SourceBlockRef, SubGraph,
         TemplateId, TemporalPipeRef,
@@ -1588,56 +1588,21 @@ mod tests {
 
     #[test]
     fn block_component_highlights_member_blocks_and_internal_pipes() {
-        let node = BloqNode::from_members(vec![
-            SourceBlockRef {
-                pos: ivec3(0, 0, 0),
-            },
-            SourceBlockRef {
-                pos: ivec3(1, 0, 0),
-            },
-        ]);
-        let mut program = Bloq::new();
-        program.add_node(node);
-        let mut source_graph = BlockGraph::new();
-        source_graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::XZZ)));
-        source_graph.add_block(Block::new(ivec3(1, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        source_graph.add_pipe(Pipe::new(ivec3(0, 0, 0), Direction::XPLUS));
-
-        let view =
-            build_bloq_circuit_view(&program, &source_graph, IVec3::ZERO).expect("build view");
-
-        assert!(
-            view.nodes[0]
-                .source_elements
-                .contains(&GraphElement::Block(ivec3(0, 0, 0)))
-        );
-        assert!(
-            view.nodes[0]
-                .source_elements
-                .contains(&GraphElement::Block(ivec3(1, 0, 0)))
-        );
-        assert!(
-            view.nodes[0]
-                .source_elements
-                .contains(&GraphElement::Pipe(ivec3(0, 0, 0), ivec3(1, 0, 0)).canonical())
-        );
-    }
-
-    #[test]
-    fn component_highlights_only_internal_pipes_at_their_physical_endpoints() {
         let graph = BlockGraph::from_blog_text(
             "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n\
              2: XXZ [2,1,0]\n0 -> 1\n2 -> 1",
         )
         .unwrap();
-        let node = BloqNode::from_members(vec![
+        let mut program = Bloq::new();
+        program.add_node(BloqNode::from_members(vec![
             SourceBlockRef { pos: IVec3::ZERO },
             SourceBlockRef {
                 pos: ivec3(2, 1, 0),
             },
-        ]);
+        ]));
+        let view = build_bloq_circuit_view(&program, &graph, IVec3::Z).unwrap();
         assert_eq!(
-            super::node_source_elements(&node, &graph, IVec3::Z),
+            view.nodes[0].source_elements,
             HashSet::from([
                 GraphElement::Block(IVec3::Z),
                 GraphElement::Block(ivec3(2, 1, 1)),

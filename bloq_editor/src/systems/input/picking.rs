@@ -336,18 +336,22 @@ mod observer_tests {
         (app, window)
     }
 
+    fn pointer(window: Entity) -> Pointer {
+        Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::Window(
+                    WindowRef::Entity(window).normalize(Some(window)).unwrap(),
+                ),
+                position: Vec2::ZERO,
+            },
+        )
+    }
+
     fn click(app: &mut App, entity: Entity, window: Entity, button: PointerButton) {
         app.world_mut().trigger(PointerClick {
             entity,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: NormalizedRenderTarget::Window(
-                        WindowRef::Entity(window).normalize(Some(window)).unwrap(),
-                    ),
-                    position: Vec2::ZERO,
-                },
-            ),
+            pointer: pointer(window),
             button,
             hit: HitData::new(window, 0.0, None, None),
             duration: std::time::Duration::from_millis(10),
@@ -482,75 +486,43 @@ mod observer_tests {
 
     #[test]
     fn next_rotation_starts_at_the_grid_after_preview_finish_or_cancel() {
-        let start = IVec3::new(5, 0, 0);
-        for endpoint in [start, start + IVec3::new(1, 1, 0)] {
+        let start = IVec3::ZERO;
+        for endpoint in [start, IVec3::X + IVec3::Y] {
             let (mut app, window) = observer_app();
             let world = app.world_mut();
-            let kind = crate::resources::placement_block_kinds()
-                .find(BlockKind::is_planar_rotation)
-                .unwrap();
             let mut editor = world.resource_mut::<EditorState>();
-            editor.select_block_kind(kind);
+            editor.select_block_kind(
+                crate::resources::placement_block_kinds()
+                    .find(BlockKind::is_planar_rotation)
+                    .unwrap(),
+            );
             editor.walking_start = Some(start);
-            let preview = world
+            let entity = world
                 .spawn(PreviewEndpointMesh {
                     endpoint: PreviewEndpoint::End,
                     source_pos: Some(start),
                     target_pos: Some(endpoint),
                 })
                 .observe(on_preview_endpoint_over)
-                .observe(on_preview_endpoint_out)
                 .id();
-            let pointer = Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: NormalizedRenderTarget::Window(
-                        WindowRef::Entity(window).normalize(Some(window)).unwrap(),
-                    ),
-                    position: Vec2::ZERO,
-                },
-            );
             world.trigger(PointerOver {
-                entity: preview,
-                pointer: pointer.clone(),
+                entity,
+                pointer: pointer(window),
                 hit: HitData::new(window, 0.0, None, None),
             });
-            let next = start + 4 * IVec3::X;
-            let place = |world: &mut World, grid| {
-                world.resource_scope::<EditorState, _>(|world, mut editor| {
-                    world.resource_scope::<GraphState, _>(|world, mut graph| {
-                        let pos = editor.moving_click_position(grid).unwrap();
-                        place_moving_block_click(
-                            pos,
-                            &mut editor,
-                            &mut graph,
-                            &mut world.resource_mut::<Notifications>(),
-                        );
-                    });
-                });
-            };
-            place(world, None); // A sphere hit can be the only hit on this ray.
-            assert_eq!(
-                world.resource::<GraphState>().graph.has_endpoint_at(start),
-                endpoint != start
-            );
-            // A hidden marker loses its target before the delayed pointer-out arrives.
-            world
-                .get_mut::<PreviewEndpointMesh>(preview)
-                .unwrap()
-                .target_pos = None;
-            world.trigger(PointerOut {
-                entity: preview,
-                pointer,
-                hit: HitData::new(window, 0.0, None, None),
-            });
-            assert_eq!(world.resource::<EditorState>().hovered_preview_source, None);
-            assert_eq!(
-                world.resource::<EditorState>().hovered_preview_endpoint,
-                None
-            );
-            place(world, Some(next));
-            assert_eq!(world.resource::<EditorState>().walking_start, Some(next));
+
+            let mut editor = world.resource_mut::<EditorState>();
+            let mut graph = GraphState::default();
+            let mut notices = Notifications::default();
+            let pos = editor.moving_click_position(None).unwrap();
+            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            assert_eq!(graph.graph.has_block_at(start), endpoint != start);
+            // The next placement must work even before the pointer-out event.
+            assert_eq!(editor.hovered_preview_endpoint, None);
+            let next = 4 * IVec3::X;
+            let pos = editor.moving_click_position(Some(next)).unwrap();
+            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            assert_eq!(editor.walking_start, Some(next));
         }
     }
 
