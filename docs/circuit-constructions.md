@@ -280,7 +280,7 @@ can also supply the padding.
 
 ## Y Initialization and Measurement
 
-A `Y` block prepares logical +Y through a `+Z` pipe or measures logical Y
+A temporal `Y` block prepares logical +Y through a `+Z` pipe or measures logical Y
 through a `−Z` pipe.
 
 Readout joins opposite corner twists along a diagonal, deforming the patch
@@ -341,6 +341,60 @@ parity without triggering a detector.
 ```
 :::
 ::::
+
+## Spatial Y-Basis Block
+
+A `Y` block on a plain spatial pipe caps a cube in the same time layer.
+For example, attaching a cap to the `+X` face of an `XZX` cube between two
+temporal Ports and applying Z feedback at the output gives an open S gate.
+The cap and every cube in its spatial component run exactly $d$ rounds.
+Each round has **seven moments** consisting of a reset, five two-qubit
+slots and a readout.
+
+The cap owns the extension and both check columns beside the seam. Each round
+measures one more seam qubit in Y. Behind the moving tip, mixed checks join
+the two sides while the outer boundary stays fixed. The compiler derives the
+signed logical parity algebraically from the opening checks, the $d$ Y
+measurements and the closing boundary. Each participating cap contributes
+the sign $(-1)^{\lfloor d/2\rfloor}$ once, including in output frames.
+
+Two opposed caps retire from opposite ends. Where the two sweeps have room
+for a central strip, its coupling order rotates by $180^\circ$ on alternate
+rounds. At junctions the arms inherit the host's orientation. After placement
+the compiler keeps the cap gates fixed and reconciles cube checks across the
+component. Shared qubits must have distinct slots, and crossings of
+anticommuting couplings must cancel in pairs. Perpendicular rims that meet
+and components containing a [spatial Hadamard wall](#spatial-hadamard) or
+a planar rotation are unsupported. Guarded alternatives share a clock, so
+a rotation in one arm also rules out a cap in another arm of that component.
+
+A single cap can share its host with temporal pipes. Two opposed caps on
+the **same cube** require both temporal faces to be free. A temporal pipe
+on either face can expose a shorter chain of hook errors, so the compiler
+returns `UnsupportedSpatialYHost` even if the pipe ends in a Port. To use
+two caps with temporal pipes, place them on separate cubes
+(`Y -- Cube -- Cube -- Y`) or in separate layers.
+
+Rust's `CompileConfig::with_spatial_y_cap_width` sets the extension width
+$w$ from $2$ to $d+1$ data columns, with $w=d$ by default.
+`with_y_readout_ceil_padding(true)` gives temporal Y readout
+$\lceil d/2\rceil$ padding rounds, including on the Y arm of a selective
+measurement. The default is $\lfloor d/2\rfloor$. A temporal Y preparation
+rounds up whenever its host can carry a cap, even if only one branch
+selects the cap. Both arms then share the same preparation.
+
+Under uniform depolarizing noise at $p=0.001$, count each fault in the
+undecomposed detector error model once, regardless of how many detectors it
+triggers. The minimum number needed to flip an observable without triggering
+any detector is $d$ at every odd $d$ from 3 through 15 with $w=d$ for two
+tested families. These are open S with a single cap between temporal Ports
+(eight orientations) and closed `Y -- Cube -- Y` without temporal pipes
+(four orientations). At $d=17$ the bounds are 16 and 17. The width sweep
+on these two geometries at $d=3,5,7$ gave $\min(d,w)$.
+
+Closing the temporal boundaries of a single-cap host changes the distance
+problem. For example, at $d=7$ closed S reaches 6 with default readout
+padding and 7 with ceiling padding. Other networks require their own checks.
 
 ## Selective Measurement
 

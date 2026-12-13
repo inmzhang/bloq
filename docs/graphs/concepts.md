@@ -8,9 +8,9 @@ time, while spatial pipes join patches for lattice surgery.
 A block starts at an integer coordinate `[x, y, z]`, with x and y describing
 space and z describing time. Its physical spacetime occupation can be larger
 or smaller than a $1\times1\times1$ cell. For example, a taller cube spans
-several time cells, a Y block takes roughly half a cube's duration, and a moving
-block extends across spatial cells. A pipe joins adjacent connectable positions
-on the blocks.
+several time cells, a temporal Y block takes roughly half a cube's duration,
+and a moving block extends across spatial cells. A pipe joins adjacent
+connectable positions on the blocks.
 
 ## Supported blocks and pipes
 
@@ -43,8 +43,8 @@ occupation or duration. Thumbnails show representative orientations.
 * - `Y`
   - ![Green half-height Y block](../assets/blocks/y.svg)
   - $s^2$
-  - $\lfloor d/2\rfloor+2$
-  - Logical Y-basis initialization or measurement.
+  - $\lfloor d/2\rfloor+2$ by default in time, $d$ on a spatial face
+  - Logical Y-basis initialization, measurement or spatial cap.
 * - `X`, `Z`
   - ![Fixed terminal measurement cap](../assets/blocks/measurement.svg)
   - $s^2$
@@ -53,7 +53,7 @@ occupation or duration. Thumbnails show representative orientations.
 * - `XY`, `XZ`, `YZ`
   - ![Two-color runtime-selected measurement cap](../assets/blocks/selective.svg)
   - $s^2$
-  - $1$ for X/Z;<br>$\lfloor d/2\rfloor+2$ for Y
+  - $1$ for X/Z;<br>$\lfloor d/2\rfloor+2$ by default for Y
   - Runtime selection between two logical Pauli measurement bases.
 * - `T`
   - ![Purple T resource block](../assets/blocks/t.svg)
@@ -130,8 +130,19 @@ qubit. Named readouts at a multiplex Port must be output-safe: Z support is
 allowed, while X or Y support on the retained output is rejected.
 
 **Y-basis initialization and measurement.** A Y block with a `+Z` pipe
-initializes the future patch in $+Y$; with a `-Z` pipe it measures the past
-patch in the Y basis.
+initializes the future patch in $+Y$. With a `-Z` pipe it measures the past
+patch in the Y basis. On a plain spatial pipe it forms a
+[spatial Y cap](../circuit-constructions.md#spatial-y-basis-block)
+that runs concurrently with the neighboring cube. A temporal preparation
+feeding a possibly capped cube uses $\lceil d/2\rceil$ padding rounds.
+The same rounding is optional for temporal Y readouts, including the Y arm
+of a selective measurement.
+
+Author spatial Y caps explicitly. Rust's `filled_graphs()` cannot fill a
+spatial Port with Y. Flipping the X and Z bases of a graph containing a
+spatial Y cap is unsupported because the flip also reverses the Y sign.
+Graphs and modules containing Y blocks allow half-turns about coordinate
+axes. To use a different cap axis, author the desired orientation directly.
 
 **Moving blocks.** Walking (`walk`) moves one spatial cell by sliding along an
 axis or gliding diagonally. Its endpoints are one graph time layer apart.
