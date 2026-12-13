@@ -73,12 +73,12 @@ pub enum CompileError {
         /// Block kind requiring the basis.
         kind: bloq_graph::BlockKind,
     },
-    /// A spatial port is connected to a block that cannot supply cube geometry.
-    #[error("spatial Port at {port:?} is connected to non-cube block at {neighbor:?}")]
+    /// A spatial Port requires an adjacent cube or planar rotation.
+    #[error("spatial Port at {port:?} requires a cube or planar rotation at {neighbor:?}")]
     SpatialPortNeighborNotCube {
         /// Spatial port position.
         port: IVec3,
-        /// Connected non-cube position.
+        /// Unsupported neighbor position.
         neighbor: IVec3,
     },
     /// A spatial port's virtual cube kind could not be inferred.
@@ -109,11 +109,8 @@ pub enum CompileError {
         /// Port position.
         port: IVec3,
     },
-    /// A spatial Hadamard wall endpoint is not a cube.
-    #[error(
-        "spatial Hadamard pipe endpoint {pos:?} is not a cube; the wall's extended stabilizers \
-         reach into both neighbours' seam-adjacent data columns, which only a cube patch has"
-    )]
+    /// A spatial Hadamard wall requires a seam column at both endpoints.
+    #[error("spatial Hadamard pipe requires a cube or planar rotation at {pos:?}")]
     SpatialHadamardUnsupportedEndpoint {
         /// Unsupported endpoint position.
         pos: IVec3,

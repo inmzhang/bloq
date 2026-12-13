@@ -7,7 +7,7 @@ use bloq_stim::{
 use bloq_test::{
     CompileReadyCase, TestCaseError, TestFixture, compile_fixtures, select_test_cases_for_fixture,
 };
-use glam::ivec3;
+use glam::{IVec3, ivec3};
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
 
 mod common;
@@ -301,6 +301,110 @@ module main {
 #[test]
 fn all_clifford_fixtures_d3() {
     run_backend_fixtures(clifford_fixtures(), 3);
+}
+
+fn check_planar_rotation(
+    ctx: &CompileContext,
+    source: &str,
+    layers: u64,
+    observables: u64,
+    distance: usize,
+) {
+    let graph = BlockGraph::from_blog_text(source).expect("parse planar rotation");
+    let program = ctx
+        .compile(&graph)
+        .unwrap_or_else(|e| panic!("{source}: {e}"))
+        .bloq;
+    let aligned: Circuit =
+        emit_bloq_stim_with(&program, &BloqStimOptions::new().with_align_moments(true))
+            .expect("emit aligned rotation")
+            .parse()
+            .expect("parse aligned rotation");
+    // Two port projections enclose d rounds of reset, interactions and readout.
+    let rounds = u64::from(ctx.config().code_distance());
+    assert_eq!(aligned.num_ticks(), 2 + rounds * (layers + 2), "{source}");
+    assert_eq!(aligned.num_observables(), observables, "{source}");
+    let mut busy = vec![false; aligned.num_qubits()];
+    for item in &aligned {
+        let CircuitItem::Instruction(op) = item else {
+            panic!("aligned circuit is flat")
+        };
+        if op.name() == "TICK" {
+            busy.fill(false);
+        } else if op.gate().is_single_qubit_gate() || op.gate().is_two_qubit_gate() {
+            for q in op.targets().iter().filter_map(|t| t.qubit_value()) {
+                assert!(
+                    !busy[q as usize],
+                    "{source}: overlapping gates on qubit {q}"
+                );
+                busy[q as usize] = true;
+            }
+        }
+    }
+    assert_eq!(
+        common::noisy_graphlike_distance(&program),
+        distance,
+        "{source}"
+    );
+}
+
+#[test]
+fn planar_rotation_distance_and_schedule_across_spatial_faces() {
+    let axes = [IVec3::X, IVec3::Y];
+    for (d, input, output) in [
+        (3, "->", "->"),
+        (5, "->", "->"),
+        (3, "-H>", "->"),
+        (3, "->", "-H>"),
+        (3, "-H>", "-H>"),
+    ] {
+        let ctx = make_context(d);
+        for (basis, dx, dy, a, b) in itertools::iproduct!(["X", "Z"], [-1, 1], [-1, 1], axes, axes)
+        {
+            let end = ivec3(dx, dy, 0);
+            let source = format!(
+                "BLOG 1.0\n0: Port {} role=input\n1: rotate {basis} [0,0,0] -> {end}\n\
+                 2: Port {} role=output\n0 {input} 1\n1 {output} 2",
+                -end * a,
+                end + end * b
+            );
+            if input == "-H>" && output == "-H>" && a != b {
+                let graph = BlockGraph::from_blog_text(&source).unwrap();
+                assert!(
+                    matches!(
+                        ctx.compile(&graph),
+                        Err(bloq_compile::CompileError::MixedSpatialHadamardUnsupported { .. })
+                    ),
+                    "{source}"
+                );
+            } else if input == "->" && output == "->" {
+                check_planar_rotation(&ctx, &source, 4, 2, d as usize);
+            } else {
+                // Spatial Hadamard walls reduce the effective distance at d=3.
+                check_planar_rotation(&ctx, &source, 12, 2, 2);
+            }
+        }
+    }
+}
+
+#[test]
+fn planar_rotation_shares_the_schedule_of_its_component() {
+    let start = "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]";
+    for d in [3, 5] {
+        let ctx = make_context(d);
+        for (y, layers) in [(2, 4), (0, 6)] {
+            let joined = format!(
+                "{start}\n2: rotate X [2,1,0] -> [3,{y},0]\n3: Port [4,{y},0] role=output\n\
+                 0 -> 1\n1 -> 2\n2 -> 3"
+            );
+            check_planar_rotation(&ctx, &joined, layers, 2, d as usize);
+        }
+    }
+    let junction = format!(
+        "{start}\n2: ZZX [2,1,0]\n3: Port [3,1,0] role=output\n4: Port [2,2,0] role=output\n\
+         0 -> 1\n1 -> 2\n2 -> 3\n2 -> 4"
+    );
+    check_planar_rotation(&make_context(3), &junction, 5, 3, 3);
 }
 
 #[test]

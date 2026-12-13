@@ -280,8 +280,9 @@ impl PyMeasureTarget {
     /// Measurement of the pipe leaving `src` in `direction`.
     ///
     /// Args:
-    ///     src: The `(x, y, z)` source block position.
-    ///     direction: A `Direction` or its BLOG spelling (`"+Z"`, ...).
+    ///     src: The physical pipe endpoint `(x, y, z)`. For a planar rotation,
+    ///         use the corner where the pipe attaches.
+    ///     direction: A spatial `Direction` or its BLOG spelling, such as `"+X"`.
     ///
     /// Raises:
     ///     InvalidArgumentError: If `direction` is not a valid spelling.
@@ -328,7 +329,7 @@ impl PyMeasureTarget {
     }
 }
 
-/// A Pauli feedback applied to the block at `pos`.
+/// A Pauli correction applied to a block or a specific wire.
 ///
 /// The `pauli` argument accepts a `PauliBasis` or its `"X"` / `"Y"` / `"Z"`
 /// letter.
@@ -353,12 +354,12 @@ pub(crate) struct PyFeedbackTarget(pub(crate) FeedbackTarget);
 #[gen_stub_pymethods]
 #[pymethods]
 impl PyFeedbackTarget {
-    /// `FeedbackTarget("X", (0, 0, 0))` — a Pauli feedback (`pauli` accepts a
-    /// `PauliBasis` or its `"X"` / `"Y"` / `"Z"` letter) on the block at `pos`.
+    /// Selects a correction site in the local Pauli frame.
     ///
     /// Args:
     ///     pauli: A `PauliBasis` or its `"X"` / `"Y"` / `"Z"` letter.
-    ///     pos: The `(x, y, z)` target block position.
+    ///     pos: The block anchor, or the physical pipe endpoint when
+    ///         `direction` is specified.
     ///     direction: Optional outgoing wire direction, such as `"+Z"`.
     ///
     /// Raises:
@@ -383,7 +384,7 @@ impl PyFeedbackTarget {
         self.0.pauli.into()
     }
 
-    /// The target block position `(x, y, z)`.
+    /// The target block anchor or directed pipe endpoint `(x, y, z)`.
     #[getter]
     fn pos(&self) -> PosTuple {
         self.0.target.into()

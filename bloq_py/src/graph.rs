@@ -334,12 +334,16 @@ impl PyBlockKind {
             .map_err(errors::invalid_argument)
     }
 
-    /// A patch-rotation block from a basis and an `(x, y)` movement of
-    /// `(+/-1, 0)` or `(0, +/-1)`.
+    /// Rotate patch boundaries by 90 degrees. A cardinal step joins temporal
+    /// pipes across two layers in `2d` syndrome rounds. A diagonal step
+    /// takes `d` rounds in a `2 × 2` footprint with one spatial pipe at each
+    /// of two opposite corners. Either outward spatial face can host the pipe.
     ///
     /// Args:
     ///     basis: A `Basis` or its `"X"` / `"Z"` letter (case-insensitive).
-    ///     movement: The `(x, y)` step: `(+/-1, 0)` or `(0, +/-1)`.
+    ///         For a diagonal step, this is the time-face basis at the start.
+    ///         Both spatial axes carry its opposite. All three bases flip at the end.
+    ///     movement: A cardinal or diagonal unit step `(dx, dy)`.
     ///
     /// Raises:
     ///     InvalidArgumentError: If `basis` or `movement` is invalid.
@@ -690,7 +694,8 @@ impl PyPipe {
     /// spelling.
     ///
     /// Args:
-    ///     src: The source block position `(x, y, z)`.
+    ///     src: The physical source endpoint `(x, y, z)`, which can differ
+    ///         from the block anchor for a multi-cell block.
     ///     direction: A `Direction` or its BLOG spelling (`"+Z"`, ...); the
     ///         destination is one lattice step from `src` along it.
     ///     hadamard: Whether the pipe applies a Hadamard across the seam.
@@ -720,13 +725,13 @@ impl PyPipe {
         Ok(PyPipe(pipe))
     }
 
-    /// The source block position `(x, y, z)`.
+    /// The physical source endpoint `(x, y, z)`.
     #[getter]
     fn src(&self) -> (i32, i32, i32) {
         self.0.src().into()
     }
 
-    /// The destination block position `(x, y, z)`.
+    /// The physical destination endpoint `(x, y, z)`.
     #[getter]
     fn dst(&self) -> (i32, i32, i32) {
         self.0.dst().into()
@@ -1354,7 +1359,8 @@ impl PyBlockGraph {
     }
 
     /// Connects a child quantum output to an input or a parent-local block.
-    /// Endpoints are local position tuples or strings such as `gate.q_out`.
+    /// Use a local block anchor or a string such as `gate.q_out`. The placed
+    /// child Port selects the physical endpoint on a multi-cell parent block.
     /// At least one endpoint must belong to an instance. Connections do not route
     /// geometry; the completed hierarchy checks placement and boundary bases.
     ///
@@ -1858,7 +1864,8 @@ impl PyBlockGraph {
             .map(|e| e.to_string())
     }
 
-    /// `True` if a block occupies `pos`.
+    /// `True` if a block is anchored at `pos`. Use `occupied_positions()`
+    /// to check the entire footprint of a multi-cell block.
     ///
     /// Args:
     ///     pos: The `(x, y, z)` lattice position.

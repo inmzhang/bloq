@@ -138,9 +138,22 @@ pub(super) fn handle_element_click(
         editor_state.last_element_click = (!double).then_some((element, now));
         if double {
             editor_state.pipe_start = None;
+            editor_state.clear_preview_hover();
             open_target_editor(element, graph_state, target_state, notifications);
             return;
         }
+    }
+
+    if editor_state.is_moving_block_tool_active()
+        && editor_state.walking_start.is_none()
+        && let GraphElement::Block(pos) = element
+        && graph_state
+            .graph
+            .get_block(pos)
+            .is_some_and(|block| block.kind().is_port())
+    {
+        begin_moving_block(pos, editor_state, &graph_state.graph, notifications);
+        return;
     }
 
     if !editor_state.is_pipe_tool_active() {
@@ -229,6 +242,7 @@ pub(crate) fn on_preview_endpoint_click(
             return;
         }
         editor_state.pipe_start = None;
+        editor_state.clear_preview_hover();
         return;
     }
     editor_state.last_element_click = None;
@@ -264,6 +278,7 @@ pub(super) fn open_pipe_start_editor_if_double_clicked(
     }
 
     editor_state.pipe_start = None;
+    editor_state.clear_preview_hover();
     open_target_editor(element, graph_state, target_state, notifications);
     true
 }
@@ -278,7 +293,10 @@ pub(crate) fn on_preview_endpoint_over(
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    editor_state.hovered_preview_endpoint = editor_state.pipe_start.and(endpoint.target_pos);
+    editor_state.hovered_preview_endpoint = editor_state
+        .pipe_start
+        .or(editor_state.walking_start)
+        .and(endpoint.target_pos);
     editor_state.hovered_preview_source = editor_state
         .hovered_preview_endpoint
         .and(endpoint.source_pos);
@@ -293,9 +311,10 @@ pub(crate) fn on_preview_endpoint_out(
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    if endpoint.target_pos == editor_state.hovered_preview_endpoint {
-        editor_state.hovered_preview_source = None;
-        editor_state.hovered_preview_endpoint = None;
+    if endpoint.target_pos == editor_state.hovered_preview_endpoint
+        || (editor_state.pipe_start.is_none() && editor_state.walking_start.is_none())
+    {
+        editor_state.clear_preview_hover();
     }
 }
 
@@ -329,18 +348,22 @@ mod observer_tests {
         (app, window)
     }
 
+    fn pointer(window: Entity) -> Pointer {
+        Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::Window(
+                    WindowRef::Entity(window).normalize(Some(window)).unwrap(),
+                ),
+                position: Vec2::ZERO,
+            },
+        )
+    }
+
     fn click(app: &mut App, entity: Entity, window: Entity, button: PointerButton) {
         app.world_mut().trigger(PointerClick {
             entity,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: NormalizedRenderTarget::Window(
-                        WindowRef::Entity(window).normalize(Some(window)).unwrap(),
-                    ),
-                    position: Vec2::ZERO,
-                },
-            ),
+            pointer: pointer(window),
             button,
             hit: HitData::new(window, 0.0, None, None),
             duration: std::time::Duration::from_millis(10),
@@ -474,16 +497,61 @@ mod observer_tests {
     }
 
     #[test]
-    fn shift_click_on_preview_does_not_place_a_pipe() {
+    fn next_rotation_starts_at_the_grid_after_preview_finish_or_cancel() {
+        let start = IVec3::ZERO;
+        for endpoint in [start, IVec3::X + IVec3::Y] {
+            let (mut app, window) = observer_app();
+            let world = app.world_mut();
+            let mut editor = world.resource_mut::<EditorState>();
+            editor.select_block_kind(
+                crate::resources::placement_block_kinds()
+                    .find(BlockKind::is_planar_rotation)
+                    .unwrap(),
+            );
+            editor.walking_start = Some(start);
+            let entity = world
+                .spawn(PreviewEndpointMesh {
+                    endpoint: PreviewEndpoint::End,
+                    source_pos: Some(start),
+                    target_pos: Some(endpoint),
+                })
+                .observe(on_preview_endpoint_over)
+                .id();
+            world.trigger(PointerOver {
+                entity,
+                pointer: pointer(window),
+                hit: HitData::new(window, 0.0, None, None),
+            });
+
+            let mut editor = world.resource_mut::<EditorState>();
+            let mut graph = GraphState::default();
+            let mut notices = Notifications::default();
+            let pos = editor.moving_click_position(None).unwrap();
+            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            assert_eq!(graph.graph.has_block_at(start), endpoint != start);
+            // The next placement must work even before the pointer-out event.
+            assert_eq!(editor.hovered_preview_endpoint, None);
+            let next = 4 * IVec3::X;
+            let pos = editor.moving_click_position(Some(next)).unwrap();
+            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            assert_eq!(editor.walking_start, Some(next));
+        }
+    }
+
+    #[test]
+    fn pipe_anchor_stays_highlighted_until_a_plain_click_places_the_pipe() {
+        let anchor = GraphElement::Block(IVec3::ZERO);
         for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
             let (mut app, window) = observer_app();
             app.add_observer(on_preview_endpoint_click);
             *app.world_mut().resource_mut::<EditorState>() = EditorState {
                 mode: EditorMode::Edit,
                 placement_tool: PlacementTool::Pipe,
-                pipe_start: Some(IVec3::ZERO),
+                hovered_element: Some(anchor),
                 ..Default::default()
             };
+            let cube = app.world_mut().spawn(anchor).observe(on_element_click).id();
+            click(&mut app, cube, window, PointerButton::Primary);
             let preview = app
                 .world_mut()
                 .spawn(PreviewEndpointMesh {
@@ -502,20 +570,18 @@ mod observer_tests {
                 before
             );
             assert_eq!(app.world().resource::<GraphState>().revision, 0);
-            assert_eq!(
-                app.world().resource::<EditorState>().pipe_start,
-                Some(IVec3::ZERO)
-            );
+            let editor = app.world().resource::<EditorState>();
+            assert_eq!(editor.pipe_start, Some(IVec3::ZERO));
+            assert!(editor.is_selected(anchor));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .release(shift);
             click(&mut app, preview, window, PointerButton::Primary);
-            assert!(
-                app.world()
-                    .resource::<GraphState>()
-                    .graph
-                    .has_pipe_between(IVec3::ZERO, IVec3::Z)
-            );
+            let graph = &app.world().resource::<GraphState>().graph;
+            assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::Z));
+            let editor = app.world().resource::<EditorState>();
+            assert!(pipe_mode_selected_elements(editor, graph).is_empty());
+            assert_eq!(editor.hovered_element_for_highlight(), None);
         }
     }
 

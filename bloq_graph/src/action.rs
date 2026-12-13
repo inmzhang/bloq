@@ -124,12 +124,26 @@ fn needs_parens(expr: &Expr, parent_prec: u8, is_left: bool) -> bool {
 pub struct FeedbackTarget {
     /// Pauli basis of the correction to apply.
     pub pauli: PauliBasis,
-    /// Block position the correction acts on.
+    /// Physical pipe endpoint for a directed correction, or block anchor when no direction is specified.
     pub target: IVec3,
     /// A wire leaving `target`, in that endpoint's Pauli frame. `None` selects
     /// the first outgoing temporal wire, then the last incoming temporal wire,
     /// then a sole spatial wire, ordered by the neighboring source position.
     pub direction: Option<Direction>,
+}
+
+impl FeedbackTarget {
+    pub(crate) fn exists_in(
+        &self,
+        graph: &crate::BlockGraph,
+    ) -> Result<bool, crate::BlockGraphError> {
+        if let Some(dir) = self.direction {
+            let dst = crate::checked_add_position(self.target, dir.to_ivec3())?;
+            Ok(graph.has_pipe_between(self.target, dst))
+        } else {
+            Ok(graph.has_block_at(self.target))
+        }
+    }
 }
 
 /// The target of a measurement action — either a node or a specific edge.
@@ -139,7 +153,7 @@ pub enum MeasureTarget {
     Node(IVec3),
     /// Measurement on an edge identified by source position and direction.
     Edge {
-        /// Canonical source endpoint of the measured edge.
+        /// Physical pipe endpoint from which the direction is measured.
         src: IVec3,
         /// Direction from `src` to the other endpoint.
         dir: Direction,

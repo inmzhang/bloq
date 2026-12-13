@@ -399,22 +399,133 @@ spatial face bases; its later memory rounds are outside the displayed attempt. S
 
 ## Patch Rotation
 
-A patch-rotation block turns the patch boundary orientation by 90 degrees
-and moves it one spatial cell. Logical X and Z retain their bases.
+A patch-rotation block turns the patch boundary orientation by 90 degrees.
+Logical X and Z retain their bases. The endpoints select one of two circuits.
 
-The circuit grows the patch, transfers data to the rotated region, then
-shrinks to the output patch. The grown and rotated supports each have
-$d-2$ intervening syndrome rounds. The CNOT order changes across the diagonal to
-control hook errors. Selected stabilizer outcomes from growth and rotated-patch
+### Axial rotation
+
+The output is one spatial cell away and one layer above the input.
+Temporal pipes attach at both ends. Over $2d$ syndrome rounds, the circuit
+grows the patch, transfers data to the rotated region, then shrinks to the
+output patch. The grown and rotated supports each have $d-2$ intervening
+syndrome rounds. The CNOT order changes across the diagonal to control hook
+errors. Selected stabilizer outcomes from growth and rotated-patch
 initialization, together with split-row data readout during shrink, determine
 the signs of the transported logical X and Z.
 
 ![Patch growth, transfer, rotation, and shrink](assets/paper/patch-rotation-physical.svg)
 
-`rotate X` and `rotate Z` connect to one past and one future temporal pipe.
-For translation with the same boundary orientation, use [Walking](#walking).
+### Planar rotation
 
-### Examples
+A planar rotation occupies a $2 \times 2$ square of patch cells in one graph
+layer for $d$ syndrome rounds. Attach one spatial pipe to each of the two
+diagonally opposite corners. In the example below, the first corner accepts
+a west or south pipe and the opposite corner accepts an east or north pipe.
+The two choices are independent.
+
+```{literalinclude} _static/constructions/planar-rotation.blog
+:language: blog
+```
+
+For this west-to-north rotation, prepare the southern $d+1$ data rows in Z
+and the northern $d$ rows in X. After $d$ rounds, read the western $d+1$
+columns in Z and the eastern $d$ columns in X. The first corner owns the
+middle data line on both faces. Changing `rotate Z` to `rotate X` exchanges
+the endpoint colors and the axes of the two cuts.
+
+In each correlation surface, the horizontal sheet marks the quadrant of
+first-round checks whose product deforms the logical string. The lower and
+upper edges trace the preparation and readout paths. The sheet's height is
+schematic. At readout, X runs straight south from the north pipe. Z enters
+from the west, turns north at the center of the southwest patch, and reaches
+the far wall. The check outcomes and final data parities fix the two signs.
+
+::::{md-tab-set}
+:::{md-tab-item} X correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: XX
+```
+:::
+:::{md-tab-item} Z correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: ZZ
+```
+:::
+::::
+
+#### Four CNOT layers
+
+A weight-four check ancilla must interact with four data qubits, one per
+layer. The rotation and its regular neighbors attain that four-layer minimum.
+Reset and readout add one moment each. In the west-to-north example, the
+data corners around an ancilla are visited in these orders.
+
+| Hook axis | Layer 1 | Layer 2 | Layer 3 | Layer 4 |
+| --- | --- | --- | --- | --- |
+| Horizontal | Southwest | Southeast | Northwest | Northeast |
+| Vertical | Southwest | Northwest | Southeast | Northeast |
+
+The last two CNOTs set the axis along which an ancilla fault can spread to
+two data qubits. In the outward-facing triangular half of each endpoint
+cell, the hook axis matches the adjoining patch. Checks using a shared data
+qubit in the middle layers have the same checkerboard basis and hook axis
+along the diagonal perpendicular to the displacement. One visits the data
+qubit in layer 2 and the other in layer 3. The compiler reflects the order
+for other displacements and exchanges the interior X/Z hook roles when a
+single axis is reflected.
+
+#### When a component needs more layers
+
+Spatially connected blocks share a CNOT schedule. Each row gives the number
+of CNOT layers **per syndrome round** for a component containing a planar
+rotation.
+
+| Component | CNOT layers | Schedule |
+| --- | ---: | --- |
+| Regular neighbors and rotations with the same signed displacement | 4 | Reflected horizontal and vertical hooks |
+| A spatial junction cube with matching rotation displacements | 5 | One extra slot accommodates the junction’s changes in hook direction |
+| Rotations with different signed displacements and ordinary pipes | 6 | A common [diagonal-hook schedule](https://arxiv.org/abs/2602.09099) |
+| A spatial Hadamard wall | 12 | Six wall and neighboring-patch layers, then six rotation layers |
+
+A [spatial Hadamard wall](#spatial-hadamard) can reduce the circuit’s fault
+distance.
+
+### Planar rotation examples
+
+Each diagram shows round 3 of a distance-five circuit. Read the six
+detector slices from left to right, starting with the top row. Ancilla
+reset is followed by four CNOT layers and ancilla readout. The downloadable
+Stim circuit includes all five rounds.
+
+::::{md-tab-set}
+:::{md-tab-item} Spatial Ports · west to north
+The input and output Ports attach directly to the two corners of the
+rotation in the same layer.
+
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+```
+
+```{detector-slices} planar-rotation
+```
+:::
+:::{md-tab-item} Temporal Ports · north to west
+The upper-right cube receives the input from the past. The rotation
+connects its south face to the east face of the lower-left cube, which
+carries the output to the future.
+
+```{bloq-view} planar-rotation-temporal-ports
+:source: _static/constructions/planar-rotation-temporal-ports.blog
+```
+
+```{detector-slices} planar-rotation-temporal-ports
+```
+:::
+::::
+
+### Axial rotation examples
 
 ::::{md-tab-set}
 :::{md-tab-item} rotate X · east

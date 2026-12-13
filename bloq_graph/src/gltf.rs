@@ -956,6 +956,15 @@ fn walking_as_gltf_data(kind: WalkingKind, pipe_length: f32) -> GltfData {
 }
 
 fn patch_rotation_as_gltf_data(kind: PatchRotationKind, pipe_length: f32) -> GltfData {
+    if kind.is_planar() {
+        // Tilt the canonical +Y rotation so its thin axis is time. The sign
+        // on the new z axis preserves face winding in all four quadrants.
+        let m = kind.movement().as_vec2();
+        let upright = PatchRotationKind::new(kind.basis(), glam::IVec2::Y)
+            .expect("a cardinal unit step is a valid rotation");
+        return patch_rotation_as_gltf_data(upright, pipe_length)
+            .map_points(|p| vec3(m.x * p.y, m.y * p.z, m.x * m.y * p.x));
+    }
     let mut data = GltfData::default();
     let stride = pipe_length + 1.0;
     let movement = kind.movement_3d();
@@ -1127,7 +1136,7 @@ fn patch_rotation_local_to_global(kind: PatchRotationKind, point: Vec3) -> Vec3 
         [0, -1] => vec3(-point.x, -point.y, point.z),
         [1, 0] => vec3(point.y, point.x, point.z),
         [-1, 0] => vec3(-point.y, point.x, point.z),
-        _ => unreachable!("PatchRotationKind rejects non-cardinal movement"),
+        _ => unreachable!("upright rotations use a cardinal step"),
     }
 }
 
@@ -1170,14 +1179,6 @@ fn patch_rotation_bounds(movement: IVec3, stride: f32) -> (Vec3, Vec3) {
 fn has_pipe_toward(graph: &BlockGraph, position: IVec3, offset: IVec3) -> bool {
     crate::checked_add_position(position, offset)
         .is_ok_and(|neighbor| graph.has_pipe_between(position, neighbor))
-}
-
-fn checked_position_delta(lhs: IVec3, rhs: IVec3) -> Option<IVec3> {
-    Some(IVec3::new(
-        lhs.x.checked_sub(rhs.x)?,
-        lhs.y.checked_sub(rhs.y)?,
-        lhs.z.checked_sub(rhs.z)?,
-    ))
 }
 
 /// Builds the geometry for a single block, with unit pipe length.
@@ -1398,7 +1399,8 @@ pub fn pipe_as_gltf_data(
     g: &BlockGraph,
     pipe_length: f32,
 ) -> GltfData {
-    pipe_between_positions_as_gltf_data(u.pos, v.pos, pipe, g, pipe_length)
+    let (src, dst) = pipe.try_endpoints().unwrap_or((u.pos, v.pos));
+    pipe_between_positions_as_gltf_data(src, dst, pipe, g, pipe_length)
 }
 
 /// Builds the geometry for a pipe between two lattice positions.
@@ -1649,8 +1651,8 @@ pub fn stabilizer_as_gltf_data(
     let mut data = GltfData::default();
     let stride = pipe_length + 1.0;
 
-    generate_interior_edge_surfaces(stabilizer, &g, pipe_length, stride, &mut data)?;
-    let neighbors = build_neighbor_map(stabilizer, &g);
+    let neighbors =
+        generate_interior_edge_surfaces(stabilizer, &g, pipe_length, stride, &mut data)?;
     generate_interior_node_surfaces(stabilizer, &g, stride, &neighbors, &mut data)?;
 
     if let Some((pos, text)) = measurement_label {
@@ -1681,27 +1683,35 @@ fn get_surface_normal(g: &BlockGraph, pipe: &Pipe, p: Pauli) -> Vec3 {
         .unwrap_or_else(|| pipe_dir.to_vec3())
 }
 
+type StabilizerNeighbors = HashMap<IVec3, Vec<(Direction, Pauli)>>;
+
 fn generate_interior_edge_surfaces(
     stabilizer: &Stabilizer,
     g: &BlockGraph,
     pipe_length: f32,
     stride: f32,
     data: &mut GltfData,
-) -> Result<(), BlockGraphError> {
-    for (&(u, v), &p) in &stabilizer.interior_edges {
-        let physical = physical_pipe_for_stabilizer_edge(g, u, v)
-            .ok_or(BlockGraphError::PipeNotFound(u, v))?;
-        let pipe = physical.pipe;
-
-        let (u, v, p) = if physical.src == pipe.src {
-            (physical.src, physical.dst, p)
+) -> Result<StabilizerNeighbors, BlockGraphError> {
+    let mut neighbors = StabilizerNeighbors::with_capacity(stabilizer.interior_nodes.len());
+    for (&(a, b), &p) in &stabilizer.interior_edges {
+        // Stabilizers name anchors and store the Pauli in a's frame. Render
+        // the physical endpoints in the pipe's authored frame.
+        let pipe = g
+            .get_pipe_between_blocks(a, b)
+            .ok_or(BlockGraphError::PipeNotFound(a, b))?;
+        let (u, v) = pipe.endpoints();
+        let other = if pipe.hadamard { p.flip() } else { p };
+        let forward = g
+            .get_endpoint_block(u)
+            .is_some_and(|block| block.pos() == a);
+        let dir = if forward {
+            pipe.dir()
         } else {
-            (
-                physical.dst,
-                physical.src,
-                if pipe.hadamard { p.flip() } else { p },
-            )
+            pipe.dir().negate()
         };
+        neighbors.entry(a).or_default().push((dir, p));
+        neighbors.entry(b).or_default().push((dir.negate(), other));
+        let p = if forward { p } else { other };
         let dir_vec = (v - u).as_vec3();
         let center = (u.as_vec3() + v.as_vec3()) * 0.5 * stride;
 
@@ -1745,7 +1755,7 @@ fn generate_interior_edge_surfaces(
             }
         }
     }
-    Ok(())
+    Ok(neighbors)
 }
 
 fn add_walking_node_surface(
@@ -1833,6 +1843,68 @@ fn add_patch_rotation_node_surface(
         let side1 = patch_rotation_local_vector_to_global(kind, quad.side1);
         let side2 = patch_rotation_local_vector_to_global(kind, quad.side2);
         data.add_face(center, side1, side2, color, FaceStyle::Fill);
+    }
+}
+
+/// The first check round deforms the preparation string into the readout
+/// string. As on spatial pipes, the horizontal sheet marks the check parity.
+fn add_planar_rotation_node_surface(
+    graph: &BlockGraph,
+    pos: IVec3,
+    kind: PatchRotationKind,
+    support: Pauli,
+    stride: f32,
+    data: &mut GltfData,
+) {
+    let Ok(end) = kind.try_end_position(pos) else {
+        return;
+    };
+    let arm = |corner| {
+        graph
+            .pipes_at(pos)
+            .filter_map(|pipe| pipe.direction_from(corner))
+            .find(|&dir| kind.planar_exposes_face(pos, corner, dir))
+    };
+    let (Some(start_arm), Some(end_arm)) = (arm(pos), arm(end)) else {
+        return;
+    };
+    let mut face = |origin: Vec3, u: Vec3, v: Vec3, p| {
+        data.add_prism_face(
+            [origin, origin + u, origin + u + v, origin + v],
+            correlation_surface_color(p),
+            FaceStyle::Fill,
+        );
+    };
+    let start = pos.as_vec3() * stride;
+    let step = kind.movement_3d().as_vec3();
+    // Both check quadrants cover the rectangle between patch centers.
+    // Draw it once so a Y product has no overlapping coplanar faces.
+    let span = step * stride;
+    face(start, span * Vec3::X, span * Vec3::Y, support);
+    for pauli in support.iter_xz() {
+        let (center, arm, inward) = if pauli == Pauli::from(kind.basis()) {
+            (start, start_arm, step)
+        } else {
+            (end.as_vec3() * stride, end_arm, -step)
+        };
+        let x = inward * Vec3::X;
+        let y = inward * Vec3::Y;
+        let reach = stride + 0.5;
+        // Extend the quadrant to both far walls, including the opposite pipe.
+        face(center + x * stride, x * 0.5, y * reach, pauli);
+        face(center + y * stride, x * stride, y * 0.5, pauli);
+
+        // The strings share the path from the aperture to the patch center.
+        // From there, readout follows the stripe perpendicular to the split axis.
+        let (prep, readout) = if kind.planar_readout_axis() == Some(UDirection::X) {
+            (x, y)
+        } else {
+            (y, x)
+        };
+        let half = Vec3::Z * 0.5;
+        face(center + half, arm.to_vec3() * 0.5, Vec3::NEG_Z, pauli);
+        face(center - half, prep * reach, half, pauli);
+        face(center, readout * reach, half, pauli);
     }
 }
 
@@ -1959,98 +2031,16 @@ fn pipe_for_node_direction<'a>(
     block: &Block,
     dir: Direction,
 ) -> Option<(IVec3, &'a Pipe)> {
-    block
-        .connectable_offsets()
-        .into_iter()
-        .filter_map(|offset| crate::checked_add_position(block.pos(), offset).ok())
-        .find_map(|endpoint| {
-            crate::checked_add_position(endpoint, dir.to_ivec3())
-                .ok()
-                .and_then(|neighbor| g.get_pipe(endpoint, neighbor))
-                .map(|pipe| (endpoint, pipe))
-        })
-}
-
-fn build_neighbor_map(
-    stabilizer: &Stabilizer,
-    g: &BlockGraph,
-) -> HashMap<IVec3, Vec<(Direction, Pauli)>> {
-    let mut neighbors: HashMap<IVec3, Vec<(Direction, Pauli)>> =
-        HashMap::with_capacity(stabilizer.interior_nodes.len());
-
-    for (&(u, v), &p) in &stabilizer.interior_edges {
-        if let Some(dir_uv) =
-            checked_position_delta(v, u).and_then(|delta| Direction::try_from(delta).ok())
-        {
-            neighbors.entry(u).or_default().push((dir_uv, p));
-            let p_v = g
-                .get_pipe(u, v)
-                .map(|pipe| if pipe.hadamard { p.flip() } else { p })
-                .unwrap_or(p);
-            if let Some(dir_vu) =
-                checked_position_delta(u, v).and_then(|delta| Direction::try_from(delta).ok())
-            {
-                neighbors.entry(v).or_default().push((dir_vu, p_v));
-            }
-            continue;
-        }
-
-        let Some(physical) = physical_pipe_for_stabilizer_edge(g, u, v) else {
-            continue;
-        };
-
-        let p_v = if physical.pipe.hadamard { p.flip() } else { p };
-        if let Some(dir_uv) = checked_position_delta(physical.dst, physical.src)
-            .and_then(|delta| Direction::try_from(delta).ok())
-        {
-            neighbors.entry(u).or_default().push((dir_uv, p));
-            neighbors.entry(v).or_default().push((dir_uv.negate(), p_v));
-        }
-    }
-    neighbors
-}
-
-struct PhysicalStabilizerPipe<'a> {
-    src: IVec3,
-    dst: IVec3,
-    pipe: &'a Pipe,
-}
-
-fn physical_pipe_for_stabilizer_edge<'a>(
-    g: &'a BlockGraph,
-    u: IVec3,
-    v: IVec3,
-) -> Option<PhysicalStabilizerPipe<'a>> {
-    let u_block = g.get_endpoint_block(u)?;
-    let v_block = g.get_endpoint_block(v)?;
-    for u_endpoint in u_block
-        .connectable_offsets()
-        .into_iter()
-        .filter_map(|offset| crate::checked_add_position(u_block.pos(), offset).ok())
-    {
-        for v_endpoint in v_block
-            .connectable_offsets()
-            .into_iter()
-            .filter_map(|offset| crate::checked_add_position(v_block.pos(), offset).ok())
-        {
-            let Some(pipe) = g.get_pipe(u_endpoint, v_endpoint) else {
-                continue;
-            };
-            return Some(PhysicalStabilizerPipe {
-                src: u_endpoint,
-                dst: v_endpoint,
-                pipe,
-            });
-        }
-    }
-    None
+    let endpoint = block.endpoint_for_direction(dir);
+    let neighbor = endpoint.checked_add(dir.to_ivec3())?;
+    Some((endpoint, g.get_pipe(endpoint, neighbor)?))
 }
 
 fn generate_interior_node_surfaces(
     stabilizer: &Stabilizer,
     g: &BlockGraph,
     stride: f32,
-    neighbors: &HashMap<IVec3, Vec<(Direction, Pauli)>>,
+    neighbors: &StabilizerNeighbors,
     data: &mut GltfData,
 ) -> Result<(), BlockGraphError> {
     // A product can cancel a node's algebraic support while leaving a
@@ -2069,6 +2059,14 @@ fn generate_interior_node_surfaces(
             .get_block(pos)
             .ok_or(BlockGraphError::BlockNotFound(pos))?;
         let center = pos.as_vec3() * stride;
+
+        if let BlockKind::PatchRotation(kind) = block.kind
+            && kind.is_planar()
+            && p != Pauli::I
+        {
+            add_planar_rotation_node_surface(g, pos, kind, p, stride, data);
+            continue;
+        }
 
         for pauli in p.iter_xz() {
             match block.kind {
@@ -2756,6 +2754,60 @@ mod tests {
             for movement in [ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1)] {
                 assert_patch_rotation_colors(basis, movement);
             }
+        }
+    }
+
+    #[test]
+    fn planar_rotation_caps_and_pipe_follow_the_displaced_corner() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: rotate Z [0,0,0] -> [1,1,0]\n1: Port [1,2,0] role=output\n0 -> +Y",
+        )
+        .unwrap();
+        let rotation = graph.get_block(IVec3::ZERO).unwrap();
+        let mesh = block_as_gltf_data(rotation, &graph);
+        for z in [-0.5, 0.5] {
+            assert_patch_rotation_color_at(&mesh, vec3(0., 0., z), Basis::Z.into());
+            assert_patch_rotation_color_at(&mesh, vec3(2., 2., z), Basis::X.into());
+        }
+        assert_patch_rotation_color_at(&mesh, vec3(2., 0., -0.5), Basis::Z.into());
+        assert_patch_rotation_color_at(&mesh, vec3(2., 0., 0.5), Basis::X.into());
+
+        let pipe = graph.pipes().next().unwrap();
+        let port = graph.get_block(pipe.dst()).unwrap();
+        let (min, max) = triangle_bounds(&pipe_as_gltf_data(rotation, port, pipe, &graph, 2.0));
+        assert_eq!(max - min, vec3(1., 2., 1.));
+    }
+
+    #[test]
+    fn planar_surfaces_follow_the_cap_stripes_and_hadamard_frame() {
+        for connection in ["1 -H> 2", "2 -H> 1"] {
+            let graph = BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n\
+                 2: Port [1,2,0] role=output\n0 -> 1\n{connection}"
+            ))
+            .unwrap();
+            let surface = |p| {
+                let stabilizer = Stabilizer::from_interior_nodes([(IVec3::ZERO, p)])
+                    .with_interior_edges([((IVec3::ZERO, IVec3::new(1, 2, 0)), p)]);
+                let row = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
+                stabilizer_as_gltf_data(&row, &graph, 1.0).unwrap()
+            };
+            let x = surface(Pauli::X);
+            assert_patch_rotation_color_at(&x, vec3(-0.5, 0.4, 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 0.5, 0.4), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 2.75, 0.), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&x, vec3(2., 3.25, 0.), RGBA::Z_PURE_BLUE);
+
+            let z = surface(Pauli::Z);
+            for point in [vec3(1., 0., -0.4), vec3(-0.25, 0., 0.4), vec3(0., 1., 0.4)] {
+                assert_patch_rotation_color_at(&z, point, RGBA::Z_PURE_BLUE);
+            }
+            assert!(colors_at(&z, vec3(-0.5, 1., 0.5)).is_empty());
+            assert_patch_rotation_color_at(
+                &surface(Pauli::Y),
+                vec3(1., 1., 0.),
+                RGBA::Y_PURE_GREEN,
+            );
         }
     }
 

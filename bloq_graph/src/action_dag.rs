@@ -582,15 +582,10 @@ impl ActionDag {
                 }
                 Action::Feedback { targets, .. } => {
                     for feedback in targets {
-                        ensure_feedback_target_exists(graph, feedback.target)?;
-                        if let Some(dir) = feedback.direction {
-                            let dst = crate::checked_add_position(feedback.target, dir.to_ivec3())?;
-                            if graph.get_pipe(feedback.target, dst).is_none() {
-                                return Err(InvalidActionError::InvalidFeedbackTarget(
-                                    feedback.target,
-                                )
-                                .into());
-                            }
+                        if !feedback.exists_in(graph)? {
+                            return Err(
+                                InvalidActionError::InvalidFeedbackTarget(feedback.target).into()
+                            );
                         }
                     }
                 }
@@ -952,13 +947,6 @@ fn ensure_measure_target_is_valid(
         }
         MeasureTarget::Edge { .. } => Ok(()),
     }
-}
-
-fn ensure_feedback_target_exists(graph: &BlockGraph, pos: IVec3) -> Result<(), InvalidActionError> {
-    if graph.get_block(pos).is_none() {
-        return Err(InvalidActionError::InvalidFeedbackTarget(pos));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

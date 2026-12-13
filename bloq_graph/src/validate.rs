@@ -53,18 +53,18 @@ pub enum InvalidBlockGraphError {
         "degenerate pipe face: block at {0} has the same basis on both axes perpendicular to pipe toward {1}"
     )]
     DegeneratePipeFace(IVec3, IVec3),
-    /// Spatially connected cubes have different symbolic heights.
+    /// Blocks joined to a cube by a spatial pipe have different symbolic heights.
     #[error(
-        "spatially connected cubes at {pos} and {neighbor} have different heights (height={height} vs height={neighbor_height})"
+        "spatially connected blocks at {pos} and {neighbor} have different heights (height={height} vs height={neighbor_height})"
     )]
     CubeHeightSpatialMismatch {
         /// First cube position.
         pos: IVec3,
-        /// Neighboring cube position.
+        /// Neighboring block position.
         neighbor: IVec3,
         /// First cube height.
         height: crate::CubeHeight,
-        /// Neighboring cube height.
+        /// Neighboring block height.
         neighbor_height: crate::CubeHeight,
     },
     /// A pipe attaches to an invalid cell of a multi-cell cube.
@@ -103,17 +103,27 @@ pub enum InvalidBlockGraphError {
         /// Walking-block anchor position.
         pos: IVec3,
     },
-    /// A patch-rotation endpoint does not have exactly one temporal pipe.
+    /// A patch-rotation endpoint does not have exactly one pipe.
     #[error(
-        "Patch rotation block at {pos} endpoint {endpoint} requires exactly one temporal pipe, got {count}"
+        "Patch rotation block at {pos} endpoint {endpoint} requires exactly one pipe, got {count}"
     )]
     PatchRotationEndpointPipeCount {
         /// Patch-rotation anchor position.
         pos: IVec3,
         /// Endpoint being checked.
         endpoint: IVec3,
-        /// Number of attached temporal pipes.
+        /// Number of attached pipes.
         count: usize,
+    },
+    /// A pipe reaches a planar rotation through the wrong corner or time face.
+    #[error("Patch rotation block at {pos} endpoint {endpoint} does not expose face {direction}")]
+    PatchRotationInvalidFace {
+        /// Rotation anchor.
+        pos: IVec3,
+        /// Corner where the pipe attaches.
+        endpoint: IVec3,
+        /// Outward direction of the attached pipe.
+        direction: Direction,
     },
     /// A patch-rotation endpoint has a spatial pipe.
     #[error(
@@ -616,6 +626,23 @@ fn collect_patch_rotation_errors(
             continue;
         }
         let pipe = pipes[0];
+        if kind.is_planar() {
+            let direction = pipe
+                .direction_from(endpoint)
+                .expect("incident pipe endpoint");
+            if !kind.planar_exposes_face(start, endpoint, direction) {
+                errors.push(
+                    InvalidBlockGraphError::PatchRotationInvalidFace {
+                        pos: start,
+                        endpoint,
+                        direction,
+                    }
+                    .into(),
+                );
+            }
+            // The lattice-surgery checks compare both faces of each planar seam.
+            continue;
+        }
         let neighbor = pipe_neighbor_at(pipe, endpoint)
             .expect("pipe selected for endpoint must include that endpoint");
         if (neighbor - endpoint).abs() != IVec3::Z {
@@ -697,13 +724,15 @@ fn collect_cube_height_errors(
                 );
                 continue;
             }
-            if other_block.kind.is_cube() && other_block.height() != height {
+            if let Some(neighbor_height) = other_block.spatial_height()
+                && neighbor_height != height
+            {
                 errors.push(
                     InvalidBlockGraphError::CubeHeightSpatialMismatch {
                         pos: block.pos(),
                         neighbor: other_block.pos(),
                         height,
-                        neighbor_height: other_block.height(),
+                        neighbor_height,
                     }
                     .into(),
                 );
@@ -1175,6 +1204,34 @@ mod tests {
     }
 
     #[test]
+    fn planar_rotation_reserves_the_square_and_checks_both_corners() {
+        use InvalidBlockGraphError::{PatchRotationEndpointPipeCount, PatchRotationInvalidFace};
+        let mut graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: rotate Z [0,0,0] -> [1,1,0]\n1: Port [-1,0,0] role=input\n\
+             2: Port [0,-1,0] role=input\n3: Port [1,1,1]\n0 -> -X\n0 -> -Y\n[1,1,0] -> +Z",
+        )
+        .unwrap();
+        for corner in [IVec3::X, IVec3::Y] {
+            assert!(matches!(
+                graph.try_add_block(Block::new(corner, BlockKind::Port)),
+                Err(BlockGraphError::BlockPositionOccupied(pos)) if pos == corner
+            ));
+        }
+        let errors = structural_errors(&graph);
+        assert!(errors.iter().any(|e| matches!(
+            e,
+            BlockGraphError::Invalid(PatchRotationEndpointPipeCount { count: 2, .. })
+        )));
+        assert!(errors.iter().any(|e| matches!(
+            e,
+            BlockGraphError::Invalid(PatchRotationInvalidFace {
+                direction: Direction::ZPLUS,
+                ..
+            })
+        )));
+    }
+
+    #[test]
     fn patch_rotation_allows_hadamard_only_at_end() {
         let mut graph = BlockGraph::new();
         let kind = PatchRotationKind::new(Basis::X, IVec2::X).unwrap();
@@ -1261,6 +1318,43 @@ mod tests {
                 InvalidBlockGraphError::CubeHeightSpatialMismatch { .. }
             ))
         ));
+    }
+
+    #[test]
+    fn planar_rotation_rejects_incompatible_spatial_cube_duration() {
+        for height in ["d/2", "2d", "d+1"] {
+            let source = format!(
+                "BLOG 1.0\n0: rotate Z [0,0,0] -> [1,1,0]\n1: ZXZ [-1,0,0] height={height}\n2: Port [2,1,0] role=output\n0 -> -X\n0 -> +X\n"
+            );
+            let graph = BlockGraph::from_blog_text(&source).unwrap();
+            assert!(matches!(
+                graph.validate_structure(),
+                Err(BlockGraphError::Invalid(
+                    InvalidBlockGraphError::CubeHeightSpatialMismatch { .. }
+                ))
+            ));
+        }
+    }
+
+    #[test]
+    fn planar_rotation_rejects_mismatched_direct_and_bound_module_seams() {
+        let stage = "BLOG 1.0\nmodule Stage {\nout o: data = 1\n0: ZXZ [-1,0,0]\n\
+                     1: Port [2,1,0] role=output\n2: rotate Z [0,0,0] -> [1,1,0]\n0 -> 2\n2 -> 1\n}";
+        let tail = "1: XZX [2,1,0] height=d/2";
+        let direct = format!(
+            "module Tail {{\nin i: data = 0\n0: Port [1,1,0] role=input\n{tail}\n0 -> 1\n}}\n\
+             module main {{\nr: Stage @ [0,0,0]\nt: Tail @ [0,0,0]\nr.o -> t.i\n}}"
+        );
+        let bound = format!("module main {{\nr: Stage @ [0,0,0]\n{tail}\nr.o -> 1\n}}");
+        for body in [direct, bound] {
+            let source = format!("{stage}\n{body}");
+            BlockGraph::from_text(&source.replace(" height=d/2", "")).unwrap();
+            let error = BlockGraph::from_text(&source).unwrap_err();
+            assert!(
+                error.to_string().contains("incompatible heights"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

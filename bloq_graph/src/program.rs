@@ -326,7 +326,7 @@ pub struct InstancePort {
 pub enum QuantumConnection {
     /// Connects a parent block to a child quantum input.
     Input {
-        /// Parent-local port-block position.
+        /// Anchor of the parent block. The transformed child Port selects its connectable endpoint.
         block: IVec3,
         /// Child input endpoint.
         input: InstancePort,
@@ -337,7 +337,7 @@ pub enum QuantumConnection {
     Output {
         /// Child output endpoint.
         output: InstancePort,
-        /// Parent-local port-block position.
+        /// Anchor of the parent block. The transformed child Port selects its connectable endpoint.
         block: IVec3,
         /// Whether the seam changes basis by Hadamard.
         hadamard: bool,
@@ -1560,11 +1560,10 @@ fn link_module_definition_with(
                         .filter(|target| target.target == position)
                     {
                         target.target = neighbor;
-                        target.direction = Some(if pipe.src == neighbor {
-                            pipe.dir()
-                        } else {
-                            pipe.dir().negate()
-                        });
+                        target.direction = Some(
+                            pipe.direction_from(neighbor)
+                                .expect("incident pipe endpoint"),
+                        );
                         if pipe.hadamard {
                             target.pauli = match target.pauli {
                                 crate::PauliBasis::X => crate::PauliBasis::Z,
@@ -2141,9 +2140,12 @@ fn validate_bind(
     let translated = instance
         .try_transform_position(port.position)
         .map_err(|error| fail(error.to_string()))?;
-    if translated != block {
+    if !module
+        .get_endpoint_block(translated)
+        .is_some_and(|owner| owner.pos() == block)
+    {
         return Err(fail(format!(
-            "port '{}.{}' is at {translated}, not {block}",
+            "port '{}.{}' at {translated} does not reach a connectable endpoint of block {block}",
             endpoint.instance, endpoint.port
         )));
     }
@@ -3333,6 +3335,36 @@ module main {
             parse_inline_graph(&source("Z", 45)),
             Err(ModuleError::InvalidModule { .. })
         ));
+    }
+
+    #[test]
+    fn module_binds_only_open_rotation_corners() {
+        let source = "BLOG 1.0\n\
+            module Tail {\nout face: data = 0\n0: Port [0,0,0] role=output\n1: XZX [1,0,0]\n0 -> 1\n}\n\
+            module main {\n0: ZXZ [-1,0,0]\n1: rotate Z [0,0,0] -> [1,1,0]\n0 -> 1\n\
+            tail: Tail @ [1,1,0]\ntail.face -> 1\n}";
+        let graph = parse_inline_graph(source).unwrap();
+        let flat = parse_inline_graph(&graph.to_blog_text())
+            .unwrap()
+            .flatten()
+            .unwrap();
+        assert!(flat.has_pipe_between(IVec3::new(1, 1, 0), IVec3::new(2, 1, 0)));
+        // A quarter turn must preserve the cap basis on both spatial seams.
+        flat.rotate_about_origin(UDirection::Z, 1).unwrap();
+        assert!(matches!(
+            flat.rotate_about_origin(UDirection::X, 1),
+            Err(crate::BlockGraphError::RotationWalkingRequiresTimeAxis)
+        ));
+
+        for (placement, reason) in [
+            ("[0,1,0]", "connectable endpoint"),
+            ("[1,1,0] rotate Y 90", "closed face"),
+            ("[0,0,0] rotate Z -90", "one pipe"),
+        ] {
+            let invalid = source.replace("Tail @ [1,1,0]", &format!("Tail @ {placement}"));
+            let error = parse_inline_graph(&invalid).unwrap_err();
+            assert!(error.to_string().contains(reason), "{error}");
+        }
     }
 
     #[test]

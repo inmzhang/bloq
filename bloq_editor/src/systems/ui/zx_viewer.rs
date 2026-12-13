@@ -860,16 +860,8 @@ fn hovered_elements(
 }
 
 fn source_pipe_for_zx_edge(a: IVec3, b: IVec3, graph_state: &GraphState) -> Option<GraphElement> {
-    let a_block = graph_state.graph.get_endpoint_block(a)?;
-    let b_block = graph_state.graph.get_endpoint_block(b)?;
-    if graph_state
-        .graph
-        .has_pipe_between(a_block.pos(), b_block.pos())
-    {
-        Some(GraphElement::Pipe(a_block.pos(), b_block.pos()).canonical())
-    } else {
-        None
-    }
+    let pipe = graph_state.graph.get_pipe_between_blocks(a, b)?;
+    Some(GraphElement::Pipe(pipe.src(), pipe.dst()).canonical())
 }
 
 fn distance_to_segment(point: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -1339,7 +1331,7 @@ mod tests {
     use crate::components::GraphElement;
     use crate::resources::GraphState;
     use crate::theme::{ThemePreset, palette, pauli_basis_color};
-    use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
+    use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind};
     use bloq_graph::{PauliBasis, SelectiveKind};
     use glam::IVec3;
     use quizx::graph::{GraphLike, VType};
@@ -1838,27 +1830,31 @@ mod tests {
 
     #[test]
     fn zx_edge_hover_maps_to_source_pipe() {
-        let mut graph_state = GraphState::default();
-        graph_state
-            .graph
-            .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        graph_state
-            .graph
-            .add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph_state
-            .graph
-            .add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        let zx = graph_state
-            .graph
-            .to_zx_graph()
-            .expect("graph converts to ZX");
-        let edge = zx.edges().iter().find(|edge| edge.n1 < edge.n2).unwrap();
-        let a = zx.nodes()[edge.n1].pos;
-        let b = zx.nodes()[edge.n2].pos;
-
+        let state = GraphState {
+            graph: BlockGraph::from_blog_text(
+                "BLOG 1.0\n0: XZX [-1,0,0]\n1: rotate X [0,0,0] -> [1,1,0]\n\
+                 2: XXZ [2,1,0]\n0 -> 1\n2 -> 1",
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        let zx = state.graph.to_zx_graph().unwrap();
+        let hovered = zx
+            .edges()
+            .iter()
+            .map(|edge| {
+                let a = zx.nodes()[edge.n1].pos;
+                let b = zx.nodes()[edge.n2].pos;
+                source_pipe_for_zx_edge(a, b, &state).unwrap()
+            })
+            .collect::<std::collections::HashSet<_>>();
+        let far = IVec3::X + IVec3::Y;
         assert_eq!(
-            source_pipe_for_zx_edge(a, b, &graph_state),
-            Some(GraphElement::Pipe(IVec3::ZERO, IVec3::X).canonical())
+            hovered,
+            std::collections::HashSet::from([
+                GraphElement::Pipe(IVec3::NEG_X, IVec3::ZERO).canonical(),
+                GraphElement::Pipe(far, far + IVec3::X).canonical(),
+            ])
         );
     }
 

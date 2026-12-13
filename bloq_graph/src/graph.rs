@@ -437,13 +437,24 @@ impl BlockGraph {
     /// the layer the cube is *anchored* in, each component sorted and the
     /// components ordered by their lowest member.
     ///
-    /// Spatial connectivity is the unit of shared time: merged patches drive the
-    /// same data qubits, so anything schedule-like belongs to a whole component
-    /// — the height propagated here, the CX-slot depth `bloq_compile` derives.
-    /// `+Z` pipes are temporal and do not join components.
+    /// Use [`Self::spatial_layer_components`] to include planar rotations when
+    /// sharing a height or extraction schedule across connected patches.
     pub fn cube_layer_components(&self) -> BTreeMap<i32, Vec<Vec<IVec3>>> {
+        self.layer_components(BlockKind::is_cube)
+    }
+
+    /// Groups cubes and planar rotations joined by spatial pipes in each layer.
+    /// A pipe at either corner joins the entire rotation to its neighbor.
+    pub fn spatial_layer_components(&self) -> BTreeMap<i32, Vec<Vec<IVec3>>> {
+        self.layer_components(|kind| kind.is_cube() || kind.is_planar_rotation())
+    }
+
+    fn layer_components(
+        &self,
+        include: impl Fn(&BlockKind) -> bool,
+    ) -> BTreeMap<i32, Vec<Vec<IVec3>>> {
         let mut layers = BTreeMap::<i32, Vec<IVec3>>::new();
-        for block in self.blocks().filter(|block| block.kind().is_cube()) {
+        for block in self.blocks().filter(|block| include(&block.kind())) {
             layers.entry(block.pos().z).or_default().push(block.pos());
         }
 
@@ -3156,10 +3167,11 @@ fn oriented_block_kind(kind: BlockKind, orientation: crate::ModuleOrientation) -
             let movement = orientation
                 .try_rotate_position(kind.movement_3d())
                 .expect("small patch rotation movement remains representable");
-            let basis = if orientation
-                .rotate_direction(Direction::XPLUS)
-                .as_udirection()
-                == UDirection::X
+            let basis = if kind.is_planar()
+                || orientation
+                    .rotate_direction(Direction::XPLUS)
+                    .as_udirection()
+                    == UDirection::X
             {
                 kind.basis()
             } else {

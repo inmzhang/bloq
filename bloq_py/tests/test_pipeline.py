@@ -1441,6 +1441,17 @@ def test_moving_block_kinds_expose_their_movement():
     assert bloq.BlockKind.cube("ZXZ").movement is None
 
 
+def test_planar_rotation_uses_the_attached_corner():
+    graph = bloq.BlockGraph.from_text(
+        "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate X [0,0,0] -> [1,1,0]\n"
+        "2: Port [1,2,0] role=output\n0 -> 1\n1 -> 2\nfeedback X 1 -> +Y"
+    )
+    assert graph.get_block((0, 0, 0)).kind == bloq.BlockKind.patch_rotation("X", (1, 1))
+    target = bloq.FeedbackTarget("X", (1, 1, 0), direction="+Y")
+    assert graph.actions() == [bloq.Action.feedback([target])]
+    zx = bloq.to_zx_graph(graph)
+    assert zx.is_output_port(zx.node_at((1, 2, 0)).id)
+
 def test_direction_is_spatial_splits_the_time_axis_off():
     spatial = (
         bloq.Direction.X_PLUS,
