@@ -74,79 +74,27 @@ impl ZXGraph {
         })?;
         let mut blocks = graph.neighbors(center.pos);
         blocks.push(center);
-        blocks.sort_unstable_by_key(|block| block.pos.to_array());
-        blocks.dedup_by_key(|block| block.pos);
-        let nodes = blocks
-            .iter()
-            .enumerate()
-            .map(|(id, block)| {
-                ZXNode::new(id, block.pos, block_to_node_kind(block))
-                    .with_role(block.port_role().unwrap_or_default())
-            })
-            .collect::<Vec<_>>();
-        let pos_to_node = blocks
-            .iter()
-            .enumerate()
-            .flat_map(|(id, block)| {
-                block
-                    .connectable_offsets()
-                    .into_iter()
-                    .map(move |offset| (block.pos + offset, id))
-            })
-            .collect::<crate::FxHashMap<_, _>>();
-        let pipes = graph
-            .pipes_at(center.pos)
-            .map(|pipe| {
-                let source = graph
-                    .get_endpoint_block(pipe.src)
-                    .expect("validated pipe source has an owner");
-                let target = graph
-                    .get_endpoint_block(pipe.dst())
-                    .expect("validated pipe target has an owner");
-                (pos_to_node[&source.pos], pos_to_node[&target.pos], pipe)
-            })
-            .collect::<Vec<_>>();
-        let (edges, adjacency) = pipe_edges(&nodes, pipes);
-        let total_ids = nodes.len() + edges.len();
-        Ok(Self {
-            nodes,
-            edges,
-            adjacency,
-            pos_to_node,
-            action_graph: crate::ActionDag::default(),
-            total_ids,
-            cross_incident: Default::default(),
-            stabilizer_phase_basis: Default::default(),
-        })
+        Ok(Self::from_geometry(
+            blocks,
+            graph.pipes_at(center.pos),
+            crate::ActionDag::default(),
+        ))
     }
 
     pub(super) fn from_block_graph_parts(
         graph: &BlockGraph,
-        mut action_graph: crate::ActionDag,
+        action_graph: crate::ActionDag,
     ) -> Result<Self, ZXError> {
         graph
             .require_flat_hierarchy("ZX conversion")
             .map_err(|error| ZXError::Graph(Box::new(error)))?;
-        let mut nodes = Vec::with_capacity(graph.block_count());
-        let mut endpoint_to_node =
-            crate::FxHashMap::with_capacity_and_hasher(graph.block_count(), Default::default());
-
-        // Stable columns keep measurement witnesses independent of source storage order.
-        let mut blocks = graph.blocks().collect::<Vec<_>>();
-        blocks.sort_unstable_by_key(|block| block.pos.to_array());
-        for (id, block) in blocks.into_iter().enumerate() {
-            let node = ZXNode::new(id, block.pos, block_to_node_kind(block))
-                .with_role(block.port_role().unwrap_or_default());
-            for endpoint in block.connectable_offsets() {
-                endpoint_to_node.insert(block.pos + endpoint, id);
-            }
-            nodes.push(node);
-        }
+        let mut zx = Self::from_geometry(graph.blocks().collect(), graph.pipes(), action_graph);
 
         // Source records use the authored pipe source; both ZX edge columns use
         // the smaller node ID's frame, irrespective of the action's direction.
-        for ordinal in 0..action_graph.ordered_nodes().count() {
-            let action = action_graph
+        for ordinal in 0..zx.action_graph.ordered_nodes().count() {
+            let action = zx
+                .action_graph
                 .node_by_ordinal(ordinal)
                 .expect("ordered action exists");
             let crate::Action::Measure {
@@ -159,11 +107,11 @@ impl ZXGraph {
             let pipe = graph
                 .get_pipe(src, src + dir.to_ivec3())
                 .expect("validated measurement pipe");
-            if pipe.hadamard && endpoint_to_node[&pipe.src] > endpoint_to_node[&pipe.dst()] {
+            if pipe.hadamard && zx.pos_to_node[&pipe.src] > zx.pos_to_node[&pipe.dst()] {
                 let Some(crate::MeasurementObservable::Concrete(basis)) = action.measurement else {
                     continue;
                 };
-                action_graph
+                zx.action_graph
                     .set_measurement_observable(
                         ordinal,
                         crate::MeasurementObservable::Concrete(match basis {
@@ -176,28 +124,46 @@ impl ZXGraph {
             }
         }
 
-        // Resolve endpoints once; sorting by node pair must not repeat the lookups.
-        let pipes = graph
-            .pipes()
-            .map(|pipe| {
-                let first = endpoint_to_node[&pipe.src];
-                let second = endpoint_to_node[&pipe.dst()];
-                (first, second, pipe)
-            })
-            .collect::<Vec<_>>();
+        Ok(zx)
+    }
+
+    /// Local and full views use the same node ordering, endpoint ownership
+    /// and directed edge frames.
+    fn from_geometry<'a>(
+        mut blocks: Vec<&Block>,
+        pipes: impl Iterator<Item = &'a Pipe>,
+        action_graph: crate::ActionDag,
+    ) -> Self {
+        blocks.sort_unstable_by_key(|block| block.pos.to_array());
+        blocks.dedup_by_key(|block| block.pos);
+        let mut nodes = Vec::with_capacity(blocks.len());
+        let mut pos_to_node =
+            crate::FxHashMap::with_capacity_and_hasher(blocks.len(), Default::default());
+        for (id, block) in blocks.into_iter().enumerate() {
+            nodes.push(
+                ZXNode::new(id, block.pos, block_to_node_kind(block))
+                    .with_role(block.port_role().unwrap_or_default()),
+            );
+            for offset in block.connectable_offsets() {
+                pos_to_node.insert(block.pos + offset, id);
+            }
+        }
+        // Resolve endpoints once before sorting by node pair.
+        let pipes = pipes
+            .map(|pipe| (pos_to_node[&pipe.src], pos_to_node[&pipe.dst()], pipe))
+            .collect();
         let (edges, adjacency) = pipe_edges(&nodes, pipes);
         let total_ids = nodes.len() + edges.len();
-
-        Ok(ZXGraph {
+        Self {
             nodes,
             edges,
             adjacency,
-            pos_to_node: endpoint_to_node,
+            pos_to_node,
             action_graph,
             total_ids,
             cross_incident: Default::default(),
             stabilizer_phase_basis: Default::default(),
-        })
+        }
     }
 }
 

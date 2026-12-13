@@ -1657,7 +1657,7 @@ impl CompileContext {
 /// Derive a wall's cache key from the two faces that meet the pipe.
 ///
 /// The graph validator has already established that the transverse bases flip
-/// across the pipe, so the wall may take the negative-axis cube's perpendicular
+/// across the pipe, so the wall may take the negative-axis patch's perpendicular
 /// face basis as the boundary basis for both halves. The endpoint check below is
 /// defensive because `Walking` signatures omit spatial faces.
 fn spatial_hadamard_key(
@@ -1719,7 +1719,7 @@ fn spatial_hadamard_key(
     let (toward_minus, toward_plus) = wall.arm_directions();
     Ok(SpatialHadamardKey {
         axis,
-        planar: schedule_at(minus_block.pos()).planar_start_slot().is_some(),
+        idle_slots: schedule_at(minus_block.pos()).wall_idle_slots(),
         // Spatially joined sites share a validated round count.
         rounds: crate::signature::cube_rounds(minus_block, distance)?
             .max(crate::signature::cube_rounds(plus_block, distance)?),
@@ -4294,7 +4294,7 @@ mod tests {
             )
             .unwrap();
             assert_eq!(key.rounds, 3);
-            assert!(key.planar);
+            assert_eq!(key.idle_slots, crate::signature::PLANAR_CX_SLOTS);
             assert_eq!(key.boundary_basis, Basis::X);
             let (side, wall_dir, inward, time_basis) = if wall_at_start {
                 (key.plus, Direction::XMINUS, Direction::YPLUS, Basis::X)

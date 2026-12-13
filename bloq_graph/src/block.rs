@@ -422,6 +422,20 @@ impl PatchRotationKind {
         self.movement.x != 0 && self.movement.y != 0
     }
 
+    /// Returns the axis along which the readout basis changes on the top
+    /// face of a planar rotation. Axial rotations have no such split.
+    pub fn planar_readout_axis(self) -> Option<UDirection> {
+        if !self.is_planar() {
+            return None;
+        }
+        let same_sign = self.movement.x == self.movement.y;
+        Some(if (self.basis == Basis::Z) == same_sign {
+            UDirection::X
+        } else {
+            UDirection::Y
+        })
+    }
+
     /// Returns the corner exposing a given spatial face of the planar footprint.
     /// Both temporal faces are closed.
     pub fn planar_endpoint_offset(self, dir: Direction) -> Option<IVec3> {
@@ -813,8 +827,8 @@ impl BlockKind {
 
     /// Returns the bases on the pipe face at `endpoint`.
     ///
-    /// Matches [`bases_at_endpoint`](Self::bases_at_endpoint) except for patch
-    /// rotation, whose pipe face uses the construction basis directly.
+    /// Matches [`bases_at_endpoint`](Self::bases_at_endpoint) except for axial
+    /// rotations, whose pipe faces use the construction basis directly.
     pub fn pipe_face_bases_at_endpoint(
         self,
         block_pos: IVec3,

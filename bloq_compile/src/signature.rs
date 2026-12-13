@@ -16,6 +16,9 @@ pub(crate) type BlockSignatureMap = crate::FxMap<IVec3, BlockSignature>;
 /// Four CNOTs per check, with the X and Z schedules sharing two layers.
 pub(crate) const PLANAR_CX_SLOTS: usize = 6;
 
+/// CNOT slots occupied by a spatial Hadamard wall before any planar extraction.
+pub(crate) const WALL_CX_SLOTS: usize = 6;
+
 /// Connected faces reported by [`CompileError::InvalidConnectivity`].
 ///
 /// Inspect which faces have pipes and Hadamard walls. Author connections using
@@ -176,8 +179,16 @@ impl LayerSchedule {
     pub(crate) const fn planar_start_slot(self) -> Option<usize> {
         match self {
             Self::Planar => Some(0),
-            Self::PlanarExtended | Self::PlanarExtendedY => Some(6),
+            Self::PlanarExtended | Self::PlanarExtendedY => Some(WALL_CX_SLOTS),
             _ => None,
+        }
+    }
+
+    /// Slots reserved after the shared wall and cube schedule for planar checks.
+    pub(crate) const fn wall_idle_slots(self) -> usize {
+        match self {
+            Self::PlanarExtended | Self::PlanarExtendedY => PLANAR_CX_SLOTS,
+            _ => 0,
         }
     }
 }

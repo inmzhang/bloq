@@ -3,7 +3,7 @@
 //! between those caps by 90° from reset to readout transports both logical Paulis.
 
 use bloq_circuit::PauliMap;
-use bloq_graph::{Basis, Direction, PatchRotationKind, Pauli};
+use bloq_graph::{Basis, Direction, PatchRotationKind, Pauli, UDirection};
 use glam::IVec2;
 
 use super::grid::PatchData;
@@ -26,10 +26,6 @@ struct Layout {
     top_split_x: bool,
 }
 
-pub(super) fn readout_splits_x(kind: PatchRotationKind) -> bool {
-    (kind.basis() == Basis::Z) == (kind.movement().x == kind.movement().y)
-}
-
 impl Layout {
     fn new(kind: PatchRotationKind, distance: u32) -> Result<Self, CompileError> {
         let step = kind.movement();
@@ -41,7 +37,7 @@ impl Layout {
             end,
             lo: end.min(IVec2::ZERO),
             hi: end.max(IVec2::ZERO) + IVec2::splat(2 * d),
-            top_split_x: readout_splits_x(kind),
+            top_split_x: kind.planar_readout_axis() == Some(UDirection::X),
         })
     }
 

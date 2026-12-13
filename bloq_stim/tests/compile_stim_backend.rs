@@ -443,41 +443,62 @@ fn assert_planar_rotation_distance(program: &Bloq, distance: u32, case: &str) {
     );
 }
 
+#[derive(Clone, Copy)]
+struct PlanarLayout {
+    basis: &'static str,
+    step: IVec2,
+    input: IVec2,
+    output: IVec2,
+}
+
+impl PlanarLayout {
+    fn all() -> impl Iterator<Item = Self> {
+        let axes = [IVec2::X, IVec2::Y];
+        itertools::iproduct!(["X", "Z"], [-1, 1], [-1, 1], axes, axes).map(
+            |(basis, dx, dy, input_axis, output_axis)| {
+                let step = ivec2(dx, dy);
+                Self {
+                    basis,
+                    step,
+                    input: -step * input_axis,
+                    output: step + step * output_axis,
+                }
+            },
+        )
+    }
+
+    fn blog(&self, input_pipe: &str, output_pipe: &str) -> String {
+        format!(
+            "BLOG 1.0\n0: Port {} role=input\n1: rotate {} [0,0,0] -> {}\n\
+             2: Port {} role=output\n0 {input_pipe} 1\n1 {output_pipe} 2\n",
+            self.input.extend(0),
+            self.basis,
+            self.step.extend(0),
+            self.output.extend(0)
+        )
+    }
+}
+
 #[test]
 fn planar_patch_rotation_has_the_tipped_faces_footprint_and_distance() {
     for distance in [3, 5] {
         let ctx = make_context(distance);
-        for (basis, (dx, dy), input_x, output_x) in itertools::iproduct!(
-            ["X", "Z"],
-            [(1, 1), (-1, 1), (1, -1), (-1, -1)],
-            [false, true],
-            [false, true]
-        ) {
-            let input = if input_x { [-dx, 0, 0] } else { [0, -dy, 0] };
-            let output = if output_x {
-                [2 * dx, dy, 0]
-            } else {
-                [dx, 2 * dy, 0]
-            };
-            let source = format!(
-                "BLOG 1.0
-                0: Port {input:?} role=input
-                1: rotate {basis} [0,0,0] -> [{dx},{dy},0]
-                2: Port {output:?} role=output
-                0 -> [0,0,0]
-                [{dx},{dy},0] -> 2
-            "
-            );
+        for layout in PlanarLayout::all() {
+            let source = layout.blog("->", "->");
             let graph = BlockGraph::from_blog_text(&source).unwrap();
-            let case =
-                format!("rotate {basis} ({dx},{dy}) {input:?} to {output:?} at d={distance}");
+            let case = format!("{source}at d={distance}");
             let program = ctx.compile(&graph).unwrap().bloq;
             let coords = program.sorted_layout_coords().unwrap();
             let d = distance as i32;
             let pitch = 2 * (d + 1);
             for axis in 0..2 {
                 let extent = coords.iter().map(|q| q[axis]);
-                let anchors = [0, [dx, dy][axis], input[axis], output[axis]];
+                let anchors = [
+                    0,
+                    layout.step[axis],
+                    layout.input[axis],
+                    layout.output[axis],
+                ];
                 let min = *anchors.iter().min().unwrap() * pitch;
                 let max = *anchors.iter().max().unwrap() * pitch + 2 * d;
                 assert_eq!(
@@ -490,9 +511,9 @@ fn planar_patch_rotation_has_the_tipped_faces_footprint_and_distance() {
             assert_planar_rotation_rounds_and_faces(
                 &program,
                 distance,
-                basis,
+                layout.basis,
                 IVec2::ZERO,
-                ivec2(dx, dy),
+                layout.step,
                 4,
                 &case,
             );
@@ -683,28 +704,29 @@ fn spatial_hadamard_graphlike_distance_d9() {
 #[test]
 fn planar_rotation_transports_both_observables_across_spatial_hadamards() {
     let context = make_context(3);
-    for (basis, out_pos, (input, output)) in itertools::iproduct!(
-        ["X", "Z"],
-        ["[1,2,0]", "[2,1,0]"],
-        [("-H>", "->"), ("->", "-H>")]
+    for (layout, (input, output)) in itertools::iproduct!(
+        PlanarLayout::all(),
+        [("-H>", "->"), ("->", "-H>"), ("-H>", "-H>")]
     ) {
-        let graph = BlockGraph::from_blog_text(&format!(
-            "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate {basis} [0,0,0] -> [1,1,0]\n\
-             2: Port {out_pos} role=output\n0 {input} [0,0,0]\n[1,1,0] {output} 2\n"
-        ))
-        .unwrap();
-        let program = context.compile(&graph).unwrap().bloq;
-        let noisy: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
-            .unwrap()
-            .parse()
-            .unwrap();
-        assert_eq!(noisy.num_observables(), 2);
-        let distance = common::graphlike_distance(&noisy).unwrap();
+        let source = layout.blog(input, output);
+        let graph = BlockGraph::from_blog_text(&source).unwrap();
+        let perpendicular = layout.input.dot(layout.output - layout.step) == 0;
+        if input == "-H>" && output == "-H>" && perpendicular {
+            assert!(
+                matches!(
+                    context.compile(&graph),
+                    Err(bloq_compile::CompileError::MixedSpatialHadamardUnsupported { .. })
+                ),
+                "{source}"
+            );
+            continue;
+        }
+        let program = context
+            .compile(&graph)
+            .unwrap_or_else(|err| panic!("{source}: {err}"))
+            .bloq;
         // Like an ordinary spatial Hadamard, this wall can reduce distance.
-        assert_eq!(
-            distance, 2,
-            "rotate {basis}, input {input}, output {output} {out_pos}"
-        );
+        assert_planar_rotation_distance(&program, 2, &source);
     }
 }
 

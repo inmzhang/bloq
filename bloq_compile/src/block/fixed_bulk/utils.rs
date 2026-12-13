@@ -570,14 +570,7 @@ pub(crate) fn make_cube_tile_with_reverse(
     } else {
         CXSchedule::Horizontal
     };
-    let idle_slots = if matches!(
-        layer_schedule,
-        LayerSchedule::PlanarExtended | LayerSchedule::PlanarExtendedY
-    ) {
-        crate::signature::PLANAR_CX_SLOTS
-    } else {
-        0
-    };
+    let idle_slots = layer_schedule.wall_idle_slots();
     let from_slots = |slots: &[Option<Corner>]| {
         Tile::new(
             basis,

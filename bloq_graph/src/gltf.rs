@@ -1181,14 +1181,6 @@ fn has_pipe_toward(graph: &BlockGraph, position: IVec3, offset: IVec3) -> bool {
         .is_ok_and(|neighbor| graph.has_pipe_between(position, neighbor))
 }
 
-fn checked_position_delta(lhs: IVec3, rhs: IVec3) -> Option<IVec3> {
-    Some(IVec3::new(
-        lhs.x.checked_sub(rhs.x)?,
-        lhs.y.checked_sub(rhs.y)?,
-        lhs.z.checked_sub(rhs.z)?,
-    ))
-}
-
 /// Builds the geometry for a single block, with unit pipe length.
 pub fn block_as_gltf_data(block: &Block, g: &BlockGraph) -> GltfData {
     block_as_gltf_data_with_pipe_length(block, g, 1.0)
@@ -1659,8 +1651,8 @@ pub fn stabilizer_as_gltf_data(
     let mut data = GltfData::default();
     let stride = pipe_length + 1.0;
 
-    generate_interior_edge_surfaces(stabilizer, &g, pipe_length, stride, &mut data)?;
-    let neighbors = build_neighbor_map(stabilizer, &g);
+    let neighbors =
+        generate_interior_edge_surfaces(stabilizer, &g, pipe_length, stride, &mut data)?;
     generate_interior_node_surfaces(stabilizer, &g, stride, &neighbors, &mut data)?;
 
     if let Some((pos, text)) = measurement_label {
@@ -1691,27 +1683,35 @@ fn get_surface_normal(g: &BlockGraph, pipe: &Pipe, p: Pauli) -> Vec3 {
         .unwrap_or_else(|| pipe_dir.to_vec3())
 }
 
+type StabilizerNeighbors = HashMap<IVec3, Vec<(Direction, Pauli)>>;
+
 fn generate_interior_edge_surfaces(
     stabilizer: &Stabilizer,
     g: &BlockGraph,
     pipe_length: f32,
     stride: f32,
     data: &mut GltfData,
-) -> Result<(), BlockGraphError> {
-    for (&(u, v), &p) in &stabilizer.interior_edges {
-        let physical = physical_pipe_for_stabilizer_edge(g, u, v)
-            .ok_or(BlockGraphError::PipeNotFound(u, v))?;
-        let pipe = physical.pipe;
-
-        let (u, v, p) = if physical.src == pipe.src {
-            (physical.src, physical.dst, p)
+) -> Result<StabilizerNeighbors, BlockGraphError> {
+    let mut neighbors = StabilizerNeighbors::with_capacity(stabilizer.interior_nodes.len());
+    for (&(a, b), &p) in &stabilizer.interior_edges {
+        // Stabilizers name anchors and store the Pauli in a's frame. Render
+        // the physical endpoints in the pipe's authored frame.
+        let pipe = g
+            .get_pipe_between_blocks(a, b)
+            .ok_or(BlockGraphError::PipeNotFound(a, b))?;
+        let (u, v) = pipe.endpoints();
+        let other = if pipe.hadamard { p.flip() } else { p };
+        let forward = g
+            .get_endpoint_block(u)
+            .is_some_and(|block| block.pos() == a);
+        let dir = if forward {
+            pipe.dir()
         } else {
-            (
-                physical.dst,
-                physical.src,
-                if pipe.hadamard { p.flip() } else { p },
-            )
+            pipe.dir().negate()
         };
+        neighbors.entry(a).or_default().push((dir, p));
+        neighbors.entry(b).or_default().push((dir.negate(), other));
+        let p = if forward { p } else { other };
         let dir_vec = (v - u).as_vec3();
         let center = (u.as_vec3() + v.as_vec3()) * 0.5 * stride;
 
@@ -1755,7 +1755,7 @@ fn generate_interior_edge_surfaces(
             }
         }
     }
-    Ok(())
+    Ok(neighbors)
 }
 
 fn add_walking_node_surface(
@@ -1864,7 +1864,7 @@ fn add_planar_rotation_node_surface(
             .neighbor_positions(corner)
             .into_iter()
             .find_map(|neighbor| {
-                let d = Direction::try_from(checked_position_delta(neighbor, corner)?).ok()?;
+                let d = Direction::try_from(neighbor.checked_sub(corner)?).ok()?;
                 kind.planar_exposes_face(pos, corner, d).then_some(d)
             })
     };
@@ -1886,9 +1886,7 @@ fn add_planar_rotation_node_surface(
 
     // On the upright +Y prism the mixed side splits along the movement axis.
     // Tilting sends that side to the top or bottom, depending on chirality.
-    let m = kind.movement();
-    let top_splits_x = (kind.basis() == Basis::Z) == (m.x == m.y);
-    let top_wall = usize::from(top_splits_x);
+    let top_wall = usize::from(kind.planar_readout_axis() == Some(UDirection::X));
     let bottom_wall = 1 - top_wall;
     let mut via_top = origin;
     via_top[top_wall] = corner[top_wall];
@@ -2044,98 +2042,16 @@ fn pipe_for_node_direction<'a>(
     block: &Block,
     dir: Direction,
 ) -> Option<(IVec3, &'a Pipe)> {
-    block
-        .connectable_offsets()
-        .into_iter()
-        .filter_map(|offset| crate::checked_add_position(block.pos(), offset).ok())
-        .find_map(|endpoint| {
-            crate::checked_add_position(endpoint, dir.to_ivec3())
-                .ok()
-                .and_then(|neighbor| g.get_pipe(endpoint, neighbor))
-                .map(|pipe| (endpoint, pipe))
-        })
-}
-
-fn build_neighbor_map(
-    stabilizer: &Stabilizer,
-    g: &BlockGraph,
-) -> HashMap<IVec3, Vec<(Direction, Pauli)>> {
-    let mut neighbors: HashMap<IVec3, Vec<(Direction, Pauli)>> =
-        HashMap::with_capacity(stabilizer.interior_nodes.len());
-
-    for (&(u, v), &p) in &stabilizer.interior_edges {
-        if let Some(dir_uv) =
-            checked_position_delta(v, u).and_then(|delta| Direction::try_from(delta).ok())
-        {
-            neighbors.entry(u).or_default().push((dir_uv, p));
-            let p_v = g
-                .get_pipe(u, v)
-                .map(|pipe| if pipe.hadamard { p.flip() } else { p })
-                .unwrap_or(p);
-            if let Some(dir_vu) =
-                checked_position_delta(u, v).and_then(|delta| Direction::try_from(delta).ok())
-            {
-                neighbors.entry(v).or_default().push((dir_vu, p_v));
-            }
-            continue;
-        }
-
-        let Some(physical) = physical_pipe_for_stabilizer_edge(g, u, v) else {
-            continue;
-        };
-
-        let p_v = if physical.pipe.hadamard { p.flip() } else { p };
-        if let Some(dir_uv) = checked_position_delta(physical.dst, physical.src)
-            .and_then(|delta| Direction::try_from(delta).ok())
-        {
-            neighbors.entry(u).or_default().push((dir_uv, p));
-            neighbors.entry(v).or_default().push((dir_uv.negate(), p_v));
-        }
-    }
-    neighbors
-}
-
-struct PhysicalStabilizerPipe<'a> {
-    src: IVec3,
-    dst: IVec3,
-    pipe: &'a Pipe,
-}
-
-fn physical_pipe_for_stabilizer_edge<'a>(
-    g: &'a BlockGraph,
-    u: IVec3,
-    v: IVec3,
-) -> Option<PhysicalStabilizerPipe<'a>> {
-    let u_block = g.get_endpoint_block(u)?;
-    let v_block = g.get_endpoint_block(v)?;
-    for u_endpoint in u_block
-        .connectable_offsets()
-        .into_iter()
-        .filter_map(|offset| crate::checked_add_position(u_block.pos(), offset).ok())
-    {
-        for v_endpoint in v_block
-            .connectable_offsets()
-            .into_iter()
-            .filter_map(|offset| crate::checked_add_position(v_block.pos(), offset).ok())
-        {
-            let Some(pipe) = g.get_pipe(u_endpoint, v_endpoint) else {
-                continue;
-            };
-            return Some(PhysicalStabilizerPipe {
-                src: u_endpoint,
-                dst: v_endpoint,
-                pipe,
-            });
-        }
-    }
-    None
+    let endpoint = block.endpoint_for_direction(dir);
+    let neighbor = endpoint.checked_add(dir.to_ivec3())?;
+    Some((endpoint, g.get_pipe(endpoint, neighbor)?))
 }
 
 fn generate_interior_node_surfaces(
     stabilizer: &Stabilizer,
     g: &BlockGraph,
     stride: f32,
-    neighbors: &HashMap<IVec3, Vec<(Direction, Pauli)>>,
+    neighbors: &StabilizerNeighbors,
     data: &mut GltfData,
 ) -> Result<(), BlockGraphError> {
     // A product can cancel a node's algebraic support while leaving a
@@ -2858,6 +2774,23 @@ mod tests {
         let actual = pipe_as_gltf_data(&rotation, &neighbor, &pipe, &graph, 2.0);
         let expected = pipe_between_positions_as_gltf_data(far, pipe.dst(), &pipe, &graph, 2.0);
         assert_eq!(actual.triangles, expected.triangles);
+    }
+
+    #[test]
+    fn planar_hadamard_surface_keeps_its_frame_when_the_pipe_is_reversed() {
+        for connection in ["1 -H> 2", "2 -H> 1"] {
+            let graph = BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n\
+                 2: Port [2,1,0] role=output\n0 -> 1\n{connection}"
+            ))
+            .unwrap();
+            let stabilizer = Stabilizer::from_interior_nodes([])
+                .with_interior_edges([((IVec3::ZERO, IVec3::new(2, 1, 0)), Pauli::X)]);
+            let generator = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
+            let data = stabilizer_as_gltf_data(&generator, &graph, 1.0).unwrap();
+            assert_patch_rotation_color_at(&data, vec3(2.75, 2.0, 0.0), RGBA::X_PURE_RED);
+            assert_patch_rotation_color_at(&data, vec3(3.25, 2.0, 0.0), RGBA::Z_PURE_BLUE);
+        }
     }
 
     #[test]

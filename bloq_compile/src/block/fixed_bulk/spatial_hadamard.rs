@@ -1,5 +1,5 @@
 //! Fixed-bulk spatial Hadamard wall: pipe-owned extended stabilizers between
-//! two cubes whose transverse face bases are flipped.
+//! two patches whose transverse face bases are flipped.
 
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use crate::CompileError;
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
 use crate::block::measurements::MeasurementIndex;
 use crate::block::{CompiledTemplate, LoweringTemplate};
-use crate::signature::Connectivity;
+use crate::signature::{Connectivity, WALL_CX_SLOTS};
 
 use super::cube_bulk_repetitions;
 use super::utils::{
@@ -24,15 +24,15 @@ use super::utils::{
 // Signature
 // ==============================================================================
 
-/// What one endpoint cube contributes to the wall.
+/// What one endpoint patch contributes to the wall.
 ///
 /// The wall owns the circuit of the region it stands in, so it has to reproduce
 /// the collapse decisions its neighbours make for the data column they share
-/// with it — the cubes emit the same resets and readouts, and the two copies
+/// with it — the patches emit the same resets and readouts, and the two copies
 /// dedup when the node's instances merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct WallSide {
-    /// The cube's temporal basis `z()`: the basis it collapses data in.
+    /// The temporal basis at this endpoint.
     pub(crate) temporal_basis: Basis,
     /// The endpoint's complete pipe connectivity. The wall derives data
     /// preparation, readout, perpendicular arms, and shared corners from this
@@ -51,7 +51,7 @@ impl WallSide {
     ) -> Self {
         let flip_arm_on = planar_end.map(|kind| {
             // An X-normal wall's data run along Y, a Y-normal wall's along X.
-            if super::planar_rotation::readout_splits_x(kind) == (axis == UDirection::Y) {
+            if kind.planar_readout_axis() != Some(axis) {
                 Face::Meas
             } else {
                 Face::Init
@@ -72,13 +72,12 @@ impl WallSide {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SpatialHadamardKey {
     pub(crate) axis: UDirection,
-    /// The component reserves extra CX slots for a planar rotation before readout.
-    pub(crate) planar: bool,
-    /// Syndrome rounds of the endpoint cubes, which the wall matches round for
-    /// round.
+    /// Idle slots after the wall's CNOTs while a planar rotation runs.
+    pub(crate) idle_slots: usize,
+    /// Syndrome rounds shared with the endpoint patches.
     pub(crate) rounds: u32,
-    /// The negative-axis cube's perpendicular face basis. Both halves of an
-    /// end row agree on whether it survives, because the positive-axis cube's
+    /// The negative-axis patch's perpendicular face basis. Both halves of an
+    /// end row agree on whether it survives, because the positive-axis patch's
     /// corresponding basis is its flip.
     pub(crate) boundary_basis: Basis,
     pub(crate) minus: WallSide,
@@ -109,9 +108,6 @@ impl SpatialHadamardKey {
 // ==============================================================================
 // Geometry
 // ==============================================================================
-
-/// CX slots per wall round.
-const WALL_CX_SLOTS: usize = 6;
 
 /// The negative-axis half's X-wall data corners and the slots they occupy.
 /// Slot `k` is moment `k + 1`; the GHZ grows at slots 0/1 and is undone at
@@ -555,13 +551,8 @@ pub(crate) fn compile_spatial_hadamard(
     let init_data = collapse_map(distance, key, &tiles, Face::Init);
     let meas_data = collapse_map(distance, key, &tiles, Face::Meas);
 
-    let idle_slots = if key.planar {
-        crate::signature::PLANAR_CX_SLOTS
-    } else {
-        0
-    };
     let make_chunk = |init_data, meas_data, reversed| {
-        wall_chunk(&tiles, init_data, meas_data, reversed, idle_slots)
+        wall_chunk(&tiles, init_data, meas_data, reversed, key.idle_slots)
     };
     let init_chunk = make_chunk(Some(&init_data), None, false)?;
     let gateway = build_gateway(key, &tiles, &init_data, &init_chunk);
@@ -633,7 +624,7 @@ mod tests {
     ) -> SpatialHadamardKey {
         SpatialHadamardKey {
             axis,
-            planar: false,
+            idle_slots: 0,
             // The round count only sets the bulk loop's repetition count. Every
             // test below inspects tiles, flows or the observable gateway, none
             // of which vary with it, so any legal value does.
