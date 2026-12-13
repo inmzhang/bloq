@@ -132,6 +132,20 @@ pub struct FeedbackTarget {
     pub direction: Option<Direction>,
 }
 
+impl FeedbackTarget {
+    pub(crate) fn exists_in(
+        &self,
+        graph: &crate::BlockGraph,
+    ) -> Result<bool, crate::BlockGraphError> {
+        if let Some(dir) = self.direction {
+            let dst = crate::checked_add_position(self.target, dir.to_ivec3())?;
+            Ok(graph.has_pipe_between(self.target, dst))
+        } else {
+            Ok(graph.has_block_at(self.target))
+        }
+    }
+}
+
 /// The target of a measurement action — either a node or a specific edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeasureTarget {
@@ -139,7 +153,7 @@ pub enum MeasureTarget {
     Node(IVec3),
     /// Measurement on an edge identified by source position and direction.
     Edge {
-        /// Canonical source endpoint of the measured edge.
+        /// Physical pipe endpoint from which the direction is measured.
         src: IVec3,
         /// Direction from `src` to the other endpoint.
         dir: Direction,

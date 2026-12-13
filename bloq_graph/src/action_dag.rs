@@ -582,13 +582,7 @@ impl ActionDag {
                 }
                 Action::Feedback { targets, .. } => {
                     for feedback in targets {
-                        let exists = if let Some(dir) = feedback.direction {
-                            let dst = crate::checked_add_position(feedback.target, dir.to_ivec3())?;
-                            graph.get_pipe(feedback.target, dst).is_some()
-                        } else {
-                            graph.get_block(feedback.target).is_some()
-                        };
-                        if !exists {
+                        if !feedback.exists_in(graph)? {
                             return Err(
                                 InvalidActionError::InvalidFeedbackTarget(feedback.target).into()
                             );

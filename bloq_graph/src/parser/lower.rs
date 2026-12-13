@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use crate::action::{Action, Expr as ActionExpr, FeedbackTarget, MeasureTarget};
 use crate::parser::ParseError;
 use crate::parser::ast::{
-    ActionStmt, BlockDef, BlockKindAst, BranchArmStmt, DataStmt, Expr, FeedbackDef, LetDef,
-    MeasureDef, MeasureTargetAst, PipeDef, PipeDst, Ref, ResolveDef, ResolveTargetDef, SourceFile,
-    Span, Spanned,
+    ActionStmt, BlockDef, BlockKindAst, BranchArmStmt, DataStmt, Expr, FeedbackDef,
+    FeedbackTargetDef, LetDef, MeasureDef, MeasureTargetAst, PipeDef, PipeDst, Ref, ResolveDef,
+    ResolveTargetDef, SourceFile, Span, Spanned,
 };
 use crate::{
     Block, BlockError, BlockGraph, BlockKind, BranchArm, CubeHeight, Direction, InvalidActionError,
@@ -238,6 +238,7 @@ fn lower_impl(
     result.map_err(|e| ParseError::Graph {
         span: action_error_span(
             &e,
+            &graph,
             &source.action_stmts,
             &source.data_stmts,
             &i2p,
@@ -465,27 +466,17 @@ impl<'a> BlockScope<'a> {
 fn resolve_ref(
     r: &Ref,
     span: Span,
+    direction: Option<Direction>,
     i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
 ) -> Result<IVec3, ParseError> {
-    match r {
-        Ref::Pos(pos) => Ok(*pos),
-        Ref::Id(id) => i2p(*id, None).ok_or(ParseError::UndefinedId { id: *id, span }),
+    let pos = match r {
+        Ref::Pos(pos) => *pos,
+        Ref::Id(id) => i2p(*id, direction).ok_or(ParseError::UndefinedId { id: *id, span })?,
+    };
+    if let Some(dir) = direction {
+        checked_step(pos, dir, span)?;
     }
-}
-
-/// Resolves a measure-edge source `Ref`, selecting the endpoint facing `dir`
-/// (via `Some(dir)`) so a measure edge on a multi-cell block (walking, scaled
-/// cube) picks the exposed face rather than the anchor.
-fn resolve_edge_src_ref(
-    r: &Ref,
-    span: Span,
-    dir: Direction,
-    i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
-) -> Result<IVec3, ParseError> {
-    match r {
-        Ref::Pos(pos) => Ok(*pos),
-        Ref::Id(id) => i2p(*id, Some(dir)).ok_or(ParseError::UndefinedId { id: *id, span }),
-    }
+    Ok(pos)
 }
 
 fn lower_block_def(def: &BlockDef) -> Result<Block, ParseError> {
@@ -819,6 +810,7 @@ fn resolve_block_id<'a>(
 
 fn action_error_span(
     error: &crate::BlockGraphError,
+    graph: &BlockGraph,
     statements: &[Spanned<ActionStmt>],
     data: &[Spanned<DataStmt>],
     i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
@@ -891,16 +883,9 @@ fn action_error_span(
         InvalidActionError::InvalidFeedbackTarget(position) => {
             find_action_span(statements, 0, |action| match action {
                 ActionStmt::Feedback(feedback) => feedback.targets.iter().any(|target| {
-                    let result = match &target.direction {
-                        Some(dir) => resolve_edge_src_ref(
-                            &target.target.node,
-                            target.target.span,
-                            dir.node,
-                            i2p,
-                        ),
-                        None => resolve_ref(&target.target.node, target.target.span, i2p),
-                    };
-                    result.ok() == Some(*position)
+                    lower_feedback_target(target, i2p).is_ok_and(|target| {
+                        target.target == *position && matches!(target.exists_in(graph), Ok(false))
+                    })
                 }),
                 _ => false,
             })
@@ -999,16 +984,7 @@ fn resolved_measure_target(
     let ActionStmt::Measure(definition) = action else {
         return None;
     };
-    match &definition.target.node {
-        MeasureTargetAst::Node(target) => resolve_ref(target, definition.target.span, i2p)
-            .ok()
-            .map(MeasureTarget::Node),
-        MeasureTargetAst::Edge(target, dir) => {
-            resolve_edge_src_ref(target, definition.target.span, *dir, i2p)
-                .ok()
-                .map(|src| MeasureTarget::Edge { src, dir: *dir })
-        }
-    }
+    lower_measure_target(definition, i2p).ok()
 }
 
 fn find_measure_span(
@@ -1035,7 +1011,7 @@ fn find_resolve_span(
         };
         match &definition.target.node {
             ResolveTargetDef::Ref(reference) => {
-                resolve_ref(reference, definition.target.span, i2p).ok() == Some(target)
+                resolve_ref(reference, definition.target.span, None, i2p).ok() == Some(target)
             }
             ResolveTargetDef::Branch(name) => branches.get(name) == Some(&target),
         }
@@ -1051,7 +1027,10 @@ fn lower_action_stmt(
     branch_targets: &HashMap<String, IVec3>,
 ) -> Result<Action, ParseError> {
     match stmt {
-        ActionStmt::Measure(def) => lower_measure_def(def, i2p),
+        ActionStmt::Measure(def) => Ok(Action::Measure {
+            target: lower_measure_target(def, i2p)?,
+            name: def.name.node.clone(),
+        }),
         ActionStmt::Let(def) => Ok(lower_let_def(def)),
         ActionStmt::DiscardIf(expr) => Ok(Action::DiscardIf(lower_expr(&expr.node))),
         ActionStmt::Resolve(def) => {
@@ -1061,21 +1040,18 @@ fn lower_action_stmt(
     }
 }
 
-fn lower_measure_def(
+fn lower_measure_target(
     def: &MeasureDef,
     i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
-) -> Result<Action, ParseError> {
-    let target = match &def.target.node {
-        MeasureTargetAst::Node(r) => MeasureTarget::Node(resolve_ref(r, def.target.span, i2p)?),
-        MeasureTargetAst::Edge(r, dir) => {
-            let src = resolve_edge_src_ref(r, def.target.span, *dir, i2p)?;
-            checked_step(src, *dir, def.target.span)?;
-            MeasureTarget::Edge { src, dir: *dir }
+) -> Result<MeasureTarget, ParseError> {
+    Ok(match &def.target.node {
+        MeasureTargetAst::Node(r) => {
+            MeasureTarget::Node(resolve_ref(r, def.target.span, None, i2p)?)
         }
-    };
-    Ok(Action::Measure {
-        target,
-        name: def.name.node.clone(),
+        MeasureTargetAst::Edge(r, dir) => MeasureTarget::Edge {
+            src: resolve_ref(r, def.target.span, Some(*dir), i2p)?,
+            dir: *dir,
+        },
     })
 }
 
@@ -1115,7 +1091,7 @@ fn lower_resolve_def(
             condition: lower_expr(&def.condition.node),
         }),
         ResolveTargetDef::Ref(reference) => {
-            let target = resolve_ref(reference, def.target.span, i2p)?;
+            let target = resolve_ref(reference, def.target.span, None, i2p)?;
             let mut condition = lower_expr(&def.condition.node);
             if reversed_selectives.contains(&target) {
                 condition = condition.negated();
@@ -1125,6 +1101,18 @@ fn lower_resolve_def(
     }
 }
 
+fn lower_feedback_target(
+    def: &FeedbackTargetDef,
+    i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
+) -> Result<FeedbackTarget, ParseError> {
+    let direction = def.direction.as_ref().map(|dir| dir.node);
+    Ok(FeedbackTarget {
+        pauli: def.pauli.node,
+        target: resolve_ref(&def.target.node, def.target.span, direction, i2p)?,
+        direction,
+    })
+}
+
 fn lower_feedback_def(
     def: &FeedbackDef,
     i2p: &impl Fn(u32, Option<Direction>) -> Option<IVec3>,
@@ -1132,21 +1120,7 @@ fn lower_feedback_def(
     let targets = def
         .targets
         .iter()
-        .map(|t| {
-            let direction = t.direction.as_ref().map(|direction| direction.node);
-            let target = if let Some(direction) = direction {
-                let src = resolve_edge_src_ref(&t.target.node, t.target.span, direction, i2p)?;
-                checked_step(src, direction, t.target.span)?;
-                src
-            } else {
-                resolve_ref(&t.target.node, t.target.span, i2p)?
-            };
-            Ok(FeedbackTarget {
-                pauli: t.pauli.node,
-                target,
-                direction,
-            })
-        })
+        .map(|target| lower_feedback_target(target, i2p))
         .collect::<Result<Vec<_>, ParseError>>()?;
     let condition = def.condition.as_ref().map(|c| lower_expr(&c.node));
     Ok(Action::Feedback { targets, condition })
@@ -1209,7 +1183,9 @@ mod tests {
 
     #[test]
     fn invalid_feedback_at_rotation_far_corner_points_to_its_statement() {
-        let source = "BLOG 1.0\n0: Z [3,0,-1]\n1: rotate Z [0,0,0] -> [1,1,0]\nm = measure 0\nfeedback X 1 -> +Y if m";
+        let source = "BLOG 1.0\n0: Z [3,0,-1]\n1: rotate Z [0,0,0] -> [1,1,0]\n\
+                      2: Port [2,1,0] role=output\n1 -> 2\nm = measure 0\n\
+                      feedback X 1 -> +X if m\nfeedback X 1 -> +Y if m";
         let err = parse_blog_to_graph(source).unwrap_err();
         let span = err.span().unwrap();
         assert!(matches!(err, ParseError::Graph { .. }), "{err:?}");
@@ -1230,6 +1206,7 @@ mod tests {
         );
         let span = action_error_span(
             &error,
+            &crate::BlockGraph::new(),
             &ast.action_stmts,
             &ast.data_stmts,
             &|_, _| None,
