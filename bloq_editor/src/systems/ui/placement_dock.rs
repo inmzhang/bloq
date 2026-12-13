@@ -175,23 +175,26 @@ fn draw_dock_item(
         DockItem::Pipe => editor_state.placement_tool == PlacementTool::Pipe,
     };
 
-    let size = if matches!(item, DockItem::Block(kind) if kind.is_patch_rotation()) {
-        egui::vec2(83.0, DOCK_ITEM_SIZE.y)
+    let color = if selected {
+        palette.accent_primary
     } else {
-        DOCK_ITEM_SIZE
+        palette.text_dim
     };
+    let label = ui.painter().layout_no_wrap(
+        dock_item_label(item).into_owned(),
+        egui::FontId::proportional(11.0),
+        color,
+    );
+    let width = label.size().x + 2.0 * ui.spacing().button_padding.x;
+    let size = egui::vec2(width.max(DOCK_ITEM_SIZE.x), DOCK_ITEM_SIZE.y);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let response = response.on_hover_text(format!(
-        "{}\n{}",
-        dock_item_label(item),
-        dock_item_hint(item)
-    ));
+    let response = response.on_hover_text(format!("{}\n{}", label.text(), dock_item_hint(item)));
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,
             true,
             selected,
-            dock_item_label(item),
+            label.text(),
         )
     });
     if activated(&response) {
@@ -245,17 +248,9 @@ fn draw_dock_item(
         paint_texture_thumbnail(ui.painter(), texture_id, icon_rect, 1.0);
     }
 
-    ui.painter().text(
-        rect.center_bottom() - egui::vec2(0.0, 3.0),
-        egui::Align2::CENTER_BOTTOM,
-        dock_item_label(item),
-        egui::FontId::proportional(11.0),
-        if selected {
-            palette.accent_primary
-        } else {
-            palette.text_dim
-        },
-    );
+    let label_rect = egui::Align2::CENTER_BOTTOM
+        .anchor_size(rect.center_bottom() - egui::vec2(0.0, 3.0), label.size());
+    ui.painter().galley(label_rect.min, label, color);
 }
 
 fn draw_dock_separator(ui: &mut egui::Ui, height: f32, palette: &ThemePalette) {
