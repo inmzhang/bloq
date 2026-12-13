@@ -98,8 +98,9 @@ graph cells in time. The reserved spatial footprint remains $(2d+2)^2$.
 | `2d` | $2d$ | 2 |
 | `3d/2-1` | $\lceil3d/2\rceil-1$ | 2 |
 
-At least two rounds are required. Spatially connected cubes share a height,
-and the next temporal block starts beyond the reserved cells.
+At least two rounds are required. Spatially connected cubes share a height.
+If the component includes a planar rotation, all its cubes must use `height=d`.
+The next temporal block starts beyond the reserved cells.
 
 **Port roles.** A Port has exactly one pipe and leaves the logical boundary
 open for an input, output, or module connection. Its role and pipe direction
@@ -109,7 +110,7 @@ determine which interface it exposes.
 | --- | --- | --- |
 | Input | `role=input`, or temporal `+Z` with `role=auto` | Supply an incoming logical state |
 | Output | `role=output`, or temporal `-Z` with `role=auto` | Export the outgoing logical state |
-| Spatial | X or Y axis; explicit input/output role | Expose a side boundary of a single-cell cube |
+| Spatial | X or Y axis with an explicit input/output role | Expose a side of a single-cell cube or an outward face at a planar rotation corner |
 | Multiplex | Spatial; `role=multiplex` | Supply an incoming state and export a correlated output through a Z split.[^gidney25] |
 
 Temporal Ports infer their role with `role=auto`; explicit `role=input` and

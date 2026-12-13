@@ -694,7 +694,8 @@ impl PyPipe {
     /// spelling.
     ///
     /// Args:
-    ///     src: The source block position `(x, y, z)`.
+    ///     src: The physical source endpoint `(x, y, z)`, which can differ
+    ///         from the block anchor for a multi-cell block.
     ///     direction: A `Direction` or its BLOG spelling (`"+Z"`, ...); the
     ///         destination is one lattice step from `src` along it.
     ///     hadamard: Whether the pipe applies a Hadamard across the seam.
@@ -724,13 +725,13 @@ impl PyPipe {
         Ok(PyPipe(pipe))
     }
 
-    /// The source block position `(x, y, z)`.
+    /// The physical source endpoint `(x, y, z)`.
     #[getter]
     fn src(&self) -> (i32, i32, i32) {
         self.0.src().into()
     }
 
-    /// The destination block position `(x, y, z)`.
+    /// The physical destination endpoint `(x, y, z)`.
     #[getter]
     fn dst(&self) -> (i32, i32, i32) {
         self.0.dst().into()
@@ -1358,7 +1359,8 @@ impl PyBlockGraph {
     }
 
     /// Connects a child quantum output to an input or a parent-local block.
-    /// Endpoints are local position tuples or strings such as `gate.q_out`.
+    /// Use a local block anchor or a string such as `gate.q_out`. The placed
+    /// child Port selects the physical endpoint on a multi-cell parent block.
     /// At least one endpoint must belong to an instance. Connections do not route
     /// geometry; the completed hierarchy checks placement and boundary bases.
     ///
@@ -1862,7 +1864,8 @@ impl PyBlockGraph {
             .map(|e| e.to_string())
     }
 
-    /// `True` if a block occupies `pos`.
+    /// `True` if a block is anchored at `pos`. Use `occupied_positions()`
+    /// to check the entire footprint of a multi-cell block.
     ///
     /// Args:
     ///     pos: The `(x, y, z)` lattice position.

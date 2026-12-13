@@ -1458,7 +1458,11 @@ def test_planar_patch_rotation_round_trip_and_compile(basis, dx, dy):
     assert kind == rotation and kind.is_patch_rotation
     assert kind.movement == (dx, dy)
     assert kind.bases == (basis.flip(), basis.flip(), basis)
+    assert (dx, dy, 0) in restored.occupied_positions()
+    assert not restored.has_block_at((dx, dy, 0))
     assert restored.get_pipe((dx, dy, 0), (dx, 2 * dy, 0)) is not None
+    zx = bloq.to_zx_graph(restored)
+    assert zx.is_output_port(zx.node_at((dx, 2 * dy, 0)).id)
     assert bloq.emit_stim(bloq.compile(restored, distance=3)).num_observables == 2
 
 
