@@ -9,7 +9,7 @@ use bloq_circuit::{
 };
 use glam::IVec2;
 
-use super::{Member, Pipe, Templates, TwoArmCheck, WallCheck};
+use super::{Extraction, Member, Pipe, Templates, WallCheck};
 use crate::block::CompiledTemplate;
 use crate::block::measurements::MeasurementIndex;
 use crate::{CompileError, FxMap, FxSet, xor_toggled_sorted};
@@ -35,7 +35,7 @@ pub(super) fn resolve(
     let mut owned = vec![Vec::new(); pipes.len()];
     let mut assigned = FxSet::default();
     for wall in walls {
-        if wall.extraction != TwoArmCheck::ParityMeter {
+        if wall.extraction != Extraction::ParityMeter {
             continue;
         }
         for (i, arm) in wall.arms.iter().enumerate() {
@@ -43,19 +43,27 @@ pub(super) fn resolve(
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     seeds[times[event]].push((q, link.site, Pauli::from(arm.basis)));
                     if assigned.insert(q) {
-                        owned[arm.owner].push(q);
+                        owned[wall.owner].push(q);
                     }
                 }
             }
         }
+    }
+    if assigned.is_empty() {
+        return Ok(());
     }
     // All rounds have identical two-qubit gates. Use the actual first round,
     // skipping preparation, so the propagation and the emitted clock agree.
     let members = blocks
         .iter()
         .zip(&compiled.blocks)
-        .map(|(member, (_, template))| (member.origin, template))
-        .chain(pipes.iter().map(|p| (p.origin, &compiled.pipes[&p.id])));
+        .map(|(member, template)| (member.origin, template))
+        .chain(
+            pipes
+                .iter()
+                .zip(&compiled.pipes)
+                .map(|(p, (_, t))| (p.origin, t)),
+        );
     let mut layers = vec![Vec::new(); slots];
     for (origin, template) in members {
         let circuit = &template.program_template.circuit;
@@ -90,16 +98,11 @@ pub(super) fn resolve(
             toggle(&mut frames, target, link, pauli);
         }
     }
-    for (cube, (_, template)) in blocks.iter().zip(&mut compiled.blocks) {
+    for (cube, template) in blocks.iter().zip(&mut compiled.blocks) {
         lower(template, cube.origin, &frames, &[])?;
     }
-    for (pipe, data) in pipes.iter().zip(owned) {
-        lower(
-            compiled.pipes.get_mut(&pipe.id).expect("compiled wall"),
-            pipe.origin,
-            &frames,
-            &data,
-        )?;
+    for ((pipe, (_, template)), data) in pipes.iter().zip(&mut compiled.pipes).zip(owned) {
+        lower(template, pipe.origin, &frames, &data)?;
     }
     Ok(())
 }
@@ -133,6 +136,19 @@ fn lower(
     frames: &Frames,
     owned: &[IVec2],
 ) -> Result<(), CompileError> {
+    // A cube with no affected readout keeps the shared cache entry.
+    // Pipes can also own corrections on live, unmeasured data.
+    let records = template.program_template.circuit.meas_registry().records();
+    if owned.is_empty()
+        && records.iter().all(|record| {
+            record
+                .qubit
+                .checked_add(origin)
+                .is_some_and(|q| !frames.contains_key(&q))
+        })
+    {
+        return Ok(());
+    }
     let template = Arc::make_mut(template);
     let program = Arc::make_mut(&mut template.program_template);
     let circuit = &mut program.circuit;

@@ -2,10 +2,9 @@
 
 use super::super::utils::{Corner, checkerboard_basis};
 use crate::CompileError;
-use crate::block::gateway::LocalStabilizer;
 use crate::lower::SpatialPipeRef;
 use crate::signature::Connectivity;
-use bloq_graph::{Basis, BlockKind, Direction, Pauli, UDirection};
+use bloq_graph::{Basis, BlockKind, Direction, UDirection};
 use glam::IVec2;
 use smallvec::SmallVec;
 
@@ -99,6 +98,15 @@ impl SpatialHadamardKey {
         self.minus.connectivity.has_pipe(Direction::ZMINUS)
             && self.plus.connectivity.has_pipe(Direction::ZMINUS)
             && init_data.is_empty()
+    }
+
+    /// One ordinary transverse pipe in each direction on just one endpoint.
+    pub(super) fn is_t_join(self) -> bool {
+        let open = |side| [self.arm(side, false), self.arm(side, true)];
+        matches!(
+            (open(self.minus), open(self.plus)),
+            ([true, true], [false, false]) | ([false, false], [true, true])
+        )
     }
 
     fn arm(self, side: WallSide, positive: bool) -> bool {
@@ -262,16 +270,4 @@ pub(super) fn collapse_map(
         collect(&tile.plus_data, key.plus);
     }
     map
-}
-
-/// Pipe-frame crossing key: the plus-side Pauli is the minus-side Pauli flipped.
-pub(super) fn crossing_key(axis: UDirection, minus_pauli: Pauli) -> LocalStabilizer {
-    let (minus, plus) = match axis {
-        UDirection::X => (Direction::XMINUS, Direction::XPLUS),
-        UDirection::Y => (Direction::YMINUS, Direction::YPLUS),
-        UDirection::Z => unreachable!("a spatial wall has an X or Y axis"),
-    };
-    LocalStabilizer::isolated(Pauli::I)
-        .with_arm(minus, minus_pauli, false)
-        .with_arm(plus, minus_pauli.flip(), false)
 }

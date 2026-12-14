@@ -4140,7 +4140,7 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 4\n  0: Port [1,0,0]\n  1: XZX [1,0,1]\n  2: XXZ [0,0,1]\n  3: ZXX [0,1,1]\n  4: Port [0,1,2]\n  0 -> +Z\n  2 -H> 1\n  2 -H> 3\n  3 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "6dc709044440da0bd1d8bcdba94ea57f33c85666b088318d8af14eb620da5b0d",
+      "circuit_sha256": "38c0d804e43035313711d326eefd32274fdade0b216d79d17467896966966aeb",
       "ticks": 38,
       "measurements": 562,
       "detectors": 420,

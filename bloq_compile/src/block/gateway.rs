@@ -6,7 +6,6 @@ use std::ops::Index;
 use bloq_circuit::PauliMap;
 use bloq_graph::{Direction, Pauli};
 
-use crate::lower::SpatialPipeRef;
 use crate::signature::Connectivity;
 
 const CENTER_BITS: u32 = 2;
@@ -276,45 +275,9 @@ impl GatewayEntry {
     }
 }
 
-/// A single first-round syndrome stored on one of the walls meeting at a corner.
-/// A surface uses it when it crosses any incident wall in the indicated basis.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ComponentCorner {
-    pub(crate) crossings: Vec<(SpatialPipeRef, Pauli)>,
-    pub(crate) readout: ChunkMeasurements,
-}
-
-impl ComponentCorner {
-    pub(crate) fn crosses(
-        graph: &bloq_graph::BlockGraph,
-        wall: SpatialPipeRef,
-        basis: Pauli,
-        surface: &impl bloq_graph::SurfaceSupport,
-    ) -> bool {
-        let [a, b] =
-            [wall.src, wall.dst].map(|p| graph.get_endpoint_block(p).expect("wall owner").pos());
-        surface
-            .edge_pauli(a, b)
-            .or_else(|| surface.edge_pauli(b, a).map(Pauli::flip))
-            .is_some_and(|p| p & basis)
-    }
-    pub(crate) fn supports(
-        &self,
-        graph: &bloq_graph::BlockGraph,
-        surface: &impl bloq_graph::SurfaceSupport,
-    ) -> bool {
-        self.crossings
-            .iter()
-            .any(|&(wall, basis)| Self::crosses(graph, wall, basis, surface))
-    }
-}
-
 /// Maps operator routing -> measurements. Missing key = forbidden configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct ObservableGateway {
-    entries: crate::FxMap<LocalStabilizer, GatewayEntry>,
-    pub(crate) component_corners: Vec<ComponentCorner>,
-}
+pub(crate) struct ObservableGateway(crate::FxMap<LocalStabilizer, GatewayEntry>);
 
 impl ObservableGateway {
     pub(crate) fn new() -> Self {
@@ -326,34 +289,11 @@ impl ObservableGateway {
         key: LocalStabilizer,
         entry: GatewayEntry,
     ) -> Option<GatewayEntry> {
-        self.entries.insert(key, entry)
-    }
-
-    /// Bind the first-round alias of a joint check to each surface using one
-    /// of its incident wall arms. A surface turning through both arms owns it once.
-    pub(crate) fn bind_wall_corner(&mut self, arms: &[(Direction, Pauli)], id: u32) {
-        for (key, entry) in &mut self.entries {
-            if arms
-                .iter()
-                .any(|&(direction, basis)| key.arm_basis(direction) & basis)
-            {
-                entry.measurements.push(ChunkMeasurements {
-                    chunk_index: 0,
-                    measurements: vec![id],
-                });
-            }
-        }
+        self.0.insert(key, entry)
     }
 
     pub(super) fn measurements_mut(&mut self) -> impl Iterator<Item = &mut ChunkMeasurements> {
-        self.entries
-            .values_mut()
-            .flat_map(|e| &mut e.measurements)
-            .chain(
-                self.component_corners
-                    .iter_mut()
-                    .map(|corner| &mut corner.readout),
-            )
+        self.0.values_mut().flat_map(|e| &mut e.measurements)
     }
 
     /// Rewrite every measurement id from chunk-local space into template space.
@@ -386,17 +326,17 @@ impl ObservableGateway {
 
     #[cfg(test)]
     pub(crate) fn contains_key(&self, key: &LocalStabilizer) -> bool {
-        self.entries.contains_key(key)
+        self.0.contains_key(key)
     }
 
     #[cfg(test)]
     pub(crate) fn keys(&self) -> impl Iterator<Item = &LocalStabilizer> {
-        self.entries.keys()
+        self.0.keys()
     }
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries.len()
+        self.0.len()
     }
 
     /// Resolve one local observable request.
@@ -414,14 +354,14 @@ impl ObservableGateway {
         &self,
         local_stabilizer: LocalStabilizer,
     ) -> Option<Cow<'_, GatewayEntry>> {
-        if let Some(entry) = self.entries.get(&local_stabilizer) {
+        if let Some(entry) = self.0.get(&local_stabilizer) {
             return Some(Cow::Borrowed(entry));
         }
 
         let entries = [Pauli::X, Pauli::Z]
             .into_iter()
             .filter_map(|basis| local_stabilizer.component(basis))
-            .map(|component| self.entries.get(&component))
+            .map(|component| self.0.get(&component))
             .collect::<Option<Vec<_>>>()?;
         (!entries.is_empty()).then(|| Cow::Owned(GatewayEntry::xor(entries)))
     }
@@ -431,7 +371,7 @@ impl Index<&LocalStabilizer> for ObservableGateway {
     type Output = GatewayEntry;
 
     fn index(&self, index: &LocalStabilizer) -> &Self::Output {
-        &self.entries[index]
+        &self.0[index]
     }
 }
 

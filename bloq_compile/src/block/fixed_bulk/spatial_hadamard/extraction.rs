@@ -10,13 +10,16 @@ pub(super) type AncillaSchedule = Vec<(usize, usize, usize)>;
 /// An arm touches at most two data sites and one link on each spatial axis.
 /// At most three slots are busy on the arm and one on the link, so the
 /// latest free slot always exists.
-pub(super) fn parity_meter(data: &[u8], edges: &[[usize; 2]]) -> Option<AncillaSchedule> {
+pub(super) fn parity_meter(
+    data: &[u8],
+    edges: impl ExactSizeIterator<Item = [usize; 2]>,
+) -> Option<AncillaSchedule> {
     let mut busy = data.to_vec();
     busy.resize(data.len() + edges.len(), 0);
     let mut gates = Vec::with_capacity(2 * edges.len());
-    for (edge, endpoints) in edges.iter().enumerate() {
+    for (edge, endpoints) in edges.enumerate() {
         let link = data.len() + edge;
-        for &arm in endpoints {
+        for arm in endpoints {
             let occupied = busy[arm] | busy[link];
             let slot = (0..SLOTS).rev().find(|t| occupied & (1 << t) == 0)?;
             gates.push((slot, arm, link));
@@ -54,7 +57,7 @@ mod tests {
         let edges = [[0, 1], [1, 2], [2, 3]];
         for data in [vec![0b00011; 3], vec![0b11000, 0b01010, 0b00101, 0b00011]] {
             let n = data.len();
-            let gates = parity_meter(&data, &edges[..n - 1]).unwrap();
+            let gates = parity_meter(&data, edges[..n - 1].iter().copied()).unwrap();
             let mut busy = data;
             busy.resize(2 * n - 1, 0);
             assert_eq!(gates.len(), 2 * (n - 1));

@@ -669,12 +669,75 @@ If the component also contains a [planar rotation](#planar-rotation), the
 compiler reserves six more slots for the rotation before readout. The whole
 component then uses **thirteen moments per round**.
 
-The compiler starts each cube with the compact four-slot bulk schedule.
-At a straight wall, checks in the column next to the seam can shift a
-coupling into slot 5. Across the component, the scheduler keeps gates on a
-shared qubit in separate slots. It preserves the hook orientation of
-weight-four plaquettes and orders anticommuting couplings so their phases
-cancel in pairs.
+### Geometry and schedule
+
+The two patches cede their seam-facing plaquettes to the pipe. Start with
+the $d+1$ check positions along the seam. On the negative-axis side, use
+the ordinary checkerboard basis $P$ and on the other side use its opposite.
+Let $B$ be the negative-side cube's Y-face basis for an X pipe, or its
+X-face basis for a Y pipe. Keep every interior row and retain only
+the end whose $P=B$. This leaves $d$ checks at odd distance. An ordinary
+transverse pipe can extend an arm at the end. Merge rows that share an
+arm before assigning any slots.
+
+A full two-arm check with $P=B$ uses a flagged cat. Every other check,
+including shortened ends and shared corners, uses parity meters.
+
+**Straight walls and simple elbows.** Try the straight-wall rule first.
+For an X pipe, read each arm north to south and list the west arm first.
+For a Y pipe, read west to east and list the north arm first. Each pair
+below gives the two data slots on one arm.
+
+| Full check | First arm | Second arm |
+| --- | --- | --- |
+| Flagged | 2, 3 | 3, 4 |
+| Parity, away from a shortened end | 1, 4 | 3, 5 |
+| Parity, first site next to the center of a shared end | 2, 4 | 4, 5 |
+| Parity, first site next to another shortened end | 4, 5 | 4, 5 |
+| Parity, second site next to a shortened end | 4, 5 | 5, 4 |
+
+The end tests in the table use the first arm. A shortened two-arm end
+uses slot 3 on both arms, except that the second arm uses slot 2 when
+the end comes last. A three-arm end uses slot 1 in the center and slot 3
+on the two outer arms. Each parity link takes the latest slot free on both
+participants for each coupling.
+
+Fill the bulk in compact hook order, full plaquettes first. A full
+plaquette takes the earliest free slots in order. A shortened plaquette
+prefers slots nearest its original ones. Accept a schedule only if each
+qubit has at most one gate per slot, full plaquettes retain their hook
+axis, and each pair of checks has an even number of order inversions
+among its opposite-basis contacts. Count all arms of a shared check
+together.
+
+**Junctions.** If the straight rule does not fit, a four-block T with
+one wall and two ordinary transverse arms at one endpoint uses a
+transverse schedule. It keeps the staggered flag windows and lets
+neighboring bulk checks skip an occupied middle slot. Other junctions
+use a diagonal sweep. Full plaquettes use slots 1 and 5 for their
+outer visits. A nearby flag can shift the two middle visits. If the
+next full plaquette along the diagonal has the opposite hook axis, it
+carries the shift one step. A terminating parity arm can use slot 3.
+The same checks validate the resulting schedule.
+
+**Hadamard rings.** Follow only the spatial Hadamard pipes in one layer.
+If they contain a cycle, Bloq reports `SpatialHadamardRing`. A loop
+with ordinary pipes can still compile. Connections through time do not
+enter this test.
+
+**Blocked diagonals.** In the diagonal sweep, a pair of flagged
+arms meeting at a corner can each request slot 3. Reflect the sweep
+if the other diagonal is free. At distance three a pair of full checks
+between two flags can also block a diagonal. When both directions are
+blocked, Bloq reports `SpatialHadamardCornerConflict` with two check
+centers. This can happen on an open U of three Hadamard pipes.
+
+At a plain internal cube, exchange X and Z on all faces and toggle the
+Hadamard on every incident pipe, including any temporal pipe. On a
+two-leg turn this cancels both Hadamards. On a ring, changing alternating
+cubes clears the ring and transfers the basis changes to any external
+legs. Keep the external port frames fixed. Bloq reports the obstruction
+and leaves the input graph unchanged.
 
 ### Wall checks
 
@@ -720,12 +783,15 @@ The compiler connects the arms with two parity meters and takes the XOR of
 all three X readouts. The ZZX elbow has the opposite checkerboard color at
 the corner, so the checks end separately.
 
-More generally, a spanning tree of links measures the relative parities of
-the arms. Each odd link parity contributes a frame on a minimum-weight side
-of the cut, counting data qubits. The common cube supplies the corner
-syndrome to logical surfaces. If four walls surround a square, one pipe
-supplies it instead. A surface that needs the first-round corner syndrome
-includes it once, even when it crosses more than one participating arm.
+The links of a shared check already form a tree. Each odd link parity
+contributes a frame on the side of the cut with fewer data qubits.
+The shared arm passes both end tests only where the spatial face
+bases agree. Its basis is complementary to the cube's normal basis.
+A surface carries that component on all incident pipes or on none.
+This equality propagates along the links, even when three walls form
+an open U. One pipe therefore emits the entire check and includes its
+first-round syndrome in its ordinary crossing record. Choose X pipes
+before Y pipes, then order by endpoint coordinates.
 
 ### Distance boundary
 

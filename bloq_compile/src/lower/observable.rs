@@ -15,7 +15,6 @@ use petgraph::graph::NodeIndex;
 use smallvec::SmallVec;
 
 use crate::CompileError;
-use crate::block::gateway::{ComponentCorner, GatewayEntry};
 use crate::block::{LocalStabilizer, LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::CompiledTemplateMap;
 use crate::port::PortExpansionMap;
@@ -113,12 +112,12 @@ impl ObservableChunkInsertion {
 }
 
 /// Push one measurement-only insertion per non-empty chunk of a gateway
-/// entry's records, XOR-canonicalized, against the block at `pos`.
+/// entry's XOR-canonical records at the given site.
 fn push_measurement_insertions(
     insertions: &mut Vec<ObservableChunkInsertion>,
     site: ChunkSiteSource,
     chunk_measurements: &[crate::block::gateway::ChunkMeasurements],
-    obs_index: usize,
+    obs_index: u32,
 ) {
     for chunk_meas in chunk_measurements {
         debug_assert!(
@@ -134,7 +133,7 @@ fn push_measurement_insertions(
         }
         insertions.push(ObservableChunkInsertion::measurements(
             site,
-            obs_index as u32,
+            obs_index,
             measurements,
         ));
     }
@@ -321,7 +320,7 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
                 &mut insertions,
                 ChunkSiteSource::Block(t_pos),
                 &entry.measurements,
-                observable_index as usize,
+                observable_index,
             );
             continue;
         }
@@ -336,7 +335,7 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
             &mut insertions,
             ChunkSiteSource::Block(node_pos),
             &entry.measurements,
-            observable_index as usize,
+            observable_index,
         );
         let private = ports
             .get(&node_pos)
@@ -408,7 +407,7 @@ pub(super) fn resolve_spatial_port_observable_insertions(
             &mut insertions,
             ChunkSiteSource::SpatialPort(source),
             &entry.measurements,
-            observable_index as usize,
+            observable_index,
         );
         let (operator_in, operator_out) = if !external_faces_only {
             (entry.operator_in.clone(), entry.operator_out.clone())
@@ -446,42 +445,6 @@ pub(super) fn resolve_spatial_port_observable_insertions(
     Ok(insertions)
 }
 
-/// Enclosed corners belong to a wall instance but depend on the whole surface.
-pub(super) fn component_corners<'a>(
-    walls: &crate::FxMap<super::SpatialPipeRef, LoweringTemplateId>,
-    pool: &'a LoweringTemplatePool,
-) -> Vec<(super::SpatialPipeRef, &'a ComponentCorner)> {
-    let mut corners: Vec<_> = walls
-        .iter()
-        .flat_map(|(&wall, &template)| {
-            pool[template]
-                .observable_gateway
-                .component_corners
-                .iter()
-                .map(move |corner| (wall, corner))
-        })
-        .collect();
-    corners.sort_by_key(|(wall, _)| (wall.src.to_array(), wall.dst.to_array()));
-    corners
-}
-
-pub(super) fn matching_corner_measurements<'a>(
-    graph: &BlockGraph,
-    corners: &[(super::SpatialPipeRef, &'a ComponentCorner)],
-    surface: &impl SurfaceSupport,
-) -> impl Iterator<
-    Item = (
-        ChunkSiteSource,
-        &'a crate::block::gateway::ChunkMeasurements,
-    ),
-> {
-    corners.iter().filter_map(move |&(wall, corner)| {
-        corner
-            .supports(graph, surface)
-            .then_some((ChunkSiteSource::SpatialPipe(wall), &corner.readout))
-    })
-}
-
 /// Resolve every observable generator into owned [`ResolvedObservable`] records.
 /// Runs the same insertion resolution + seam cancellation as
 /// before, then relabels each surviving insertion into instance-global refs,
@@ -509,7 +472,6 @@ pub(super) fn resolve_observables(
         generators,
     )?;
     insertions.extend(pipe_insertions);
-    let corners = component_corners(context.input.wall_templates, context.input.template_pool);
     for (index, generator) in generators.iter().enumerate() {
         let wall_sign = push_wall_observable_insertions(
             context.input.graph,
@@ -520,16 +482,6 @@ pub(super) fn resolve_observables(
             index as u32,
             &mut insertions,
         )?;
-        for (site, readout) in
-            matching_corner_measurements(context.input.graph, &corners, &generator.stabilizer)
-        {
-            push_measurement_insertions(
-                &mut insertions,
-                site,
-                std::slice::from_ref(readout),
-                index,
-            );
-        }
         if matches!(generator.kind, StabilizerRowKind::Logical)
             && (wall_sign ^ port_transpose_sign(&generator.stabilizer, context.input.ports, None))
         {
@@ -1002,19 +954,8 @@ fn resolve_pipe_observable_insertions(
 
 /// Route logical crossings through the spatial Hadamard walls a row touches.
 ///
-/// The spatial analogue of [`resolve_pipe_observable_insertions`], and
-/// deliberately the smaller of the two: a wall has no plan node and no temporal
-/// face, so there are no boundary operators to emit or cancel — only the records
-/// that carry the crossing string past the cubes' seam-column resets.
-///
-/// The query key names both sides of the seam in the pipe's own frame (`XMINUS`
-/// the negative-axis cube, `XPLUS` the positive-axis cube), and reads each Pauli
-/// through [`incident_edge_pauli`], which already delivers it in that cube's
-/// frame — the far side reads the stored edge Pauli flipped across the
-/// Hadamard. The wall only ever inserts `P` against `P.flip()`, so a row whose
-/// two sides are somehow not flipped misses the gateway and raises
-/// [`CompileError::ObservableMissingGatewayEntry`] instead of silently routing
-/// a crossing the wall never meant to carry.
+/// A spatial pipe contributes records but has no temporal boundary operators.
+/// Like temporal realignment, its gateway takes just the incoming Pauli.
 pub(super) fn push_wall_observable_insertions(
     graph: &BlockGraph,
     wall_templates: &crate::FxMap<super::SpatialPipeRef, crate::block::LoweringTemplateId>,
@@ -1024,16 +965,16 @@ pub(super) fn push_wall_observable_insertions(
     observable_index: u32,
     insertions: &mut Vec<ObservableChunkInsertion>,
 ) -> Result<bool, CompileError> {
-    let mut walls: Vec<super::SpatialPipeRef> = stabilizer
+    let mut walls: Vec<_> = stabilizer
         .owned_edges(positions)
         .filter(|(_, pauli)| *pauli != Pauli::I)
-        .filter_map(|((src, dst), _)| spatial_hadamard_wall(graph, src, dst))
+        .filter_map(|((src, dst), pauli)| spatial_wall_crossing(graph, src, dst, pauli))
         .collect();
-    walls.sort_unstable_by_key(|wall| (wall.src.to_array(), wall.dst.to_array()));
-    walls.dedup();
+    walls.sort_unstable_by_key(|(wall, _)| (wall.src.to_array(), wall.dst.to_array()));
+    walls.dedup_by_key(|(wall, _)| *wall);
 
     let mut sign = false;
-    for wall in walls {
+    for (wall, pauli) in walls {
         let template_id = *wall_templates
             .get(&wall)
             .expect("spatial Hadamard walls are compiled before lowering");
@@ -1041,63 +982,48 @@ pub(super) fn push_wall_observable_insertions(
             .get(template_id)
             .expect("spatial Hadamard wall template exists")
             .observable_gateway;
-        let (minus_dir, plus_dir) = wall.arm_directions();
-        let arm = |pos: IVec3, dir: Direction| {
-            let owner = graph
-                .get_endpoint_block(pos)
-                .expect("wall endpoint has an owner");
-            incident_edge_pauli(graph, owner.pos(), dir, stabilizer, true).unwrap_or(Pauli::I)
-        };
-        let minus_pauli = arm(wall.src, plus_dir);
-        let plus_pauli = arm(wall.dst, minus_dir);
-        let y_crossing = minus_pauli == Pauli::Y && plus_pauli == Pauli::Y;
-        let key = LocalStabilizer::isolated(Pauli::I)
-            .with_arm(minus_dir, minus_pauli, false)
-            .with_arm(plus_dir, plus_pauli, false);
-        let crossing = |pauli| {
-            LocalStabilizer::isolated(Pauli::I)
-                .with_arm(minus_dir, pauli, false)
-                .with_arm(plus_dir, pauli.flip(), false)
-        };
-        let entry = gateway.lookup(key).or_else(|| {
-            if !y_crossing {
-                return None;
-            }
-            let x = gateway.lookup(crossing(Pauli::X))?;
-            let z = gateway.lookup(crossing(Pauli::Z))?;
-            Some(GatewayEntry::xor([&x, &z]))
-        });
-        let entry = entry.ok_or_else(|| CompileError::ObservableMissingGatewayEntry {
-            block_pos: wall.src,
+        let key = LocalStabilizer::isolated(pauli);
+        let entry =
+            gateway
+                .lookup_ref(key)
+                .ok_or_else(|| CompileError::ObservableMissingGatewayEntry {
+                    block_pos: wall.src,
+                    observable_index,
+                    local_stabilizer: key.to_string(),
+                })?;
+        sign ^= pauli == Pauli::Y;
+        push_measurement_insertions(
+            insertions,
+            ChunkSiteSource::SpatialPipe(wall),
+            &entry.measurements,
             observable_index,
-            local_stabilizer: key.to_string(),
-        })?;
-        sign ^= y_crossing;
-        for chunk_meas in entry.measurements {
-            insertions.push(ObservableChunkInsertion::measurements(
-                ChunkSiteSource::SpatialPipe(wall),
-                observable_index,
-                chunk_meas.measurements,
-            ));
-        }
+        );
     }
     Ok(sign)
 }
 
-/// The wall standing on the pipe between `src` and `dst`, if that pipe is a
-/// spatial Hadamard.
-fn spatial_hadamard_wall(
+/// A directed surface edge stores its first owner's Pauli. The wall uses
+/// the negative endpoint's frame, even at a rotation's second corner.
+fn spatial_wall_crossing(
     graph: &BlockGraph,
     src: IVec3,
     dst: IVec3,
-) -> Option<super::SpatialPipeRef> {
+    pauli: Pauli,
+) -> Option<(super::SpatialPipeRef, Pauli)> {
     let pipe = graph
         .get_pipe(src, dst)
         .or_else(|| graph.get_pipe_between_blocks(src, dst))?;
-    (pipe.is_hadamard() && pipe.dir().is_spatial()).then(|| {
-        let (src, dst) = pipe.endpoints();
-        super::SpatialPipeRef::new(src, dst)
-    })
+    if !pipe.is_hadamard() || !pipe.dir().is_spatial() {
+        return None;
+    }
+    let wall = super::SpatialPipeRef::new(pipe.src(), pipe.dst());
+    let minus = graph.get_endpoint_block(wall.src).expect("wall owner");
+    let local = if src == minus.pos() || src == wall.src {
+        pauli
+    } else {
+        pauli.flip()
+    };
+    Some((wall, local))
 }
 
 pub(super) fn realignment_observable_pauli(
@@ -1850,7 +1776,7 @@ mod tests {
     #[test]
     fn bounded_gateway_binds_distant_t_records_and_their_hadamard_frame() {
         use crate::block::ObservableGateway;
-        use crate::block::gateway::ChunkMeasurements;
+        use crate::block::gateway::{ChunkMeasurements, GatewayEntry};
         use crate::lower::{BoundDynamicAnchor, LocalSurfaceContext, TSourceGateway};
 
         let center = IVec3::ZERO;

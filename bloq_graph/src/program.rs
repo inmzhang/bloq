@@ -1288,8 +1288,8 @@ impl BlockGraph {
     }
 
     /// Definition-local block faces whose Hadamard bit is supplied by a
-    /// consumer-side direct module seam. Physical objects carry both variants
-    /// for these faces and let the linker select one.
+    /// consumer-side direct module seam. The linker binds these faces before
+    /// constructing the clocks of connected spatial walls.
     #[doc(hidden)]
     pub fn module_public_seam_faces(&self) -> HashMap<(String, IVec3), Vec<Direction>> {
         let mut faces = HashMap::<(String, IVec3), Vec<Direction>>::new();

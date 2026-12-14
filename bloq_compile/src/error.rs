@@ -122,6 +122,26 @@ pub enum CompileError {
         /// Position identifying the mixed-axis component.
         pos: IVec3,
     },
+    /// A spatial cycle consists entirely of Hadamard pipes.
+    #[error(
+        "spatial Hadamard ring through {src:?} and {dst:?}. Move a Hadamard off the ring before compilation"
+    )]
+    SpatialHadamardRing {
+        /// Lower endpoint of the offending pipe.
+        src: IVec3,
+        /// Upper endpoint of the offending pipe.
+        dst: IVec3,
+    },
+    /// The two possible sweep directions encounter opposing flagged corners.
+    #[error(
+        "spatial Hadamard corners at {rising:?} and {falling:?} block both sweep diagonals. Move a Hadamard through one of the turns"
+    )]
+    SpatialHadamardCornerConflict {
+        /// Check center on the rising diagonal in physical coordinates.
+        rising: IVec2,
+        /// Check center on the falling diagonal in physical coordinates.
+        falling: IVec2,
+    },
     /// A connected set of spatial wall checks has no compatible extraction schedule.
     #[error("could not place concurrent spatial wall checks around {pos:?}")]
     SpatialWallSchedule {

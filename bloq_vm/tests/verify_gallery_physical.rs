@@ -280,34 +280,69 @@ fn spatial_hadamard_pipes_exchange_axes_and_elbows_preserve_them() {
     }
 }
 
-/// The staircase crosses five walls. Stacking two restores the identity.
+/// Crossing the wall in either direction takes a +Y preparation to -Y.
+#[test]
+fn spatial_hadamard_preserves_the_signed_y_flow_in_both_directions() {
+    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
+    for x in [-1, 1] {
+        let output = ivec3(x, 0, 2);
+        let source = format!(
+            "BLOG 1.0
+             0: Y [0,0,0]
+             1: ZXZ [0,0,1]
+             2: XZX [{x},0,1]
+             3: Port {output} role=output
+             0 -> 1
+             1 -H> 2
+             2 -> 3"
+        );
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        let bloq = ctx.compile_and_validate(&graph).unwrap().bloq;
+        let ideal = ExactChoi::new(&[], &[output], |sim| {
+            sim.h(0);
+            sim.s(0);
+            sim.z(0);
+            Ok(())
+        });
+        assert!(
+            ideal
+                .run(&bloq, 8, SEED, |_, _| Ok(()))
+                .all_detectors_constant()
+        );
+    }
+}
+
+/// Open U and staircase paths have odd wall counts. Doubling the staircase cancels H.
 #[test]
 fn connected_wall_networks_on_bell_inputs() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../bloq_test/assets/spatial_wall_stress");
-    for (name, output, flows) in [
-        ("ring", ivec3(2, 1, 2), IDENTITY),
-        ("staircase", ivec3(4, 2, 2), HADAMARD),
-        ("stacked-staircase", ivec3(-1, 0, 3), IDENTITY),
+    for (name, input, output, flows) in [
+        ("elbow", -IVec3::X, ivec3(2, 1, 2), IDENTITY),
+        ("open-u", IVec3::ZERO, ivec3(-1, -1, 2), HADAMARD),
+        ("staircase", -IVec3::X, ivec3(4, 2, 2), HADAMARD),
+        ("stacked-staircase", -IVec3::X, ivec3(-1, 0, 3), IDENTITY),
     ] {
         let graph = BlockGraph::load(dir.join(format!("{name}.blog"))).unwrap();
-        assert_logical_flows(&graph, -IVec3::X, output, flows, &[3, 5], 8);
+        assert_logical_flows(&graph, input, output, flows, &[3, 5], 8);
     }
 }
 
-/// The same four-way readout is instantiated twice, in different positions.
+/// The two instances of the same elbow bind different corner readouts.
 #[test]
-fn linked_wall_rings_have_distinct_corner_records() {
-    let ring = include_str!("../../bloq_test/assets/spatial_wall_stress/ring.blog");
-    let source = ring.replace("module main", "module Ring")
+fn linked_wall_elbows_have_distinct_corner_records() {
+    let elbow = include_str!("../../bloq_test/assets/spatial_wall_stress/elbow.blog");
+    let source = elbow.replace("module main", "module Elbow")
         + r#"
 module main {
   in q_in: data = 0
   out q_out: data = 1
   0: Port [-1,0,0] role=input
   1: Port [5,2,3] role=output
-  a: Ring @ [0,0,0]
-  b: Ring @ [3,1,1]
+  a: Elbow @ [0,0,0]
+  b: Elbow @ [3,1,1]
   0 -> a.p0
   a.p1 -> b.p0
   b.p1 -> 1
@@ -319,7 +354,7 @@ module main {
 #[test]
 fn independent_guarded_wall_layers_transmit_the_bell_input() {
     let source =
-        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-rings.blog");
+        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-elbows.blog");
     let oracle = ExactChoi::flows(&[ivec3(-1, 0, 2)], &[ivec3(-1, 0, 5)], IDENTITY);
     let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
     for (lower, upper) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -340,8 +375,8 @@ fn independent_guarded_wall_layers_transmit_the_bell_input() {
 }
 
 #[test]
-fn pinned_tall_ring_aligns_only_the_selected_rounds() {
-    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-ring.blog")
+fn pinned_tall_elbow_aligns_only_the_selected_rounds() {
+    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-elbow.blog")
         .replace("[2,1,4]", "[2,1,5]")
         .replace(",3]\n", ",3] height=2d\n");
     let graph = BlockGraph::from_blog_text(&source).unwrap();

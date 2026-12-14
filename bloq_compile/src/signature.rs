@@ -206,35 +206,29 @@ impl PlanarFrames {
     }
 }
 
-/// Schedules a relocatable definition site can acquire in a parent component.
+/// Standalone schedules worth retaining before linking a definition.
 pub(crate) fn definition_layer_schedules(
     kind: BlockKind,
     connectivity: Connectivity,
     may_join_planar: bool,
 ) -> Vec<LayerSchedule> {
-    use LayerSchedule::{Compact, Padded, Wall};
-    let base: &[LayerSchedule] = if connectivity.has_spatial_hadamard() {
-        &[Wall]
-    } else {
-        &[Compact, Padded, Wall]
-    };
+    use LayerSchedule::{Compact, Padded};
+    if connectivity.has_spatial_hadamard() {
+        return Vec::new();
+    }
     let mut schedules = if kind.is_planar_rotation() {
         Vec::new()
     } else {
-        base.to_vec()
+        vec![Compact, Padded]
     };
     if !may_join_planar {
         return schedules;
     }
-    for &schedule in base {
-        let mixed = schedule.with_planar();
-        if !schedules.contains(&mixed) {
-            schedules.push(mixed);
-        }
-        if schedule.has_wall() || (schedule == Compact && needs_padded_schedule(kind)) {
+    schedules.push(LayerSchedule::Planar);
+    for padded in [false, true] {
+        if !padded && needs_padded_schedule(kind) {
             continue;
         }
-        let padded = schedule == Padded;
         if let BlockKind::PatchRotation(rotation) = kind {
             schedules.push(LayerSchedule::planar_hooks(rotation.movement(), padded));
         } else {
@@ -280,6 +274,11 @@ pub(crate) struct BlockSignature {
 }
 
 impl BlockSignature {
+    /// These cubes and rotations can only be compiled in their linked component.
+    pub(crate) fn wall_schedule(&self) -> Option<LayerSchedule> {
+        self.layer_schedule.filter(|s| s.has_wall())
+    }
+
     /// Patch boundary basis for a Y, Measurement, Port, Selective, or T block,
     /// inherited from its single temporal cube neighbour's top-boundary basis
     /// (`kind.y()`), flipped across a Hadamard pipe.
@@ -458,8 +457,8 @@ pub(crate) fn block_signatures(
 
 /// Per-site signatures used to build relocatable definition objects before global
 /// component schedules and T-spill allocation are known. The module compiler
-/// expands these local seeds into every finite public-context variant; the
-/// linker later selects an exact signature with [`block_signatures`].
+/// retains standalone variants. Spatial walls take their clock from the
+/// connected geometry after linking.
 pub(crate) fn relocatable_block_signatures(
     graph: &BlockGraph,
     positions: &crate::FxSet<IVec3>,

@@ -144,7 +144,11 @@ Placement decides how each patch is realized physically:
 
 - **Schedules.** Patches joined by spatial pipes need compatible syndrome
   extraction schedules. Bloq groups each spatial component and selects
-  compatible compact, padded, or wall schedules for it.
+  a common schedule. Ordinary and Hadamard pipes both connect patches
+  for timing. Only Hadamard pipes count when checking for a forbidden
+  ring. The [wall rules](../circuit-constructions.md#spatial-hadamard)
+  assign the visits from the linked geometry and check for collisions,
+  hook orientation and the order of opposite-basis interactions.
 - **Walks.** Adjacent walks on the same source layer with the same movement
   share one quantum node. Their templates merge tick by tick, so slides and
   glides run together while preserving each patch's measurement records.
@@ -168,10 +172,9 @@ local shapes rather than $2^s$ for $s$ selectors.
 
 This stage builds and places the physical circuits.
 
-**Build templates once.** Each block has a **signature**: its kind, round
-count, connectivity, boundary bases, schedule, and T-surgery side. Bloq
-compiles one **template** per distinct signature and caches it. A template
-holds:
+**Build templates once.** A block's **signature** includes its kind, round
+count, connectivity, boundary bases, schedule and T-surgery side. For ordinary
+blocks Bloq caches one **template** per distinct signature. A template holds:
 
 - the fault-tolerant physical circuit;
 - its internal detectors, derived from the circuit's own stabilizer flows;
@@ -182,13 +185,27 @@ holds:
 A selective cap has one template per basis. A T block has cultivation and
 escape templates, or the configured ideal preparation.
 
-Hierarchies without continuing branches retain a physical inventory per
-definition, including both arms of each selective cap. Linking chooses entries
-using the actual connectivity, orientation, boundary basis, and component
-schedule. The inventory is reusable across parent programs with different
-classical bindings: each instance binds its selector and receives its own
-measurement records during guarded assembly. Continuing branches keep their
-local guarded physical contexts.
+Hierarchies without continuing branches retain an inventory of independent
+templates per definition, keyed by local position and signature. A selective
+cap includes both arms. Linking derives the signature and temporal Hadamard
+flags from the connected graph. Each instance binds its selector and receives
+its own measurement records. Continuing branches keep their local guarded
+physical contexts.
+
+**Bind spatial Hadamards after linking.** A parent can extend a wall or
+turn an end into a shared corner. Bloq computes the clock on the connected
+geometry after linking. A guarded projection uses neighboring checks for
+timing and binds only the blocks and pipes in its local plan.
+
+Within one compiler configuration, a cube's kind, effective connectivity,
+round count, ordered visit slots and idle padding identify its reusable
+template. Translation leaves this key unchanged. The compiler applies
+link corrections to the placed templates before composing their flows.
+Each shared check belongs to one pipe. Its observable gateway takes the
+crossing Pauli in the negative endpoint's frame, just as temporal
+realignment takes the lower endpoint's Pauli. The usual gateway
+decomposition combines the X and Z records for Y. Lowering accounts
+for the sign of $HYH=-Y$ separately.
 
 **Place instances.** An instance places a template at an offset for one source
 block. Two instances of the same template share circuit data but own distinct
@@ -201,10 +218,9 @@ region. Detector recipes that repeat across the program are stored once in a
 shared bundle and referenced by each use. Template-internal detectors are not
 recomposed per instance.
 
-The number of templates depends on the variety of blocks, not on distance or
-program size. Each template's circuit grows
-with distance: a patch has $O(d^2)$ qubits and an ordinary cube runs $d$
-rounds.
+The number of reusable templates depends on the distinct signatures and
+clocks. Placement-specific link corrections can produce additional variants.
+A patch has $O(d^2)$ qubits and an ordinary cube runs $d$ rounds.
 
 ## 6. Readouts
 

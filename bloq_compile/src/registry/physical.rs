@@ -154,6 +154,22 @@ impl ScheduledFamily {
             schedules,
             incoming_cuts,
         }];
+        // With no branch, every site uses the reference clock. There is
+        // no second geometry to expand, compare or bind at module seams.
+        if topology.branches.is_empty() {
+            let sites = reference
+                .positions
+                .iter()
+                .map(|&pos| (pos, ONE, 0))
+                .collect();
+            return Ok(Self {
+                cases,
+                sites,
+                t_sides: envelope.t_sides,
+                reference,
+                anchors,
+            });
+        }
         let mut sites = Vec::new();
         let variants =
             envelope.collect_wall_variants(topology, &mut expanded, &source, &reference)?;
@@ -312,27 +328,20 @@ impl PhysicalProjection {
         } = scheduled.geometry.as_ref();
         let graph = graph.as_ref();
         let schedules = &scheduled.schedules;
+        let mut signatures = crate::signature::BlockSignatureMap::default();
+        for &position in positions {
+            let block = graph.get_block(position).expect("complete site exists");
+            let signature = crate::compile::linked_block_signature(
+                graph,
+                ports,
+                block,
+                context.config.code_distance(),
+                schedules[&position],
+                (block.kind() == BlockKind::T).then(|| t_sides[&position]),
+            )?;
+            signatures.insert(position, signature);
+        }
         let compiled = if definitions.is_empty() {
-            let mut signatures = positions
-                .iter()
-                .map(|&position| {
-                    crate::signature::derive_block_signature(
-                        graph,
-                        graph.get_block(position).expect("complete site exists"),
-                        context.config.code_distance(),
-                        schedules[&position],
-                        t_sides.get(&position).copied(),
-                    )
-                    .map(|signature| (position, signature))
-                })
-                .collect::<Result<crate::signature::BlockSignatureMap, _>>()?;
-            for (source, dir) in ports
-                .values()
-                .filter_map(|port| port.cube_pipe_dir().map(|dir| (port.source, dir)))
-            {
-                let signature = signatures.get_mut(&source).expect("expanded Port cube");
-                signature.connectivity = signature.connectivity.with_pipe(dir);
-            }
             let blocks = positions
                 .iter()
                 .map(|&position| {
@@ -349,18 +358,15 @@ impl PhysicalProjection {
                 sites,
             );
             crate::compile::select_module_link_templates_with_schedule(
-                context.config,
                 graph,
                 ports,
                 definitions,
                 &relocations,
-                schedules,
-                t_sides,
+                &signatures,
             )?
         };
         let input = LinkedPlanInput::from_module_graph(graph, ports, positions.iter().copied());
-        let templates =
-            context.prepare_templates(graph, ports, &input, schedules.iter(), compiled)?;
+        let templates = context.prepare_templates(graph, ports, &input, &signatures, compiled)?;
         let mut plan = LowerPlan::from_linked_input(&input);
         plan.set_incoming_cuts(&scheduled.incoming_cuts);
         let pipe_templates = plan

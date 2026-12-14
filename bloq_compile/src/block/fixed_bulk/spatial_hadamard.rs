@@ -7,15 +7,15 @@ mod geometry;
 mod schedule;
 
 use bloq_circuit::{
-    Chunk, CoordCircuit, Flow, GateType, Op, PauliBasis, PauliMap, checked_translate_coordinate,
+    Chunk, CoordCircuit, Flow, GateType, PauliBasis, PauliMap, checked_translate_coordinate,
 };
-use bloq_graph::{Basis, Block, BlockKind, Pauli, UDirection};
-use glam::{IVec2, IVec3};
+use bloq_graph::{Basis, Block, BlockGraph, BlockKind, CubeKind, Pauli, UDirection};
+use glam::IVec2;
 use std::sync::Arc;
 
 use super::utils::{record_measurements, reset_gate, sorted_batches, with_data_resets};
 use super::{build_cube_patch, compile_scheduled_cube, syndrome_chunks};
-use crate::block::gateway::{ChunkMeasurements, ComponentCorner, GatewayEntry};
+use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer};
 use crate::block::measurements::MeasurementIndex;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate, ObservableGateway};
@@ -23,8 +23,21 @@ use crate::lower::SpatialPipeRef;
 use crate::signature::{Connectivity, LayerSchedule, WALL_CX_SLOTS as SLOTS};
 use crate::{CompileError, FxMap};
 use extraction::AncillaSchedule;
-use geometry::{Face, SpatialHadamardKey, WallTile, collapse_map, crossing_key, wall_tiles};
-use schedule::{Clock, RimCheck, SeamCheck};
+use geometry::{Face, SpatialHadamardKey, WallTile, collapse_map, wall_tiles};
+use schedule::{Clock, RimCheck};
+
+/// A component fixes the order of the local visits. At a fixed distance,
+/// the cube kind and effective connectivity fix all data sites in compact
+/// tile order, including gaps. Store the slots in that order so translations
+/// and different neighbors with the same clock share the same template.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CubeClock {
+    kind: CubeKind,
+    connectivity: Connectivity,
+    rounds: u32,
+    idle_slots: usize,
+    slots: Box<[u8]>,
+}
 
 pub(crate) struct Member<'a> {
     pub block: &'a Block,
@@ -44,25 +57,22 @@ struct WallArm {
     anc: IVec2,
     basis: Basis,
     data: Vec<IVec2>,
-    owner: usize,
     events: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum TwoArmCheck {
+enum Extraction {
     ParityMeter,
     FlaggedCat,
 }
 
 struct WallCheck {
     arms: Vec<WallArm>,
-    // One entry per incident wall, in that wall's crossing basis.
-    pipes: Vec<(usize, Basis)>,
     links: Vec<Meter>,
-    extraction: TwoArmCheck,
-    hub: Option<IVec3>,
-    // Walls whose first-round seam parity contributes to a crossing surface.
-    crossings: Vec<(SpatialPipeRef, Pauli)>,
+    extraction: Extraction,
+    // One pipe emits the whole check, including its first-round crossing.
+    owner: usize,
+    crossing: Option<Basis>,
 }
 
 struct Meter {
@@ -79,8 +89,8 @@ impl WallCheck {
 
     fn syndrome_wires(&self) -> std::ops::Range<usize> {
         match self.extraction {
-            TwoArmCheck::FlaggedCat => self.arms.len()..self.wires().end,
-            TwoArmCheck::ParityMeter => 0..self.arms.len(),
+            Extraction::FlaggedCat => self.arms.len()..self.wires().end,
+            Extraction::ParityMeter => 0..self.arms.len(),
         }
     }
 
@@ -100,7 +110,7 @@ impl WallCheck {
         }
     }
 
-    /// Use one parity meter per edge of the spanning tree. Either component of
+    /// Use one parity meter per link. Either component of
     /// an edge cut gives the same correction modulo the measured stabilizer;
     /// applying the frame on the smaller-weight side minimizes its Pauli weight.
     fn choose_byproducts(&mut self) {
@@ -164,27 +174,42 @@ impl WallCheck {
 
 #[derive(Default)]
 pub(crate) struct Templates {
-    pub blocks: Vec<(IVec3, CompiledTemplate)>,
-    pub pipes: FxMap<SpatialPipeRef, CompiledTemplate>,
+    pub blocks: Vec<CompiledTemplate>,
+    pub pipes: Vec<(SpatialPipeRef, CompiledTemplate)>,
 }
 
 pub(crate) fn compile(
+    cache: &crate::cache::TemplateCacheShard,
     distance: u32,
     members: &[Member<'_>],
-    walls: &[SpatialPipeRef],
+    graph: &BlockGraph,
     schedule: LayerSchedule,
     cancellation: Option<&bloq_graph::CancellationToken>,
 ) -> Result<Templates, CompileError> {
     // A rotation owns both endpoints. Keep the pipe's physical cut separate
     // from the anchor where the rotation template will be placed.
     let mut sites = FxMap::default();
-    for member in members {
+    for (i, member) in members.iter().enumerate() {
         let pos = member.block.pos();
-        sites.insert(pos, member);
+        sites.insert(pos, i);
         if let BlockKind::PatchRotation(kind) = member.block.kind() {
-            sites.insert(kind.end_position(pos), member);
+            sites.insert(kind.end_position(pos), i);
         }
     }
+    let mut walls: Vec<_> = members
+        .iter()
+        .flat_map(|m| graph.pipes_at(m.block.pos()))
+        .filter(|p| p.is_hadamard() && p.dir().is_spatial())
+        .map(|p| SpatialPipeRef::new(p.src(), p.dst()))
+        .collect();
+    walls.sort_unstable_by_key(|p| {
+        (
+            p.axis() != UDirection::X,
+            p.src.to_array(),
+            p.dst.to_array(),
+        )
+    });
+    walls.dedup();
     let layout = crate::BlockLayout::new(distance);
     let idle_slots = schedule.wall_idle_slots();
     let endpoint = |pos| {
@@ -193,11 +218,20 @@ pub(crate) fn compile(
             .copied()
             .ok_or(CompileError::SpatialHadamardUnsupportedEndpoint { pos })
     };
+    // Only Hadamard pipes participate. An ordinary return path is allowed.
+    let mut forest = petgraph::unionfind::UnionFind::new(members.len());
     let pipes = walls
         .iter()
         .map(|&id| {
-            let minus = endpoint(id.src)?;
-            let plus = endpoint(id.dst)?;
+            let a = endpoint(id.src)?;
+            let b = endpoint(id.dst)?;
+            if !forest.union(a, b) {
+                return Err(CompileError::SpatialHadamardRing {
+                    src: id.src,
+                    dst: id.dst,
+                });
+            }
+            let (minus, plus) = (&members[a], &members[b]);
             Ok(Pipe {
                 id,
                 origin: layout.offset(id.src)?,
@@ -217,9 +251,10 @@ pub(crate) fn compile(
         let mut checks = Vec::with_capacity(patch.len());
         for tile in patch.tiles() {
             let mut check = RimCheck {
+                center: checked_translate_coordinate(tile.measure_qubit(), member.origin)?,
                 basis: tile.basis(),
-                events: Vec::new(),
-                slots: Vec::new(),
+                events: Default::default(),
+                slots: Default::default(),
             };
             for (slot, &data) in tile.data_slots().iter().enumerate() {
                 if let Some(q) = data {
@@ -235,74 +270,77 @@ pub(crate) fn compile(
     let geometry = wall_geometry(distance, &pipes, &mut clock)?;
     let walls = &geometry.walls;
     let checks = patches.iter().flat_map(|(_, _, _, checks)| checks);
-    let seams = walls.iter().map(|wall| SeamCheck {
-        arms: wall
-            .arms
-            .iter()
-            .map(|arm| (arm.basis, arm.events.as_slice()))
-            .collect(),
-        edges: wall.links.iter().map(|link| link.endpoints).collect(),
-        extraction: wall.extraction,
-        axis: pipes[wall.pipes[0].0].key.axis,
-    });
-    let solution = clock.solve_rims(seams, checks, cancellation);
     if let Some(token) = cancellation {
         token.check()?;
     }
-    let (times, schedules) = solution.ok_or_else(|| CompileError::SpatialWallSchedule {
-        pos: members[0].block.pos(),
-    })?;
+    let (times, schedules) = clock.schedule(
+        walls,
+        &pipes,
+        checks,
+        distance,
+        members.len() == 4 && pipes.len() == 1 && pipes[0].key.is_t_join(),
+        members[0].block.pos(),
+    )?;
     let mut compiled = Templates::default();
     let mut patches = patches.into_iter();
     for member in members {
-        let pos = member.block.pos();
         let kind = match member.block.kind() {
             BlockKind::Cube(kind) => kind,
             BlockKind::PatchRotation(kind) => {
                 let template =
                     super::planar_rotation::compile(kind, member.connectivity, distance, schedule)?;
-                compiled.blocks.push((pos, template));
+                compiled.blocks.push(template);
                 continue;
             }
             _ => unreachable!("spatial component member"),
         };
         let (patch, init, meas, checks) = patches.next().expect("one patch per cube");
-        let tiles = patch
-            .tiles()
-            .iter()
-            .zip(checks)
-            .map(|(tile, check)| {
-                let mut data = [None; SLOTS];
-                for (id, &q) in check
-                    .events
-                    .into_iter()
-                    .zip(tile.data_slots().iter().flatten())
-                {
-                    data[times[id]] = Some(q);
-                }
-                Tile::new(
-                    tile.basis(),
-                    tile.measure_qubit(),
-                    data.into_iter()
-                        .chain(std::iter::repeat_n(None, idle_slots)),
-                )
-            })
-            .collect();
-        let patch = Patch::from_sorted_tiles(tiles);
-        let template = compile_scheduled_cube(
+        let key = CubeClock {
             kind,
-            member.connectivity,
-            distance,
-            member.rounds,
-            (patch, init, meas),
-        )?;
-        compiled.blocks.push((pos, template));
+            connectivity: member.connectivity,
+            rounds: member.rounds,
+            idle_slots,
+            slots: checks
+                .iter()
+                .flat_map(|c| &c.events)
+                .map(|&id| times[id] as u8)
+                .collect(),
+        };
+        // Cache the timed cube before applying placement-specific link corrections.
+        let template = cache.wall_cube(key, |key| {
+            let mut slots = key.slots.iter();
+            let tiles = patch
+                .tiles()
+                .iter()
+                .map(|tile| {
+                    let mut data = [None; SLOTS];
+                    for &q in tile.data_slots().iter().flatten() {
+                        let slot = *slots.next().expect("one slot per visit");
+                        data[usize::from(slot)] = Some(q);
+                    }
+                    Tile::new(
+                        tile.basis(),
+                        tile.measure_qubit(),
+                        data.into_iter()
+                            .chain(std::iter::repeat_n(None, key.idle_slots)),
+                    )
+                })
+                .collect();
+            debug_assert!(slots.next().is_none());
+            compile_scheduled_cube(
+                key.kind,
+                key.connectivity,
+                distance,
+                key.rounds,
+                (Patch::from_sorted_tiles(tiles), init, meas),
+            )
+        })?;
+        compiled.blocks.push(template);
     }
-    bind_shared_corners(&geometry, members, &mut compiled);
     let (rounds, flags) = index_checks(&pipes, walls, &schedules, &times);
     for round in rounds {
         let template = round.compile(&geometry, &times, &flags)?;
-        compiled.pipes.insert(round.pipe.id, template);
+        compiled.pipes.push((round.pipe.id, template));
     }
     byproducts::resolve(
         &mut compiled,
@@ -332,23 +370,18 @@ fn index_checks<'a>(
 ) -> (Vec<PipeRound<'a>>, ProtectedFlags) {
     let mut rounds: Vec<_> = pipes
         .iter()
-        .enumerate()
-        .map(|(pipe_index, pipe)| PipeRound {
-            pipe_index,
+        .map(|pipe| PipeRound {
             pipe,
-            participating: Vec::new(),
-            primary: Vec::new(),
+            checks: Vec::new(),
             flag_wires: Vec::new(),
         })
         .collect();
     let mut flags = ProtectedFlags::default();
     debug_assert_eq!(walls.len(), schedules.len());
     for (wall, gates) in walls.iter().zip(schedules) {
-        for &(owner, _) in &wall.pipes {
-            rounds[owner].participating.push((wall, gates));
-        }
-        rounds[wall.pipes[0].0].primary.push(wall);
-        if wall.extraction != TwoArmCheck::FlaggedCat {
+        let round = &mut rounds[wall.owner];
+        round.checks.push((wall, gates));
+        if wall.extraction != Extraction::FlaggedCat {
             continue;
         }
         for arm in &wall.arms {
@@ -365,9 +398,7 @@ fn index_checks<'a>(
                     wire: arm.anc,
                     slot: times[event],
                 });
-            rounds[arm.owner]
-                .flag_wires
-                .push(arm.anc - pipes[arm.owner].origin);
+            round.flag_wires.push(arm.anc - round.pipe.origin);
         }
     }
     (rounds, flags)
@@ -425,23 +456,25 @@ fn wall_geometry(
 }
 
 fn assemble_wall(
-    mut group: Vec<(usize, WallTile)>,
+    group: Vec<(usize, WallTile)>,
     pipes: &[Pipe],
     joint_checks: &[bool],
     init: &FxMap<IVec2, Basis>,
     clock: &mut Clock,
 ) -> Result<WallCheck, CompileError> {
-    group.sort_by_key(|(p, _)| (pipes[*p].key.axis != UDirection::X, *p));
+    // Rows arrive in pipe order (X before Y, then coordinates). The first
+    // pipe owns the entire check, even when three walls meet at a vertex.
+    let owner = group[0].0;
+    let basis = group[0].1.basis;
+    let pipe = &pipes[owner];
     let mut wall = WallCheck {
+        owner,
         arms: Vec::new(),
-        pipes: Vec::new(),
         links: Vec::new(),
-        extraction: TwoArmCheck::ParityMeter,
-        hub: None,
-        crossings: Vec::new(),
+        extraction: Extraction::ParityMeter,
+        crossing: None,
     };
-    for (owner, tile) in group {
-        wall.pipes.push((owner, tile.basis));
+    for (source, tile) in group {
         let mut endpoints = [0; 2];
         for (index, (anc, basis, qubits)) in [
             (tile.minus, tile.basis, tile.minus_data),
@@ -458,7 +491,7 @@ fn assemble_wall(
                     || !qubits.iter().all(|q| common.data.contains(q))
                 {
                     return Err(CompileError::SpatialWallSchedule {
-                        pos: pipes[owner].id.src,
+                        pos: pipes[source].id.src,
                     });
                 }
                 continue;
@@ -468,7 +501,6 @@ fn assemble_wall(
                 anc,
                 basis,
                 data: qubits.into_vec(),
-                owner,
                 events: Vec::new(),
             });
         }
@@ -478,16 +510,13 @@ fn assemble_wall(
             byproduct: 0,
         });
     }
-    // Keep one spanning tree of inward links (a no-op except on closed cycles).
-    let mut tree = petgraph::unionfind::UnionFind::new(wall.arms.len());
-    wall.links
-        .retain(|m| tree.union(m.endpoints[0], m.endpoints[1]));
-    let (pipe, basis) = wall.pipes[0];
+    // Without an all-Hadamard cycle, the links already form a tree.
+    debug_assert_eq!(wall.links.len() + 1, wall.arms.len());
     if wall.arms.len() == 2
         && wall.arms.iter().all(|a| a.data.len() == 2)
-        && basis == pipes[pipe].key.boundary_basis
+        && basis == pipe.key.boundary_basis
     {
-        wall.extraction = TwoArmCheck::FlaggedCat;
+        wall.extraction = Extraction::FlaggedCat;
     } else {
         wall.choose_byproducts();
     }
@@ -496,88 +525,21 @@ fn assemble_wall(
         arm.data.sort_by_key(|q| (std::cmp::Reverse(q.y), q.x));
         arm.events = arm.data.iter().map(|&q| clock.add(q)).collect();
     }
-    let first = pipes[pipe].id;
-    wall.hub = [first.src, first.dst].into_iter().find(|pos| {
-        wall.pipes.iter().all(|&(p, _)| {
-            let id = pipes[p].id;
-            *pos == id.src || *pos == id.dst
-        })
-    });
-    let open = wall.boundary(init, pipes[pipe].origin)?.is_none();
-    wall.crossings = wall
-        .pipes
-        .iter()
-        .filter_map(|&(p, b)| {
-            let pipe = &pipes[p];
-            (open || (joint_checks[p] && b == pipe.key.boundary_basis))
-                .then_some((pipe.id, Pauli::from(b)))
-        })
-        .collect();
+    // A shared arm survives both perpendicular end tests only on an XXZ
+    // or ZZX cube. Its basis is the complement of the normal, whose surface
+    // uses every incident pipe. Thus all links of a shared check agree on
+    // the crossing bit, including the complement component of a Y surface.
+    if wall.boundary(init, pipe.origin)?.is_none()
+        || (joint_checks[owner] && basis == pipe.key.boundary_basis)
+    {
+        wall.crossing = Some(basis);
+    }
     Ok(wall)
 }
 
-/// Attach the physical corner record to the hub's first-round observable gateway.
-fn bind_shared_corners(geometry: &WallGeometry, members: &[Member<'_>], compiled: &mut Templates) {
-    for wall in geometry.walls.iter().filter(|s| s.pipes.len() > 1) {
-        // The hub sees both arms even when the compiler binds one source
-        // position at a time (guarded readouts, module linking and proxies).
-        let Some(hub) = wall.hub else {
-            // A square of walls has no single incident cube. Its primary pipe
-            // exposes one readout to the complete component surface.
-            continue;
-        };
-        let mut arms = Vec::new();
-        for &(pipe, basis) in &wall.crossings {
-            let (minus, plus) = pipe.arm_directions();
-            arms.push(if hub == pipe.src {
-                (plus, basis)
-            } else {
-                (minus, basis.flip())
-            });
-        }
-        if arms.is_empty() {
-            continue;
-        }
-        let index = members
-            .iter()
-            .position(|c| c.block.pos() == hub)
-            .expect("wall hub cube");
-        let template = Arc::make_mut(&mut compiled.blocks[index].1);
-        let circuit = &mut Arc::make_mut(&mut template.program_template).circuit;
-        let entry = circuit.entry_body();
-        let first = circuit
-            .body(entry)
-            .expect("cube entry")
-            .ops()
-            .iter()
-            .position(|op| matches!(op, Op::Measure { .. }))
-            .expect("cube first readout");
-        for wire in wall.syndrome_wires() {
-            let q = wall.wire(wire) - members[index].origin;
-            let id = circuit.reserve_measurement_id(q);
-            circuit
-                .body_mut(entry)
-                .expect("cube entry")
-                .ops_mut()
-                .insert(
-                    first,
-                    Op::Measure {
-                        basis: PauliBasis::X,
-                        qubits: vec![q],
-                        measurements: vec![id],
-                        flip_probability: 0.0,
-                    },
-                );
-            template.observable_gateway.bind_wall_corner(&arms, id);
-        }
-    }
-}
-
 struct PipeRound<'a> {
-    pipe_index: usize,
     pipe: &'a Pipe,
-    participating: Vec<(&'a WallCheck, &'a AncillaSchedule)>,
-    primary: Vec<&'a WallCheck>,
+    checks: Vec<(&'a WallCheck, &'a AncillaSchedule)>,
     flag_wires: Vec<IVec2>,
 }
 
@@ -633,32 +595,18 @@ impl PipeRound<'_> {
     }
 
     fn gateway(&self, index: &MeasurementIndex) -> ObservableGateway {
-        let key = self.pipe.key;
+        // Key the crossing in the negative endpoint's frame, just as a temporal
+        // Hadamard uses the lower endpoint. The gateway then handles Y as X xor Z.
         let mut gateway = ObservableGateway::new();
-        let syndrome = |wall: &WallCheck| {
-            wall.syndrome_wires()
-                .map(|i| index.expect_measurement(self.wire(wall, i)))
-                .collect::<Vec<_>>()
-        };
-        for &wall in &self.primary {
-            if wall.hub.is_none() && !wall.crossings.is_empty() {
-                gateway.component_corners.push(ComponentCorner {
-                    crossings: wall.crossings.clone(),
-                    readout: ChunkMeasurements {
-                        chunk_index: 0,
-                        measurements: syndrome(wall),
-                    },
-                });
-            }
-        }
         for basis in [Basis::X, Basis::Z] {
             let mut entry = GatewayEntry::default();
             let mut records = Vec::new();
-            for &wall in &self.primary {
-                if wall.pipes.len() == 1
-                    && wall.crossings.contains(&(self.pipe.id, Pauli::from(basis)))
-                {
-                    records.extend(syndrome(wall));
+            for &(wall, _) in &self.checks {
+                if wall.crossing == Some(basis) {
+                    records.extend(
+                        wall.syndrome_wires()
+                            .map(|i| index.expect_measurement(self.wire(wall, i))),
+                    );
                 }
             }
             if !records.is_empty() {
@@ -667,20 +615,18 @@ impl PipeRound<'_> {
                     measurements: records,
                 });
             }
-            gateway.insert(crossing_key(key.axis, Pauli::from(basis)), entry);
+            gateway.insert(LocalStabilizer::isolated(Pauli::from(basis)), entry);
         }
         gateway
     }
 
     fn collapse_batches(&self, collapse: &FxMap<IVec2, Basis>) -> super::utils::DataBatches {
         let mut data = FxMap::default();
-        for &(wall, _) in &self.participating {
+        for &(wall, _) in &self.checks {
             for arm in &wall.arms {
-                if wall.pipes[0].0 == self.pipe_index || arm.owner == self.pipe_index {
-                    for &q in &arm.data {
-                        if let Some(&basis) = collapse.get(&q) {
-                            data.insert(q - self.pipe.origin, basis);
-                        }
+                for &q in &arm.data {
+                    if let Some(&basis) = collapse.get(&q) {
+                        data.insert(q - self.pipe.origin, basis);
                     }
                 }
             }
@@ -695,37 +641,27 @@ impl PipeRound<'_> {
         times: &[usize],
     ) -> Result<(), CompileError> {
         let mut ops = vec![Vec::new(); SLOTS];
-        for &(wall, gates) in &self.participating {
-            let primary = wall.pipes[0].0;
+        for &(wall, gates) in &self.checks {
             for i in wall.wires() {
                 let q = self.wire(wall, i);
-                let owner = wall.arms.get(i).map_or(primary, |a| a.owner);
                 let basis = wall.wire_basis(i);
-                if owner == self.pipe_index {
-                    c.do_gate(reset_gate(basis), [q])?;
-                }
-                // Participating instances alias the same physical readout.
-                // The hub owns the shared corner gateway.
+                c.do_gate(reset_gate(basis), [q])?;
                 anc_measure.push((q, PauliBasis::from(basis)));
             }
             for &(slot, a, b) in gates {
-                let arm = a.min(b);
-                if wall.arms[arm].owner == self.pipe_index {
-                    ops[slot].push((GateType::CX, self.wire(wall, a), self.wire(wall, b)));
-                }
+                ops[slot].push((GateType::CX, self.wire(wall, a), self.wire(wall, b)));
             }
             for arm in &wall.arms {
-                if arm.owner == self.pipe_index {
-                    for (&q, &event) in arm.data.iter().zip(&arm.events) {
-                        ops[times[event]].push((
-                            match arm.basis {
-                                Basis::X => GateType::CX,
-                                Basis::Z => GateType::CZ,
-                            },
-                            arm.anc - self.pipe.origin,
-                            q - self.pipe.origin,
-                        ));
-                    }
+                let gate = match arm.basis {
+                    Basis::X => GateType::CX,
+                    Basis::Z => GateType::CZ,
+                };
+                for (&q, &event) in arm.data.iter().zip(&arm.events) {
+                    ops[times[event]].push((
+                        gate,
+                        arm.anc - self.pipe.origin,
+                        q - self.pipe.origin,
+                    ));
                 }
             }
         }
@@ -752,7 +688,7 @@ impl PipeRound<'_> {
         // A later hook changes the outgoing comparison, including final readout.
         let mut folds = HookFolds::default();
         let mut measured: crate::FxSet<_> = anc_measure.iter().map(|&(q, _)| q).collect();
-        for &wall in &self.primary {
+        for &(wall, _) in &self.checks {
             for arm in &wall.arms {
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     for flag in flags.get(&(q, arm.basis)).into_iter().flatten() {
@@ -786,7 +722,7 @@ impl PipeRound<'_> {
                     .with_measurements([reads.expect_measurement(q)]),
             );
         }
-        for &wall in &self.primary {
+        for &(wall, _) in &self.checks {
             let extra = |incoming| {
                 folds
                     .get(&wall.links[0].site)
@@ -883,6 +819,56 @@ mod tests {
                 context.compile_and_validate(&graph),
                 Err(CompileError::CoordinateOverflow(_))
             ));
+        }
+    }
+
+    // In a full 3x3 grid a six-edge alternating perimeter already
+    // contains an alternating square. The outer eight-cycle need not.
+    #[test]
+    fn only_all_hadamard_cycles_are_rings() {
+        use std::fmt::Write;
+        let context = CompileContext::new(CompileConfig::new(3));
+        for mask in 0..512_u16 {
+            let mut text =
+                String::from("BLOG 1.0\nmodule main {\n out a: data = 10\n out b: data = 12\n");
+            let z = |i: u16| mask & (1 << i) != 0;
+            let edge = |a, b| if a == b { "->" } else { "-H>" };
+            for i in 0..9 {
+                let kind = if z(i) { "ZZX" } else { "XXZ" };
+                writeln!(text, " {i}: {kind} [{},{},1]", i % 3, i / 3).unwrap();
+            }
+            text.push_str(
+                " 9: ZXZ [-1,0,1]\n 10: Port [-1,0,2]\n 11: XZX [3,2,1]\n 12: Port [3,2,2]\n",
+            );
+            for i in 0..9 {
+                if i % 3 != 2 {
+                    writeln!(text, " {i} {} {}", edge(z(i), z(i + 1)), i + 1).unwrap();
+                }
+                if i < 6 {
+                    writeln!(text, " {i} {} {}", edge(z(i), z(i + 3)), i + 3).unwrap();
+                }
+            }
+            writeln!(
+                text,
+                " 9 {} 0\n 9 -> 10\n 8 {} 11\n 11 -> 12\n}}",
+                edge(false, z(0)),
+                edge(z(8), true)
+            )
+            .unwrap();
+            let graph = BlockGraph::from_blog_text(&text).unwrap();
+            let result = context.compile_and_validate(&graph);
+            let alternating = |cycle: &[u16]| cycle.windows(2).all(|p| z(p[0]) != z(p[1]));
+            let ring = [0, 1, 3, 4]
+                .iter()
+                .any(|&a| alternating(&[a, a + 1, a + 4, a + 3, a]))
+                || alternating(&[0, 1, 2, 5, 8, 7, 6, 3, 0]);
+            match result {
+                Err(CompileError::SpatialHadamardRing { .. }) => assert!(ring, "{text}"),
+                Ok(_) | Err(CompileError::SpatialHadamardCornerConflict { .. }) => {
+                    assert!(!ring, "{text}");
+                }
+                Err(err) => panic!("{text}\n{err}"),
+            }
         }
     }
 }

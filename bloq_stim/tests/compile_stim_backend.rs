@@ -1,4 +1,6 @@
-use bloq_compile::{CompileConfig, CompileContext, validate_bloq_qubit_layout_for_source};
+use bloq_compile::{
+    CompileConfig, CompileContext, CompileError, validate_bloq_qubit_layout_for_source,
+};
 use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
 use bloq_ir::{Bloq, LevelPath, MemoryRoundTarget};
 use bloq_stim::{
@@ -749,28 +751,28 @@ fn reflected_zzx_elbow_propagates_a_link_flip_across_pipes() {
 }
 
 #[test]
-fn ring_link_flip_reaches_both_checks_inside_a_repeat_and_after_flattening() {
-    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-ring.blog");
-    let graph = BlockGraph::from_blog_text(source).unwrap();
+fn wall_link_flip_inside_a_repeat_survives_storage_and_flattening() {
+    let graph = wall_network("guarded-elbow");
     let guarded = make_context(5).compile_and_validate(&graph).unwrap().bloq;
-    let mut ring = guarded
+    let mut elbow = guarded
         .pin_membership(&[("walls".into(), true)].into())
         .unwrap();
     let emit =
         |program: &Bloq| emit_bloq_stim_with_stim_noise(program, &uniform_depolarizing()).unwrap();
-    let text = emit(&ring);
-    assert!(emit_bloq_stim(&ring).unwrap().contains("REPEAT"));
-    assert_eq!(emit(&Bloq::from_text(&ring.to_text()).unwrap()), text);
-    assert_eq!(emit(&Bloq::from_binary(&ring.to_binary()).unwrap()), text);
-    let expected = (vec![[11.0, 7.0], [15.0, 11.0]], vec![]);
-    assert_eq!(link_readout_fault(&ring, [11, 9], 2), expected);
-    ring.flatten().unwrap();
-    ring.validate().unwrap();
-    assert_eq!(link_readout_fault(&ring, [11, 9], 2), expected);
+    let text = emit(&elbow);
+    assert!(emit_bloq_stim(&elbow).unwrap().contains("REPEAT"));
+    assert_eq!(emit(&Bloq::from_text(&elbow.to_text()).unwrap()), text);
+    assert_eq!(emit(&Bloq::from_binary(&elbow.to_binary()).unwrap()), text);
+    // The +Y link touches the shared corner and the next check on its own wall.
+    let expected = (vec![[11.0, 9.0], [17.0, 11.0]], vec![]);
+    assert_eq!(link_readout_fault(&elbow, [15, 11], 2), expected);
+    elbow.flatten().unwrap();
+    elbow.validate().unwrap();
+    assert_eq!(link_readout_fault(&elbow, [15, 11], 2), expected);
 }
 
 #[test]
-fn four_wall_pipes_execute_on_one_clock() {
+fn four_wall_pipes_need_space_between_opposite_rims() {
     for z in [false, true] {
         let mut graph = mixed_wall_elbow(1, 1, z, [1, 1], 0);
         let x = if z { CubeKind::ZXZ } else { CubeKind::XZX };
@@ -787,34 +789,173 @@ fn four_wall_pipes_execute_on_one_clock() {
                 1,
             );
         }
-        for d in [3, 7] {
+        assert!(matches!(
+            make_context(3).compile_and_validate(&graph),
+            Err(CompileError::SpatialHadamardCornerConflict { .. })
+        ));
+        for d in [5, 7] {
             check_wall(&graph, d, 1, 4);
         }
     }
 }
 
-/// Each enclosed cell also contributes a closed-surface observable.
-#[test]
-fn wall_networks_share_five_slots_and_close_their_cycle_observables() {
+fn wall_network(name: &str) -> BlockGraph {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../bloq_test/assets/spatial_wall_stress");
-    for (name, layers, observables) in [
-        ("ring", 1, 3),
-        ("double-cross", 1, 6),
-        ("mixed-ladder", 1, 6),
-        ("staircase", 1, 2),
-        ("stacked-staircase", 2, 2),
-        ("wide-corner-regular", 1, 3),
-        ("wide-corner-spatial-port", 1, 3),
-    ] {
-        let graph = BlockGraph::load(dir.join(format!("{name}.blog"))).unwrap();
+    BlockGraph::load(dir.join(format!("{name}.blog"))).expect("valid spatial wall fixture")
+}
+
+#[test]
+fn all_hadamard_cycles_are_rejected_before_stim_emission() {
+    // The right square of the ladder has four Hadamard pipes.
+    for name in ["ring", "mixed-ladder"] {
+        let graph = wall_network(name);
         graph.validate().unwrap();
         for d in [3, 5] {
+            for result in [
+                make_context(d).compile_and_validate(&graph),
+                bloq_compile::compile_clifford_proxy(CompileConfig::new(d), &graph, &[]),
+            ] {
+                assert!(
+                    matches!(result, Err(CompileError::SpatialHadamardRing { .. })),
+                    "{name} at d={d}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_spatial_wall_cycle_in_a_guarded_branch_is_rejected() {
+    for name in ["guarded-ring", "guarded-stacked-rings"] {
+        let graph = wall_network(name);
+        assert!(
+            matches!(
+                make_context(3).compile_and_validate(&graph),
+                Err(CompileError::SpatialHadamardRing { .. })
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn wall_networks_including_mixed_cycles_preserve_distance() {
+    for (name, layers, observables) in [
+        ("elbow", 1, 2),
+        // Three links share a four-arm end check. There is no common cube.
+        ("open-u", 1, 2),
+        ("wide-corner-regular", 1, 3),
+        ("wide-corner-spatial-port", 1, 3),
+        ("double-cross", 1, 6),
+        ("staircase", 1, 2),
+        ("stacked-staircase", 2, 2),
+    ] {
+        let graph = wall_network(name);
+        graph.validate().unwrap();
+        for d in [3, 5] {
+            if d == 3 && name == "double-cross" {
+                assert!(matches!(
+                    make_context(d).compile_and_validate(&graph),
+                    Err(CompileError::SpatialHadamardCornerConflict { .. })
+                ));
+                continue;
+            }
             check_wall(&graph, d, layers, observables);
             let proxy = bloq_compile::compile_clifford_proxy(CompileConfig::new(d), &graph, &[])
                 .unwrap()
                 .bloq;
             assert_wall_distance(&proxy, observables, d);
         }
+    }
+}
+
+// This open U has two flagged corners on opposite diagonals. Change
+// the basis of cube 1 and toggle its two incident pipes to remove both.
+#[test]
+fn moving_hadamards_through_a_turn_unblocks_the_sweep() {
+    let source = r"BLOG 1.0
+module main {
+  out p: data = 5
+  out q: data = 6
+  0: ZXZ [0,0,1]
+  1: ZZX [-1,0,1]
+  2: XXZ [-1,1,1]
+  3: ZZX [0,1,1]
+  4: XZX [1,1,1]
+  5: Port [0,0,2]
+  6: Port [1,1,2]
+  1 -H> 0
+  1 -H> 2
+  2 -H> 3
+  3 -> 4
+  0 -> 5
+  4 -> 6
+}";
+    let original = BlockGraph::from_blog_text(source).unwrap();
+    let moved = source.replace("1: ZZX", "1: XXZ").replace("1 -H>", "1 ->");
+    let simplified = BlockGraph::from_blog_text(&moved).unwrap();
+    for d in [3, 5] {
+        assert!(matches!(
+            make_context(d).compile_and_validate(&original),
+            Err(CompileError::SpatialHadamardCornerConflict { .. })
+        ));
+        let program = make_context(d)
+            .compile_and_validate(&simplified)
+            .unwrap()
+            .bloq;
+        assert_shared_wall_clock(&program, d);
+        assert_wall_distance(&program, 2, d);
+    }
+}
+
+// Plain arms can meet a wall several turns from a port. The second path
+// has two flags sharing a datum on the rising diagonal.
+#[test]
+fn wall_sweep_through_ordinary_turns() {
+    for source in [
+        r"BLOG 1.0
+module main {
+  out p: data = 4
+  out q: data = 5
+  0: XZX [-1,0,1]
+  1: ZZX [0,0,1]
+  2: ZZX [1,0,1]
+  3: XZZ [1,1,1]
+  4: Port [-1,0,2]
+  5: Port [1,1,2]
+  0 -> 1
+  1 -> 2
+  2 -H> 3
+  0 -> 4
+  3 -> 5
+}",
+        r"BLOG 1.0
+module main {
+  out p6: data = 7
+  out p8: data = 9
+  0: ZZX [0,0,1]
+  1: XXZ [1,0,1]
+  2: ZZX [0,1,1]
+  3: ZZX [1,1,1]
+  4: ZZX [0,2,1]
+  5: ZZX [1,2,1]
+  6: XZX [-1,0,1]
+  7: Port [-1,0,2]
+  8: XZX [2,2,1]
+  9: Port [2,2,2]
+  0 -H> 1
+  1 -H> 3
+  2 -> 3
+  2 -> 4
+  4 -> 5
+  6 -> 0
+  6 -> 7
+  5 -> 8
+  8 -> 9
+}",
+    ] {
+        let graph = BlockGraph::from_blog_text(source).unwrap();
+        check_wall(&graph, 3, 1, 2);
     }
 }
