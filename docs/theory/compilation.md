@@ -145,8 +145,9 @@ Placement decides how each patch is realized physically:
 - **Schedules.** Patches joined by spatial pipes need compatible syndrome
   extraction schedules. Bloq groups each spatial component and selects
   a common schedule. Ordinary and Hadamard pipes both connect patches
-  for timing. Only Hadamard pipes count when checking for a forbidden
-  ring. The [wall rules](../circuit-constructions.md#spatial-hadamard)
+  for timing. A planar rotation fixes the direction of the five-slot
+  sweep in a wall component. Only Hadamard pipes count when checking
+  for a forbidden ring. The [wall rules](../circuit-constructions.md#spatial-hadamard)
   assign the visits from the linked geometry and check for collisions,
   hook orientation and the order of opposite-basis interactions.
 - **Walks.** Adjacent walks on the same source layer with the same movement
@@ -197,10 +198,10 @@ turn an end into a shared corner. Bloq computes the clock on the connected
 geometry after linking. A guarded projection uses neighboring checks for
 timing and binds only the blocks and pipes in its local plan.
 
-Within one compiler configuration, a cube's kind, effective connectivity,
-round count, ordered visit slots and idle padding identify its reusable
-template. Translation leaves this key unchanged. The compiler applies
-link corrections to the placed templates before composing their flows.
+Within one compiler configuration, the block kind, effective connectivity,
+round count and ordered visit slots identify the reusable template of a
+cube or planar rotation. Translation leaves this key unchanged. The compiler
+applies link corrections to the placed templates before composing their flows.
 Each shared check belongs to one pipe. Its observable gateway takes the
 crossing Pauli in the negative endpoint's frame, just as temporal
 realignment takes the lower endpoint's Pauli. The usual gateway

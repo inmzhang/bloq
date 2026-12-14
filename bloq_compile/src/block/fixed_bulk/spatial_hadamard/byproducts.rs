@@ -24,14 +24,13 @@ pub(super) fn resolve(
     pipes: &[Pipe],
     walls: &[WallCheck],
     times: &[usize],
-    slots: usize,
 ) -> Result<(), CompileError> {
     if walls.is_empty() {
         return Ok(());
     }
     // Introduce each factor immediately after its own data visit. Different
     // links can affect the same data. Only one pipe may update that live qubit.
-    let mut seeds = vec![Vec::new(); slots];
+    let mut seeds = vec![Vec::new(); super::SLOTS];
     let mut owned = vec![Vec::new(); pipes.len()];
     let mut assigned = FxSet::default();
     for wall in walls {
@@ -64,7 +63,7 @@ pub(super) fn resolve(
                 .zip(&compiled.pipes)
                 .map(|(p, (_, t))| (p.origin, t)),
         );
-    let mut layers = vec![Vec::new(); slots];
+    let mut layers = vec![Vec::new(); super::SLOTS];
     for (origin, template) in members {
         let circuit = &template.program_template.circuit;
         let ops = circuit
@@ -98,8 +97,8 @@ pub(super) fn resolve(
             toggle(&mut frames, target, link, pauli);
         }
     }
-    for (cube, template) in blocks.iter().zip(&mut compiled.blocks) {
-        lower(template, cube.origin, &frames, &[])?;
+    for (block, template) in blocks.iter().zip(&mut compiled.blocks) {
+        lower(template, block.origin, &frames, &[])?;
     }
     for ((pipe, (_, template)), data) in pipes.iter().zip(&mut compiled.pipes).zip(owned) {
         lower(template, pipe.origin, &frames, &data)?;

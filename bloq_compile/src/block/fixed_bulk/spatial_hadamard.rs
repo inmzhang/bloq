@@ -1,4 +1,4 @@
-//! Plan the cube and pipe circuits of one spatial component containing Hadamard walls together.
+//! Plan the patch and pipe circuits of one spatial component containing Hadamard walls together.
 //! Members retain separate translated templates and a common entangling clock.
 
 mod byproducts;
@@ -9,10 +9,11 @@ mod schedule;
 use bloq_circuit::{
     Chunk, CoordCircuit, Flow, GateType, PauliBasis, PauliMap, checked_translate_coordinate,
 };
-use bloq_graph::{Basis, Block, BlockGraph, BlockKind, CubeKind, Pauli, UDirection};
+use bloq_graph::{Basis, Block, BlockGraph, BlockKind, Pauli, UDirection};
 use glam::IVec2;
 use std::sync::Arc;
 
+use super::planar_rotation::Layout as PlanarLayout;
 use super::utils::{record_measurements, reset_gate, sorted_batches, with_data_resets};
 use super::{build_cube_patch, compile_scheduled_cube, syndrome_chunks};
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer};
@@ -20,22 +21,23 @@ use crate::block::measurements::MeasurementIndex;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate, ObservableGateway};
 use crate::lower::SpatialPipeRef;
-use crate::signature::{Connectivity, LayerSchedule, WALL_CX_SLOTS as SLOTS};
+use crate::signature::{Connectivity, LayerSchedule, PlanarFrames};
 use crate::{CompileError, FxMap};
 use extraction::AncillaSchedule;
 use geometry::{Face, SpatialHadamardKey, WallTile, collapse_map, wall_tiles};
-use schedule::{Clock, RimCheck};
+use schedule::{Clock, RimCheck, Sweep};
+
+const SLOTS: usize = 5;
 
 /// A component fixes the order of the local visits. At a fixed distance,
-/// the cube kind and effective connectivity fix all data sites in compact
+/// the block kind and effective connectivity fix all data sites in compact
 /// tile order, including gaps. Store the slots in that order so translations
 /// and different neighbors with the same clock share the same template.
 #[derive(Debug, PartialEq, Eq, Hash)]
-pub(crate) struct CubeClock {
-    kind: CubeKind,
+pub(crate) struct PatchClock {
+    kind: BlockKind,
     connectivity: Connectivity,
     rounds: u32,
-    idle_slots: usize,
     slots: Box<[u8]>,
 }
 
@@ -50,7 +52,6 @@ struct Pipe {
     id: SpatialPipeRef,
     origin: IVec2,
     key: SpatialHadamardKey,
-    idle_slots: usize,
 }
 
 struct WallArm {
@@ -183,7 +184,7 @@ pub(crate) fn compile(
     distance: u32,
     members: &[Member<'_>],
     graph: &BlockGraph,
-    schedule: LayerSchedule,
+    frames: PlanarFrames,
     cancellation: Option<&bloq_graph::CancellationToken>,
 ) -> Result<Templates, CompileError> {
     // A rotation owns both endpoints. Keep the pipe's physical cut separate
@@ -211,7 +212,6 @@ pub(crate) fn compile(
     });
     walls.dedup();
     let layout = crate::BlockLayout::new(distance);
-    let idle_slots = schedule.wall_idle_slots();
     let endpoint = |pos| {
         sites
             .get(&pos)
@@ -236,18 +236,36 @@ pub(crate) fn compile(
                 id,
                 origin: layout.offset(id.src)?,
                 key: SpatialHadamardKey::new(id, minus, plus)?,
-                idle_slots,
             })
         })
         .collect::<Result<Vec<_>, CompileError>>()?;
+    let pos = members[0].block.pos();
+    let sweep = match frames {
+        PlanarFrames::Mixed => return Err(CompileError::SpatialHadamardRotationConflict { pos }),
+        // The canonical sweep goes from NW to SE. Reflect it to the
+        // rotation diagonal, then direct it from the start cap to the end cap.
+        PlanarFrames::One([dx, dy]) => Sweep::Directed {
+            mirror: dx == dy,
+            reverse: dy > 0,
+        },
+        PlanarFrames::None
+            if members.len() == 4 && pipes.len() == 1 && pipes[0].key.is_t_join() =>
+        {
+            Sweep::Transverse
+        }
+        PlanarFrames::None => Sweep::Automatic,
+    };
     let mut clock = Clock::default();
     let mut patches = Vec::new();
     for member in members {
-        let BlockKind::Cube(kind) = member.block.kind() else {
-            continue;
+        let (patch, init, meas) = match member.block.kind() {
+            BlockKind::Cube(kind) => {
+                build_cube_patch(kind, member.connectivity, distance, LayerSchedule::Compact)
+            }
+            BlockKind::PatchRotation(kind) => PlanarLayout::new(kind, distance)?
+                .patch(member.connectivity, LayerSchedule::Compact),
+            _ => unreachable!("spatial component member"),
         };
-        let (patch, init, meas) =
-            build_cube_patch(kind, member.connectivity, distance, LayerSchedule::Compact);
         let mut checks = Vec::with_capacity(patch.len());
         for tile in patch.tiles() {
             let mut check = RimCheck {
@@ -273,41 +291,21 @@ pub(crate) fn compile(
     if let Some(token) = cancellation {
         token.check()?;
     }
-    let (times, schedules) = clock.schedule(
-        walls,
-        &pipes,
-        checks,
-        distance,
-        members.len() == 4 && pipes.len() == 1 && pipes[0].key.is_t_join(),
-        members[0].block.pos(),
-    )?;
+    let (times, schedules) = clock.schedule(walls, &pipes, checks, distance, sweep, pos)?;
     let mut compiled = Templates::default();
-    let mut patches = patches.into_iter();
-    for member in members {
-        let kind = match member.block.kind() {
-            BlockKind::Cube(kind) => kind,
-            BlockKind::PatchRotation(kind) => {
-                let template =
-                    super::planar_rotation::compile(kind, member.connectivity, distance, schedule)?;
-                compiled.blocks.push(template);
-                continue;
-            }
-            _ => unreachable!("spatial component member"),
-        };
-        let (patch, init, meas, checks) = patches.next().expect("one patch per cube");
-        let key = CubeClock {
-            kind,
+    for (member, (patch, init, meas, checks)) in members.iter().zip(patches) {
+        let key = PatchClock {
+            kind: member.block.kind(),
             connectivity: member.connectivity,
             rounds: member.rounds,
-            idle_slots,
             slots: checks
                 .iter()
                 .flat_map(|c| &c.events)
                 .map(|&id| times[id] as u8)
                 .collect(),
         };
-        // Cache the timed cube before applying placement-specific link corrections.
-        let template = cache.wall_cube(key, |key| {
+        // Cache the timed patch before applying placement-specific link corrections.
+        let template = cache.wall_patch(key, |key| {
             let mut slots = key.slots.iter();
             let tiles = patch
                 .tiles()
@@ -318,22 +316,20 @@ pub(crate) fn compile(
                         let slot = *slots.next().expect("one slot per visit");
                         data[usize::from(slot)] = Some(q);
                     }
-                    Tile::new(
-                        tile.basis(),
-                        tile.measure_qubit(),
-                        data.into_iter()
-                            .chain(std::iter::repeat_n(None, key.idle_slots)),
-                    )
+                    Tile::new(tile.basis(), tile.measure_qubit(), data)
                 })
                 .collect();
             debug_assert!(slots.next().is_none());
-            compile_scheduled_cube(
-                key.kind,
-                key.connectivity,
-                distance,
-                key.rounds,
-                (Patch::from_sorted_tiles(tiles), init, meas),
-            )
+            let data = (Patch::from_sorted_tiles(tiles), init, meas);
+            match key.kind {
+                BlockKind::Cube(kind) => {
+                    compile_scheduled_cube(kind, key.connectivity, distance, key.rounds, data)
+                }
+                BlockKind::PatchRotation(kind) => {
+                    PlanarLayout::new(kind, distance)?.compile(key.connectivity, data)
+                }
+                _ => unreachable!("spatial component member"),
+            }
         })?;
         compiled.blocks.push(template);
     }
@@ -342,14 +338,7 @@ pub(crate) fn compile(
         let template = round.compile(&geometry, &times, &flags)?;
         compiled.pipes.push((round.pipe.id, template));
     }
-    byproducts::resolve(
-        &mut compiled,
-        members,
-        &pipes,
-        walls,
-        &times,
-        SLOTS + idle_slots,
-    )?;
+    byproducts::resolve(&mut compiled, members, &pipes, walls, &times)?;
     Ok(compiled)
 }
 
@@ -670,9 +659,6 @@ impl PipeRound<'_> {
             for (gate, a, b) in moment {
                 c.do_gate(gate, [a, b])?;
             }
-            c.tick();
-        }
-        for _ in 0..self.pipe.idle_slots {
             c.tick();
         }
         Ok(())

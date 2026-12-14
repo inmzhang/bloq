@@ -1385,8 +1385,8 @@ impl CompileContext {
             let signature = *signatures
                 .get(&block.pos())
                 .expect("signature map includes every ordered block");
-            // Wall cubes must be scheduled together, including distant bulk
-            // cubes whose local lookup graph contains no seam.
+            // Schedule all patches in a wall component together, including
+            // those whose local lookup graph contains no seam.
             if signature.wall_schedule().is_some() {
                 continue;
             }
@@ -1611,7 +1611,7 @@ impl PreparedTemplates {
         let distance = context.config.code_distance();
         let layout = BlockLayout::new(distance);
         for positions in graph.spatial_layer_components().into_values().flatten() {
-            let Some(schedule) = positions
+            let Some(frames) = positions
                 .iter()
                 .find_map(|p| signatures.get(p)?.wall_schedule())
             else {
@@ -1624,9 +1624,14 @@ impl PreparedTemplates {
                     let block = graph.get_block(position).expect("component block");
                     let signature = match signatures.get(&position) {
                         Some(&sig) => sig,
-                        None => {
-                            linked_block_signature(graph, ports, block, distance, schedule, None)?
-                        }
+                        None => linked_block_signature(
+                            graph,
+                            ports,
+                            block,
+                            distance,
+                            LayerSchedule::Wall(frames),
+                            None,
+                        )?,
                     };
                     Ok(spatial_hadamard::Member {
                         block,
@@ -1641,7 +1646,7 @@ impl PreparedTemplates {
                 distance,
                 &members,
                 graph,
-                schedule,
+                frames,
                 context.cancellation.as_ref(),
             )?;
             for (member, template) in members.iter().zip(templates.blocks) {
@@ -4080,6 +4085,49 @@ mod tests {
     }
 
     #[test]
+    fn wall_rejects_incompatible_planar_sweeps() {
+        let compile_both = |source: &str| {
+            let graph = BlockGraph::from_blog_text(source).unwrap();
+            [
+                compile(&graph, 3).unwrap_err(),
+                compile_clifford_proxy(CompileConfig::new(3), &graph, &[]).unwrap_err(),
+            ]
+        };
+        for err in compile_both(
+            "BLOG 1.0
+             0: Port [-1,0,0] role=input
+             1: rotate Z [0,0,0] -> [1,1,0]
+             2: rotate X [2,1,0] -> [3,0,0]
+             3: Port [4,0,0] role=output
+             0 -H> 1
+             1 -> 2
+             2 -> 3",
+        ) {
+            assert!(
+                matches!(err, CompileError::SpatialHadamardRotationConflict { .. }),
+                "{err}"
+            );
+        }
+        for err in compile_both(
+            "BLOG 1.0
+             0: Port [-1,0,0] role=input
+             1: rotate Z [0,0,0] -> [1,-1,0]
+             2: XXZ [2,-1,0]
+             3: Port [3,-1,0] role=output
+             4: Port [2,-2,0] role=output
+             0 -> 1
+             1 -H> 2
+             2 -H> 3
+             2 -H> 4",
+        ) {
+            assert!(
+                matches!(err, CompileError::SpatialHadamardRotationBlocked { .. }),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
     fn planar_rotation_and_bound_junction_match_the_flat_clifford_proxy() {
         let hierarchy = BlockGraph::from_text(
             "BLOG 1.0
@@ -4864,7 +4912,7 @@ module main {
         };
         assert_eq!(selected(&compact_program), LayerSchedule::Compact);
         assert_eq!(selected(&padded_program), LayerSchedule::Padded);
-        assert_eq!(selected(&wall_program), LayerSchedule::Wall);
+        assert_eq!(selected(&wall_program), LayerSchedule::WALL);
         let reference = registry::compile_hierarchy_without_inventory(
             &CompileContext::new(config),
             &wall_program,

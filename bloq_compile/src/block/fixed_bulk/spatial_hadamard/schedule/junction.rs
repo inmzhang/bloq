@@ -1,5 +1,5 @@
 //! Sweep the component in the diagonal frame selected by its flagged turns.
-use super::{AncillaSchedule, Extraction, FxMap, IVec2, RimCheck, WallCheck};
+use super::{AncillaSchedule, Extraction, FxMap, IVec2, RimCheck, Sweep, WallCheck};
 use crate::CompileError;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,20 +52,20 @@ fn corners(center: IVec2, events: &[usize], data: &[IVec2]) -> u16 {
 }
 
 pub(super) fn place(
-    cubes: &[&RimCheck],
+    plaquettes: &[&RimCheck],
     seams: &[WallCheck],
     data: &[IVec2],
     times: &mut [usize],
     small: bool,
-    t_join: bool,
+    mode: Sweep,
     pos: glam::IVec3,
 ) -> Result<Vec<AncillaSchedule>, CompileError> {
     let mut arms = Vec::new();
-    for &cube in cubes {
-        let corners = corners(cube.center, &cube.events, data);
+    for &plaquette in plaquettes {
+        let corners = corners(plaquette.center, &plaquette.events, data);
         arms.push(Arm {
-            center: cube.center,
-            visits: &cube.events,
+            center: plaquette.center,
+            visits: &plaquette.events,
             cell: match corners {
                 1234 => Horizontal,
                 1324 => Vertical,
@@ -106,21 +106,36 @@ pub(super) fn place(
         })
         .collect();
     let invalid = || CompileError::SpatialWallSchedule { pos };
-    if t_join {
-        for arm in &arms {
-            transverse(arm.cell, arm.corners, contacts[&arm.center])
-                .and_then(|slots| arm.set_slots(slots, times))
-                .ok_or_else(invalid)?;
+    match mode {
+        Sweep::Transverse => {
+            for arm in &arms {
+                transverse(arm.cell, arm.corners, contacts[&arm.center])
+                    .and_then(|slots| arm.set_slots(slots, times))
+                    .ok_or_else(invalid)?;
+            }
         }
-    } else {
-        let rising = blocked(&arms, &contacts, small, false);
-        let falling = blocked(&arms, &contacts, small, true);
-        if let (Some(rising), Some(falling)) = (rising, falling) {
-            return Err(CompileError::SpatialHadamardCornerConflict { rising, falling });
+        Sweep::Directed { mirror, reverse } => {
+            if let Some(center) = blocked(&arms, &contacts, small, mirror) {
+                return Err(CompileError::SpatialHadamardRotationBlocked { center });
+            }
+            sweep(&arms, &contacts, data, times, mirror).ok_or_else(invalid)?;
+            if reverse {
+                for slot in times.iter_mut() {
+                    *slot = super::SLOTS - 1 - *slot;
+                }
+            }
         }
-        sweep(&arms, &contacts, data, times, rising.is_some()).ok_or_else(invalid)?;
+        Sweep::Automatic => {
+            let rising = blocked(&arms, &contacts, small, false);
+            if let Some(rising) = rising
+                && let Some(falling) = blocked(&arms, &contacts, small, true)
+            {
+                return Err(CompileError::SpatialHadamardCornerConflict { rising, falling });
+            }
+            sweep(&arms, &contacts, data, times, rising.is_some()).ok_or_else(invalid)?;
+        }
     }
-    super::finish(cubes, seams, data, times).ok_or_else(invalid)
+    super::finish(plaquettes, seams, data, times).ok_or_else(invalid)
 }
 
 type Contacts = FxMap<IVec2, [Cell; 8]>;
@@ -217,6 +232,11 @@ fn sweep(
             (Parity, 0b1100) if follows(Horizontal) => [0, 0, 3, 5],
             (Cut | Parity, 0b0101) => [1, 0, 4, 0],
             (Cut | Parity, 0b1100) => [0, 0, 2, 5],
+            // At a rotation boundary the full check to the northeast can
+            // put its SW visit in the cut's usual slot (2 or 4). The cut
+            // then takes the free middle slot on their shared data site.
+            (Cut, 0b0011) if ne == Vertical => [1, 3, 0, 0],
+            (Cut, 0b1010) if ne == Horizontal => [0, 3, 0, 5],
             (Cut, 0b0011 | 0b0111) => [1, 2, 4, 0],
             (Cut, 0b1010) => [0, 4, 0, 5],
             (Cut, 0b1101) => [1, 0, 2, 4],

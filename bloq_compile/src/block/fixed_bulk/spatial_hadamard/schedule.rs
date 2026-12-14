@@ -7,6 +7,14 @@ use bloq_graph::{Basis, UDirection};
 use glam::IVec2;
 use smallvec::SmallVec;
 
+/// A rotation fixes both the sweep diagonal and its time direction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sweep {
+    Automatic,
+    Transverse,
+    Directed { mirror: bool, reverse: bool },
+}
+
 #[derive(Default)]
 pub(super) struct Clock {
     data: Vec<IVec2>,
@@ -31,25 +39,26 @@ impl Clock {
         &self,
         seams: &[WallCheck],
         pipes: &[Pipe],
-        cubes: impl Iterator<Item = &'a RimCheck>,
+        plaquettes: impl Iterator<Item = &'a RimCheck>,
         distance: u32,
-        t_join: bool,
+        sweep: Sweep,
         pos: glam::IVec3,
     ) -> Result<(Vec<usize>, Vec<AncillaSchedule>), crate::CompileError> {
-        let cubes: Vec<_> = cubes.collect();
+        let plaquettes: Vec<_> = plaquettes.collect();
         let mut times = vec![0; self.data.len()];
-        if strip(&cubes, seams, pipes, &self.data, &mut times)
-            && let Some(schedules) = finish(&cubes, seams, &self.data, &times)
+        if !matches!(sweep, Sweep::Directed { .. })
+            && strip(&plaquettes, seams, pipes, &self.data, &mut times)
+            && let Some(schedules) = finish(&plaquettes, seams, &self.data, &times)
         {
             return Ok((times, schedules));
         }
         let schedules = junction::place(
-            &cubes,
+            &plaquettes,
             seams,
             &self.data,
             &mut times,
             distance == 3,
-            t_join,
+            sweep,
             pos,
         )?;
         Ok((times, schedules))
@@ -59,12 +68,12 @@ impl Clock {
 /// A clock is complete only if the data orders agree and both flag
 /// windows fit on their common link.
 fn finish(
-    cubes: &[&RimCheck],
+    plaquettes: &[&RimCheck],
     seams: &[WallCheck],
     data: &[IVec2],
     times: &[usize],
 ) -> Option<Vec<AncillaSchedule>> {
-    if !valid(cubes, seams, data, times) {
+    if !valid(plaquettes, seams, data, times) {
         return None;
     }
     seams
@@ -92,7 +101,7 @@ fn finish(
 /// Inspect the completed clock once. A reversed pair of opposite-basis
 /// visits contributes a phase between meters. Count it for the whole check,
 /// including contacts on different arms of a turn.
-fn valid(cubes: &[&RimCheck], seams: &[WallCheck], data: &[IVec2], times: &[usize]) -> bool {
+fn valid(plaquettes: &[&RimCheck], seams: &[WallCheck], data: &[IVec2], times: &[usize]) -> bool {
     let mut sites = FxMap::<IVec2, SmallVec<[(usize, Basis, usize); 4]>>::default();
     let mut parity = FxMap::<(usize, usize), bool>::default();
     let mut visit = |check: usize, basis: Basis, events: &[usize]| {
@@ -125,14 +134,14 @@ fn valid(cubes: &[&RimCheck], seams: &[WallCheck], data: &[IVec2], times: &[usiz
         times[a].max(times[b]) < times[c].min(times[d])
             || times[c].max(times[d]) < times[a].min(times[b])
     };
-    cubes
+    plaquettes
         .iter()
         .enumerate()
         .all(|(i, c)| hook_preserved(c) && visit(i, c.basis, &c.events))
         && seams.iter().enumerate().all(|(i, s)| {
             s.arms
                 .iter()
-                .all(|arm| visit(cubes.len() + i, arm.basis, &arm.events))
+                .all(|arm| visit(plaquettes.len() + i, arm.basis, &arm.events))
         })
         && !parity.values().any(|&odd| odd)
 }
@@ -141,7 +150,7 @@ fn valid(cubes: &[&RimCheck], seams: &[WallCheck], data: &[IVec2], times: &[usiz
 /// corner as a single end. Data on each arm run north to south or west to east.
 /// The west arm of an X pipe and the north arm of a Y pipe start first.
 fn strip(
-    cubes: &[&RimCheck],
+    plaquettes: &[&RimCheck],
     seams: &[WallCheck],
     pipes: &[Pipe],
     data: &[IVec2],
@@ -210,9 +219,9 @@ fn strip(
         }
     }
     for full in [true, false] {
-        for cube in cubes.iter().filter(|c| (c.events.len() == 4) == full) {
+        for plaquette in plaquettes.iter().filter(|c| (c.events.len() == 4) == full) {
             let mut next = 0;
-            for (&event, &preferred) in cube.events.iter().zip(&cube.slots) {
+            for (&event, &preferred) in plaquette.events.iter().zip(&plaquette.slots) {
                 let occupied = busy.entry(data[event]).or_default();
                 let Some(slot) = (next..SLOTS)
                     .filter(|t| *occupied & (1 << t) == 0)

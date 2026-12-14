@@ -17,7 +17,7 @@ use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LocalStabilizer};
 use crate::signature::{Connectivity, LayerSchedule};
 
-struct Layout {
+pub(super) struct Layout {
     kind: PatchRotationKind,
     d: i32,
     lo: IVec2,
@@ -27,7 +27,7 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(kind: PatchRotationKind, distance: u32) -> Result<Self, CompileError> {
+    pub(super) fn new(kind: PatchRotationKind, distance: u32) -> Result<Self, CompileError> {
         let step = kind.movement();
         let end = crate::compile::block_xy_offset(step, distance)?;
         let d = distance as i32;
@@ -107,12 +107,7 @@ impl Layout {
 
     /// Turn the hook orientation to match the adjoining patch within the
     /// outward-facing triangle of each connected corner cell.
-    fn horizontal_hook_basis(
-        &self,
-        m: IVec2,
-        conn: Connectivity,
-        flip_checkerboard: bool,
-    ) -> Basis {
+    fn horizontal_hook_basis(&self, m: IVec2, conn: Connectivity) -> Basis {
         for dir in conn.spatial_pipes() {
             let start = self.at_start(dir);
             let relative = m - self.center(start);
@@ -131,14 +126,11 @@ impl Layout {
             }
         }
         // Mirroring one axis about a distance-d patch center swaps the bulk checkerboard.
-        if flip_checkerboard {
-            Basis::Z
-        } else {
-            Basis::X
-        }
+        let step = self.kind.movement();
+        if step.x == step.y { Basis::Z } else { Basis::X }
     }
 
-    fn patch(&self, conn: Connectivity, schedule: LayerSchedule) -> PatchData {
+    pub(super) fn patch(&self, conn: Connectivity, schedule: LayerSchedule) -> PatchData {
         let mut tiles = Vec::new();
         for y in (self.lo.y..=self.hi.y).step_by(2) {
             for x in (self.lo.x..=self.hi.x).step_by(2) {
@@ -147,30 +139,25 @@ impl Layout {
                 if !self.keep_tile(m, basis, conn) {
                     continue;
                 }
-                let make_tile = |slots: &[Option<Corner>], prefix| {
+                let make_tile = |slots: &[Option<Corner>]| {
                     let data = slots.iter().map(|slot| {
                         let q = m + (*slot)?.to_ivec2();
                         self.touches_data(q, conn).then_some(q)
                     });
-                    Tile::new(basis, m, std::iter::repeat_n(None, prefix).chain(data))
+                    Tile::new(basis, m, data)
                 };
-                let tile = if let LayerSchedule::PlanarHooks {
-                    flip_x,
-                    flip_y,
-                    padded,
-                } = schedule
-                {
-                    let horizontal = self.horizontal_hook_basis(m, conn, flip_x ^ flip_y);
-                    make_tile(
-                        &tile_cx_schedule(basis, horizontal)
-                            .reflected_schedule(flip_x, flip_y, padded),
-                        0,
-                    )
-                } else {
-                    let first = schedule
-                        .planar_start_slot()
-                        .expect("planar schedule includes diagonal extraction");
-                    make_tile(&diagonal_cx_slots(basis), first)
+                let hooks = || tile_cx_schedule(basis, self.horizontal_hook_basis(m, conn));
+                let tile = match schedule {
+                    LayerSchedule::Planar => make_tile(&diagonal_cx_slots(basis)),
+                    LayerSchedule::PlanarHooks {
+                        flip_x,
+                        flip_y,
+                        padded,
+                    } => make_tile(&hooks().reflected_schedule(flip_x, flip_y, padded)),
+                    // Give the wall clock the hook axis in physical
+                    // coordinates. It reflects the whole component together.
+                    LayerSchedule::Compact => make_tile(&hooks().compact().map(Some)),
+                    _ => unreachable!("unexpected planar patch schedule"),
                 };
                 if tile.data_slots().iter().flatten().nth(1).is_some() {
                     tiles.push(tile);
@@ -247,6 +234,16 @@ impl Layout {
         }
         gateway
     }
+
+    pub(super) fn compile(
+        &self,
+        conn: Connectivity,
+        data: PatchData,
+    ) -> Result<CompiledTemplate, CompileError> {
+        super::compile_patch_rounds(&data, self.d as u32, self.gateway(&data, conn), |_| {
+            (PauliMap::empty(), PauliMap::empty())
+        })
+    }
 }
 
 pub(super) fn compile(
@@ -257,7 +254,5 @@ pub(super) fn compile(
 ) -> Result<CompiledTemplate, CompileError> {
     let layout = Layout::new(kind, distance)?;
     let data = layout.patch(conn, schedule);
-    super::compile_patch_rounds(&data, distance, layout.gateway(&data, conn), |_| {
-        (PauliMap::empty(), PauliMap::empty())
-    })
+    layout.compile(conn, data)
 }

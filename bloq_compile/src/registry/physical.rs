@@ -522,7 +522,7 @@ impl ScheduleIncidence {
                 .or_insert(ZERO);
             *edge = diagram.apply(BooleanOp::Or, *edge, guard)?;
             if guard != ZERO && pipe.is_hadamard() {
-                self.schedules[index] = LayerSchedule::Wall;
+                self.schedules[index] = LayerSchedule::WALL;
                 self.wall_checks.union(source, target);
                 self.wall[index] = diagram.apply(BooleanOp::Or, self.wall[index], guard)?;
             }
@@ -596,8 +596,8 @@ impl ScheduleEnvelope {
             let group = groups.find(index);
             tall_components[group] |= tall[index];
             required[group] = required[group].max(schedule);
-            // A planar component keeps the same slots even when a branch
-            // removes its last wall. No wall guard needs to propagate there.
+            // A rotation fixes the sweep even for a local projection
+            // that cannot see it or an arm that removes the last wall.
             if wall[index] != ZERO && planar_frames.contains_key(&group) {
                 wall[index] = ZERO;
             }
@@ -653,7 +653,7 @@ impl ScheduleEnvelope {
         for (index, &position) in positions.iter().enumerate() {
             let group = groups.find(index);
             let schedule = required[group];
-            if schedule.has_wall() {
+            if matches!(schedule, LayerSchedule::Wall(_)) {
                 wall_groups
                     .entry(wall_checks.find(index))
                     .or_default()
@@ -797,7 +797,7 @@ impl ScheduleEnvelope {
         let mut incoming = crate::FxMap::default();
         for &position in &geometry.positions {
             let choice = self.choices[&position];
-            let schedule = if choice.schedule == LayerSchedule::Wall && !value(choice.wall) {
+            let schedule = if choice.schedule == LayerSchedule::WALL && !value(choice.wall) {
                 LayerSchedule::Padded
             } else {
                 choice.schedule
@@ -869,7 +869,10 @@ mod tests {
             (turn(-1, "ZXZ"), LayerSchedule::planar_hooks(frame, false)),
             (turn(-1, "XXZ"), LayerSchedule::planar_hooks(frame, true)),
             (turn(1, "ZXZ"), LayerSchedule::Planar),
-            ("5: ZXZ [0,0,0]\n1 -H> 5".into(), LayerSchedule::PlanarWall),
+            (
+                "5: ZXZ [0,0,0]\n1 -H> 5".into(),
+                LayerSchedule::Wall(PlanarFrames::One(frame.to_array())),
+            ),
         ] {
             let graph = BlockGraph::from_text(&format!(
                 "BLOG 1.0

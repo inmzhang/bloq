@@ -132,6 +132,22 @@ pub enum CompileError {
         /// Upper endpoint of the offending pipe.
         dst: IVec3,
     },
+    /// The planar rotations in a wall component require different sweep directions.
+    #[error(
+        "spatial Hadamard component at {pos:?} requires planar rotations with the same signed displacement. Move the Hadamard to a different layer"
+    )]
+    SpatialHadamardRotationConflict {
+        /// A member of the affected spatial component.
+        pos: IVec3,
+    },
+    /// A flagged corner blocks the diagonal fixed by a planar rotation.
+    #[error(
+        "spatial Hadamard corner at {center:?} blocks the planar rotation's sweep. Move a Hadamard through the turn"
+    )]
+    SpatialHadamardRotationBlocked {
+        /// Check center in physical coordinates.
+        center: IVec2,
+    },
     /// The two possible sweep directions encounter opposing flagged corners.
     #[error(
         "spatial Hadamard corners at {rising:?} and {falling:?} block both sweep diagonals. Move a Hadamard through one of the turns"

@@ -498,8 +498,8 @@ rotation.
 | --- | ---: | --- |
 | Regular neighbors and rotations with the same signed displacement | 4 | Reflected horizontal and vertical hooks |
 | A spatial junction cube with matching rotation displacements | 5 | One extra slot accommodates the junction’s changes in hook direction |
+| A [spatial Hadamard wall](#spatial-hadamard) and rotations with the same signed displacement | 5 | Sweep from the start corner toward the end corner |
 | Rotations with different signed displacements and ordinary pipes | 6 | A common [diagonal-hook schedule](https://arxiv.org/abs/2602.09099) |
-| A [spatial Hadamard wall](#spatial-hadamard) | 11 | Five shared layers for walls and neighboring patches followed by six rotation layers |
 
 ### Planar rotation examples
 
@@ -660,14 +660,10 @@ distance. The other ancilla outcomes form stabilizer detectors.
 ## Spatial Hadamard
 
 A spatial Hadamard pipe exchanges logical X and Z across a domain wall.
-Cubes and pipes in the connected spatial component share **seven moments
-per syndrome round**. Ancilla preparation and readout surround five slots
-of nearest-neighbor CX and CZ gates. Walls along X and Y run concurrently,
-even when they meet at a corner.
-
-If the component also contains a [planar rotation](#planar-rotation), the
-compiler reserves six more slots for the rotation before readout. The whole
-component then uses **thirteen moments per round**.
+Cubes, planar rotations and pipes in the connected spatial component share
+**seven moments per syndrome round**. Ancilla preparation and readout
+surround five slots of nearest-neighbor CX and CZ gates. Walls along X
+and Y run concurrently, even when they meet at a corner.
 
 ### Geometry and schedule
 
@@ -683,7 +679,8 @@ arm before assigning any slots.
 A full two-arm check with $P=B$ uses a flagged cat. Every other check,
 including shortened ends and shared corners, uses parity meters.
 
-**Straight walls and simple elbows.** Try the straight-wall rule first.
+**Straight walls and simple elbows.** In a component without planar
+rotations, try the straight-wall rule first.
 For an X pipe, read each arm north to south and list the west arm first.
 For a Y pipe, read west to east and list the north arm first. Each pair
 below gives the two data slots on one arm.
@@ -720,15 +717,38 @@ next full plaquette along the diagonal has the opposite hook axis, it
 carries the shift one step. A terminating parity arm can use slot 3.
 The same checks validate the resulting schedule.
 
+**Planar rotations.** A [planar rotation](#planar-rotation) fixes the
+direction of the diagonal sweep for the entire component, including
+patches reached through ordinary pipes. The first and last visits of a
+full plaquette point toward the start and end corners, respectively.
+Preserving only the hook axis can leave a shorter logical path between
+the two temporal caps.
+
+For displacement $(+1,-1)$, sweep northwest to southeast. At a short
+boundary check with just its two northern or two eastern data sites,
+look at the full plaquette to its northeast. Both checks touch the same
+data qubit. The northern pair normally visits it in slot 2 and the
+eastern pair in slot 4. If the full plaquette has a vertical hook in
+the first case or a horizontal hook in the second, move the boundary
+visit to slot 3. Reflect the sweep left to right when the displacement
+signs agree. Reverse the five data slots when the Y displacement is
+positive. Assign the flag and parity links using the resulting arm times.
+
+All planar rotations sharing the wall schedule must have the same signed
+displacement. Otherwise Bloq reports `SpatialHadamardRotationConflict`.
+If a flagged turn blocks the required diagonal, Bloq reports
+`SpatialHadamardRotationBlocked`. Move a Hadamard through the turn or
+separate the operations in time.
+
 **Hadamard rings.** Follow only the spatial Hadamard pipes in one layer.
 If they contain a cycle, Bloq reports `SpatialHadamardRing`. A loop
 with ordinary pipes can still compile. Connections through time do not
 enter this test.
 
 **Blocked diagonals.** In the diagonal sweep, a pair of flagged
-arms meeting at a corner can each request slot 3. Reflect the sweep
-if the other diagonal is free. At distance three a pair of full checks
-between two flags can also block a diagonal. When both directions are
+arms meeting at a corner can each request slot 3. At distance three a
+pair of full checks between two flags can also block a diagonal. Without
+a rotation, the sweep can use either diagonal. When both directions are
 blocked, Bloq reports `SpatialHadamardCornerConflict` with two check
 centers. This can happen on an open U of three Hadamard pipes.
 

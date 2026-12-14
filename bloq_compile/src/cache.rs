@@ -12,7 +12,7 @@ use bloq_graph::{
     PreparedModuleRelations,
 };
 
-use crate::block::fixed_bulk::spatial_hadamard::CubeClock;
+use crate::block::fixed_bulk::spatial_hadamard::PatchClock;
 use crate::block::{LoweringTemplate, LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::{Signature, TemplateRef};
 use crate::config::CompileConfig;
@@ -171,7 +171,7 @@ impl ModuleSummaryCache {
 #[derive(Debug, Default)]
 pub(crate) struct TemplateCacheShard {
     templates: Mutex<ShardTemplates>,
-    wall_cubes: ObjectCache<CubeClock, LoweringTemplate>,
+    wall_patches: ObjectCache<PatchClock, LoweringTemplate>,
     pub(crate) padding: crate::padding::PaddingTemplateCache,
     module_objects: ObjectCache<(bool, String), crate::CompileArtifacts>,
     definition_objects: ObjectCache<
@@ -221,22 +221,22 @@ impl<K: Eq + std::hash::Hash, V> ObjectCache<K, V> {
 }
 
 impl TemplateCacheShard {
-    /// Keep the base cube immutable. The caller attaches records owned by
+    /// Keep the base patch immutable. The caller attaches records owned by
     /// this realization before inserting it into the local lowering pool.
-    pub(crate) fn wall_cube(
+    pub(crate) fn wall_patch(
         &self,
-        key: CubeClock,
-        compile: impl FnOnce(&CubeClock) -> Result<Arc<LoweringTemplate>, CompileError>,
+        key: PatchClock,
+        compile: impl FnOnce(&PatchClock) -> Result<Arc<LoweringTemplate>, CompileError>,
     ) -> Result<Arc<LoweringTemplate>, CompileError> {
-        if let Some(cube) = self.wall_cubes.get(&key) {
-            return Ok(cube);
+        if let Some(patch) = self.wall_patches.get(&key) {
+            return Ok(patch);
         }
-        let cube = compile(&key)?;
-        Ok(self.wall_cubes.insert(key, cube))
+        let patch = compile(&key)?;
+        Ok(self.wall_patches.insert(key, patch))
     }
 
     fn clear_objects(&self) {
-        self.wall_cubes.clear();
+        self.wall_patches.clear();
         self.module_objects.clear();
         self.definition_objects.clear();
     }
@@ -488,7 +488,7 @@ module main {{
         let shard = cache.shard(config);
         let context = CompileContext::with_shared_cache(config, &cache);
         context.compile(&program(0)).unwrap();
-        let count = || lock(&shard.wall_cubes.entries).len();
+        let count = || lock(&shard.wall_patches.entries).len();
         assert_eq!(count(), 2);
         let moved = program(-7);
         let warm = context.compile(&moved).unwrap().bloq;

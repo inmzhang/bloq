@@ -556,27 +556,18 @@ pub(crate) fn make_cube_tile(
     } else {
         CXSchedule::Horizontal
     };
-    let idle_slots = layer_schedule.wall_idle_slots();
     let from_slots = |slots: &[Option<Corner>]| {
         Tile::new(
             basis,
             pos,
-            slots
-                .iter()
-                .copied()
-                .map(|slot| {
-                    slot.and_then(|corner| {
-                        active.contains(&corner).then_some(pos + corner.to_ivec2())
-                    })
-                })
-                .chain(std::iter::repeat_n(None, idle_slots)),
+            slots.iter().copied().map(|slot| {
+                slot.and_then(|corner| active.contains(&corner).then_some(pos + corner.to_ivec2()))
+            }),
         )
     };
     match layer_schedule {
         LayerSchedule::Compact => from_slots(&cx.compact().map(Some)),
-        LayerSchedule::Padded | LayerSchedule::Wall | LayerSchedule::PlanarWall => {
-            from_slots(&cx.schedule())
-        }
+        LayerSchedule::Padded | LayerSchedule::Wall(_) => from_slots(&cx.schedule()),
         LayerSchedule::PlanarHooks {
             flip_x,
             flip_y,

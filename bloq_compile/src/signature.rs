@@ -16,9 +16,6 @@ pub(crate) type BlockSignatureMap = crate::FxMap<IVec3, BlockSignature>;
 /// Four CNOTs per check, with the X and Z schedules sharing two layers.
 pub(crate) const PLANAR_CX_SLOTS: usize = 6;
 
-/// CNOT slots occupied by a spatial Hadamard wall before any planar extraction.
-pub(crate) const WALL_CX_SLOTS: usize = 5;
-
 /// Connected faces reported by [`CompileError::InvalidConnectivity`].
 ///
 /// Inspect which faces have pipes and Hadamard walls. Author connections using
@@ -123,8 +120,8 @@ pub(crate) enum LayerSchedule {
     Compact,
     /// 5 slots — the padded schedule a spatial cube's quadrant hooks need.
     Padded,
-    /// Joint schedule for cubes and spatial Hadamard walls on either axis.
-    Wall,
+    /// Five shared slots for walls, cubes and planar rotations.
+    Wall(PlanarFrames),
     /// Reflected hook order shared with a planar rotation. A spatial cube
     /// in the component requires a fifth slot to turn its quadrant hooks.
     PlanarHooks {
@@ -134,11 +131,12 @@ pub(crate) enum LayerSchedule {
     },
     /// Six diagonal-hook slots shared by rotations with different displacements.
     Planar,
-    /// Planar checks follow the joint wall schedule.
-    PlanarWall,
 }
 
 impl LayerSchedule {
+    /// A wall without a rotation can choose either sweep diagonal.
+    pub(crate) const WALL: Self = Self::Wall(PlanarFrames::None);
+
     pub(crate) fn planar_hooks(movement: IVec2, padded: bool) -> Self {
         Self::PlanarHooks {
             flip_x: movement.x < 0,
@@ -146,48 +144,20 @@ impl LayerSchedule {
             padded,
         }
     }
-
-    pub(crate) const fn has_wall(self) -> bool {
-        matches!(self, Self::Wall | Self::PlanarWall)
-    }
-
-    const fn with_planar(self) -> Self {
-        if self.has_wall() {
-            Self::PlanarWall
-        } else {
-            Self::Planar
-        }
-    }
-
-    pub(crate) const fn planar_start_slot(self) -> Option<usize> {
-        match self {
-            Self::Planar => Some(0),
-            Self::PlanarWall => Some(WALL_CX_SLOTS),
-            _ => None,
-        }
-    }
-
-    /// Slots reserved after the shared wall and cube schedule for planar checks.
-    pub(crate) const fn wall_idle_slots(self) -> usize {
-        match self {
-            Self::PlanarWall => PLANAR_CX_SLOTS,
-            _ => 0,
-        }
-    }
 }
 
 /// All members of a spatial component must use one CNOT order on shared data.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum PlanarFrames {
     #[default]
     None,
-    One(IVec2),
+    One([i32; 2]),
     Mixed,
 }
 
 impl PlanarFrames {
     pub(crate) fn include(&mut self, kind: PatchRotationKind) {
-        let movement = kind.movement();
+        let movement = kind.movement().to_array();
         match *self {
             Self::None => *self = Self::One(movement),
             Self::One(previous) if previous != movement => *self = Self::Mixed,
@@ -196,12 +166,13 @@ impl PlanarFrames {
     }
 
     pub(crate) fn apply(self, base: LayerSchedule) -> LayerSchedule {
-        match self {
-            Self::None => base,
-            Self::One(movement) if !base.has_wall() => {
-                LayerSchedule::planar_hooks(movement, base == LayerSchedule::Padded)
+        match (self, base) {
+            (_, LayerSchedule::Wall(_)) => LayerSchedule::Wall(self),
+            (Self::None, _) => base,
+            (Self::One(movement), _) => {
+                LayerSchedule::planar_hooks(movement.into(), base == LayerSchedule::Padded)
             }
-            Self::One(_) | Self::Mixed => base.with_planar(),
+            (Self::Mixed, _) => LayerSchedule::Planar,
         }
     }
 }
@@ -275,8 +246,11 @@ pub(crate) struct BlockSignature {
 
 impl BlockSignature {
     /// These cubes and rotations can only be compiled in their linked component.
-    pub(crate) fn wall_schedule(&self) -> Option<LayerSchedule> {
-        self.layer_schedule.filter(|s| s.has_wall())
+    pub(crate) fn wall_schedule(&self) -> Option<PlanarFrames> {
+        match self.layer_schedule {
+            Some(LayerSchedule::Wall(frames)) => Some(frames),
+            _ => None,
+        }
     }
 
     /// Patch boundary basis for a Y, Measurement, Port, Selective, or T block,
@@ -479,7 +453,7 @@ pub(crate) fn relocatable_block_signatures(
             )?;
             if signature.layer_schedule.is_some() {
                 let schedule = if signature.connectivity.has_spatial_hadamard() {
-                    LayerSchedule::Wall
+                    LayerSchedule::WALL
                 } else if needs_padded_schedule(kind) {
                     LayerSchedule::Padded
                 } else {
@@ -701,7 +675,7 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
                 .pipes_at(pos)
                 .any(|pipe| pipe.is_hadamard() && pipe.dir().is_spatial())
             {
-                base = LayerSchedule::Wall;
+                base = LayerSchedule::WALL;
             } else if needs_padded_schedule(block.kind()) {
                 base = base.max(LayerSchedule::Padded);
             }
@@ -812,7 +786,7 @@ mod tests {
         for pos in [IVec3::ZERO, IVec3::new(1, 0, 0), IVec3::new(1, 1, 0)] {
             assert_eq!(
                 layer_schedule_at(&schedules, pos),
-                LayerSchedule::Wall,
+                LayerSchedule::WALL,
                 "{pos} shares the wall's component"
             );
         }
@@ -834,12 +808,12 @@ mod tests {
         let schedules = join_component_layer_schedules(&graph);
         assert_eq!(
             layer_schedule_at(&schedules, IVec3::new(1, 0, 0)),
-            LayerSchedule::Wall,
+            LayerSchedule::WALL,
             "the spatial cube's padded demand must not win over the wall's"
         );
         assert_eq!(
             layer_schedule_at(&schedules, IVec3::ZERO),
-            LayerSchedule::Wall
+            LayerSchedule::WALL
         );
     }
 

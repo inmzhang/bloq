@@ -354,9 +354,9 @@ fn planar_rotation_distance_and_schedule_across_spatial_faces() {
     for (d, input, output, layers) in [
         (3, "->", "->", 4),
         (5, "->", "->", 4),
-        (3, "-H>", "->", 11),
-        (3, "->", "-H>", 11),
-        (3, "-H>", "-H>", 11),
+        (3, "-H>", "->", 5),
+        (3, "->", "-H>", 5),
+        (3, "-H>", "-H>", 5),
     ] {
         let ctx = make_context(d);
         for (basis, dx, dy, a, b) in iproduct!(["X", "Z"], [-1, 1], [-1, 1], axes, axes) {
@@ -383,6 +383,10 @@ fn planar_rotation_shares_the_schedule_of_its_component() {
                  0 -> 1\n1 -> 2\n2 -> 3"
             );
             check_planar_rotation(&ctx, &joined, layers, 2);
+            if y == 2 {
+                // The first rotation sets the sweep even across a plain pipe.
+                check_planar_rotation(&ctx, &joined.replace("2 -> 3", "2 -H> 3"), 5, 2);
+            }
         }
     }
     let junction = format!(
@@ -396,7 +400,7 @@ fn planar_rotation_shares_the_schedule_of_its_component() {
         "{start}\n2: XXZ [2,1,0]\n3: Port [3,1,0] role=output\n4: Port [2,2,0] role=output\n\
          0 -> 1\n1 -H> 2\n2 -> 3\n2 -H> 4"
     );
-    check_planar_rotation(&ctx, &walls, 11, 3);
+    check_planar_rotation(&ctx, &walls, 5, 3);
 }
 
 #[test]
