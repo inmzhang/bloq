@@ -149,21 +149,30 @@ fn noisy_segment(
 ) -> Result<Option<Circuit>, StimNoiseError> {
     let node_error = |source| StimNoiseError::Node { node, source };
     let mut saved = Vec::new();
-    let physical = rewrite_instructions(circuit, &mut |out, op| {
+    let mut physical = rewrite_instructions(circuit, &mut |out, op| {
         hide_classical_controls(out, op, &mut saved)
     })
     .map_err(node_error)?;
-    // Stim's boundary scan sees only top-level operations. Expose the last
-    // TICK inside a repeat so it is treated like the same TICK before an
-    // ideal terminal MPP in an unrolled circuit.
-    let physical = physical.flattened();
-    // Stim rejects an empty noise window. A port with only ideal MPP
-    // boundaries and annotations passes through unchanged.
-    if (&physical)
+    // Stim scans only the top level for ideal boundaries. A repeat at
+    // either edge can hide a boundary MPP or TICK. Interior repeats can
+    // stay compact unless we need the expanded stream to verify feedback.
+    let mut window = (&physical)
         .into_iter()
-        .all(|item| is_mpp_boundary_item(&item))
-    {
+        .filter(|op| !is_mpp_boundary_item(op));
+    let Some(first) = window.next() else {
         return Ok(None);
+    };
+    if !saved.is_empty()
+        || matches!(first, CircuitItem::RepeatBlock(_))
+        || matches!(window.next_back(), Some(CircuitItem::RepeatBlock(_)))
+    {
+        physical = physical.flattened();
+        if (&physical)
+            .into_iter()
+            .all(|item| is_mpp_boundary_item(&item))
+        {
+            return Ok(None);
+        }
     }
     let noisy = noise
         .noisy_circuit_skipping_mpp_boundaries(&physical)
@@ -427,6 +436,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn custom_noise_receives_compact_interior_repeats() {
+        struct Identity;
+        impl NoiseModel for Identity {
+            fn noisy_circuit(&self, circuit: &Circuit) -> stim::Result<Circuit> {
+                Ok(circuit.clone())
+            }
+        }
+        let circuit: Circuit = "R 0\nTICK\nREPEAT 1000 {\nH 0\nTICK\n}\nM 0"
+            .parse()
+            .unwrap();
+        let noisy = noisy_segment(BloqNodeId(0), &circuit, &Identity, &FxHashSet::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(noisy, circuit);
     }
 
     fn trailing_mpp() -> Bloq {
