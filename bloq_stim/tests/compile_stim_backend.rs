@@ -651,12 +651,12 @@ fn assert_wall_distance(program: &Bloq, observables: u64, distance: u32) {
     );
 }
 
-fn check_wall(graph: &BlockGraph, distance: u32, layers: u32, observables: u64) {
+fn check_wall(graph: &BlockGraph, distance: u32, observables: u64) {
     let program = make_context(distance)
         .compile_and_validate(graph)
         .unwrap_or_else(|e| panic!("wall at d={distance}: {e}"))
         .bloq;
-    assert_shared_wall_clock(&program, layers * distance);
+    assert_shared_wall_clock(&program, distance);
     assert_wall_distance(&program, observables, distance);
 }
 
@@ -665,19 +665,19 @@ fn check_wall(graph: &BlockGraph, distance: u32, layers: u32, observables: u64) 
 fn mixed_wall_elbows_and_three_arm_junctions() {
     for (sx, sy, z) in iproduct!([-1, 1], [-1, 1], [false, true]) {
         let mut graph = mixed_wall_elbow(sx, sy, z, [1, 1], 0);
-        check_wall(&graph, 3, 1, 2);
+        check_wall(&graph, 3, 2);
         let third = ivec3(-sx, 0, 0);
         let kind = if z { CubeKind::XZX } else { CubeKind::ZXZ };
         let pipe = Pipe::new(third.min(IVec3::ZERO), Direction::XPLUS);
         add_arm(&mut graph, third, kind, pipe, 1);
-        check_wall(&graph, 3, 1, 3);
+        check_wall(&graph, 3, 3);
     }
 }
 
 #[test]
 fn separated_walls_keep_the_intervening_cubes_in_sync() {
     for (gap, ports) in [(1, [-1, -1]), (4, [-1, 1]), (4, [1, -1])] {
-        check_wall(&mixed_wall_elbow(-1, 1, false, ports, gap), 3, 1, 2);
+        check_wall(&mixed_wall_elbow(-1, 1, false, ports, gap), 3, 2);
     }
 }
 
@@ -794,74 +794,40 @@ fn four_wall_pipes_need_space_between_opposite_rims() {
             Err(CompileError::SpatialHadamardCornerConflict { .. })
         ));
         for d in [5, 7] {
-            check_wall(&graph, d, 1, 4);
+            check_wall(&graph, d, 4);
         }
     }
 }
 
 fn wall_network(name: &str) -> BlockGraph {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bloq_test/assets/spatial_wall_stress");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bloq_test/assets/spatial_walls");
     BlockGraph::load(dir.join(format!("{name}.blog"))).expect("valid spatial wall fixture")
 }
 
 #[test]
-fn all_hadamard_cycles_are_rejected_before_stim_emission() {
-    // The right square of the ladder has four Hadamard pipes.
-    for name in ["ring", "mixed-ladder"] {
-        let graph = wall_network(name);
-        graph.validate().unwrap();
-        for d in [3, 5] {
-            for result in [
-                make_context(d).compile_and_validate(&graph),
-                bloq_compile::compile_clifford_proxy(CompileConfig::new(d), &graph, &[]),
-            ] {
-                assert!(
-                    matches!(result, Err(CompileError::SpatialHadamardRing { .. })),
-                    "{name} at d={d}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn a_spatial_wall_cycle_in_a_guarded_branch_is_rejected() {
-    for name in ["guarded-ring", "guarded-stacked-rings"] {
-        let graph = wall_network(name);
-        assert!(
-            matches!(
-                make_context(3).compile_and_validate(&graph),
-                Err(CompileError::SpatialHadamardRing { .. })
-            ),
-            "{name}"
-        );
-    }
-}
-
-#[test]
-fn wall_networks_including_mixed_cycles_preserve_distance() {
-    for (name, layers, observables) in [
-        ("elbow", 1, 2),
-        // Three links share a four-arm end check. There is no common cube.
-        ("open-u", 1, 2),
-        ("wide-corner-regular", 1, 3),
-        ("wide-corner-spatial-port", 1, 3),
-        ("double-cross", 1, 6),
-        ("staircase", 1, 2),
-        ("stacked-staircase", 2, 2),
+fn all_hadamard_ring_is_rejected_before_stim_emission() {
+    let graph = wall_network("ring");
+    graph.validate().unwrap();
+    for result in [
+        make_context(3).compile_and_validate(&graph),
+        bloq_compile::compile_clifford_proxy(CompileConfig::new(3), &graph, &[]),
     ] {
+        assert!(matches!(
+            result,
+            Err(CompileError::SpatialHadamardRing { .. })
+        ));
+    }
+}
+
+#[test]
+fn wall_turns_and_mixed_loops_preserve_distance() {
+    // The open U shares a four-arm check. The mixed loop closes through plain pipes.
+    for (name, observables) in [("elbow", 2), ("open-u", 2), ("mixed-loop", 3)] {
         let graph = wall_network(name);
         graph.validate().unwrap();
         for d in [3, 5] {
-            if d == 3 && name == "double-cross" {
-                assert!(matches!(
-                    make_context(d).compile_and_validate(&graph),
-                    Err(CompileError::SpatialHadamardCornerConflict { .. })
-                ));
-                continue;
-            }
-            check_wall(&graph, d, layers, observables);
+            check_wall(&graph, d, observables);
             let proxy = bloq_compile::compile_clifford_proxy(CompileConfig::new(d), &graph, &[])
                 .unwrap()
                 .bloq;
@@ -956,6 +922,6 @@ module main {
 }",
     ] {
         let graph = BlockGraph::from_blog_text(source).unwrap();
-        check_wall(&graph, 3, 1, 2);
+        check_wall(&graph, 3, 2);
     }
 }

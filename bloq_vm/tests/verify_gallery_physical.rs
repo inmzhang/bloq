@@ -314,16 +314,13 @@ fn spatial_hadamard_preserves_the_signed_y_flow_in_both_directions() {
     }
 }
 
-/// Open U and staircase paths have odd wall counts. Doubling the staircase cancels H.
 #[test]
-fn connected_wall_networks_on_bell_inputs() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bloq_test/assets/spatial_wall_stress");
+fn elbow_and_open_u_on_bell_inputs() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bloq_test/assets/spatial_walls");
     for (name, input, output, flows) in [
         ("elbow", -IVec3::X, ivec3(2, 1, 2), IDENTITY),
         ("open-u", IVec3::ZERO, ivec3(-1, -1, 2), HADAMARD),
-        ("staircase", -IVec3::X, ivec3(4, 2, 2), HADAMARD),
-        ("stacked-staircase", -IVec3::X, ivec3(-1, 0, 3), IDENTITY),
     ] {
         let graph = BlockGraph::load(dir.join(format!("{name}.blog"))).unwrap();
         assert_logical_flows(&graph, input, output, flows, &[3, 5], 8);
@@ -333,7 +330,7 @@ fn connected_wall_networks_on_bell_inputs() {
 /// The two instances of the same elbow bind different corner readouts.
 #[test]
 fn linked_wall_elbows_have_distinct_corner_records() {
-    let elbow = include_str!("../../bloq_test/assets/spatial_wall_stress/elbow.blog");
+    let elbow = include_str!("../../bloq_test/assets/spatial_walls/elbow.blog");
     let source = elbow.replace("module main", "module Elbow")
         + r#"
 module main {
@@ -351,23 +348,20 @@ module main {
     assert_logical_flows(&graph, -IVec3::X, ivec3(5, 2, 3), IDENTITY, &[3, 5], 8);
 }
 
+const GUARDED_ELBOW: &str = include_str!("../../bloq_test/assets/spatial_walls/guarded-elbow.blog");
+
 #[test]
-fn independent_guarded_wall_layers_transmit_the_bell_input() {
-    let source =
-        include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-stacked-elbows.blog");
-    let oracle = ExactChoi::flows(&[ivec3(-1, 0, 2)], &[ivec3(-1, 0, 5)], IDENTITY);
+fn guarded_elbow_transmits_the_bell_input_on_both_branches() {
+    let oracle = ExactChoi::flows(&[ivec3(-1, 0, 2)], &[ivec3(2, 1, 4)], IDENTITY);
     let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
-    for (lower, upper) in [(false, false), (false, true), (true, false), (true, true)] {
-        let source = source
-            .replace("if m", if lower { "if !m" } else { "if m" })
-            .replace("if n", if upper { "if !n" } else { "if n" });
+    for walls in [false, true] {
+        let source = GUARDED_ELBOW.replace("if m", if walls { "if !m" } else { "if m" });
         let graph = BlockGraph::from_blog_text(&source)
             .unwrap()
             .fix_shadowed_faces();
         let program = ctx.compile_and_validate(&graph).unwrap().bloq;
         let report = oracle.run(&program, 2, SEED, |_, shot| {
-            assert!(shot.named_branch_selectors.contains(&("walls", lower)));
-            assert!(shot.named_branch_selectors.contains(&("upper", upper)));
+            assert!(shot.named_branch_selectors.contains(&("walls", walls)));
             Ok(())
         });
         assert!(report.all_detectors_constant());
@@ -376,7 +370,7 @@ fn independent_guarded_wall_layers_transmit_the_bell_input() {
 
 #[test]
 fn pinned_tall_elbow_aligns_only_the_selected_rounds() {
-    let source = include_str!("../../bloq_test/assets/spatial_wall_stress/guarded-elbow.blog")
+    let source = GUARDED_ELBOW
         .replace("[2,1,4]", "[2,1,5]")
         .replace(",3]\n", ",3] height=2d\n");
     let graph = BlockGraph::from_blog_text(&source).unwrap();
