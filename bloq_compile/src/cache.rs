@@ -12,6 +12,7 @@ use bloq_graph::{
     PreparedModuleRelations,
 };
 
+use crate::block::fixed_bulk::spatial_hadamard::PatchClock;
 use crate::block::{LoweringTemplate, LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::{Signature, TemplateRef};
 use crate::config::CompileConfig;
@@ -170,6 +171,7 @@ impl ModuleSummaryCache {
 #[derive(Debug, Default)]
 pub(crate) struct TemplateCacheShard {
     templates: Mutex<ShardTemplates>,
+    wall_patches: ObjectCache<PatchClock, LoweringTemplate>,
     pub(crate) padding: crate::padding::PaddingTemplateCache,
     module_objects: ObjectCache<(bool, String), crate::CompileArtifacts>,
     definition_objects: ObjectCache<
@@ -219,7 +221,22 @@ impl<K: Eq + std::hash::Hash, V> ObjectCache<K, V> {
 }
 
 impl TemplateCacheShard {
+    /// Keep the base patch immutable. The caller attaches records owned by
+    /// this realization before inserting it into the local lowering pool.
+    pub(crate) fn wall_patch(
+        &self,
+        key: PatchClock,
+        compile: impl FnOnce(&PatchClock) -> Result<Arc<LoweringTemplate>, CompileError>,
+    ) -> Result<Arc<LoweringTemplate>, CompileError> {
+        if let Some(patch) = self.wall_patches.get(&key) {
+            return Ok(patch);
+        }
+        let patch = compile(&key)?;
+        Ok(self.wall_patches.insert(key, patch))
+    }
+
     fn clear_objects(&self) {
+        self.wall_patches.clear();
         self.module_objects.clear();
         self.definition_objects.clear();
     }
@@ -317,8 +334,7 @@ impl TemplateCacheShard {
     }
 
     /// [`get_or_compile`](Self::get_or_compile) for the keys only ever inserted
-    /// as a single fixed template: temporal realignments and spatial Hadamard
-    /// walls.
+    /// as a single fixed template, including ports and temporal realignments.
     pub(crate) fn get_or_compile_fixed(
         &self,
         key: Signature,
@@ -327,7 +343,7 @@ impl TemplateCacheShard {
         match self.get_or_compile(key, || compile().map(CompiledTemplates::Fixed))? {
             TemplateRef::Fixed(id) => Ok(id),
             TemplateRef::Selective { .. } | TemplateRef::T { .. } => {
-                unreachable!("realignment and wall keys are only ever inserted as fixed templates")
+                unreachable!("a fixed signature always identifies a single template")
             }
         }
     }
@@ -445,5 +461,41 @@ module main {
         cache.clear();
         let c = second.summarize(&program, limits).unwrap();
         assert!(!Arc::ptr_eq(&a, &c));
+    }
+
+    #[test]
+    fn translated_wall_reuses_timed_cubes_and_binds_its_own_records() {
+        let program = |x: i32| {
+            let y = x + 1;
+            BlockGraph::from_text(&format!(
+                "BLOG 1.0
+module main {{
+  in q_in: data = 0
+  out q_out: data = 3
+  0: Port [{x},0,0]
+  1: ZXZ [{x},0,1]
+  2: XZX [{y},0,1]
+  3: Port [{y},0,2]
+  0 -> +Z
+  1 -H> 2
+  2 -> +Z
+}}"
+            ))
+            .unwrap()
+        };
+        let cache = SharedCompileCache::new();
+        let config = CompileConfig::new(5);
+        let shard = cache.shard(config);
+        let context = CompileContext::with_shared_cache(config, &cache);
+        context.compile(&program(0)).unwrap();
+        let count = || lock(&shard.wall_patches.entries).len();
+        assert_eq!(count(), 2);
+        let moved = program(-7);
+        let warm = context.compile(&moved).unwrap().bloq;
+        let cold = CompileContext::new(config).compile(&moved).unwrap().bloq;
+        assert_eq!(count(), 2);
+        assert_eq!(warm.to_binary(), cold.to_binary());
+        cache.clear();
+        assert_eq!(count(), 0);
     }
 }

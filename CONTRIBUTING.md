@@ -176,6 +176,11 @@ the Python extension.
 | IR, emission, or execution | [Bloq IR](docs/backends/ir.md), [Backend Emission](docs/backends/emission.md), and [VM](docs/backends/vm.md) |
 | Performance changes | [Benchmarking](docs/development/benchmarks.md) |
 
+Use `#[non_exhaustive]` on new public Rust error enums by default so adding
+diagnostics preserves compatibility. Keep an enum exhaustive when callers
+must handle every variant for correctness, as with `BloqNodeKind`. Document
+that requirement alongside the enum.
+
 New gallery entries need an expected QuiZX map in
 `bloq_graph/tests/verify_gallery.rs` and a shared fixture in `bloq_test`.
 Physical and Stim coverage remains data-driven from that corpus. Keep

@@ -1,5 +1,5 @@
 //! Applying a `stim`-crate noise model to an emitted program, chunk by chunk.
-//!
+
 use bloq_ir::{Bloq, BloqNodeId};
 use rustc_hash::{FxHashMap, FxHashSet};
 use stim::{Circuit, CircuitInstruction, CircuitItem, GateTarget, noise::NoiseModel};
@@ -10,6 +10,7 @@ use crate::emit::StimEmissionError;
 
 /// Reason a program could not be emitted with `stim`-side noise.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum StimNoiseError {
     /// The program could not be emitted in the first place.
     #[error("{0}")]
@@ -23,6 +24,12 @@ pub enum StimNoiseError {
         /// Stim parse or noise-model failure.
         #[source]
         source: stim::StimError,
+    },
+    /// A noise model changed the instructions needed to restore feedback.
+    #[error("noise model altered the noiseless circuit or feedback markers at node {node:?}")]
+    InvalidFeedback {
+        /// Node whose Pauli-frame updates could not be restored.
+        node: BloqNodeId,
     },
 }
 
@@ -40,6 +47,15 @@ pub enum StimNoiseError {
 /// noise them, and it would spread idle depolarization across qubits belonging
 /// to patches that are merely coexisting in time.
 ///
+/// Software Pauli-frame updates keep their place in the measurement record
+/// and leave their targets eligible for idle noise. Stim tracks active qubits
+/// within each chunk. A target touched only by feedback in that chunk never
+/// becomes active, even if it belongs to the Bloq circuit's idle footprint.
+///
+/// A custom model can expand repeats and insert noise. In chunks containing
+/// feedback it must preserve the noiseless instruction stream, including the
+/// tagged empty observable annotations marking the feedback positions.
+///
 /// Chunks are reassembled afterwards, so cross-chunk `rec[-k]` targets resolve
 /// exactly as they do in [`emit_bloq_stim`](crate::emit_bloq_stim).
 ///
@@ -47,8 +63,9 @@ pub enum StimNoiseError {
 ///
 /// # Errors
 ///
-/// [`StimNoiseError::Emission`] if the program does not emit, and
-/// [`StimNoiseError::Node`] if stim rejects a chunk.
+/// [`StimNoiseError::Emission`] if the program does not emit,
+/// [`StimNoiseError::Node`] if Stim rejects a chunk, or
+/// [`StimNoiseError::InvalidFeedback`] if a model changes a feedback position.
 ///
 /// # Examples
 ///
@@ -76,38 +93,18 @@ pub fn emit_bloq_stim_with_stim_noise(
         if segment.text.trim().is_empty() {
             continue;
         }
+        let node = segment.node_id;
         let circuit = segment
             .text
             .parse::<Circuit>()
-            .map_err(|source| StimNoiseError::Node {
-                node: segment.node_id,
-                source,
-            })?;
-        // A boundary-only node — a port `MPP` plus its boundary observables and
-        // a `TICK` — is the ideal noiseless boundary itself, and has no bulk to
-        // noise. stim reports that as an error (its noisy window closes empty),
-        // so recognize the shape up front and pass the chunk through instead of
-        // reading the failure back out of a message.
-        if (&circuit)
-            .into_iter()
-            .all(|item| is_mpp_boundary_item(&item))
-        {
+            .map_err(|source| StimNoiseError::Node { node, source })?;
+        let ideal = ideal_qubits(program, node, &layout);
+        if let Some(noisy) = noisy_segment(node, &circuit, noise, &ideal)? {
+            out.push_str(&noisy.to_string());
+            out.push('\n');
+        } else {
             out.push_str(&segment.text);
-            continue;
         }
-        let noisy = noise
-            .noisy_circuit_skipping_mpp_boundaries(&circuit)
-            .map_err(|source| StimNoiseError::Node {
-                node: segment.node_id,
-                source,
-            })?;
-        let ideal = ideal_qubits(program, segment.node_id, &layout);
-        let noisy = exclude_ideal_noise(&noisy, &ideal).map_err(|source| StimNoiseError::Node {
-            node: segment.node_id,
-            source,
-        })?;
-        out.push_str(&noisy.to_string());
-        out.push('\n');
     }
     Ok(out)
 }
@@ -143,30 +140,124 @@ fn ideal_qubits(
     derived.difference(&source).copied().collect()
 }
 
-/// Remove error groups touching ideal qubits. Measurement instructions stay in
-/// place, but their flip argument becomes zero for an ideal target group.
-fn exclude_ideal_noise(
+const CLASSICAL_CONTROL_TAG_PREFIX: &str = "__bloq_classical_control_";
+
+fn noisy_segment(
+    node: BloqNodeId,
     circuit: &Circuit,
+    noise: &impl NoiseModel,
     ideal: &FxHashSet<u32>,
-) -> Result<Circuit, stim::StimError> {
-    if ideal.is_empty() {
-        return Ok(circuit.clone());
+) -> Result<Option<Circuit>, StimNoiseError> {
+    let node_error = |source| StimNoiseError::Node { node, source };
+    let mut saved = Vec::new();
+    let mut physical = rewrite_instructions(circuit, &mut |out, op| {
+        hide_classical_controls(out, op, &mut saved)
+    })
+    .map_err(node_error)?;
+    // Stim scans only the top level for ideal boundaries. A repeat at
+    // either edge can hide a boundary MPP or TICK. Interior repeats can
+    // stay compact unless we need the expanded stream to verify feedback.
+    let mut window = (&physical)
+        .into_iter()
+        .filter(|op| !is_mpp_boundary_item(op));
+    let Some(first) = window.next() else {
+        return Ok(None);
+    };
+    if !saved.is_empty()
+        || matches!(first, CircuitItem::RepeatBlock(_))
+        || matches!(window.next_back(), Some(CircuitItem::RepeatBlock(_)))
+    {
+        physical = physical.flattened();
+        if (&physical)
+            .into_iter()
+            .all(|item| is_mpp_boundary_item(&item))
+        {
+            return Ok(None);
+        }
     }
-    let mut clean = Circuit::new();
+    let noisy = noise
+        .noisy_circuit_skipping_mpp_boundaries(&physical)
+        .map_err(node_error)?;
+    if saved.is_empty() {
+        if ideal.is_empty() {
+            return Ok(Some(noisy));
+        }
+    } else if noisy.without_noise().flattened() != physical.without_noise() {
+        // Compare expanded streams so repeated markers must reappear in the
+        // same order and at the same positions relative to gates and records.
+        return Err(StimNoiseError::InvalidFeedback { node });
+    }
+    rewrite_instructions(&noisy, &mut |out, op| {
+        if op.name() == "OBSERVABLE_INCLUDE"
+            && op.targets().is_empty()
+            && let Some(suffix) = op.tag().strip_prefix(CLASSICAL_CONTROL_TAG_PREFIX)
+            && let Ok(index) = suffix.parse::<usize>()
+            && let Some(original) = saved.get(index)
+        {
+            return out.append_operation(original);
+        }
+        append_clean_instruction(out, op, ideal)
+    })
+    .map(Some)
+    .map_err(node_error)
+}
+
+fn rewrite_instructions(
+    circuit: &Circuit,
+    append: &mut impl FnMut(&mut Circuit, &CircuitInstruction) -> stim::Result<()>,
+) -> stim::Result<Circuit> {
+    let mut out = Circuit::new();
     for item in circuit {
         match item {
-            CircuitItem::Instruction(instruction) => {
-                append_clean_instruction(&mut clean, &instruction, ideal)?;
-            }
+            CircuitItem::Instruction(op) => append(&mut out, &op)?,
             CircuitItem::RepeatBlock(block) => {
-                let body = exclude_ideal_noise(block.body(), ideal)?;
-                clean.append_repeat_block(block.repeat_count(), &body, block.tag())?;
+                let body = rewrite_instructions(block.body(), append)?;
+                out.append_repeat_block(block.repeat_count(), &body, block.tag())?;
             }
         }
     }
-    Ok(clean)
+    Ok(out)
 }
 
+/// Stim can fuse physical and feedback pairs in one instruction. Mask only
+/// feedback so the physical pairs still receive two-qubit noise. Empty tagged
+/// observables preserve record ordering through Stim's repeat expansion.
+fn hide_classical_controls(
+    out: &mut Circuit,
+    op: &CircuitInstruction,
+    saved: &mut Vec<CircuitInstruction>,
+) -> stim::Result<()> {
+    let gate = op.gate();
+    let classical = |pair: &[GateTarget; 2]| pair.iter().any(|t| t.is_classical_bit_target());
+    let pairs = op.targets().as_chunks::<2>().0;
+    if !gate.is_unitary() || !gate.is_two_qubit_gate() || !pairs.iter().any(classical) {
+        return out.append_operation(op);
+    }
+    for run in pairs.chunk_by(|a, b| classical(a) == classical(b)) {
+        let instruction = CircuitInstruction::new(
+            gate,
+            run.as_flattened().iter().copied(),
+            op.gate_args().iter().copied(),
+            op.tag(),
+        )?;
+        if classical(&run[0]) {
+            let tag = format!("{CLASSICAL_CONTROL_TAG_PREFIX}{}", saved.len());
+            saved.push(instruction);
+            out.append_operation(CircuitInstruction::new(
+                stim::Gate::OBSERVABLE_INCLUDE,
+                std::iter::empty::<GateTarget>(),
+                [0.0],
+                tag,
+            )?)?;
+        } else {
+            out.append_operation(instruction)?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove error groups touching ideal qubits. Measurement instructions stay in
+/// place, but their flip argument becomes zero for an ideal target group.
 fn append_clean_instruction(
     clean: &mut Circuit,
     instruction: &CircuitInstruction,
@@ -246,7 +337,11 @@ mod tests {
             .parse()
             .unwrap();
 
-        let clean = exclude_ideal_noise(&circuit, &FxHashSet::from_iter([0])).unwrap();
+        let ideal = FxHashSet::from_iter([0]);
+        let clean = rewrite_instructions(&circuit, &mut |out, op| {
+            append_clean_instruction(out, op, &ideal)
+        })
+        .unwrap();
         let text = clean.to_string();
 
         assert_eq!(
@@ -291,6 +386,155 @@ mod tests {
         for text in [internal_text, aligned_text, external_text] {
             let circuit = text.parse::<Circuit>().unwrap();
             assert_noise_free(&circuit, &ideal);
+        }
+    }
+
+    #[test]
+    fn classical_feedback_preserves_idle_noise_and_measurement_order() {
+        let circuit: Circuit = "R 0 1 2\nTICK\nM 0\nCZ rec[-1] 1\nM 2\nTICK\nM 1"
+            .parse()
+            .unwrap();
+        let noise = stim::noise::UniformDepolarizing::new(0.001).unwrap();
+        let noisy = noisy_segment(BloqNodeId(0), &circuit, &noise, &FxHashSet::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(noisy.without_noise(), circuit);
+        let text = noisy.to_string();
+        let tick = text.split("TICK").nth(1).unwrap();
+        assert!(tick.contains("DEPOLARIZE1(0.001) 0 2 1"), "{tick}");
+        assert!(!tick.contains("DEPOLARIZE2"), "{tick}");
+    }
+
+    #[test]
+    fn fused_feedback_pairs_leave_two_qubit_noise_on_physical_pairs_only() {
+        let noise = stim::noise::UniformDepolarizing::new(0.001).unwrap();
+        for gate in [
+            "CX 1 2 rec[-1] 3 4 5",
+            "CX rec[-1] 3 1 2 4 5",
+            "CX 1 2 4 5\nCX rec[-1] 3",
+            "CX 1 2 rec[-1] 3 4 5 rec[-1] 4",
+            "CZ 1 2 3 sweep[0] 4 5",
+        ] {
+            let circuit: Circuit = format!(
+                "R 0 1 2 3 4 5\nTICK\nM 0\nTICK\nREPEAT 2 {{\n{gate}\nTICK\n}}\nM 1 2 3 4 5"
+            )
+            .parse()
+            .unwrap();
+            let noisy = noisy_segment(BloqNodeId(0), &circuit, &noise, &FxHashSet::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!(noisy.without_noise(), circuit.flattened());
+            let text = noisy.to_string();
+            for tick in text.split("TICK").skip(2).take(2) {
+                let channels: Vec<_> = tick
+                    .lines()
+                    .filter(|line| line.starts_with("DEPOLARIZE"))
+                    .collect();
+                assert_eq!(
+                    channels,
+                    ["DEPOLARIZE2(0.001) 1 2 4 5", "DEPOLARIZE1(0.001) 3"],
+                    "{tick}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn custom_noise_receives_compact_interior_repeats() {
+        struct Identity;
+        impl NoiseModel for Identity {
+            fn noisy_circuit(&self, circuit: &Circuit) -> stim::Result<Circuit> {
+                Ok(circuit.clone())
+            }
+        }
+        let circuit: Circuit = "R 0\nTICK\nREPEAT 1000 {\nH 0\nTICK\n}\nM 0"
+            .parse()
+            .unwrap();
+        let noisy = noisy_segment(BloqNodeId(0), &circuit, &Identity, &FxHashSet::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(noisy, circuit);
+    }
+
+    fn trailing_mpp() -> Bloq {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+            template t0 {
+              circuit {
+                R (1,0)
+                TICK
+                REPEAT 2 b1
+                MPP Z(1,0):m1
+              }
+              body b1 {
+                R (0,0)
+                TICK
+                M (0,0):m0
+                CPAULI X[m0]@(1,0)
+                TICK
+              }
+            }
+            graph {
+              n0 quantum {
+                instance i0 t0 @ (0,0)
+                from blocks (0,0,0)
+              }
+            }",
+        )
+        .unwrap();
+        program.validate().unwrap();
+        program
+    }
+
+    #[test]
+    fn terminal_mpp_has_the_same_idle_boundary_after_a_repeat() {
+        let program = trailing_mpp();
+        let mut flat = program.clone();
+        flat.flatten().unwrap();
+        let model = stim::noise::UniformDepolarizing::new(0.001).unwrap();
+        let emit = |program| emit_bloq_stim_with_stim_noise(program, &model).unwrap();
+        let noisy = emit(&program);
+        assert_eq!(noisy, emit(&flat));
+        assert_eq!(noisy.matches("CX rec[-1] 1").count(), 2);
+        // Only the first feedback ends an interior moment with idle data.
+        assert_eq!(noisy.matches("DEPOLARIZE1(0.001) 0 1\n").count(), 1);
+        assert!(noisy.contains("CX rec[-1] 1\nDEPOLARIZE1(0.001) 0\nTICK\nMPP Z1"));
+    }
+
+    #[test]
+    fn rejects_corrupted_feedback_in_nested_repeats() {
+        enum Corrupt {
+            StripTags,
+            Move,
+            Duplicate,
+        }
+        impl NoiseModel for Corrupt {
+            fn noisy_circuit(&self, circuit: &Circuit) -> stim::Result<Circuit> {
+                if matches!(self, Self::StripTags) {
+                    return Ok(circuit.without_tags());
+                }
+                let mut result = circuit.flattened();
+                let index = (&result).into_iter().position(|item|
+                    matches!(item, CircuitItem::Instruction(op) if op.name() == "OBSERVABLE_INCLUDE")
+                ).unwrap() as isize;
+                let CircuitItem::Instruction(marker) = result.pop(index)? else {
+                    unreachable!("found marker instruction")
+                };
+                if matches!(self, Self::Duplicate) {
+                    result.insert(index, marker.clone())?;
+                }
+                result.append_operation(marker)?;
+                Ok(result)
+            }
+        }
+        let circuit: Circuit = "R 1 2\nTICK\nREPEAT 2 {\nREPEAT 3 {\nR 0\nTICK\nM 0\nCX rec[-1] 1\nCZ rec[-1] 2\nTICK\n}\n}\nM 1 2".parse().unwrap();
+        for model in [Corrupt::StripTags, Corrupt::Move, Corrupt::Duplicate] {
+            assert!(matches!(
+                noisy_segment(BloqNodeId(3), &circuit, &model, &FxHashSet::default()),
+                Err(StimNoiseError::InvalidFeedback {
+                    node: BloqNodeId(3)
+                })
+            ));
         }
     }
 

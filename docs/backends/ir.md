@@ -79,6 +79,21 @@ postselection.
 | Template-local measurement | `m2` |
 | Measurement at a specific instance | `i3:m2` |
 
+### Pauli byproducts
+
+The compiler resolves [spatial Hadamard](../circuit-constructions.md#spatial-hadamard)
+byproducts before writing the templates. If a link bit `m4` flips a measurement
+`m7`, the compiler substitutes `m4*m7` for `m7` in detector parities, loop
+states, boundary flows and logical observables. Repeated factors cancel.
+Two instances can name the same link measurement. They share one physical
+result when the instances merge.
+
+For a qubit that stays live, the circuit contains a conditional Pauli such
+as `CPAULI Z[m4]@(1,1)` after the control measurement. It takes no extra
+tick. In Python, inspect `bloq.ir.CircuitOp.ConditionalPauli` in the
+template circuit, including repeat bodies. If you change the order of the
+interactions on a wall, recompile the component to recompute these corrections.
+
 ### Nodes
 
 Every node has a kind and a **provenance** that links it back to the source.
@@ -298,8 +313,9 @@ Edges come last. A quantum edge names its pipe and its padding templates:
 
 ### Binary Bloq IR
 
-Binary IR stores the same program compactly. Text and binary convert into each
-other exactly. The CLI converts binary IR to text with:
+Binary IR stores the same program compactly. The version byte remains 1.
+Pre-release layouts can differ, so use the same revision that wrote a binary
+file to convert it to text.
 
 ```sh
 bloq emit program.bloq --backend ir-text -o program.bloqir

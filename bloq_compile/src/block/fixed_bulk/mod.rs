@@ -8,7 +8,7 @@ mod regular;
 mod rotation;
 mod selective;
 mod spatial;
-pub(super) mod spatial_hadamard;
+pub(crate) mod spatial_hadamard;
 pub(crate) mod t;
 pub(super) mod utils;
 mod ybasis;
@@ -25,8 +25,8 @@ use crate::block::fixed_bulk::observable::{
     INIT_CHUNK, SelectedGateway, build_gateway_from_patch, cube_operator_faces,
     resolve_gateway_measurements_at,
 };
-use crate::block::fixed_bulk::regular::build_regular_patch_with_reverse;
-use crate::block::fixed_bulk::spatial::build_spatial_patch_with_reverse;
+use crate::block::fixed_bulk::regular::build_regular_patch;
+use crate::block::fixed_bulk::spatial::build_spatial_patch;
 use crate::block::fixed_bulk::utils::{
     make_normal_surface_code_patch, make_surface_code_chunk, make_surface_code_cube_chunks,
 };
@@ -39,7 +39,6 @@ pub(crate) use compiler::{compile_fixed_bulk, validate_fixed_bulk};
 pub(crate) use port::{compile_bell_port, compile_multiplex_port};
 pub(crate) use realignment::compile_realignment;
 pub(crate) use selective::{SelectiveTemplates, compile_measurement, compile_selective};
-pub(crate) use spatial_hadamard::{SpatialHadamardKey, WallSide, compile_spatial_hadamard};
 
 /// Patch and collapsed-data maps for a cube-shaped block: spatial cubes get
 /// the tqec spatial template, regular cubes the boundary-basis classifier.
@@ -51,32 +50,10 @@ fn build_cube_patch(
     distance: u32,
     layer_schedule: LayerSchedule,
 ) -> grid::PatchData {
-    build_cube_patch_with_reverse(kind, connectivity, distance, layer_schedule, false)
-}
-
-fn build_cube_patch_with_reverse(
-    kind: CubeKind,
-    connectivity: Connectivity,
-    distance: u32,
-    layer_schedule: LayerSchedule,
-    reverse_schedule: bool,
-) -> grid::PatchData {
     if kind.is_spatial() {
-        build_spatial_patch_with_reverse(
-            kind,
-            distance,
-            connectivity,
-            layer_schedule,
-            reverse_schedule,
-        )
+        build_spatial_patch(kind, distance, connectivity, layer_schedule)
     } else {
-        build_regular_patch_with_reverse(
-            kind,
-            distance,
-            connectivity,
-            layer_schedule,
-            reverse_schedule,
-        )
+        build_regular_patch(kind, distance, connectivity, layer_schedule)
     }
 }
 
@@ -88,71 +65,43 @@ fn compile_cube(
     rounds: u32,
     layer_schedule: LayerSchedule,
 ) -> Result<CompiledTemplate, CompileError> {
-    let patch_data = build_cube_patch(kind, connectivity, distance, layer_schedule);
-    let reverse_patch = layer_schedule.is_extended().then(|| {
-        build_cube_patch_with_reverse(kind, connectivity, distance, layer_schedule, true).0
-    });
-    compile_patch_rounds(
-        &patch_data,
-        reverse_patch.as_ref(),
+    compile_scheduled_cube(
+        kind,
+        connectivity,
+        distance,
         rounds,
-        build_gateway_from_patch(kind, connectivity, distance, &patch_data.0),
-        |key| cube_operator_faces(kind, distance, key),
+        build_cube_patch(kind, connectivity, distance, layer_schedule),
     )
 }
 
-/// Emit the synchronized init, repeated extraction, and readout stages of a spatial component.
+fn compile_scheduled_cube(
+    kind: CubeKind,
+    connectivity: Connectivity,
+    distance: u32,
+    rounds: u32,
+    data: grid::PatchData,
+) -> Result<CompiledTemplate, CompileError> {
+    let gateway = build_gateway_from_patch(kind, connectivity, distance, &data.0);
+    compile_patch_rounds(&data, rounds, gateway, |key| {
+        cube_operator_faces(kind, distance, key)
+    })
+}
+
 fn compile_patch_rounds(
     (patch, init_data, meas_data): &grid::PatchData,
-    reverse_patch: Option<&Patch>,
     rounds: u32,
     selected: SelectedGateway,
     operator_for: impl Fn(LocalStabilizer) -> (bloq_circuit::PauliMap, bloq_circuit::PauliMap),
 ) -> Result<CompiledTemplate, CompileError> {
     let cube = make_surface_code_cube_chunks(patch, Some(init_data), meas_data)?;
     let (init, init_ids) = cube.init.expect("cube initialization was requested");
-    let repetitions = cube_bulk_repetitions(rounds);
-
-    let mut chunks = vec![ChunkOrLoop::Single(Box::new(init))];
-    // The stage that ends up last is the one whose recorded index the gateway
-    // needs; the extended schedule picks between the forward and reverse round.
-    let meas_ids;
-    if let Some(reverse_patch) = reverse_patch {
-        let reverse = make_surface_code_cube_chunks(reverse_patch, None, meas_data)?;
-        if repetitions >= 2 {
-            chunks.push(ChunkOrLoop::Loop {
-                body: vec![reverse.bulk.clone(), cube.bulk],
-                repetitions: repetitions / 2,
-            });
-        }
-        if repetitions % 2 == 1 {
-            chunks.push(ChunkOrLoop::Single(Box::new(reverse.bulk)));
-            chunks.push(ChunkOrLoop::Single(Box::new(cube.meas)));
-            meas_ids = cube.meas_ids;
-        } else {
-            chunks.push(ChunkOrLoop::Single(Box::new(reverse.meas)));
-            meas_ids = reverse.meas_ids;
-        }
-    } else {
-        // A two-round cube — `height=d/2` at `d=3`, say — is all init and meas with
-        // no bulk left over. Drop the loop rather than emit a zero-repetition
-        // one, which downstream stage indexing treats as a real stage.
-        if repetitions > 0 {
-            chunks.push(ChunkOrLoop::Loop {
-                body: vec![cube.bulk],
-                repetitions,
-            });
-        }
-        chunks.push(ChunkOrLoop::Single(Box::new(cube.meas)));
-        meas_ids = cube.meas_ids;
-    }
-
+    let chunks = syndrome_chunks(rounds, init, || Ok(cube.bulk), cube.meas)?;
     let measurement_chunk = stage_chunks(&chunks).count() - 1;
     let observable_gateway = resolve_gateway_measurements_at(
         selected,
         &chunks,
         measurement_chunk,
-        [(INIT_CHUNK, init_ids), (measurement_chunk, meas_ids)]
+        [(INIT_CHUNK, init_ids), (measurement_chunk, cube.meas_ids)]
             .into_iter()
             .collect(),
         operator_for,
@@ -261,16 +210,26 @@ fn single_round_padding_template(round: &Chunk) -> Arc<BloqTemplate> {
     ))
 }
 
-/// Bulk-loop repetitions for a cube of `rounds` syndrome rounds: the rounds left
-/// over once the initialization and measurement stages have taken one each.
-///
-/// Infallible because `signature::cube_rounds` has already rejected any height
-/// that resolves below two rounds, and it is the only producer of the round
-/// counts that reach here.
-pub(super) fn cube_bulk_repetitions(rounds: u32) -> u32 {
-    rounds
+/// Cubes and their walls share a round structure. At the minimum height
+/// both rounds are boundaries, so no bulk chunk or loop is needed.
+fn syndrome_chunks(
+    rounds: u32,
+    first: Chunk,
+    bulk: impl FnOnce() -> Result<Chunk, CompileError>,
+    last: Chunk,
+) -> Result<Vec<ChunkOrLoop>, CompileError> {
+    let repetitions = rounds
         .checked_sub(2)
-        .expect("block signatures reject cubes with fewer than 2 rounds")
+        .expect("block signatures reject cubes with fewer than 2 rounds");
+    let mut chunks = vec![ChunkOrLoop::Single(Box::new(first))];
+    if repetitions > 0 {
+        chunks.push(ChunkOrLoop::Loop {
+            body: vec![bulk()?],
+            repetitions,
+        });
+    }
+    chunks.push(ChunkOrLoop::Single(Box::new(last)));
+    Ok(chunks)
 }
 
 /// The repetition count of the template's bulk loop, or `None` when the
@@ -371,22 +330,6 @@ mod tests {
             "cube_zxz_d3_circuit",
             template.program_template.circuit.to_string()
         );
-    }
-
-    #[test]
-    fn extended_layer_cube_rounds_are_six_slots_deep() {
-        // Reset + 6 CX slots + measure is the 8-moment round the wall pipe's
-        // GHZ bracket needs; every cube in the layer must match it.
-        for schedule in [LayerSchedule::Extended, LayerSchedule::ExtendedY] {
-            let (patch, _, _) =
-                build_cube_patch(CubeKind::XZX, Connectivity::ISOLATED, 3, schedule);
-            assert!(
-                patch
-                    .tiles()
-                    .iter()
-                    .all(|tile| tile.data_slots().len() == 6)
-            );
-        }
     }
 
     #[rstest]

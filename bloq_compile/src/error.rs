@@ -115,13 +115,53 @@ pub enum CompileError {
         /// Unsupported endpoint position.
         pos: IVec3,
     },
-    /// One spatial component contains Hadamard walls on both spatial axes.
-    #[error(
-        "spatial component at {pos:?} mixes X- and Y-axis Hadamard walls; fixed-bulk compilation \
-         supports one spatial Hadamard axis per connected component"
-    )]
+    /// Legacy error from compilers that supported only one spatial wall axis.
+    #[deprecated(note = "perpendicular spatial Hadamard walls now compile together")]
+    #[error("legacy compiler rejected mixed spatial Hadamard walls at {pos:?}")]
     MixedSpatialHadamardUnsupported {
         /// Position identifying the mixed-axis component.
+        pos: IVec3,
+    },
+    /// A spatial cycle consists entirely of Hadamard pipes.
+    #[error(
+        "spatial Hadamard ring through {src:?} and {dst:?}. Move a Hadamard off the ring before compilation"
+    )]
+    SpatialHadamardRing {
+        /// Lower endpoint of the offending pipe.
+        src: IVec3,
+        /// Upper endpoint of the offending pipe.
+        dst: IVec3,
+    },
+    /// The planar rotations in a wall component require different sweep directions.
+    #[error(
+        "spatial Hadamard component at {pos:?} requires planar rotations with the same signed displacement. Move the Hadamard to a different layer"
+    )]
+    SpatialHadamardRotationConflict {
+        /// A member of the affected spatial component.
+        pos: IVec3,
+    },
+    /// A flagged corner blocks the diagonal fixed by a planar rotation.
+    #[error(
+        "spatial Hadamard corner at {center:?} blocks the planar rotation's sweep. Move a Hadamard through the turn"
+    )]
+    SpatialHadamardRotationBlocked {
+        /// Check center in physical coordinates.
+        center: IVec2,
+    },
+    /// The two possible sweep directions encounter opposing flagged corners.
+    #[error(
+        "spatial Hadamard corners at {rising:?} and {falling:?} block both sweep diagonals. Move a Hadamard through one of the turns"
+    )]
+    SpatialHadamardCornerConflict {
+        /// Check center on the rising diagonal in physical coordinates.
+        rising: IVec2,
+        /// Check center on the falling diagonal in physical coordinates.
+        falling: IVec2,
+    },
+    /// A connected set of spatial wall checks has no compatible extraction schedule.
+    #[error("could not place concurrent spatial wall checks around {pos:?}")]
+    SpatialWallSchedule {
+        /// A member of the affected spatial component.
         pos: IVec3,
     },
     /// A cube height resolves to fewer than two syndrome rounds.

@@ -22,6 +22,7 @@ pub struct NoiseModel {
     /// Orthogonal-state preparation probability after each reset.
     pub p_reset: f64,
     /// Per-tick single-qubit depolarizing probability on idle footprint qubits.
+    /// Classical Pauli-frame updates do not count as physical activity.
     pub p_idle: f64,
 }
 
@@ -148,8 +149,8 @@ fn idle_body_shape(circuit: &CoordCircuit, entry: BodyId) -> Option<bool> {
             Op::MPP { products, .. } => {
                 *active |= products.iter().any(|product| !product.is_empty())
             }
-            Op::ConditionalPauli(corrections) => *active |= !corrections.is_empty(),
-            Op::Repeat { .. }
+            Op::ConditionalPauli(_)
+            | Op::Repeat { .. }
             | Op::Depolarize1 { .. }
             | Op::Depolarize2 { .. }
             | Op::PauliError { .. } => {}
@@ -233,10 +234,9 @@ fn annotate_ops(
                 );
                 ops.push(op);
             }
-            Op::ConditionalPauli(corrections) => {
-                active.extend(corrections.iter().map(|correction| correction.target));
-                ops.push(op);
-            }
+            // Frame updates leave their targets idle. Each repeat body is
+            // annotated separately by `noisy_circuit_excluding`.
+            Op::ConditionalPauli(_) | Op::Repeat { .. } => ops.push(op),
             Op::Tick => {
                 ops.push(op);
                 if let Some(error) = noise.idle_error(
@@ -261,7 +261,6 @@ fn annotate_ops(
                     ops.push(op);
                 }
             }
-            Op::Repeat { .. } => ops.push(op),
         }
     }
 
@@ -510,5 +509,41 @@ mod tests {
             Op::Measure { qubits, flip_probability, .. }
                 if qubits == &[real] && *flip_probability > 0.0
         )));
+    }
+
+    #[test]
+    fn conditional_pauli_does_not_suppress_idle_noise() {
+        let anc = ivec2(0, 0);
+        let data = ivec2(1, 0);
+        let mut circuit = CoordCircuit::new();
+        circuit.do_gate(GateType::RZ, [anc, data]).unwrap();
+        circuit.tick();
+        let control = circuit.measure(PauliBasis::Z, [anc])[0];
+        circuit
+            .body_mut(circuit.entry_body())
+            .unwrap()
+            .ops_mut()
+            .push(Op::ConditionalPauli(vec![crate::ConditionalCorrection {
+                pauli: PauliBasis::X,
+                control,
+                target: data,
+            }]));
+        circuit.tick();
+
+        let noisy = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        }
+        .noisy_circuit(&circuit)
+        .unwrap();
+        let ops = noisy.body(noisy.entry_body()).unwrap().ops();
+        assert!(
+            ops.iter().any(|op| matches!(
+                op,
+                Op::Depolarize1 { probability, qubits }
+                    if *probability == 0.125 && qubits == &[data]
+            )),
+            "data qubit touched only by classical Pauli feedback must still receive idle noise: {ops:?}"
+        );
     }
 }

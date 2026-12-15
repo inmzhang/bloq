@@ -1,6 +1,6 @@
 """Check the construction examples' physical boundary and growth operations.
 
-Run: uv run --project bloq_py --no-sync --with stim python tools/test_construction_slices.py
+Run: uv run --project bloq_py --no-sync python tools/test_construction_slices.py
 """
 
 from render_construction_slices import compiled_stages, examples

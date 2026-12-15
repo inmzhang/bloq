@@ -95,6 +95,14 @@ simulation results when all noise is explicitly annotated in the Stim circuit
 before concatenation, as in Bloq's per-node noise model. `TICK` counts are not
 hardware timings, and external idle-noise models may over-count errors.
 
+When a node merges several templates, a `TICK` can separate a `REPEAT` block
+from the next round even if the loop body ends with a `TICK`. The resulting
+empty moment can receive idle noise. Calling `program.flatten()` before
+emission can remove that separator and change the noise channels. For
+example, the distance-five [spatial Hadamard](../circuit-constructions.md#spatial-hadamard)
+examples have 38 ticks by default and 37 after flattening. Use the same
+emission path and loop representation when comparing noisy circuits.
+
 Segmented emission stores a shared header and node chunks with one global
 measurement record. Sample the assembled circuit.
 

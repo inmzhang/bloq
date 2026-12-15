@@ -5,7 +5,7 @@
 //! `verify_gallery_physical.rs` cannot reach on its own:
 //!
 //! * spatial-Hadamard walls — hand-built graphs (hub arm shapes, parallel
-//!   walls, the rejected quarter turn) that are not registry fixtures;
+//!   walls, quarter turns) that are not registry fixtures;
 //! * measurement-alias resolution across multi-instance lattice surgery;
 //! * adaptive `T`-gate execution and the exact per-output Pauli frames, incl.
 //!   selector-arm signs and non-linear resolve conditions;
