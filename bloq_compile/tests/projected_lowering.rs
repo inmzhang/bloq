@@ -311,11 +311,11 @@ fn spatial_y_sweep_crosses_a_public_module_seam() {
         "BLOG 1.0
 module A {
   out q: data = 1
-  0: XXZ [0,0,0]
+  0: ZXZ [0,0,0]
   1: Port [1,0,0] role=output <q>
-  2: Y [0,1,0]
+  2: Y [-1,0,0]
   0 -> +X
-  0 -> +Y
+  0 -> -X
 }
 module B {
   in q: data = 0

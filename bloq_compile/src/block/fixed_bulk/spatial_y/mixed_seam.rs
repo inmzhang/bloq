@@ -13,7 +13,7 @@ pub(super) fn controlled_pauli(basis: Basis) -> GateType {
     }
 }
 
-/// Each link in a multi-arm junction is a parity meter between two arms.
+/// The two arms share a parity meter or a flag link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum TwoArmCheck {
     ParityMeter,

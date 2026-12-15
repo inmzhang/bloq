@@ -5,7 +5,6 @@ use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
 use super::super::utils::checkerboard_basis;
-use crate::signature::Connectivity;
 
 /// In the canonical frame the cap points east and (0, 0) checks X.
 /// All template geometry is local: d <= 255 and width <= d + 1 bound
@@ -72,7 +71,7 @@ pub(super) fn checker(x: i32, y: i32) -> Basis {
 /// Visit checks in column-major order, the physical measurement order.
 /// At the tip only the data at (d, k-1) belongs to both seam plaquettes.
 /// Their product acts as Y there and nowhere else on the retiring column.
-pub(super) fn checks(d: i32, k: i32, end: i32, open_y0: bool) -> Vec<Check> {
+pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
     let mut checks = Vec::new();
     for x in 0..=end {
         for y in 0..=d {
@@ -103,10 +102,6 @@ pub(super) fn checks(d: i32, k: i32, end: i32, open_y0: bool) -> Vec<Check> {
                     }
                 }
             }
-            if open_y0 && x == d && y == 0 {
-                // The three-body corner also touches the transverse arm.
-                terms.insert((d - 1, -1), Pauli::Z);
-            }
             if terms.len() >= 2 || x == end {
                 checks.push(Check {
                     pos: (x, y),
@@ -121,28 +116,4 @@ pub(super) fn checks(d: i32, k: i32, end: i32, open_y0: bool) -> Vec<Check> {
 
 pub(super) fn data((x, y): Point) -> IVec2 {
     IVec2::new(2 * x + 1, 2 * y + 1)
-}
-
-/// Orient an opposed pair so a single transverse arm lies at the high
-/// end of the primary cap. With both arms, keep the positive axis first.
-pub(super) fn host_faces(
-    caps: Connectivity,
-    conn: Connectivity,
-    temporal: Basis,
-    d: u32,
-) -> Option<(Face, Option<Face>)> {
-    let mut dirs = caps.spatial_pipes();
-    let mut primary = Face::new(dirs.next()?, temporal, d);
-    let mut opposite = dirs.next().map(|dir| Face::new(dir, temporal, d));
-    if let Some(other) = &mut opposite
-        && conn.has_open_edge(dir_from_unit_2d(-primary.tangent))
-        && !conn.has_open_edge(dir_from_unit_2d(primary.tangent))
-    {
-        std::mem::swap(&mut primary, other);
-    }
-    Some((primary, opposite))
-}
-
-pub(super) fn dir_from_unit_2d(v: IVec2) -> Direction {
-    Direction::try_from(v.extend(0)).expect("unit vector in the cap frame")
 }

@@ -2,9 +2,9 @@
 //! The canonical coordinates describe an east-facing cap, including its
 //! neighbouring cube. The cap owns the extension and the two check columns
 //! flanking the seam.
-mod component;
 mod geometry;
 mod host;
+mod mixed_seam;
 mod relation;
 mod schedule;
 #[cfg(test)]
@@ -18,16 +18,15 @@ use bloq_graph::{Basis, CancellationToken, Direction, Pauli};
 use glam::IVec2;
 
 use super::byproducts::{self, Frames};
-use super::mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use super::utils::reset_gate;
 use crate::CompileError;
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
 use crate::block::{CompiledTemplate, LoweringTemplate};
 use crate::signature::Connectivity;
-use geometry::{Check, Face, Point, checker, data, dir_from_unit_2d};
+use geometry::{Check, Face, Point, checker, data};
+use mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use relation::{Parity, Relations};
 
-pub(crate) use component::{Part, schedule_component};
 pub(super) use host::cube;
 
 fn wall_check(cube_basis: Basis) -> TwoArmCheck {
@@ -73,16 +72,6 @@ struct Cap<'a> {
     gateway: Parity,
 }
 
-/// Preserve the pivot order of the canonical patch. The open corner
-/// follows all physical data, then the symbolic incoming boundary bits.
-fn support_site(end: i32, (x, y): Point) -> IVec2 {
-    if y == -1 {
-        IVec2::new(end, 0)
-    } else {
-        IVec2::new(x, y)
-    }
-}
-
 impl<'a> Cap<'a> {
     fn prepare(
         face: Face,
@@ -103,7 +92,7 @@ impl<'a> Cap<'a> {
                 let bit = IVec2::new(end, y);
                 rel.assume(
                     ends.into_iter()
-                        .map(|p| (support_site(end, p), Pauli::X))
+                        .map(|p| (IVec2::from(p), Pauli::X))
                         .chain([(bit, Pauli::Z)]),
                 );
                 let op = PauliMap::from_unique_entries(
@@ -115,7 +104,7 @@ impl<'a> Cap<'a> {
         for x in d..end {
             rel.check()?;
             for y in 0..d {
-                rel.assume([(support_site(end, (x, y)), Pauli::X)]);
+                rel.assume([(IVec2::from((x, y)), Pauli::X)]);
                 c.do_gate(reset_gate(temporal), [face.local(data((x, y)))])?;
             }
         }
@@ -143,16 +132,13 @@ impl<'a> Cap<'a> {
     fn round(&mut self, k: i32) -> Result<(), CompileError> {
         self.relations.check()?;
         let d = self.face.d;
-        let open_y0 = self
-            .faces
-            .has_open_edge(dir_from_unit_2d(-self.face.tangent));
-        let checks = geometry::checks(d, k, self.end, open_y0);
+        let checks = geometry::checks(d, k, self.end);
         // The host emits its own checks. Their support still dephases the cap.
         let owned = &checks[checks.partition_point(|check| check.pos.0 < d)..];
         if k < d {
             self.circuit.tick();
         }
-        self.couple(owned, k, open_y0)?;
+        self.couple(owned, k)?;
         let mut flags = Flags::new();
         let results = owned
             .iter()
@@ -167,7 +153,7 @@ impl<'a> Cap<'a> {
         if k == d {
             self.open_boundary()?;
         }
-        let p = PauliMap::from_unique_entries([(support_site(self.end, site), Pauli::Y)]);
+        let p = PauliMap::from_unique_entries([(IVec2::from(site), Pauli::Y)]);
         if let Some(v) = self.relations.measure(p, Parity::record(retired))? {
             self.flows.push(v.flow(q));
         }
@@ -180,7 +166,7 @@ impl<'a> Cap<'a> {
     }
 
     /// Reset all syndromes together, then emit exactly five coupling layers.
-    fn couple(&mut self, checks: &[Check], k: i32, open_y0: bool) -> Result<(), CompileError> {
+    fn couple(&mut self, checks: &[Check], k: i32) -> Result<(), CompileError> {
         let face = &self.face;
         let d = face.d;
         let c = &mut self.circuit;
@@ -237,11 +223,7 @@ impl<'a> Cap<'a> {
                     }
                 } else {
                     debug_assert_eq!(term, Pauli::from(b));
-                    let slot = if open_y0 {
-                        clock.open_corner(x - d, y, b, q - left)
-                    } else {
-                        clock.css(x - d, y, b, q - left)
-                    };
+                    let slot = clock.css(x - d, y, b, q - left);
                     let (ctrl, targ) = match face.basis(b) {
                         Basis::X => (left, q),
                         Basis::Z => (q, left),
@@ -251,10 +233,9 @@ impl<'a> Cap<'a> {
             }
         }
         c.tick();
-        // The left arm leaves a known Pauli after each visit. The component
-        // scheduler enforces even overlap and even crossing parity with every
-        // opposite-basis cube check, so its contributions to that check cancel.
-        // Only the cap's own remaining gates can change its readout frame.
+        // The left arm leaves a Pauli after each visit. Opposite-basis
+        // checks on the straight host cross both contacts in the same
+        // order, so the two contributions to their readouts cancel.
         let mut frames = Frames::default();
         for (layer, seeds) in ops.into_iter().zip(seeds) {
             for (gate, a, b) in layer {
@@ -353,7 +334,7 @@ impl<'a> Cap<'a> {
                 check
                     .terms
                     .iter()
-                    .map(|(&coord, &b)| (support_site(self.end, coord), b)),
+                    .map(|(&coord, &b)| (IVec2::from(coord), b)),
             );
             if x < d {
                 rel.dephase(&p)?;
@@ -429,10 +410,7 @@ impl<'a> Cap<'a> {
                 let q = face.local(data((x, y)));
                 let id = self.circuit.measure(PauliBasis::from(face.basis(b)), [q])[0];
                 measured.insert((x, y), id);
-                let p = PauliMap::from_unique_entries([(
-                    support_site(self.end, (x, y)),
-                    Pauli::from(b),
-                )]);
+                let p = PauliMap::from_unique_entries([(IVec2::from((x, y)), Pauli::from(b))]);
                 if let Some(mut v) = rel.measure(p, Parity::record(id))? {
                     if let Some((terms, syndrome)) = closures.get(&(x, y)) {
                         v = (*syndrome).clone();
@@ -479,7 +457,7 @@ impl<'a> Cap<'a> {
             if y < self.y_rx() {
                 self.gateway.xor(&v);
             }
-            let terms = [(d - 1, y - 1), (d - 1, y)].map(|p| (support_site(self.end, p), Pauli::X));
+            let terms = [(d - 1, y - 1), (d - 1, y)].map(|p| (IVec2::from(p), Pauli::X));
             if self
                 .relations
                 .resolve(PauliMap::from_unique_entries(terms))?

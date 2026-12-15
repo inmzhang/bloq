@@ -13,9 +13,11 @@ fn opposed_host_rotates_the_central_couplings_each_round() {
             CubeKind::XZX,
             faces,
             d,
-            faces,
-            faces,
-            Connectivity::ISOLATED,
+            crate::signature::SpatialYChain {
+                ends: faces,
+                local: faces,
+                at_join: false,
+            },
         )
         .unwrap();
         let circuit = &template.program_template.circuit;
@@ -57,54 +59,6 @@ fn opposed_host_rotates_the_central_couplings_each_round() {
             assert_eq!(rotated, pair[1], "d={d}");
         }
     }
-}
-
-#[test]
-fn component_schedule_rejects_repeated_templates() {
-    let mut flat = CoordCircuit::new();
-    for _ in 1..3 * (SLOTS + 2) {
-        flat.tick();
-    }
-    let flat_tpl = LoweringTemplate::from_chunks(
-        vec![ChunkOrLoop::Single(Box::new(Chunk {
-            circuit: flat,
-            flows: Vec::new(),
-        }))],
-        ObservableGateway::new(),
-    )
-    .unwrap();
-
-    let mut body = CoordCircuit::new();
-    body.tick();
-    let looped_tpl = LoweringTemplate::from_chunks(
-        vec![ChunkOrLoop::Loop {
-            body: vec![Chunk {
-                circuit: body,
-                flows: Vec::new(),
-            }],
-            repetitions: 2,
-        }],
-        ObservableGateway::new(),
-    )
-    .unwrap();
-
-    let schedule = |template| {
-        schedule_component(
-            &[Part {
-                position: glam::IVec3::ZERO,
-                temporal: Some(Basis::X),
-                template,
-            }],
-            3,
-            None,
-            None,
-        )
-    };
-    schedule(&flat_tpl).unwrap();
-    assert!(matches!(
-        schedule(&looped_tpl),
-        Err(CompileError::SpatialYSchedule { .. })
-    ));
 }
 
 #[test]

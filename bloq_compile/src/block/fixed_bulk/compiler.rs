@@ -104,12 +104,12 @@ pub(crate) fn compile_fixed_bulk(
                     cancellation,
                 );
             }
-            let ceil = if signature.connectivity.has_pipe(Direction::ZPLUS) {
-                signature.y_boundary == Some(YBoundaryMode::CappedPreparation)
-            } else {
-                config.y_readout_ceil_padding()
-            };
-            compile_y(boundary_basis, signature.connectivity, distance, ceil)
+            compile_y(
+                boundary_basis,
+                signature.connectivity,
+                config,
+                signature.y_boundary,
+            )
         }
         BlockKind::Measurement(basis) => {
             let boundary_basis = signature

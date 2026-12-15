@@ -763,7 +763,7 @@ impl ScheduleEnvelope {
             if capped[index] {
                 capped_hosts.insert(position);
             }
-            // A retiring rim can alter the far end of a plain arm. Collect
+            // A cap can change the clock at the far end of a chain. Collect
             // the selected incidence of this component alone. Static walls
             // still couple only across their Hadamard edges.
             if capped_components[group] || matches!(schedule, LayerSchedule::Wall(_)) {

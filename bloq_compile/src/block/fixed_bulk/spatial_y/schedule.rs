@@ -63,6 +63,34 @@ pub(super) fn bulk(b: Basis, delta: IVec2) -> usize {
     Corner::new(delta).rank(b == Basis::Z, false)
 }
 
+/// The far patch reads out from south to north. Leave a gap after
+/// the first X visit and before the last Z visit. At the join delay
+/// the Z sweep by a slot instead so the two columns never collide.
+pub(super) fn continuation(b: Basis, delta: IVec2, at_join: bool) -> usize {
+    let rank = Corner::new(IVec2::new(delta.x, -delta.y)).rank(b == Basis::Z, false);
+    let delay = match b {
+        Basis::X => rank >= 1,
+        Basis::Z => at_join || rank == 3,
+    };
+    rank + usize::from(delay)
+}
+
+/// Join two opposite sweeps on separate cubes without changing the hook
+/// axes. The last two columns of the reverse sweep stagger their idle
+/// slots, then the forward patch starts with its south-first column.
+pub(super) fn join(column: i32, b: Basis, delta: IVec2) -> usize {
+    if column == 1 {
+        return continuation(b, delta, true);
+    }
+    let rank = Corner::new(-delta).rank(b == Basis::Z, false);
+    let delay = match (column, b) {
+        (-1, Basis::Z) => rank >= 2,
+        (0, Basis::X) => rank >= 1,
+        _ => true,
+    };
+    rank + usize::from(delay)
+}
+
 /// The three host columns bordering a cap turn row and column sweeps around
 /// the approaching seam. On the cap side only the two arm columns and their
 /// immediate neighbor need this stagger.
@@ -206,23 +234,6 @@ impl Round {
             _ => unreachable!("central pair and its neighbors"),
         };
         word[c.index()]
-    }
-
-    /// An open corner also checks the transverse arm. Visit it second,
-    /// between the host and the extension, on the opening and closing
-    /// sweeps. This leaves room for both transverse hooks on a narrow hub.
-    pub(super) fn open_corner(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
-        if h == 0 && y == 0 && (self.k == self.d || self.k <= 2) {
-            return bulk(Basis::X, delta);
-        }
-        let slot = self.css(h, y, b, delta);
-        // Before the last seam advance the extension contact needs slot 2.
-        // Shift the adjacent CSS tails together, keeping their mutual order.
-        if self.k == 2 && y == 1 && h <= 1 && (slot == 3 || h == 1 && slot == 2) {
-            slot + 1
-        } else {
-            slot
-        }
     }
 
     pub(super) fn css(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {

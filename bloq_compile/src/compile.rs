@@ -9,7 +9,7 @@ use bloq_graph::{
 use glam::{IVec2, IVec3};
 use web_time::Instant;
 
-use crate::block::fixed_bulk::{spatial_hadamard, spatial_y};
+use crate::block::fixed_bulk::spatial_hadamard;
 use crate::block::{
     LoweringTemplateId, SelectiveTemplates, compile_bell_port, compile_fixed_bulk,
     compile_multiplex_port, compile_realignment, compile_selective, validate_fixed_bulk,
@@ -359,14 +359,16 @@ fn select_module_link_templates_with_schedule(
         let template = if let Some(&template) = definition.variants.get(&variant) {
             template
         } else {
-            // Linking can cap a remote arm or the host of a private Y preparation.
+            // Linking can extend a capped chain or change a private Y boundary.
             // Require the corresponding local seed before compiling its specialization.
             let mut seed = variant;
             match (linked_signature.layer_schedule, linked_signature.y_boundary) {
-                (Some(LayerSchedule::SpatialY { .. }), _) => {
+                (Some(LayerSchedule::SpatialY(_)), _) => {
                     seed.signature.layer_schedule = Some(LayerSchedule::Padded);
                 }
-                (_, Some(YBoundaryMode::CappedPreparation)) => seed.signature.y_boundary = None,
+                (_, Some(YBoundaryMode::CappedPreparation | YBoundaryMode::CappedReadout)) => {
+                    seed.signature.y_boundary = None
+                }
                 _ => {}
             }
             if !definition.variants.contains_key(&seed) {
@@ -1575,24 +1577,6 @@ impl CompileContext {
             pool: self.cache.pool_snapshot(),
         };
         prepared.bind_wall_components(self, graph, ports, plan, signatures)?;
-        let capped_sites = signatures
-            .iter()
-            .filter_map(|(&pos, signature)| {
-                if let Some(LayerSchedule::SpatialY { cap_faces, .. }) = signature.layer_schedule {
-                    Some((pos, cap_faces))
-                } else {
-                    None
-                }
-            })
-            .collect::<crate::FxMap<_, _>>();
-        if !capped_sites.is_empty() {
-            self.reconcile_spatial_y(
-                graph,
-                &capped_sites,
-                &mut prepared.compiled,
-                &mut prepared.pool,
-            )?;
-        }
         // A temporal Port uses the boundary template directly. A spatial Port
         // keeps its derived cube and connects it to a virtual Port.
         for expansion in ports.values() {
@@ -1607,68 +1591,6 @@ impl CompileContext {
             }
         }
         Ok(prepared)
-    }
-
-    /// Reconcile only complete capped components in this realization. Neither
-    /// the shared cache nor the relocatable module inventory sees these edits.
-    fn reconcile_spatial_y(
-        &self,
-        graph: &BlockGraph,
-        sites: &crate::FxMap<IVec3, Connectivity>,
-        compiled: &mut CompiledTemplateMap,
-        pool: &mut crate::block::LoweringTemplatePool,
-    ) -> Result<(), CompileError> {
-        for members in graph.cube_layer_components().into_values().flatten() {
-            if !members.iter().any(|p| sites.contains_key(p)) {
-                continue;
-            }
-            self.check_cancellation()?;
-            let error = || CompileError::SpatialYSchedule { pos: members[0] };
-            let mut parts = Vec::with_capacity(members.len() + 2);
-            let mut hosts = members.iter().filter_map(|pos| {
-                let &caps = sites.get(pos)?;
-                (!caps.is_isolated()).then_some((pos, caps))
-            });
-            let orientation = match (hosts.next(), hosts.next()) {
-                (Some((host, caps)), None) => Some((
-                    caps,
-                    compiled.get(host).ok_or_else(error)?.graph_connectivity,
-                )),
-                _ => None,
-            };
-            let mut add = |position, temporal| {
-                let info = compiled.get(&position).ok_or_else(error)?;
-                let id = info.template.observable_template().ok_or_else(error)?;
-                parts.push(spatial_y::Part {
-                    position,
-                    temporal,
-                    template: &pool[id],
-                });
-                Ok::<_, CompileError>(())
-            };
-            for &pos in &members {
-                let BlockKind::Cube(kind) = graph.get_block(pos).expect("component cube").kind()
-                else {
-                    unreachable!("cube component")
-                };
-                add(pos, Some(kind.z()))?;
-                let caps = *sites.get(&pos).ok_or_else(error)?;
-                for dir in caps.spatial_pipes() {
-                    add(bloq_graph::checked_add_position(pos, dir.to_ivec3())?, None)?;
-                }
-            }
-            let replacements = spatial_y::schedule_component(
-                &parts,
-                self.config.code_distance(),
-                orientation,
-                self.cancellation.as_ref(),
-            )?;
-            for (pos, template) in replacements {
-                compiled.get_mut(&pos).expect("placed check owner").template =
-                    TemplateRef::Fixed(pool.insert(template));
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn temporal_template(
@@ -1800,10 +1722,10 @@ fn compile_signature(
             when_false,
         } = compile_selective(
             signature.connectivity,
-            distance,
+            config,
             boundary_basis,
             kind,
-            config.y_readout_ceil_padding(),
+            signature.y_boundary,
         )?;
         return Ok(CompiledTemplates::Selective {
             when_true,

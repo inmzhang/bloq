@@ -358,15 +358,21 @@ signed logical parity algebraically from the opening checks, the $d$ Y
 measurements and the closing boundary. Each participating cap contributes
 the sign $(-1)^{\lfloor d/2\rfloor}$ once, including in output frames.
 
-Two opposed caps retire from opposite ends. Where the two sweeps have room
-for a central strip, its coupling order rotates by $180^\circ$ on alternate
-rounds. At junctions the arms inherit the host's orientation. After placement
-the compiler keeps the cap gates fixed and reconciles cube checks across the
-component. Shared qubits must have distinct slots, and crossings of
-anticommuting couplings must cancel in pairs. Perpendicular rims that meet
-and components containing a [spatial Hadamard wall](#spatial-hadamard) or
-a planar rotation are unsupported. Guarded alternatives share a clock, so
-a rotation in one arm also rules out a cap in another arm of that component.
+The compiler supports **straight chains** along X or Y with a cap at one or
+both ends. Each cube contributes $d$ data columns and each join contributes
+one. The even pitch $d+1$ keeps the checkerboard aligned across the chain.
+The check basis, corner and distance from the retiring tip determine the
+interaction slot directly.
+
+Opposed caps sweep inward from opposite ends. On a single cube, the center
+strip turns by $180^\circ$ on alternate rounds when there is enough room.
+On separate cubes, three check columns at the first join from the negative
+end stagger their idle slots to preserve the hook directions of both sweeps.
+
+A turn or hub anywhere along a capped chain is unsupported. The compiler
+also rejects a [spatial Hadamard wall](#spatial-hadamard) or a planar
+rotation in the same component. Guarded alternatives share a clock, so a
+rotation in one arm rules out a cap in another arm of that component.
 
 A single cap can share its host with temporal pipes. Two opposed caps on
 the **same cube** require both temporal faces to be free. A temporal pipe
@@ -382,6 +388,13 @@ $\lceil d/2\rceil$ padding rounds, including on the Y arm of a selective
 measurement. The default is $\lfloor d/2\rfloor$. A temporal Y preparation
 rounds up whenever its host can carry a cap, even if only one branch
 selects the cap. Both arms then share the same preparation.
+
+For a temporal Y measurement directly after a capped cube with Z temporal
+faces, the compiler inserts two ordinary syndrome rounds before the twist.
+This separates the last seam retirement from the twist, including on a
+selective Y arm. These rounds are independent of the padding after the
+twist. At distance five, a single separating round still allowed a
+four-fault logical error on a reflected face.
 
 Under uniform depolarizing noise at $p=0.001$, count each fault in the
 undecomposed detector error model once, regardless of how many detectors it

@@ -12,12 +12,6 @@ pub enum CompileError {
     /// The spatial Y extraction failed to transport its correlation surface.
     #[error("spatial Y gateway has no deterministic transport")]
     SpatialYRelation,
-    /// The capped component cannot share a collision-free, commuting clock.
-    #[error("no compatible five-slot spatial Y schedule for component at {pos:?}")]
-    SpatialYSchedule {
-        /// Representative cube in the affected component.
-        pos: IVec3,
-    },
     /// A host cube has spatial Y caps on both spatial axes.
     #[error(
         "perpendicular multi-cap Spatial-Y attachments on host cube {pos:?} are unsupported. Use a single cap or an opposed same-axis pair"
@@ -26,7 +20,7 @@ pub enum CompileError {
         /// Position of the host cube.
         pos: IVec3,
     },
-    /// The capped host has incompatible pipes, intersecting rims or a nonstandard height.
+    /// The capped host has incompatible pipes or a nonstandard height.
     #[error("unsupported Spatial-Y attachment on host cube {pos:?}: {reason}")]
     UnsupportedSpatialYHost {
         /// Position of the host cube.

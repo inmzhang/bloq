@@ -3,14 +3,12 @@
 #![cfg(feature = "verify")]
 
 use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
-use bloq_graph::Direction::{XMINUS, XPLUS, YMINUS, YPLUS};
-use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe, UDirection};
+use bloq_graph::BlockGraph;
 use bloq_stim::{
     BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with, emit_bloq_stim_with_stim_noise,
 };
 use common::uniform_depolarizing;
 use glam::{IVec3, ivec3};
-use itertools::Itertools;
 use rustc_hash::FxHashMap;
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
 
@@ -18,73 +16,6 @@ mod common;
 
 fn make_context(distance: u32) -> CompileContext {
     CompileContext::new(CompileConfig::new(distance))
-}
-
-type Face = (IVec3, Direction);
-
-fn exterior(hubs: &[IVec3]) -> Vec<Face> {
-    hubs.iter()
-        .copied()
-        .cartesian_product([XPLUS, XMINUS, YPLUS, YMINUS])
-        .filter(|(pos, dir)| !hubs.contains(&(*pos + dir.to_ivec3())))
-        .collect()
-}
-
-// Parallel caps may face opposite directions, but never intersect at right angles.
-fn cap_sets(faces: &[Face]) -> impl Iterator<Item = (UDirection, Vec<Face>)> {
-    [UDirection::X, UDirection::Y]
-        .into_iter()
-        .flat_map(move |axis| {
-            faces
-                .iter()
-                .copied()
-                .filter(move |(_, dir)| dir.as_udirection() == axis)
-                .powerset()
-                .skip(1)
-                .map(move |caps| (axis, caps))
-        })
-}
-
-fn network(
-    hubs: &[IVec3],
-    kind: CubeKind,
-    caps: &[Face],
-    arms: &[Face],
-    ports: bool,
-) -> BlockGraph {
-    let mut graph = BlockGraph::new();
-    for &pos in hubs {
-        graph.add_block(Block::new(pos, BlockKind::Cube(kind)));
-    }
-    for &pos in hubs {
-        for dir in [XPLUS, YPLUS] {
-            if hubs.contains(&(pos + dir.to_ivec3())) {
-                graph.add_pipe(Pipe::new(pos, dir));
-            }
-        }
-    }
-    for &(pos, dir) in caps {
-        graph.add_block(Block::new(pos + dir.to_ivec3(), BlockKind::Y));
-        graph.add_pipe(Pipe::new(pos, dir));
-    }
-    for &(pos, dir) in arms {
-        let end = pos + dir.to_ivec3();
-        // At the inside corner of an L, give a cap priority over an arm,
-        // then use the first arm reaching this site.
-        if graph.has_block_at(end) {
-            continue;
-        }
-        let mut bases = kind.bases();
-        bases[dir.as_udirection().index()] = kind.z();
-        let arm = bases.try_into().expect("regular arm compatible with hub");
-        graph.add_block(Block::new(end, BlockKind::Cube(arm)));
-        graph.add_pipe(Pipe::new(pos, dir));
-        if ports {
-            graph.add_block(Block::new(end + IVec3::Z, BlockKind::Port));
-            graph.add_pipe(Pipe::new(end, Direction::ZPLUS));
-        }
-    }
-    graph
 }
 
 fn check(graph: &BlockGraph, ctx: &CompileContext) -> bloq_ir::Bloq {
@@ -106,87 +37,56 @@ fn check(graph: &BlockGraph, ctx: &CompileContext) -> bloq_ir::Bloq {
 }
 
 #[test]
-fn offset_caps_on_transversely_joined_hubs() {
-    let hubs = [IVec3::ZERO, IVec3::Y];
-    let caps = [(hubs[0], XMINUS), (hubs[1], XPLUS)];
-    let arms = [(hubs[0], YMINUS), (hubs[1], YPLUS)];
-    for kind in [CubeKind::XXZ, CubeKind::ZZX] {
-        let closed = network(&hubs, kind, &caps, &[], false);
-        let open = network(&hubs, kind, &caps, &arms, true);
-        let fills = open.filled_graphs().unwrap();
-        assert_eq!(fills.len(), 2);
-        for d in [3, 5, 7] {
-            let ctx = CompileContext::new(CompileConfig::new(d));
-            for graph in [&closed, &open].into_iter().chain(&fills) {
-                let bloq = check(graph, &ctx);
-                assert_eq!(
-                    common::noisy_graphlike_distance(&bloq),
-                    d as usize,
-                    "{graph}"
-                );
-            }
-            for width in 2..=d + 1 {
-                let config = ctx
-                    .config()
-                    .with_spatial_y_cap_width(width)
-                    .unwrap()
-                    .with_y_readout_ceil_padding(true);
-                check(&closed, &CompileContext::new(config));
-            }
-        }
+fn spatial_y_rejects_turns_and_hubs_anywhere_in_the_chain() {
+    // The square and L-shaped network both admitted four undetected faults
+    // at d=5 despite a graphlike distance of five.
+    for graph in [
+        "BLOG 1.0
+0: ZZX [0,0,0]
+1: ZZX [1,0,0]
+2: ZZX [0,1,0]
+3: ZZX [1,1,0]
+4: Y [2,0,0]
+5: Y [2,1,0]
+0 -> 1
+0 -> 2
+1 -> 3
+2 -> 3
+1 -> 4
+3 -> 5",
+        "BLOG 1.0
+0: ZZX [0,0,0]
+1: ZZX [1,0,0]
+2: ZZX [1,1,0]
+3: Y [-1,0,0]
+4: Y [2,0,0]
+5: ZXX [0,1,0]
+6: Port [0,1,-1]
+0 -> 1
+1 -> 2
+0 -> 3
+1 -> 4
+0 -> 5
+5 -> 6",
+        // An elbow, a hub and a remote bend with no cap on the bend itself.
+        "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [-1,0,0]\n2: XZZ [0,1,0]\n0 -> 1\n0 -> 2",
+        "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [-1,0,0]\n2: XZZ [0,1,0]\n3: Y [1,0,0]\n0 -> 1\n0 -> 2\n0 -> 3",
+        "BLOG 1.0\n0: Y [-1,0,0]\n1: ZXZ [0,0,0]\n2: XXZ [1,0,0]\n3: XZZ [1,1,0]\n0 -> 1\n1 -> 2\n2 -> 3",
+    ] {
+        let graph = BlockGraph::from_blog_text(graph).unwrap();
+        graph.validate().unwrap();
+        assert!(
+            matches!(
+                make_context(5).compile(&graph),
+                Err(bloq_compile::CompileError::UnsupportedSpatialYHost { .. })
+            ),
+            "{graph}"
+        );
     }
-}
-
-#[test]
-fn single_and_opposed_caps_with_every_nonempty_arm_subset() {
-    let hubs = [IVec3::ZERO];
-    let faces = exterior(&hubs);
-    let ctx = CompileContext::new(CompileConfig::new(3));
-    for kind in [CubeKind::XXZ, CubeKind::ZZX] {
-        for (_, caps) in cap_sets(&faces) {
-            let remaining = faces.iter().copied().filter(|face| !caps.contains(face));
-            for arms in remaining.powerset().skip(1) {
-                let open = network(&hubs, kind, &caps, &arms, true);
-                let fills = open.filled_graphs().unwrap();
-                assert!(!fills.is_empty());
-                let closed = network(&hubs, kind, &caps, &arms, false);
-                for graph in [&open, &closed].into_iter().chain(&fills) {
-                    check(graph, &ctx);
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn cap_networks_on_one_two_l_and_square_hubs() {
-    let square = [IVec3::ZERO, IVec3::Y, IVec3::X, IVec3::X + IVec3::Y];
-    let ctx = CompileContext::new(CompileConfig::new(3));
-    let mut cases = 0;
-    for size in 1..=4 {
-        let hubs = &square[..size];
-        let faces = exterior(hubs);
-        for (axis, caps) in cap_sets(&faces) {
-            for all_arms in [false, true] {
-                let arms = faces
-                    .iter()
-                    .copied()
-                    .filter(|(_, d)| all_arms || d.as_udirection() != axis)
-                    .collect_vec();
-                for kind in [CubeKind::XXZ, CubeKind::ZZX] {
-                    let graph = network(hubs, kind, &caps, &arms, true);
-                    let bloq = check(&graph, &ctx);
-                    assert_eq!(common::noisy_graphlike_distance(&bloq), 3, "{graph}");
-                    cases += 1;
-                }
-            }
-        }
-    }
-    assert_eq!(cases, 336);
 }
 
 // A raw fault may flip more than two detectors. At d=5 the full syndrome
-// fits in seven words even for the two-arm hub with temporal outputs.
+// fits in seven words for the straight layouts below.
 const WORDS: usize = 7;
 type Syndrome = [u128; WORDS];
 
@@ -297,6 +197,54 @@ fn open_and_opposed_caps_exclude_four_raw_faults() {
 }
 
 #[test]
+fn capped_z_temporal_hosts_separate_the_readout_twist_from_the_seam() {
+    // Adjacent twists gave a weight-three path on +X and a weight-four
+    // path on -X. The same construction on the y axis exchanges the ends.
+    let ctx = make_context(5);
+    for (kind, cap) in [
+        ("ZXZ", "[1,0,0]"),
+        ("ZXZ", "[-1,0,0]"),
+        ("XZZ", "[0,1,0]"),
+        ("XZZ", "[0,-1,0]"),
+    ] {
+        let graph = BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0\n0: {kind} [0,0,0]\n1: Y {cap}\n2: Y [0,0,1]\n0 -> 1\n0 -> 2"
+        ))
+        .unwrap();
+        assert_raw_distance_five(&check(&graph, &ctx));
+    }
+}
+
+#[test]
+fn selective_y_readout_has_the_same_separation_as_a_fixed_readout() {
+    let ctx = make_context(3);
+    let program = |end, actions| {
+        let graph = BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0\n0: ZXZ [0,0,0]\n1: Y [1,0,0]\n2: {end} [0,0,1]\n3: ZXZ [3,0,-1]\n0 -> 1\n0 -> 2\nm = measure 3\n{actions}"
+        )).unwrap();
+        ctx.compile_and_validate(&graph).unwrap().bloq
+    };
+    let selective = program("XY", "resolve 2 if m");
+    let name = bloq_graph::selective_selector_name(ivec3(0, 0, 2));
+    let pinned = selective.pin_membership(&[(name, false)].into()).unwrap();
+    let ticks = |p| common::checked_noisy_circuit(p).unwrap().num_ticks();
+    assert_eq!(ticks(&pinned), ticks(&program("Y", "")));
+}
+
+#[test]
+fn opposed_chain_joins_preserve_distance_in_both_axes() {
+    // Cover the reversed end, the three-column join and a continuation.
+    let ctx = make_context(5);
+    for src in [
+        "BLOG 1.0\n0: Y [-1,0,0]\n1: XZX [0,0,0]\n2: XZX [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,0,1]\n5: XZZ [1,0,1]\n0 -> 1\n1 -> 2\n2 -> 3\n1 -> 4\n2 -> 5",
+        "BLOG 1.0\n0: Y [0,-1,0]\n1: XZZ [0,0,0]\n2: XZZ [0,1,0]\n3: XZZ [0,2,0]\n4: Y [0,3,0]\n0 -> 1\n1 -> 2\n2 -> 3\n3 -> 4",
+    ] {
+        let graph = BlockGraph::from_blog_text(src).unwrap();
+        assert_raw_distance_five(&check(&graph, &ctx));
+    }
+}
+
+#[test]
 fn straight_caps_preserve_distance_at_the_remote_temporal_readout() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Port [1,0,1]\n4: Port [2,0,1]\n0 -> +X\n1 -> +X\n1 -> +Z\n2 -> +Z\n",
@@ -332,52 +280,6 @@ fn straight_caps_preserve_distance_at_the_remote_temporal_readout() {
                 .len(),
             7
         );
-    }
-}
-
-#[test]
-fn junction_arms_return_to_the_native_order_before_temporal_readout() {
-    // Continuing the opening sweep to the end of the far XZX arm
-    // makes two hooks and one native readout fault flip a logical.
-    let graph = network(
-        &[IVec3::ZERO],
-        CubeKind::ZZX,
-        &[(IVec3::ZERO, XMINUS)],
-        &[(IVec3::ZERO, XPLUS), (IVec3::ZERO, YMINUS)],
-        true,
-    );
-    let ctx = CompileContext::new(CompileConfig::new(5));
-    let fills = graph.filled_graphs().unwrap();
-    assert_eq!(fills.len(), 2);
-    for fill in &fills {
-        let bloq = check(fill, &ctx);
-        assert_raw_distance_five(&bloq);
-    }
-}
-
-#[test]
-fn opposed_and_offset_caps_exclude_correlated_shortcuts_at_a_transverse_arm() {
-    // The static quadrant order had an opening Y fault that paired with
-    // two seam errors and a terminal Z, invisible to graphlike distance.
-    let a = IVec3::ZERO;
-    let b = IVec3::Y;
-    let ctx = CompileContext::new(CompileConfig::new(5));
-    let opposed = network(
-        &[a],
-        CubeKind::ZZX,
-        &[(a, XPLUS), (a, XMINUS)],
-        &[(a, YPLUS)],
-        true,
-    );
-    let offset = network(
-        &[a, b],
-        CubeKind::ZZX,
-        &[(a, XMINUS), (b, XPLUS)],
-        &[(a, YMINUS), (b, YPLUS)],
-        true,
-    );
-    for graph in [opposed, offset] {
-        assert_raw_distance_five(&check(&graph, &ctx));
     }
 }
 
@@ -709,7 +611,7 @@ fn unsupported_spatial_y_mixed_components_are_rejected_early() {
 }
 
 #[test]
-fn spatial_y_multi_arm_and_spatial_cube_topologies_preserve_five_slot_distance() {
+fn straight_chains_preserve_five_slot_distance() {
     let cases = [
         (
             "regular_chain_y_minus_x",
@@ -722,50 +624,6 @@ fn spatial_y_multi_arm_and_spatial_cube_topologies_preserve_five_slot_distance()
         (
             "regular_chain_2y_ends",
             "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Y [3,0,0]\n4: Port [1,0,1]\n5: Port [2,0,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Z\n2 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_minus_x_plus_x_arm",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [1,0,0]\n3: Port [1,0,1]\n0 -> +X\n1 -> +X\n2 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_minus_x_plus_y_arm",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,1,0]\n3: Port [0,1,1]\n0 -> +X\n1 -> +Y\n2 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_plus_x_plus_y_arm_corner",
-            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,1,0]\n3: Port [0,1,1]\n1 -> +X\n1 -> +Y\n2 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_minus_x_minus_y_arm_corner",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XZZ [0,-1,0]\n3: Port [0,-1,1]\n0 -> +X\n1 -> -Y\n2 -> +Z\n",
-        ),
-        (
-            "xxz_2sy_xzz_plus_y",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
-        ),
-        (
-            "zzx_2sy_zxx_plus_y",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: Y [1,0,0]\n3: ZXX [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
-        ),
-        (
-            "xxz_2sy_2arm_cross",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [0,1,1]\n6: Port [0,-1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n1 -> -Y\n3 -> +Z\n4 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_3arm_cross",
-            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [-1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [-1,0,1]\n6: Port [0,1,1]\n7: Port [0,-1,1]\n1 -> +X\n1 -> -X\n1 -> +Y\n1 -> -Y\n2 -> +Z\n3 -> +Z\n4 -> +Z\n",
-        ),
-        (
-            "zzx_2sy_y_axis_x_arm",
-            "BLOG 1.0\n0: Y [0,-1,0]\n1: ZZX [0,0,0]\n2: Y [0,1,0]\n3: XZX [1,0,0]\n4: Port [1,0,1]\n0 -> +Y\n1 -> +Y\n1 -> +X\n3 -> +Z\n",
-        ),
-        (
-            "xxz_2sy_y_axis_x_arm",
-            "BLOG 1.0\n0: Y [0,-1,0]\n1: XXZ [0,0,0]\n2: Y [0,1,0]\n3: ZXZ [1,0,0]\n4: Port [1,0,1]\n0 -> +Y\n1 -> +Y\n1 -> +X\n3 -> +Z\n",
-        ),
-        (
-            "two_spatial_cubes_2y_ends",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XXZ [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,1,0]\n5: XZZ [1,1,0]\n6: Port [0,1,1]\n7: Port [1,1,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Y\n2 -> +Y\n4 -> +Z\n5 -> +Z\n",
         ),
         (
             "xzx_minus_x_temporal_ports",

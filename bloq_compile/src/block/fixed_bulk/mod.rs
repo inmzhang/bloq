@@ -1,8 +1,6 @@
 mod byproducts;
 mod compiler;
-mod coupling;
 mod grid;
-mod mixed_seam;
 pub(crate) mod observable;
 mod planar_rotation;
 pub(crate) mod port;
@@ -69,13 +67,8 @@ fn compile_cube(
     rounds: u32,
     layer_schedule: LayerSchedule,
 ) -> Result<CompiledTemplate, CompileError> {
-    if let LayerSchedule::SpatialY {
-        cap_faces,
-        rim_faces,
-        junction,
-    } = layer_schedule
-    {
-        return spatial_y::cube(kind, connectivity, distance, cap_faces, rim_faces, junction);
+    if let LayerSchedule::SpatialY(chain) = layer_schedule {
+        return spatial_y::cube(kind, connectivity, distance, chain);
     }
     compile_scheduled_cube(
         kind,

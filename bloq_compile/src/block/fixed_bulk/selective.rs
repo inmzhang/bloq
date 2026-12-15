@@ -69,18 +69,14 @@ pub(crate) struct SelectiveTemplates {
 /// Compile a selective block into its two per-basis arm templates.
 pub(crate) fn compile_selective(
     connectivity: Connectivity,
-    distance: u32,
+    config: crate::CompileConfig,
     boundary_basis: Basis,
     kind: SelectiveKind,
-    y_readout_ceil_padding: bool,
+    mode: Option<crate::signature::YBoundaryMode>,
 ) -> Result<SelectiveTemplates, CompileError> {
+    let distance = config.code_distance();
     let arm = |basis| match basis {
-        PauliBasis::Y => compile_y(
-            boundary_basis,
-            connectivity,
-            distance,
-            y_readout_ceil_padding,
-        ),
+        PauliBasis::Y => compile_y(boundary_basis, connectivity, config, mode),
         PauliBasis::X => compile_measurement(Basis::X, connectivity, distance, boundary_basis),
         PauliBasis::Z => compile_measurement(Basis::Z, connectivity, distance, boundary_basis),
     };
@@ -202,8 +198,14 @@ mod tests {
     #[test]
     fn xz_selective_arms_share_seam_signature() {
         let connectivity = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
-        let templates = compile_selective(connectivity, 3, Basis::Z, SelectiveKind::XZ, false)
-            .expect("XZ selective compiles with matching arm signatures");
+        let templates = compile_selective(
+            connectivity,
+            crate::CompileConfig::new(3),
+            Basis::Z,
+            SelectiveKind::XZ,
+            None,
+        )
+        .expect("XZ selective compiles with matching arm signatures");
 
         for (template, expected_basis) in [
             (&templates.when_true, PauliBasis::X),

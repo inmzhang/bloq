@@ -1393,42 +1393,18 @@ fn named_t_merge_is_not_read_through_repeated_merges() {
 }
 
 #[test]
-fn spatial_y_multi_arm_and_spatial_cube_detectors_are_constant() {
+fn straight_spatial_y_chains_preserve_the_channel_and_detectors() {
     let cases = [
         (
-            "zzx_transverse_and_opposite_arms",
-            "BLOG 1.0\n0: ZZX [0,0,0]\n1: Y [0,1,0]\n2: XZX [1,0,0]\n3: Port [1,0,1]\n4: ZXX [0,-1,0]\n5: Port [0,-1,1]\n0 -> +Y\n0 -> +X\n2 -> +Z\n0 -> -Y\n4 -> +Z\n",
-        ),
-        (
-            "offset_caps",
-            "BLOG 1.0\n0: XXZ [0,0,0]\n1: XXZ [0,1,0]\n2: Y [-1,0,0]\n3: Y [1,1,0]\n4: XZZ [0,-1,0]\n5: XZZ [0,2,0]\n6: Port [0,-1,1]\n7: Port [0,2,1]\n0 -> 1\n0 -> 2\n1 -> 3\n0 -> 4\n1 -> 5\n4 -> 6\n5 -> 7\n",
+            "regular_chain_one_cap",
+            "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Port [1,0,1]\n4: Port [2,0,1]\n0 -> +X\n1 -> +X\n1 -> +Z\n2 -> +Z\n",
         ),
         (
             "regular_chain_2y_ends",
             "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Y [3,0,0]\n4: Port [1,0,1]\n5: Port [2,0,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Z\n2 -> +Z\n",
         ),
-        (
-            "xxz_2sy_xzz_plus_y",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
-        ),
-        (
-            "zzx_2sy_zxx_plus_y",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: Y [1,0,0]\n3: ZXX [0,1,0]\n4: Port [0,1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n3 -> +Z\n",
-        ),
-        (
-            "xxz_2sy_2arm_cross",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: Y [1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [0,1,1]\n6: Port [0,-1,1]\n0 -> +X\n1 -> +X\n1 -> +Y\n1 -> -Y\n3 -> +Z\n4 -> +Z\n",
-        ),
-        (
-            "xxz_1sy_3arm_cross",
-            "BLOG 1.0\n0: Y [1,0,0]\n1: XXZ [0,0,0]\n2: ZXZ [-1,0,0]\n3: XZZ [0,1,0]\n4: XZZ [0,-1,0]\n5: Port [-1,0,1]\n6: Port [0,1,1]\n7: Port [0,-1,1]\n1 -> +X\n1 -> -X\n1 -> +Y\n1 -> -Y\n2 -> +Z\n3 -> +Z\n4 -> +Z\n",
-        ),
-        (
-            "two_spatial_cubes_2y_ends",
-            "BLOG 1.0\n0: Y [-1,0,0]\n1: XXZ [0,0,0]\n2: XXZ [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,1,0]\n5: XZZ [1,1,0]\n6: Port [0,1,1]\n7: Port [1,1,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Y\n2 -> +Y\n4 -> +Z\n5 -> +Z\n",
-        ),
     ];
-    let ctx = CompileContext::new(CompileConfig::new(3));
+    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
     for (name, blog) in cases {
         let base = BlockGraph::from_blog_text(blog).expect(name);
         let open = base.clone().with_inferred_interface().unwrap();
