@@ -1385,6 +1385,36 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#geometry-and-schedule" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Geometry and schedule</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wall-checks" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Wall checks</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#corners" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Corners</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#distance-boundary" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -3258,6 +3288,36 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#geometry-and-schedule" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Geometry and schedule</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wall-checks" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Wall checks</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#corners" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Corners</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#distance-boundary" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -3377,10 +3437,10 @@ exchanges these bases. The patch runs <span class="math notranslate nohighlight"
 <p>Each spatial pipe extends checks across its seam. A missing pipe closes that
 edge with weight-two checks; corners can have weight-three checks. The compiler
 builds these checks from the full set of connections.</p>
-<p>Syndrome rounds use five CNOT layers. Their order varies between quadrants to
-keep ancilla faults from creating short logical errors. Regular cubes in the
-same component use this schedule too. A straight two-arm junction reduces to
-a regular cube with four CNOT layers.</p>
+<p>Without a Hadamard wall, syndrome rounds use five CNOT layers. Their order
+varies between quadrants to keep ancilla faults from creating short logical
+errors. Regular cubes in the same component use this schedule too. A straight
+two-arm junction reduces to a regular cube with four CNOT layers.</p>
 <p>Horizontal correlation surfaces select first-round stabilizers whose product
 gives the joint operator on the connected patches. Vertical surfaces select
 split-data and final data measurements along the paths between arms. A turn
@@ -3764,18 +3824,16 @@ rotation.</p>
 <td class="text-right"><p>5</p></td>
 <td><p>One extra slot accommodates the junction’s changes in hook direction</p></td>
 </tr>
-<tr class="row-even"><td><p>Rotations with different signed displacements and ordinary pipes</p></td>
+<tr class="row-even"><td><p>A <a class="reference internal" href="#spatial-hadamard">spatial Hadamard wall</a> and rotations with the same signed displacement</p></td>
+<td class="text-right"><p>5</p></td>
+<td><p>Sweep from the start corner toward the end corner</p></td>
+</tr>
+<tr class="row-odd"><td><p>Rotations with different signed displacements and ordinary pipes</p></td>
 <td class="text-right"><p>6</p></td>
 <td><p>A common <a class="reference external" href="https://arxiv.org/abs/2602.09099">diagonal-hook schedule</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>A spatial Hadamard wall</p></td>
-<td class="text-right"><p>12</p></td>
-<td><p>Six wall and neighboring-patch layers, then six rotation layers</p></td>
-</tr>
 </tbody>
 </table>
-<p>A <a class="reference internal" href="#spatial-hadamard">spatial Hadamard wall</a> can reduce the circuit’s fault
-distance.</p>
 <h3 id="planar-rotation-examples">Planar rotation examples<a class="headerlink" href="#planar-rotation-examples" title="Link to this heading">¶</a></h3>
 <p>Each diagram shows round 3 of a distance-five circuit. Read the six
 detector slices from left to right, starting with the top row. Ancilla
@@ -3867,31 +3925,218 @@ XZX → ZXZ</label></div>
 <iframe class="bloq-block-view" src="_static/block-graphs/temporal-hadamard-xzx.html" title="Interactive temporal-hadamard-xzx block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="temporal hadamard xzx detector slices"><img loading="lazy" src="_static/constructions/temporal-hadamard-xzx.svg" alt="temporal hadamard xzx: representative detector-slice moments" /></div><p><a href="_static/constructions/temporal-hadamard-xzx.blog">BLOG source</a> · <a href="_static/constructions/temporal-hadamard-xzx.stim">Complete Stim circuit</a></p></div>
 </div>
 </div><h2 id="spatial-hadamard">Spatial Hadamard<a class="headerlink" href="#spatial-hadamard" title="Link to this heading">¶</a></h2>
-<p>A spatial Hadamard pipe joins neighboring cubes across a domain wall that
-exchanges logical X and Z.</p>
-<p>Stretched checks use both CX and CZ gates across the wall. The connected
-component uses six entangling layers per syndrome round, alternating their
-direction between rounds. Each connected component has one wall axis per
-spatial layer; separate components can use different axes.
-For surfaces closed by initialization, selected first-round wall-check outcomes
-contribute to the logical parity. Final data readout contributes through the
-neighboring cubes.</p>
+<p>A spatial Hadamard pipe exchanges logical X and Z across a domain wall.
+Cubes, planar rotations and pipes in the connected spatial component share
+<strong>seven moments per syndrome round</strong>. Ancilla preparation and readout
+surround five slots of nearest-neighbor CX and CZ gates. Walls along X
+and Y run concurrently, even when they meet at a corner.</p>
+<h3 id="geometry-and-schedule">Geometry and schedule<a class="headerlink" href="#geometry-and-schedule" title="Link to this heading">¶</a></h3>
+<p>The two patches cede their seam-facing plaquettes to the pipe. Start with
+the <span class="math notranslate nohighlight">\(d+1\)</span> check positions along the seam. On the negative-axis side, use
+the ordinary checkerboard basis <span class="math notranslate nohighlight">\(P\)</span> and on the other side use its opposite.
+Let <span class="math notranslate nohighlight">\(B\)</span> be the negative-side cube’s Y-face basis for an X pipe, or its
+X-face basis for a Y pipe. Keep every interior row and retain only
+the end whose <span class="math notranslate nohighlight">\(P=B\)</span>. This leaves <span class="math notranslate nohighlight">\(d\)</span> checks at odd distance. An ordinary
+transverse pipe can extend an arm at the end. Merge rows that share an
+arm before assigning any slots.</p>
+<p>A full two-arm check with <span class="math notranslate nohighlight">\(P=B\)</span> uses a flagged cat. Every other check,
+including shortened ends and shared corners, uses parity meters.</p>
+<p><strong>Straight walls and simple elbows.</strong> In a component without planar
+rotations, try the straight-wall rule first.
+For an X pipe, read each arm north to south and list the west arm first.
+For a Y pipe, read west to east and list the north arm first. Each pair
+below gives the two data slots on one arm.</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Full check</p></th>
+<th class="head"><p>First arm</p></th>
+<th class="head"><p>Second arm</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Flagged</p></td>
+<td><p>2, 3</p></td>
+<td><p>3, 4</p></td>
+</tr>
+<tr class="row-odd"><td><p>Parity, away from a shortened end</p></td>
+<td><p>1, 4</p></td>
+<td><p>3, 5</p></td>
+</tr>
+<tr class="row-even"><td><p>Parity, first site next to the center of a shared end</p></td>
+<td><p>2, 4</p></td>
+<td><p>4, 5</p></td>
+</tr>
+<tr class="row-odd"><td><p>Parity, first site next to another shortened end</p></td>
+<td><p>4, 5</p></td>
+<td><p>4, 5</p></td>
+</tr>
+<tr class="row-even"><td><p>Parity, second site next to a shortened end</p></td>
+<td><p>4, 5</p></td>
+<td><p>5, 4</p></td>
+</tr>
+</tbody>
+</table>
+<p>The end tests in the table use the first arm. A shortened two-arm end
+uses slot 3 on both arms, except that the second arm uses slot 2 when
+the end comes last. A three-arm end uses slot 1 in the center and slot 3
+on the two outer arms. Each parity link takes the latest slot free on both
+participants for each coupling.</p>
+<p>Fill the bulk in compact hook order, full plaquettes first. A full
+plaquette takes the earliest free slots in order. A shortened plaquette
+prefers slots nearest its original ones. Accept a schedule only if each
+qubit has at most one gate per slot, full plaquettes retain their hook
+axis, and each pair of checks has an even number of order inversions
+among its opposite-basis contacts. Count all arms of a shared check
+together.</p>
+<p><strong>Junctions.</strong> If the straight rule does not fit, a four-block T with
+one wall and two ordinary transverse arms at one endpoint uses a
+transverse schedule. It keeps the staggered flag windows and lets
+neighboring bulk checks skip an occupied middle slot. Other junctions
+use a diagonal sweep. Full plaquettes use slots 1 and 5 for their
+outer visits. A nearby flag can shift the two middle visits. If the
+next full plaquette along the diagonal has the opposite hook axis, it
+carries the shift one step. A terminating parity arm can use slot 3.
+The same checks validate the resulting schedule.</p>
+<p><strong>Planar rotations.</strong> A <a class="reference internal" href="#planar-rotation">planar rotation</a> fixes the
+direction of the diagonal sweep for the entire component, including
+patches reached through ordinary pipes. The first and last visits of a
+full plaquette point toward the start and end corners, respectively.
+Preserving only the hook axis can leave a shorter logical path between
+the two temporal caps.</p>
+<p>For displacement <span class="math notranslate nohighlight">\((+1,-1)\)</span>, sweep northwest to southeast. At a short
+boundary check with just its two northern or two eastern data sites,
+look at the full plaquette to its northeast. Both checks touch the same
+data qubit. The northern pair normally visits it in slot 2 and the
+eastern pair in slot 4. If the full plaquette has a vertical hook in
+the first case or a horizontal hook in the second, move the boundary
+visit to slot 3. Reflect the sweep left to right when the displacement
+signs agree. Reverse the five data slots when the Y displacement is
+positive. Assign the flag and parity links using the resulting arm times.</p>
+<p>All planar rotations sharing the wall schedule must have the same signed
+displacement. Otherwise Bloq reports <code class="docutils literal notranslate"><span class="pre">SpatialHadamardRotationConflict</span></code>.
+If a flagged turn blocks the required diagonal, Bloq reports
+<code class="docutils literal notranslate"><span class="pre">SpatialHadamardRotationBlocked</span></code>. Move a Hadamard through the turn or
+separate the operations in time.</p>
+<p><strong>Hadamard rings.</strong> Follow only the spatial Hadamard pipes in one layer.
+If they contain a cycle, Bloq reports <code class="docutils literal notranslate"><span class="pre">SpatialHadamardRing</span></code>. A loop
+with ordinary pipes can still compile. Connections through time do not
+enter this test.</p>
+<p><strong>Blocked diagonals.</strong> In the diagonal sweep, a pair of flagged
+arms meeting at a corner can each request slot 3. At distance three a
+pair of full checks between two flags can also block a diagonal. Without
+a rotation, the sweep can use either diagonal. When both directions are
+blocked, Bloq reports <code class="docutils literal notranslate"><span class="pre">SpatialHadamardCornerConflict</span></code> with two check
+centers. This can happen on an open U of three Hadamard pipes.</p>
+<p>At a plain internal cube, exchange X and Z on all faces and toggle the
+Hadamard on every incident pipe, including any temporal pipe. On a
+two-leg turn this cancels both Hadamards. On a ring, changing alternating
+cubes clears the ring and transfers the basis changes to any external
+legs. Keep the external port frames fixed. Bloq reports the obstruction
+and leaves the input graph unchanged.</p>
+<h3 id="wall-checks">Wall checks<a class="headerlink" href="#wall-checks" title="Link to this heading">¶</a></h3>
+<p>A wall check has an ancilla on each side of the seam. Each ancilla controls
+CX gates on the X part of the check or CZ gates on the Z part. Full interior
+checks alternate between parity meters and flagged checks along a straight
+wall. An end check with a shortened arm uses a parity meter.</p>
+<p><strong>Parity meter.</strong> Both arms start in X and drive CNOTs into a link prepared
+in Z. The XOR of the arm X measurements gives the syndrome. An odd link
+measurement in Z signals a known Pauli product on one arm. The compiler
+propagates each factor from its data interaction through the rest of the
+component’s schedule, including gates on neighboring pipes. It folds
+<a class="reference internal" href="backends/ir.html#pauli-byproducts"><span class="std std-ref">readout flips</span></a> into measurement parities.
+Data qubits that stay live receive conditional Paulis during the same readout
+moment.</p>
+<p><strong>Flagged check.</strong> A fault on an ancilla can spread to two data qubits,
+creating a hook error. On the checks where such hooks could shorten a
+logical path, a link L controls two arms A and B. The staggered CNOTs
+entangle each arm with L before its two data gates and undo that coupling
+afterward.</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Moment</p></th>
+<th class="head"><p>Link L</p></th>
+<th class="head"><p>Arm A</p></th>
+<th class="head"><p>Arm B</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Prepare</p></td>
+<td><p>X</p></td>
+<td><p>Z</p></td>
+<td><p>Z</p></td>
+</tr>
+<tr class="row-odd"><td><p>1</p></td>
+<td><p>CX to A</p></td>
+<td><p>Target</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>2</p></td>
+<td><p>CX to B</p></td>
+<td><p>First data gate</p></td>
+<td><p>Target</p></td>
+</tr>
+<tr class="row-odd"><td><p>3</p></td>
+<td><p></p></td>
+<td><p>Second data gate</p></td>
+<td><p>First data gate</p></td>
+</tr>
+<tr class="row-even"><td><p>4</p></td>
+<td><p>CX to A</p></td>
+<td><p>Target</p></td>
+<td><p>Second data gate</p></td>
+</tr>
+<tr class="row-odd"><td><p>5</p></td>
+<td><p>CX to B</p></td>
+<td><p></p></td>
+<td><p>Target</p></td>
+</tr>
+<tr class="row-even"><td><p>Read out</p></td>
+<td><p>X syndrome</p></td>
+<td><p>Z flag</p></td>
+<td><p>Z flag</p></td>
+</tr>
+</tbody>
+</table>
+<p>Each flag is a detector by itself. Where an adjacent opposite-basis wall
+check touches the arm’s last data site, the flag also enters a comparison
+of that check’s syndromes. The order of the two gates at the shared site
+determines which comparison receives the flag.</p>
+<h3 id="corners">Corners<a class="headerlink" href="#corners" title="Link to this heading">¶</a></h3>
+<p>In the XXZ elbow below, two walls share one corner check with three arms.
+The compiler connects the arms with two parity meters and takes the XOR of
+all three X readouts. The ZZX elbow has the opposite checkerboard color at
+the corner, so the checks end separately.</p>
+<p>The links of a shared check already form a tree. Each odd link parity
+contributes a frame on the side of the cut with fewer data qubits.
+The shared arm passes both end tests only where the spatial face
+bases agree. Its basis is complementary to the cube’s normal basis.
+A surface carries that component on all incident pipes or on none.
+This equality propagates along the links, even when three walls form
+an open U. One pipe therefore emits the entire check and includes its
+first-round syndrome in its ordinary crossing record. Choose X pipes
+before Y pipes, then order by endpoint coordinates.</p>
 <h3 id="distance-boundary">Distance boundary<a class="headerlink" href="#distance-boundary" title="Link to this heading">¶</a></h3>
-<div class="important tip admonition">
-<p class="admonition-title">Important</p>
-<p>This construction can reduce circuit distance. In one crossing fixture,
-requested distance five gives graphlike distance four. Prefer a
-<a class="reference internal" href="#temporal-hadamard">Temporal Hadamard</a> or a different layout when preserving
-distance is required.</p>
-</div>
+<p>For the four straight pipes and two elbows below, the circuit distance is <span class="math notranslate nohighlight">\(d\)</span>
+at <span class="math notranslate nohighlight">\(d = 3, 5, 7\)</span> under Bloq’s uniform depolarizing noise at <span class="math notranslate nohighlight">\(p = 0.001\)</span>.
+<a class="reference external" href="https://github.com/Fanerst/tropidist/tree/b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58">TropiDist</a>
+excludes smaller logical faults in each full detector error model, including
+faults that trigger more than two detectors. The tests replay a set of <span class="math notranslate nohighlight">\(d\)</span>
+faults in Stim and check that it flips a logical observable without firing
+any detectors. Other layouts and noise models need their own checks.</p>
 <h3 id="id6">Examples<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h3>
-<div class="tabbed-set tabbed-alternate" data-tabs="12:4">
-<input checked type="radio" id="__tabbed_12_1" name="__tabbed_12"><input type="radio" id="__tabbed_12_2" name="__tabbed_12"><input type="radio" id="__tabbed_12_3" name="__tabbed_12"><input type="radio" id="__tabbed_12_4" name="__tabbed_12"><div class="tabbed-labels docutils">
+<p>Each diagram shows the first round, one repeated bulk round and the final
+round. Gray Pauli labels with a <code class="docutils literal notranslate"><span class="pre">rec</span></code> superscript mark classical corrections
+on live data. For measured qubits, the corresponding link records appear in
+the affected <code class="docutils literal notranslate"><span class="pre">DETECTOR</span></code> and <code class="docutils literal notranslate"><span class="pre">OBSERVABLE_INCLUDE</span></code> parities in the Stim files.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="12:6">
+<input checked type="radio" id="__tabbed_12_1" name="__tabbed_12"><input type="radio" id="__tabbed_12_2" name="__tabbed_12"><input type="radio" id="__tabbed_12_3" name="__tabbed_12"><input type="radio" id="__tabbed_12_4" name="__tabbed_12"><input type="radio" id="__tabbed_12_5" name="__tabbed_12"><input type="radio" id="__tabbed_12_6" name="__tabbed_12"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_12_1">
 +X · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_12_2">
 +Y · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_12_3">
 +X · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_12_4">
-+Y · XZX → ZXZ</label></div>
++Y · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_12_5">
+X/Y elbow · ZZX hub</label><label class="tabbed-label" for="__tabbed_12_6">
+X/Y elbow · XXZ hub</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
 <iframe class="bloq-block-view" src="_static/block-graphs/spatial-hadamard-x-zxz.html" title="Interactive spatial-hadamard-x-zxz block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="spatial hadamard x zxz detector slices"><img loading="lazy" src="_static/constructions/spatial-hadamard-x-zxz.svg" alt="spatial hadamard x zxz: representative detector-slice moments" /></div><p><a href="_static/constructions/spatial-hadamard-x-zxz.blog">BLOG source</a> · <a href="_static/constructions/spatial-hadamard-x-zxz.stim">Complete Stim circuit</a></p></div>
@@ -3901,6 +4146,10 @@ distance is required.</p>
 <iframe class="bloq-block-view" src="_static/block-graphs/spatial-hadamard-x-xzx.html" title="Interactive spatial-hadamard-x-xzx block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="spatial hadamard x xzx detector slices"><img loading="lazy" src="_static/constructions/spatial-hadamard-x-xzx.svg" alt="spatial hadamard x xzx: representative detector-slice moments" /></div><p><a href="_static/constructions/spatial-hadamard-x-xzx.blog">BLOG source</a> · <a href="_static/constructions/spatial-hadamard-x-xzx.stim">Complete Stim circuit</a></p></div>
 <div class="tabbed-block docutils">
 <iframe class="bloq-block-view" src="_static/block-graphs/spatial-hadamard-y-xzx.html" title="Interactive spatial-hadamard-y-xzx block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="spatial hadamard y xzx detector slices"><img loading="lazy" src="_static/constructions/spatial-hadamard-y-xzx.svg" alt="spatial hadamard y xzx: representative detector-slice moments" /></div><p><a href="_static/constructions/spatial-hadamard-y-xzx.blog">BLOG source</a> · <a href="_static/constructions/spatial-hadamard-y-xzx.stim">Complete Stim circuit</a></p></div>
+<div class="tabbed-block docutils">
+<iframe class="bloq-block-view" src="_static/block-graphs/spatial-hadamard-elbow-zzx.html" title="Interactive spatial-hadamard-elbow-zzx block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="spatial hadamard elbow zzx detector slices"><img loading="lazy" src="_static/constructions/spatial-hadamard-elbow-zzx.svg" alt="spatial hadamard elbow zzx: representative detector-slice moments" /></div><p><a href="_static/constructions/spatial-hadamard-elbow-zzx.blog">BLOG source</a> · <a href="_static/constructions/spatial-hadamard-elbow-zzx.stim">Complete Stim circuit</a></p></div>
+<div class="tabbed-block docutils">
+<iframe class="bloq-block-view" src="_static/block-graphs/spatial-hadamard-elbow-xxz.html" title="Interactive spatial-hadamard-elbow-xxz block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="spatial hadamard elbow xxz detector slices"><img loading="lazy" src="_static/constructions/spatial-hadamard-elbow-xxz.svg" alt="spatial hadamard elbow xxz: representative detector-slice moments" /></div><p><a href="_static/constructions/spatial-hadamard-elbow-xxz.blog">BLOG source</a> · <a href="_static/constructions/spatial-hadamard-elbow-xxz.stim">Complete Stim circuit</a></p></div>
 </div>
 </div><h2 id="memory-padding">Memory Padding<a class="headerlink" href="#memory-padding" title="Link to this heading">¶</a></h2>
 <p>Memory padding adds the same syndrome extraction rounds as a

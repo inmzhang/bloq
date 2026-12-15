@@ -2334,6 +2334,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#matching-stim-errors" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Matching Stim errors</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#local-api-documentation" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2565,6 +2575,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#matching-stim-errors" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Matching Stim errors</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#local-api-documentation" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2636,6 +2656,11 @@ create a wrapper around <code class="docutils literal notranslate"><span class="
 <p>The <a class="reference internal" href="../guide.html#cargo-feature-flags"><span class="std std-ref">feature reference</span></a> lists the optional
 capabilities. Ordinary graph authoring, compilation, IR access, and Stim text
 emission require no features.</p>
+<h2 id="matching-stim-errors">Matching Stim errors<a class="headerlink" href="#matching-stim-errors" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">StimEmissionError</span></code>, <code class="docutils literal notranslate"><span class="pre">StimNoiseError</span></code>, and <code class="docutils literal notranslate"><span class="pre">StimVerifyError</span></code> are non-exhaustive.
+If your code lists every variant in a <code class="docutils literal notranslate"><span class="pre">match</span></code>, add a catch-all arm so it can
+handle future diagnostics. For example, use <code class="docutils literal notranslate"><span class="pre">other</span> <span class="pre">=&gt;</span> <span class="pre">return</span> <span class="pre">Err(other)</span></code> to
+propagate unhandled errors when the enclosing function returns the same error type.</p>
 <h2 id="local-api-documentation">Local API documentation<a class="headerlink" href="#local-api-documentation" title="Link to this heading">¶</a></h2>
 <p>From a Cargo project that depends on <code class="docutils literal notranslate"><span class="pre">bloq</span></code>, build its enabled API with:</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>doc<span class="w"> </span>-p<span class="w"> </span>bloq<span class="w"> </span>--no-deps<span class="w"> </span>--open

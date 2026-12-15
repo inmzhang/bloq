@@ -2729,6 +2729,13 @@ into these parities.</p></li>
 simulation results when all noise is explicitly annotated in the Stim circuit
 before concatenation, as in Bloq’s per-node noise model. <code class="docutils literal notranslate"><span class="pre">TICK</span></code> counts are not
 hardware timings, and external idle-noise models may over-count errors.</p>
+<p>When a node merges several templates, a <code class="docutils literal notranslate"><span class="pre">TICK</span></code> can separate a <code class="docutils literal notranslate"><span class="pre">REPEAT</span></code> block
+from the next round even if the loop body ends with a <code class="docutils literal notranslate"><span class="pre">TICK</span></code>. The resulting
+empty moment can receive idle noise. Calling <code class="docutils literal notranslate"><span class="pre">program.flatten()</span></code> before
+emission can remove that separator and change the noise channels. For
+example, the distance-five <a class="reference internal" href="../circuit-constructions.html#spatial-hadamard"><span class="std std-ref">spatial Hadamard</span></a>
+examples have 38 ticks by default and 37 after flattening. Use the same
+emission path and loop representation when comparing noisy circuits.</p>
 <p>Segmented emission stores a shared header and node chunks with one global
 measurement record. Sample the assembled circuit.</p>
 <p>Aligned emission (<code class="docutils literal notranslate"><span class="pre">align_moments=True</span></code>) merges compatible moments in whole-program

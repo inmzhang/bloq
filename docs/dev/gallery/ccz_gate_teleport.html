@@ -2594,14 +2594,8 @@
 
 <h1 id="ccz-gate-teleportation">CCZ gate teleportation<a class="headerlink" href="#ccz-gate-teleportation" title="Link to this heading">¶</a></h1>
 <p>Three multiplex data wires couple to an externally supplied CCZ state. Three named joint measurements choose explicit correction branches, and pairs of outcomes control the remaining Pauli feedback.</p>
-<div class="caution warning admonition">
-<p class="admonition-title">Caution</p>
-<p>This computation contains spatial Hadamard pipes. The current construction can
-reduce the effective circuit distance below the requested code distance.
-Check the emitted circuit’s distance before relying on it. Prefer temporal
-Hadamards or a redesigned layout when preserving circuit distance is required.
-See <a class="reference internal" href="../circuit-constructions.html#distance-boundary"><span class="std std-ref">the distance boundary</span></a>.</p>
-</div>
+<p>The flagged spatial Hadamard schedule uses five entangling slots per round.
+See <a class="reference internal" href="../circuit-constructions.html#distance-boundary"><span class="std std-ref">the tested distance and noise model</span></a>.</p>
 <h2 id="block-graph">Block graph<a class="headerlink" href="#block-graph" title="Link to this heading">¶</a></h2>
 <iframe class="bloq-block-view" src="../_static/block-graphs/ccz_gate_teleport.html" title="Interactive ccz gate teleport block graph" loading="lazy" allowfullscreen></iframe><h2 id="blog-source">BLOG source<a class="headerlink" href="#blog-source" title="Link to this heading">¶</a></h2>
 <div class="highlight-blog notranslate"><div class="highlight"><pre><span></span><code><span class="k">BLOG</span> <span class="m">1.0</span>

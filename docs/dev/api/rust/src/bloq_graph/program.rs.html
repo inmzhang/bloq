@@ -1288,8 +1288,8 @@
 <a href=#1288 id=1288 data-nosnippet>1288</a>    }
 <a href=#1289 id=1289 data-nosnippet>1289</a>
 <a href=#1290 id=1290 data-nosnippet>1290</a>    <span class="doccomment">/// Definition-local block faces whose Hadamard bit is supplied by a
-<a href=#1291 id=1291 data-nosnippet>1291</a>    /// consumer-side direct module seam. Physical objects carry both variants
-<a href=#1292 id=1292 data-nosnippet>1292</a>    /// for these faces and let the linker select one.
+<a href=#1291 id=1291 data-nosnippet>1291</a>    /// consumer-side direct module seam. The linker binds these faces before
+<a href=#1292 id=1292 data-nosnippet>1292</a>    /// constructing the clocks of connected spatial walls.
 <a href=#1293 id=1293 data-nosnippet>1293</a>    </span><span class="attr">#[doc(hidden)]
 <a href=#1294 id=1294 data-nosnippet>1294</a>    </span><span class="kw">pub fn </span>module_public_seam_faces(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; HashMap&lt;(String, IVec3), Vec&lt;Direction&gt;&gt; {
 <a href=#1295 id=1295 data-nosnippet>1295</a>        <span class="kw">let </span><span class="kw-2">mut </span>faces = HashMap::&lt;(String, IVec3), Vec&lt;Direction&gt;&gt;::new();

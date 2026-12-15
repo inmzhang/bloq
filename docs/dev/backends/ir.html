@@ -1133,6 +1133,16 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pauli-byproducts" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Pauli byproducts</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nodes" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2800,6 +2810,16 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pauli-byproducts" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Pauli byproducts</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nodes" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -3114,6 +3134,18 @@ postselection.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="pauli-byproducts">Pauli byproducts<a class="headerlink" href="#pauli-byproducts" title="Link to this heading">¶</a></h3>
+<p>The compiler resolves <a class="reference internal" href="../circuit-constructions.html#spatial-hadamard"><span class="std std-ref">spatial Hadamard</span></a>
+byproducts before writing the templates. If a link bit <code class="docutils literal notranslate"><span class="pre">m4</span></code> flips a measurement
+<code class="docutils literal notranslate"><span class="pre">m7</span></code>, the compiler substitutes <code class="docutils literal notranslate"><span class="pre">m4*m7</span></code> for <code class="docutils literal notranslate"><span class="pre">m7</span></code> in detector parities, loop
+states, boundary flows and logical observables. Repeated factors cancel.
+Two instances can name the same link measurement. They share one physical
+result when the instances merge.</p>
+<p>For a qubit that stays live, the circuit contains a conditional Pauli such
+as <code class="docutils literal notranslate"><span class="pre">CPAULI</span> <span class="pre">Z[m4]&#64;(1,1)</span></code> after the control measurement. It takes no extra
+tick. In Python, inspect <code class="docutils literal notranslate"><span class="pre">bloq.ir.CircuitOp.ConditionalPauli</span></code> in the
+template circuit, including repeat bodies. If you change the order of the
+interactions on a wall, recompile the component to recompute these corrections.</p>
 <h3 id="nodes">Nodes<a class="headerlink" href="#nodes" title="Link to this heading">¶</a></h3>
 <p>Every node has a kind and a <strong>provenance</strong> that links it back to the source.</p>
 <table class="docutils data align-default">
@@ -3458,8 +3490,9 @@ ORs the two observable <code class="docutils literal notranslate"><span class="p
 </code></pre></div>
 </div>
 <h3 id="binary-bloq-ir">Binary Bloq IR<a class="headerlink" href="#binary-bloq-ir" title="Link to this heading">¶</a></h3>
-<p>Binary IR stores the same program compactly. Text and binary convert into each
-other exactly. The CLI converts binary IR to text with:</p>
+<p>Binary IR stores the same program compactly. The version byte remains 1.
+Pre-release layouts can differ, so use the same revision that wrote a binary
+file to convert it to text.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>emit<span class="w"> </span>program.bloq<span class="w"> </span>--backend<span class="w"> </span>ir-text<span class="w"> </span>-o<span class="w"> </span>program.bloqir
 </code></pre></div>
 </div>
