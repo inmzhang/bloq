@@ -84,7 +84,7 @@ Download {download}`the script <../examples/tutorial_ccz_simulation.py>` and
 into the same directory. Use Python 3.12 or newer:
 
 ```sh
-uv add "clifft==0.6.0" "pymatching>=2.4,<3" "stim>=1.16,<2"
+uv add "clifft==0.14.0" "pymatching>=2.4,<3" "stim>=1.16,<2"
 uv run python tutorial_ccz_simulation.py
 ```
 

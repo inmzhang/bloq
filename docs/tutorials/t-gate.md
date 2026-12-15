@@ -99,7 +99,7 @@ into the same directory.
 Use Python 3.12 or newer with the GAP-enabled PyMatching build:
 
 ```sh
-uv add "clifft>=0.6,<1" "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
+uv add "clifft==0.14.0" "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
 uv run python tutorial_t_gate_simulation.py
 ```
 
