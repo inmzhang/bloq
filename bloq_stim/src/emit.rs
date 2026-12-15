@@ -19,6 +19,7 @@ use crate::text_utils::{push_int, push_number_prefer_int};
 
 /// Reason the static Stim backend could not emit a program.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StimEmissionError {
     /// The input program failed Bloq IR well-formedness validation.
     #[error("invalid Bloq IR: {0}")]

@@ -11,6 +11,7 @@ use crate::measurement_frame::MeasurementFrame;
 
 /// Reason a chunk failed stim-based flow verification.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum StimVerifyError {
     /// The static backend cannot represent the circuit's layout.
     #[error("{0}")]

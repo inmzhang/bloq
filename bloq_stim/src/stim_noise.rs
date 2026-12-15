@@ -10,6 +10,7 @@ use crate::emit::StimEmissionError;
 
 /// Reason a program could not be emitted with `stim`-side noise.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum StimNoiseError {
     /// The program could not be emitted in the first place.
     #[error("{0}")]
