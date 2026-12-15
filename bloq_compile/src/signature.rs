@@ -136,31 +136,8 @@ pub(crate) enum LayerSchedule {
     },
     /// Six diagonal-hook slots shared by rotations with different displacements.
     Planar,
-    /// A straight chain uses one rectangular patch clock across cube seams.
-    SpatialY(SpatialYChain),
-}
-
-/// Cache only the geometry that affects this cube's clock. A long
-/// straight interior reuses one template regardless of the chain length.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct SpatialYChain {
-    /// Cap directions at either end of the entire chain.
-    pub ends: Connectivity,
-    /// Caps immediately touching this cube.
-    pub local: Connectivity,
-    /// The first cube across the join from the reverse or sole cap.
-    pub at_join: bool,
-}
-
-/// A Y boundary can have a host-dependent template without contributing a cube clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum YBoundaryMode {
-    /// The cap owns both seam columns. Its gateway depends on the host's temporal faces.
-    SpatialYCap { host: Connectivity },
-    /// A temporal Y preparation immediately below a capped host.
-    CappedPreparation,
-    /// Separate the last seam retirement from a temporal Y twist on a Z-temporal host.
-    CappedReadout,
+    /// A shared five-slot clock. Only directly attached caps change a cube's sweep.
+    SpatialY(Connectivity),
 }
 
 impl LayerSchedule {
@@ -265,8 +242,8 @@ pub(crate) struct BlockSignature {
     pub boundary_basis: Option<Basis>,
     /// The component's CNOT schedule for a cube or planar rotation.
     pub layer_schedule: Option<LayerSchedule>,
-    /// Host-specific Y specialization. Ordinary temporal Y uses the default.
-    pub y_boundary: Option<YBoundaryMode>,
+    /// The adjoining cube's open faces determine a spatial Y cap's gateway.
+    pub spatial_y_host: Option<Connectivity>,
     /// For T blocks: the spatial side whose neighbor cell is reserved for the
     /// Steane cultivation spill — picked deterministically from graph
     /// occupancy by `t_surgery_sides`, so it is part of the signature (and thus
@@ -426,35 +403,6 @@ fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
     caps
 }
 
-fn y_boundary_mode(
-    graph: &BlockGraph,
-    block: &Block,
-    connectivity: Connectivity,
-) -> Option<(YBoundaryMode, Basis)> {
-    let dir = connectivity.pipe_dirs().next()?;
-    let pos = checked_add_position(block.pos(), dir.to_ivec3()).ok()?;
-    let host = graph.get_endpoint_block(pos)?;
-    let BlockKind::Cube(kind) = host.kind() else {
-        return None;
-    };
-    if dir.is_spatial() {
-        let host = BlockSignature::template_connectivity(host, graph);
-        return Some((YBoundaryMode::SpatialYCap { host }, kind.z()));
-    }
-    if cube_spatial_y_caps(graph, host).is_isolated() {
-        return None;
-    }
-    let mode = match dir {
-        Direction::ZPLUS => YBoundaryMode::CappedPreparation,
-        Direction::ZMINUS if kind.z() == Basis::Z => YBoundaryMode::CappedReadout,
-        _ => return None,
-    };
-    Some((
-        mode,
-        BlockSignature::temporal_neighbor_boundary_basis(block, graph)?,
-    ))
-}
-
 fn validate_capped_cube(
     block: &Block,
     distance: u32,
@@ -462,17 +410,17 @@ fn validate_capped_cube(
     connectivity: Connectivity,
 ) -> Result<(), CompileError> {
     let pos = block.pos();
-    let LayerSchedule::SpatialY(chain) = schedule else {
+    let LayerSchedule::SpatialY(caps) = schedule else {
         return Ok(());
     };
-    if chain.local.has_perpendicular_spatial_pipes() {
+    if caps.has_perpendicular_spatial_pipes() {
         return Err(CompileError::PerpendicularSpatialYCaps { pos });
     }
     // Opposed sweeps protect only the closed host observable. A temporal
     // pipe can expose the complementary path shortened by horizontal hooks.
     let reason = if connectivity.has_perpendicular_spatial_pipes() {
         "spatial Y caps require a straight chain without turns or junctions"
-    } else if chain.local.spatial_pipes().count() == 2
+    } else if caps.spatial_pipes().count() == 2
         && (connectivity.has_pipe(Direction::ZMINUS) || connectivity.has_pipe(Direction::ZPLUS))
     {
         "opposed spatial Y caps cannot share a host with a temporal pipe. Use separate cubes or layers"
@@ -493,19 +441,19 @@ pub(crate) fn derive_block_signature(
 ) -> Result<BlockSignature, CompileError> {
     let kind = block.kind();
     let connectivity = BlockSignature::template_connectivity(block, graph);
-    if matches!(
-        kind,
-        BlockKind::Y
-            | BlockKind::Selective(bloq_graph::SelectiveKind::XY | bloq_graph::SelectiveKind::YZ)
-    ) && let Some((mode, basis)) = y_boundary_mode(graph, block, connectivity)
+    if kind == BlockKind::Y
+        && let Some(dir) = connectivity.spatial_pipes().next()
+        && let Some(host) =
+            graph.get_endpoint_block(checked_add_position(block.pos(), dir.to_ivec3())?)
+        && let BlockKind::Cube(cube) = host.kind()
     {
         return Ok(BlockSignature {
             kind,
             rounds: None,
             connectivity,
-            boundary_basis: Some(basis),
+            boundary_basis: Some(cube.z()),
             layer_schedule: None,
-            y_boundary: Some(mode),
+            spatial_y_host: Some(BlockSignature::template_connectivity(host, graph)),
             surgery_side: None,
         });
     }
@@ -543,7 +491,7 @@ pub(crate) fn derive_block_signature(
         connectivity,
         boundary_basis,
         layer_schedule: (is_cube || kind.is_planar_rotation()).then_some(layer_schedule),
-        y_boundary: None,
+        spatial_y_host: None,
         surgery_side,
     })
 }
@@ -831,9 +779,7 @@ pub(crate) fn is_spatial_y(graph: &BlockGraph, pos: IVec3) -> bool {
         && graph.pipes_at(pos).any(|p| p.dir().is_spatial())
 }
 
-/// An opposed pair meets just inside the negative end of the chain.
-/// For a single cap the first join lies one step back from that cap.
-/// Every other interior cube uses the same bulk order.
+/// A cap sets the component depth, but each cube needs only its own capped faces.
 pub(crate) fn assign_spatial_y_schedules(
     graph: &BlockGraph,
     members: &[IVec3],
@@ -845,36 +791,11 @@ pub(crate) fn assign_spatial_y_schedules(
     ) {
         return;
     }
-    let mut ends = Connectivity::ISOLATED;
-    let mut hosts = crate::FxMap::default();
-    for &pos in members {
-        let local = cube_spatial_y_caps(graph, graph.get_block(pos).expect("component cube"));
-        if !local.is_isolated() {
-            hosts.insert(pos, local);
-            for dir in local.spatial_pipes() {
-                ends = ends.with_pipe(dir);
-            }
+    let caps = |pos| cube_spatial_y_caps(graph, graph.get_block(pos).expect("component cube"));
+    if members.iter().any(|&pos| !caps(pos).is_isolated()) {
+        for &pos in members {
+            schedules.insert(pos, LayerSchedule::SpatialY(caps(pos)));
         }
-    }
-    let Some(primary) = ends.spatial_pipes().next() else {
-        return;
-    };
-    let origin = if ends.has_pipe(primary.negate()) {
-        primary.negate()
-    } else {
-        primary
-    };
-    let join = members
-        .iter()
-        .find(|p| hosts.get(*p).is_some_and(|caps| caps.has_pipe(origin)))
-        .and_then(|p| p.checked_sub(origin.to_ivec3()));
-    for &pos in members {
-        let chain = SpatialYChain {
-            ends,
-            local: hosts.get(&pos).copied().unwrap_or_default(),
-            at_join: Some(pos) == join,
-        };
-        schedules.insert(pos, LayerSchedule::SpatialY(chain));
     }
 }
 

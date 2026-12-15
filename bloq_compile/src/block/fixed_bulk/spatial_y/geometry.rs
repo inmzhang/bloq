@@ -43,8 +43,12 @@ impl Face {
     }
 
     pub(super) fn to_canonical(&self, cube_local: IVec2) -> IVec2 {
-        let v = cube_local - IVec2::splat(self.d);
-        IVec2::new(self.d + v.dot(self.normal), self.d + v.dot(self.tangent))
+        let center = IVec2::splat(self.d);
+        center + self.canonical_delta(cube_local - center)
+    }
+
+    pub(super) fn canonical_delta(&self, delta: IVec2) -> IVec2 {
+        IVec2::new(delta.dot(self.normal), delta.dot(self.tangent))
     }
 
     pub(super) fn basis(&self, b: Basis) -> Basis {

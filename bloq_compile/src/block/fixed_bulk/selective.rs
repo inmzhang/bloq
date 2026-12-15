@@ -72,11 +72,10 @@ pub(crate) fn compile_selective(
     config: crate::CompileConfig,
     boundary_basis: Basis,
     kind: SelectiveKind,
-    mode: Option<crate::signature::YBoundaryMode>,
 ) -> Result<SelectiveTemplates, CompileError> {
     let distance = config.code_distance();
     let arm = |basis| match basis {
-        PauliBasis::Y => compile_y(boundary_basis, connectivity, config, mode),
+        PauliBasis::Y => compile_y(boundary_basis, connectivity, config),
         PauliBasis::X => compile_measurement(Basis::X, connectivity, distance, boundary_basis),
         PauliBasis::Z => compile_measurement(Basis::Z, connectivity, distance, boundary_basis),
     };
@@ -203,7 +202,6 @@ mod tests {
             crate::CompileConfig::new(3),
             Basis::Z,
             SelectiveKind::XZ,
-            None,
         )
         .expect("XZ selective compiles with matching arm signatures");
 

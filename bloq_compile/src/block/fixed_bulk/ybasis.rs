@@ -5,12 +5,11 @@
 //! A temporal Y boundary prepares or measures one neighboring cube through a
 //! Z-axis pipe. Spatial Y caps have their own retiring-seam construction.
 //!
-//! A Z-temporal host with a spatial Y cap needs two ordinary rounds
-//! before the readout twist. The core circuit has three chunks:
+//! The compiled circuit has three chunks:
 //! - **Transition**: diagonal twist round, with the final ancilla basis changes
 //!   folded into the measurement layer
 //! - **Degenerate bulk**: standard syndrome extraction for floor(d/2) rounds,
-//!   rounded up for preparation feeding a capped host and opt-in readout.
+//!   rounded up only for opt-in readout.
 //! - **Final**: syndrome extraction + mixed-basis data measurement
 //!
 //! Initialization = time_reversed(Measurement).
@@ -54,45 +53,22 @@ use crate::block::fixed_bulk::utils::{
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
 use crate::block::measurements::MeasurementIndex;
 use crate::block::patch::Patch;
-use crate::signature::{Connectivity, YBoundaryMode};
+use crate::signature::Connectivity;
 
 /// Compile a Y block into init/meas chunks.
 pub(super) fn compile_y(
     boundary_basis: Basis,
     connectivity: Connectivity,
     config: crate::CompileConfig,
-    mode: Option<YBoundaryMode>,
 ) -> Result<CompiledTemplate, CompileError> {
     let is_init = connectivity.has_pipe(Direction::ZPLUS);
     let distance = config.code_distance();
-    let ceil_padding = if is_init {
-        mode == Some(YBoundaryMode::CappedPreparation)
-    } else {
-        config.y_readout_ceil_padding()
-    };
-    let padding_rounds = if ceil_padding {
+    let padding_rounds = if !is_init && config.y_readout_ceil_padding() {
         distance.div_ceil(2)
     } else {
         distance / 2
     };
-    let (mut chunks, mut gateway) =
-        build_y_chunks(boundary_basis, distance, padding_rounds, is_init)?;
-    if mode == Some(YBoundaryMode::CappedReadout) {
-        // Without separation, faults on the last retiring seam can combine
-        // with hooks in the twist. One ordinary round still admits a
-        // four-fault logical at d=5 on the reflected face.
-        let patch = make_normal_surface_code_patch(distance, boundary_basis);
-        let memory = make_surface_code_chunk(&patch, None, None)?;
-        let lead = [
-            ChunkOrLoop::Single(Box::new(memory.clone())),
-            ChunkOrLoop::Single(Box::new(memory)),
-        ];
-        for group in gateway.measurements_mut() {
-            group.chunk_index += lead.len();
-        }
-        chunks.splice(..0, lead);
-    }
-
+    let (chunks, gateway) = build_y_chunks(boundary_basis, distance, padding_rounds, is_init)?;
     Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
 }
 
@@ -1145,7 +1121,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_pipe(Direction::ZMINUS),
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
         let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
@@ -1163,7 +1139,7 @@ mod tests {
             connectivity,
             boundary_basis: None,
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
         assert!(matches!(
@@ -1182,7 +1158,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_hadamard(dir),
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
 
@@ -1210,7 +1186,7 @@ mod tests {
             connectivity,
             boundary_basis: Some(Basis::X),
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
         assert!(matches!(

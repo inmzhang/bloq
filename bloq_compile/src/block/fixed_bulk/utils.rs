@@ -180,16 +180,28 @@ pub(crate) fn make_surface_code_chunk(
     init_data: Option<&crate::FxMap<IVec2, Basis>>,
     meas_data: Option<&crate::FxMap<IVec2, Basis>>,
 ) -> Result<Chunk, CompileError> {
+    Ok(make_indexed_surface_code_chunk(patch, init_data, meas_data)?.0)
+}
+
+/// Reuse the emitted measurement index at the boundaries of a moving patch.
+pub(super) fn make_indexed_surface_code_chunk(
+    patch: &Patch,
+    init_data: Option<&crate::FxMap<IVec2, Basis>>,
+    meas_data: Option<&crate::FxMap<IVec2, Basis>>,
+) -> Result<(Chunk, MeasurementIndex), CompileError> {
     let round = emit_syndrome_round(
         patch,
         &sorted_batches(init_data, [Basis::X, Basis::Z]),
         &sorted_batches(meas_data, [Basis::X, Basis::Z]),
     )?;
     let flows = standard_round_flows(patch, &round.measurements, init_data, meas_data);
-    Ok(Chunk {
-        circuit: round.circuit,
-        flows,
-    })
+    Ok((
+        Chunk {
+            circuit: round.circuit,
+            flows,
+        },
+        round.measurements,
+    ))
 }
 
 /// A cube's three chunks plus the measurement indices recorded while emitting
@@ -567,9 +579,11 @@ pub(crate) fn make_cube_tile(
     };
     match layer_schedule {
         LayerSchedule::Compact => from_slots(&cx.compact().map(Some)),
-        LayerSchedule::Padded | LayerSchedule::Wall(_) | LayerSchedule::SpatialY(_) => {
-            from_slots(&cx.schedule())
+        LayerSchedule::SpatialY(_) => {
+            let [a, b, c, d] = cx.compact().map(Some);
+            from_slots(&[a, b, c, d, None])
         }
+        LayerSchedule::Padded | LayerSchedule::Wall(_) => from_slots(&cx.schedule()),
         LayerSchedule::PlanarHooks {
             flip_x,
             flip_y,

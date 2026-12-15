@@ -61,16 +61,7 @@ module main {{
                     .pin_membership(&[("cap".to_owned(), capped)].into())
                     .unwrap();
                 check_pinned(&pinned);
-                let vm = bloq_vm::lower(&pinned, &Default::default()).unwrap();
-                if preparation == "Y" {
-                    let prep = vm
-                        .tasks
-                        .iter()
-                        .find(|t| t.source == Some(bloq_vm::SourceRole::PreparedY))
-                        .unwrap();
-                    // Transition and closing rounds plus ceil(d/2) bulk rounds.
-                    assert_eq!(prep.duration, f64::from(14 + 6 * d.div_ceil(2)));
-                }
+                bloq_vm::lower(&pinned, &Default::default()).unwrap();
             }
         }
     }

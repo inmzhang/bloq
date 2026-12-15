@@ -17,9 +17,7 @@ use crate::block::{LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::{CompileContext, CompiledTemplateMap};
 use crate::lower::{LinkedPlanInput, LowerPlan, PlacedPlan, SpatialPipeRef};
 use crate::port::PortExpansionMap;
-use crate::signature::{
-    BlockSignatureMap, LayerSchedule, LayerScheduleMap, PlanarFrames, YBoundaryMode,
-};
+use crate::signature::{BlockSignatureMap, LayerSchedule, LayerScheduleMap, PlanarFrames};
 use crate::{BlockLayout, CompileError, check_resource};
 
 #[path = "anchors.rs"]
@@ -89,7 +87,6 @@ type GeometryVariant = (Vec<IVec3>, DecisionId, Arc<PhysicalGeometry>);
 pub(super) struct ScheduledGeometry {
     geometry: Arc<PhysicalGeometry>,
     schedules: LayerScheduleMap,
-    capped_hosts: Arc<crate::FxSet<IVec3>>,
     incoming_cuts: crate::FxMap<IVec3, bool>,
 }
 
@@ -106,7 +103,7 @@ impl ScheduledGeometry {
         } = self.geometry.as_ref();
         let mut signatures = BlockSignatureMap::default();
         for &position in positions {
-            let mut signature = crate::compile::linked_block_signature(
+            let signature = crate::compile::linked_block_signature(
                 graph,
                 ports,
                 graph.get_block(position).expect("complete site exists"),
@@ -114,16 +111,6 @@ impl ScheduledGeometry {
                 self.schedules[&position],
                 t_sides.get(&position).copied(),
             )?;
-            // A preparation can start before a later selector resolves. Use
-            // the longer clock in both arms if either can cap its host.
-            if signature.kind == BlockKind::Y
-                && signature.connectivity.has_pipe(Direction::ZPLUS)
-                && self
-                    .capped_hosts
-                    .contains(&bloq_graph::checked_add_position(position, IVec3::Z)?)
-            {
-                signature.y_boundary = Some(YBoundaryMode::CappedPreparation);
-            }
             signatures.insert(position, signature);
         }
         Ok(signatures)
@@ -193,7 +180,6 @@ impl ScheduledFamily {
         // separate bounded context, never another complete source program.
         let mut cases = vec![ScheduledGeometry {
             geometry: Arc::clone(&reference),
-            capped_hosts: Arc::clone(&envelope.capped_hosts),
             schedules,
             incoming_cuts,
         }];
@@ -245,7 +231,6 @@ impl ScheduledFamily {
                     let case = cases.len();
                     cases.push(ScheduledGeometry {
                         geometry: Arc::clone(&geometry),
-                        capped_hosts: Arc::clone(&envelope.capped_hosts),
                         schedules,
                         incoming_cuts,
                     });
@@ -520,7 +505,6 @@ struct CoupledGroup {
 struct ScheduleEnvelope {
     choices: crate::FxMap<IVec3, ScheduleChoice>,
     coupled_groups: Vec<CoupledGroup>,
-    capped_hosts: Arc<crate::FxSet<IVec3>>,
     pub t_sides: crate::FxMap<IVec3, Direction>,
 }
 
@@ -756,16 +740,11 @@ impl ScheduleEnvelope {
         }
         let mut choices = crate::FxMap::default();
         let mut coupled_groups = BTreeMap::new();
-        let mut capped_hosts = crate::FxSet::default();
         for (index, &position) in positions.iter().enumerate() {
             let group = groups.find(index);
             let schedule = required[group];
-            if capped[index] {
-                capped_hosts.insert(position);
-            }
-            // A cap can change the clock at the far end of a chain. Collect
-            // the selected incidence of this component alone. Static walls
-            // still couple only across their Hadamard edges.
+            // A cap sets the depth of the whole component. Collect its
+            // selected incidence without coupling independent components.
             if capped_components[group] || matches!(schedule, LayerSchedule::Wall(_)) {
                 let key = if capped_components[group] {
                     group
@@ -796,7 +775,6 @@ impl ScheduleEnvelope {
             choices,
             t_sides,
             coupled_groups: coupled_groups.into_values().collect(),
-            capped_hosts: Arc::new(capped_hosts),
         })
     }
 

@@ -2,7 +2,7 @@ use bloq_graph::{BlockKind, Direction};
 
 use crate::CompileError;
 use crate::block::CompiledTemplate;
-use crate::signature::{BlockSignature, YBoundaryMode};
+use crate::signature::BlockSignature;
 
 use crate::block::walk::compile_walking;
 
@@ -28,10 +28,7 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
         && !future
         && connectivity.spatial_pipes().count() == 1
         && !connectivity.has_spatial_hadamard()
-        && matches!(
-            signature.y_boundary,
-            Some(YBoundaryMode::SpatialYCap { .. })
-        )
+        && signature.spatial_y_host.is_some()
     {
         return Ok(());
     }
@@ -92,7 +89,7 @@ pub(crate) fn compile_fixed_bulk(
                 .boundary_basis
                 .expect("fixed-bulk validation requires a Y boundary basis");
             if let Some(dir) = signature.connectivity.spatial_pipes().next() {
-                let Some(YBoundaryMode::SpatialYCap { host }) = signature.y_boundary else {
+                let Some(host) = signature.spatial_y_host else {
                     return Err(CompileError::SpatialYRelation);
                 };
                 return super::spatial_y::compile(
@@ -104,12 +101,7 @@ pub(crate) fn compile_fixed_bulk(
                     cancellation,
                 );
             }
-            compile_y(
-                boundary_basis,
-                signature.connectivity,
-                config,
-                signature.y_boundary,
-            )
+            compile_y(boundary_basis, signature.connectivity, config)
         }
         BlockKind::Measurement(basis) => {
             let boundary_basis = signature
@@ -167,7 +159,7 @@ mod tests {
             connectivity,
             boundary_basis,
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: Some(Direction::YMINUS),
         }
     }
@@ -210,7 +202,7 @@ mod tests {
             connectivity,
             boundary_basis,
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
         let zminus = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);

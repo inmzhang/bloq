@@ -123,7 +123,7 @@ impl CompileConfig {
 
     /// Whether temporal Y readouts (including selective Y arms) use
     /// `ceil(d / 2)` padding rounds. The default is `floor(d / 2)`.
-    /// Preparation directly feeding a spatial Y host always rounds up.
+    /// Spatial caps do not change the padding of temporal Y blocks.
     #[must_use]
     pub const fn y_readout_ceil_padding(&self) -> bool {
         self.y_readout_ceil_padding

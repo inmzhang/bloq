@@ -59,38 +59,6 @@ impl Corner {
     }
 }
 
-pub(super) fn bulk(b: Basis, delta: IVec2) -> usize {
-    Corner::new(delta).rank(b == Basis::Z, false)
-}
-
-/// The far patch reads out from south to north. Leave a gap after
-/// the first X visit and before the last Z visit. At the join delay
-/// the Z sweep by a slot instead so the two columns never collide.
-pub(super) fn continuation(b: Basis, delta: IVec2, at_join: bool) -> usize {
-    let rank = Corner::new(IVec2::new(delta.x, -delta.y)).rank(b == Basis::Z, false);
-    let delay = match b {
-        Basis::X => rank >= 1,
-        Basis::Z => at_join || rank == 3,
-    };
-    rank + usize::from(delay)
-}
-
-/// Join two opposite sweeps on separate cubes without changing the hook
-/// axes. The last two columns of the reverse sweep stagger their idle
-/// slots, then the forward patch starts with its south-first column.
-pub(super) fn join(column: i32, b: Basis, delta: IVec2) -> usize {
-    if column == 1 {
-        return continuation(b, delta, true);
-    }
-    let rank = Corner::new(-delta).rank(b == Basis::Z, false);
-    let delay = match (column, b) {
-        (-1, Basis::Z) => rank >= 2,
-        (0, Basis::X) => rank >= 1,
-        _ => true,
-    };
-    rank + usize::from(delay)
-}
-
 /// The three host columns bordering a cap turn row and column sweeps around
 /// the approaching seam. On the cap side only the two arm columns and their
 /// immediate neighbor need this stagger.
@@ -184,12 +152,67 @@ pub(super) struct Round {
 }
 
 impl Round {
+    /// Join the native NW sweep to the rim. The physical NW corner
+    /// can lie in any quadrant in the cap's frame. None keeps the
+    /// original tile, including its trailing idle slot.
+    pub(super) fn single(
+        self,
+        h: i32,
+        y: i32,
+        b: Basis,
+        delta: IVec2,
+        first: IVec2,
+    ) -> Option<usize> {
+        let z = b == Basis::Z;
+        let c = Corner::new(delta);
+        let start = Corner::new(first);
+        if !start.east && !start.south {
+            return (h >= -3).then(|| self.css(h, y, b, delta));
+        }
+        let half_turn = start.east && start.south;
+        let moving = self.k > 2 && self.k < self.d;
+        // At the first odd row reached by the tip, turn the two
+        // columns together so both visits to each shared edge agree.
+        let pivot = self.k | 1;
+        if start.east && moving && pivot < self.d && y >= pivot && matches!(h, -3 | -2) {
+            let word = match (h, z) {
+                (-3, true) => REVERSED_Z_LATE,
+                (-3, false) => [4, 1, 3, 0],
+                (_, true) => CENTER_Z,
+                (_, false) if y == pivot => REFLECTED_TIP_X,
+                _ => TIP_X,
+            };
+            return Some(word[c.index()]);
+        }
+        // The opening has no wall yet. Move the turn away from the seam
+        // only far enough to clear the active rim on subsequent rounds.
+        let edge = match self.k {
+            _ if self.k == self.d || self.d == 3 => -1,
+            1 | 2 => -2,
+            _ if start.east => -3,
+            _ => -4,
+        };
+        // The innermost transition column starts in the southwest.
+        // Stagger its idle slot with the outer one or two columns.
+        let south_first = IVec2::new(delta.x, -delta.y);
+        let (corner, gap) = match edge - h {
+            ..0 => return Some(self.css(h, y, b, delta)),
+            0 => (south_first, usize::from(!z)),
+            1 if !start.east => (south_first, if z { 3 } else { 2 }),
+            1 => (-delta, usize::from(!z)),
+            2 if half_turn => (-delta, if z { 2 } else { 0 }),
+            _ => return None,
+        };
+        let rank = Corner::new(corner).rank(z, false);
+        Some(rank + usize::from(rank >= gap))
+    }
+
     /// Turn both sweeps inward and rotate their junction by half a turn
     /// on alternate rounds. A narrow junction uses four columns. Once
     /// each side fits a three-column rim, a bulk column, two transition
     /// columns and an inner column, grow the inner sweep with the host.
-    pub(super) fn host(self, h: i32, y: i32, b: Basis, delta: IVec2, opposed: bool) -> usize {
-        if !opposed || self.d / 2 < NARROW_OPPOSED_HALF_WIDTH {
+    pub(super) fn opposed(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
+        if self.d / 2 < NARROW_OPPOSED_HALF_WIDTH {
             return self.css(h, y, b, delta);
         }
         let wide = self.d / 2 >= WIDE_OPPOSED_HALF_WIDTH;
@@ -240,7 +263,7 @@ impl Round {
         let c = Corner::new(delta);
         let z = b == Basis::Z;
         if h < -3 {
-            return bulk(b, delta);
+            return c.rank(z, false);
         }
         if self.k == self.d {
             return self.opening(h, y, z, c);

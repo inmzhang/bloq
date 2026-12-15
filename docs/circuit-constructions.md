@@ -364,10 +364,12 @@ one. The even pitch $d+1$ keeps the checkerboard aligned across the chain.
 The check basis, corner and distance from the retiring tip determine the
 interaction slot directly.
 
-Opposed caps sweep inward from opposite ends. On a single cube, the center
-strip turns by $180^\circ$ on alternate rounds when there is enough room.
-On separate cubes, three check columns at the first join from the negative
-end stagger their idle slots to preserve the hook directions of both sweeps.
+Cubes without a cap keep their ordinary four gate slots and idle in the
+fifth. A single cap changes at most the five nearest host check columns,
+including any transition needed to turn the ordinary northwest-first
+sweep toward the seam. Two caps on separate cubes each use this local
+rule. On a shared cube, opposed caps sweep inward and the center strip
+turns by $180^\circ$ on alternate rounds when there is enough room.
 
 A turn or hub anywhere along a capped chain is unsupported. The compiler
 also rejects a [spatial Hadamard wall](#spatial-hadamard) or a planar
@@ -385,25 +387,18 @@ Rust's `CompileConfig::with_spatial_y_cap_width` sets the extension width
 $w$ from $2$ to $d+1$ data columns, with $w=d$ by default.
 `with_y_readout_ceil_padding(true)` gives temporal Y readout
 $\lceil d/2\rceil$ padding rounds, including on the Y arm of a selective
-measurement. The default is $\lfloor d/2\rfloor$. A temporal Y preparation
-rounds up whenever its host can carry a cap, even if only one branch
-selects the cap. Both arms then share the same preparation.
-
-For a temporal Y measurement directly after a capped cube with Z temporal
-faces, the compiler inserts two ordinary syndrome rounds before the twist.
-This separates the last seam retirement from the twist, including on a
-selective Y arm. These rounds are independent of the padding after the
-twist. At distance five, a single separating round still allowed a
-four-fault logical error on a reflected face.
+measurement. The default is $\lfloor d/2\rfloor$. A spatial cap leaves
+temporal Y preparation and readout durations unchanged.
 
 Under uniform depolarizing noise at $p=0.001$, count each fault in the
 undecomposed detector error model once, regardless of how many detectors it
 triggers. The minimum number needed to flip an observable without triggering
-any detector is $d$ at every odd $d$ from 3 through 15 with $w=d$ for two
-tested families. These are open S with a single cap between temporal Ports
-(eight orientations) and closed `Y -- Cube -- Y` without temporal pipes
-(four orientations). At $d=17$ the bounds are 16 and 17. The width sweep
+any detector is $d$ at every odd $d$ from 3 through 15 with $w=d$ in two
+tested layouts. Both use a single `XZX` host. Open S has a `+X` cap and
+two temporal Ports. Closed `Y -- Cube -- Y` has no temporal pipes.
+At $d=17$ the bounds are 16 and 17. The width sweep
 on these two geometries at $d=3,5,7$ gave $\min(d,w)$.
+These bounds do not transfer automatically to a different host schedule.
 
 Closing the temporal boundaries of a single-cap host changes the distance
 problem. For example, at $d=7$ closed S reaches 6 with default readout

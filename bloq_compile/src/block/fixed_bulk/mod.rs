@@ -67,8 +67,8 @@ fn compile_cube(
     rounds: u32,
     layer_schedule: LayerSchedule,
 ) -> Result<CompiledTemplate, CompileError> {
-    if let LayerSchedule::SpatialY(chain) = layer_schedule {
-        return spatial_y::cube(kind, connectivity, distance, chain);
+    if let LayerSchedule::SpatialY(caps) = layer_schedule {
+        return spatial_y::cube(kind, connectivity, distance, caps);
     }
     compile_scheduled_cube(
         kind,
@@ -291,7 +291,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED,
             boundary_basis: None,
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         }
     }
@@ -306,7 +306,7 @@ mod tests {
             connectivity: Connectivity::ISOLATED.with_pipe(pipe_dir),
             boundary_basis: Some(boundary_basis),
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         }
     }
@@ -457,7 +457,7 @@ mod tests {
                 .with_pipe(spatial_dir),
             boundary_basis: Some(bloq_graph::Basis::Z),
             layer_schedule: None,
-            y_boundary: None,
+            spatial_y_host: None,
             surgery_side: None,
         };
         let error = validate_fixed_bulk(sig).expect_err("spatial port should be rejected");

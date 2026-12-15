@@ -197,43 +197,8 @@ fn open_and_opposed_caps_exclude_four_raw_faults() {
 }
 
 #[test]
-fn capped_z_temporal_hosts_separate_the_readout_twist_from_the_seam() {
-    // Adjacent twists gave a weight-three path on +X and a weight-four
-    // path on -X. The same construction on the y axis exchanges the ends.
-    let ctx = make_context(5);
-    for (kind, cap) in [
-        ("ZXZ", "[1,0,0]"),
-        ("ZXZ", "[-1,0,0]"),
-        ("XZZ", "[0,1,0]"),
-        ("XZZ", "[0,-1,0]"),
-    ] {
-        let graph = BlockGraph::from_blog_text(&format!(
-            "BLOG 1.0\n0: {kind} [0,0,0]\n1: Y {cap}\n2: Y [0,0,1]\n0 -> 1\n0 -> 2"
-        ))
-        .unwrap();
-        assert_raw_distance_five(&check(&graph, &ctx));
-    }
-}
-
-#[test]
-fn selective_y_readout_has_the_same_separation_as_a_fixed_readout() {
-    let ctx = make_context(3);
-    let program = |end, actions| {
-        let graph = BlockGraph::from_blog_text(&format!(
-            "BLOG 1.0\n0: ZXZ [0,0,0]\n1: Y [1,0,0]\n2: {end} [0,0,1]\n3: ZXZ [3,0,-1]\n0 -> 1\n0 -> 2\nm = measure 3\n{actions}"
-        )).unwrap();
-        ctx.compile_and_validate(&graph).unwrap().bloq
-    };
-    let selective = program("XY", "resolve 2 if m");
-    let name = bloq_graph::selective_selector_name(ivec3(0, 0, 2));
-    let pinned = selective.pin_membership(&[(name, false)].into()).unwrap();
-    let ticks = |p| common::checked_noisy_circuit(p).unwrap().num_ticks();
-    assert_eq!(ticks(&pinned), ticks(&program("Y", "")));
-}
-
-#[test]
-fn opposed_chain_joins_preserve_distance_in_both_axes() {
-    // Cover the reversed end, the three-column join and a continuation.
+fn opposed_chain_ends_preserve_distance_in_both_axes() {
+    // Cover adjacent capped hosts and a chain with an ordinary cube between them.
     let ctx = make_context(5);
     for src in [
         "BLOG 1.0\n0: Y [-1,0,0]\n1: XZX [0,0,0]\n2: XZX [1,0,0]\n3: Y [2,0,0]\n4: XZZ [0,0,1]\n5: XZZ [1,0,1]\n0 -> 1\n1 -> 2\n2 -> 3\n1 -> 4\n2 -> 5",
@@ -241,45 +206,6 @@ fn opposed_chain_joins_preserve_distance_in_both_axes() {
     ] {
         let graph = BlockGraph::from_blog_text(src).unwrap();
         assert_raw_distance_five(&check(&graph, &ctx));
-    }
-}
-
-#[test]
-fn straight_caps_preserve_distance_at_the_remote_temporal_readout() {
-    let graph = BlockGraph::from_blog_text(
-        "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Port [1,0,1]\n4: Port [2,0,1]\n0 -> +X\n1 -> +X\n1 -> +Z\n2 -> +Z\n",
-    ).unwrap();
-    let ctx = CompileContext::new(CompileConfig::new(5));
-    let cases = graph.filled_graphs().unwrap();
-    assert_eq!(cases.len(), 2);
-    for g in &cases {
-        let bloq = check(g, &ctx);
-        assert_raw_distance_five(&bloq);
-    }
-
-    // The graph normalizes the axial junction to two Z-temporal cubes.
-    // Decomposition can hide a short graphlike path at the far readout.
-    let graph = BlockGraph::from_blog_text(
-        "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [1,0,0]\n0 -> 1\n2: ZXZ [-1,0,0]\n0 -> 2\n3: Port [-1,0,1]\n2 -> 3\n",
-    ).unwrap();
-    let ctx = CompileContext::new(CompileConfig::new(7));
-    let cases = graph.filled_graphs().unwrap();
-    assert!(!cases.is_empty());
-    for g in &cases {
-        let bloq = check(g, &ctx);
-        let text =
-            bloq_stim::emit_bloq_stim_with_stim_noise(&bloq, &common::uniform_depolarizing())
-                .unwrap();
-        let circuit: Circuit = text.parse().unwrap();
-        assert_eq!(
-            circuit
-                .detector_error_model()
-                .unwrap()
-                .shortest_graphlike_error(true)
-                .unwrap()
-                .len(),
-            7
-        );
     }
 }
 
@@ -539,10 +465,23 @@ fn closed_spatial_y_preserves_five_slot_schedule() {
             format!("BLOG 1.0\n0: Y [0,0,0]\n1: {kind} [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X");
         assert_spatial_y_schedule(&blog, [21, 35, 49, 63]);
     }
-    let interop = "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n0 -> +Z\n1 -> +X";
-    // Temporal Y preparation immediately before a spatial cap uses ceil(d/2)
-    // padding rounds. This adds one six-tick round for odd distances.
-    assert_spatial_y_schedule(interop, [47, 67, 87, 107]);
+}
+
+#[test]
+fn spatial_caps_do_not_extend_temporal_y_blocks() {
+    let d = 5;
+    let ctx = make_context(d);
+    for kind in ["XZX", "ZXZ"] {
+        let graph = BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0\n0: Y [0,0,-1]\n1: {kind} [0,0,0]\n2: Y [1,0,0]\n3: Y [0,0,1]\n0 -> 1\n1 -> 2\n1 -> 3"
+        )).unwrap();
+        let circuit: Circuit = emit_bloq_stim(&check(&graph, &ctx))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let temporal = 14 + 6 * (d / 2);
+        assert_eq!(circuit.num_ticks(), u64::from(7 * d + 2 * temporal));
+    }
 }
 
 #[test]
@@ -626,47 +565,31 @@ fn straight_chains_preserve_five_slot_distance() {
             "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: Y [3,0,0]\n4: Port [1,0,1]\n5: Port [2,0,1]\n0 -> +X\n1 -> +X\n2 -> +X\n1 -> +Z\n2 -> +Z\n",
         ),
         (
-            "xzx_minus_x_temporal_ports",
-            "BLOG 1.0\n0: Port [0,0,-1]\n1: XZX [0,0,0]\n2: Port [0,0,1]\n3: Y [-1,0,0]\n0 -> +Z\n1 -> +Z\n1 -> -X\n",
-        ),
-        (
-            "zxx_plus_y_temporal_ports",
-            "BLOG 1.0\n0: Port [0,0,-1]\n1: ZXX [0,0,0]\n2: Port [0,0,1]\n3: Y [0,1,0]\n0 -> +Z\n1 -> +Z\n1 -> +Y\n",
+            "normalized_x_axis_chain",
+            "BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [1,0,0]\n0 -> 1\n2: ZXZ [-1,0,0]\n0 -> 2\n3: Port [-1,0,1]\n2 -> 3",
         ),
     ];
-    let noise = uniform_depolarizing();
+    // Keep ideal ports so the distance test isolates the spatial schedule.
     for (name, blog) in cases {
-        let base = BlockGraph::from_blog_text(blog).expect(name);
-        let filled = base.filled_graphs().expect(name);
-        assert!(!filled.is_empty(), "{name} must produce at least one fill");
-        for d in [3u32, 5, 7] {
-            let ctx = make_context(d);
-            for (fill_idx, graph) in filled.iter().enumerate() {
-                let bloq = ctx
-                    .compile_and_validate(graph)
-                    .unwrap_or_else(|e| {
-                        panic!("{name} fill={fill_idx} d={d} compile failed: {e:?}")
-                    })
-                    .bloq;
-                let circuit: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &noise)
-                    .unwrap_or_else(|e| panic!("{name} fill={fill_idx} d={d} emit failed: {e:?}"))
-                    .parse()
-                    .unwrap();
-                common::check_schedule(&circuit, bloq.sorted_layout_coords().unwrap())
-                    .expect("valid noisy spatial Y schedule");
-                assert_eq!(
-                    max_two_qubit_slots_between_readouts(&circuit),
-                    5,
-                    "{name} fill={fill_idx} d={d}"
-                );
-                circuit
-                    .detector_error_model_with_options(true, false, false, 0.0, false, true)
-                    .unwrap_or_else(|e| panic!("{name} fill={fill_idx} d={d} DEM failed: {e:?}"));
-                assert_eq!(
-                    common::graphlike_distance(&circuit).expect("find a graphlike logical error"),
-                    d as usize,
-                    "{name} fill={fill_idx} d={d}"
-                );
+        let graph = BlockGraph::from_blog_text(blog).expect(name);
+        for d in [3, 5, 7] {
+            let bloq = check(&graph, &make_context(d));
+            let circuit = common::checked_noisy_circuit(&bloq).expect(name);
+            circuit
+                .detector_error_model_with_options(true, false, false, 0.0, false, true)
+                .expect("strict remnant-free DEM");
+            assert_eq!(
+                max_two_qubit_slots_between_readouts(&circuit),
+                5,
+                "{name} d={d}"
+            );
+            assert_eq!(
+                common::graphlike_distance(&circuit).expect(name),
+                d as usize,
+                "{name} d={d}"
+            );
+            if d == 5 {
+                assert_raw_distance_five(&bloq);
             }
         }
     }

@@ -18,7 +18,7 @@ use crate::config::CompileConfig;
 use crate::lower::{PhysicalInput, lower_clifford_proxy};
 use crate::port::PortExpansionMap;
 use crate::signature::{
-    BlockSignature, BlockSignatureMap, LayerSchedule, YBoundaryMode, block_signatures,
+    BlockSignature, BlockSignatureMap, LayerSchedule, block_signatures,
     join_component_layer_schedules, relocatable_block_signatures,
 };
 use crate::{Bloq, CompileError, Connectivity};
@@ -359,17 +359,14 @@ fn select_module_link_templates_with_schedule(
         let template = if let Some(&template) = definition.variants.get(&variant) {
             template
         } else {
-            // Linking can extend a capped chain or change a private Y boundary.
-            // Require the corresponding local seed before compiling its specialization.
+            // Linking can attach a cap through a module port. Require
+            // its ordinary padded seed before specializing the cube.
             let mut seed = variant;
-            match (linked_signature.layer_schedule, linked_signature.y_boundary) {
-                (Some(LayerSchedule::SpatialY(_)), _) => {
-                    seed.signature.layer_schedule = Some(LayerSchedule::Padded);
-                }
-                (_, Some(YBoundaryMode::CappedPreparation | YBoundaryMode::CappedReadout)) => {
-                    seed.signature.y_boundary = None
-                }
-                _ => {}
+            if matches!(
+                linked_signature.layer_schedule,
+                Some(LayerSchedule::SpatialY(_))
+            ) {
+                seed.signature.layer_schedule = Some(LayerSchedule::Padded);
             }
             if !definition.variants.contains_key(&seed) {
                 return Err(CompileError::MissingModulePhysicalVariant {
@@ -1475,7 +1472,7 @@ impl CompileContext {
                     connectivity,
                     boundary_basis: Some(expansion.boundary_basis),
                     layer_schedule: None,
-                    y_boundary: None,
+                    spatial_y_host: None,
                     surgery_side: None,
                 })?
             };
@@ -1522,7 +1519,7 @@ impl CompileContext {
                 connectivity: Connectivity::ISOLATED.with_pipe(bloq_graph::Direction::ZPLUS),
                 boundary_basis: signature.boundary_basis,
                 layer_schedule: None,
-                y_boundary: None,
+                spatial_y_host: None,
                 surgery_side: None,
             });
         }
@@ -1720,13 +1717,7 @@ fn compile_signature(
         let SelectiveTemplates {
             when_true,
             when_false,
-        } = compile_selective(
-            signature.connectivity,
-            config,
-            boundary_basis,
-            kind,
-            signature.y_boundary,
-        )?;
+        } = compile_selective(signature.connectivity, config, boundary_basis, kind)?;
         return Ok(CompiledTemplates::Selective {
             when_true,
             when_false,

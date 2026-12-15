@@ -339,7 +339,7 @@ module main {
 }
 
 #[test]
-fn private_y_preparation_tracks_a_cap_linked_through_the_host() {
+fn linking_a_cap_through_a_module_port_matches_flat_compilation() {
     use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
     use bloq_graph::BlockGraph;
 

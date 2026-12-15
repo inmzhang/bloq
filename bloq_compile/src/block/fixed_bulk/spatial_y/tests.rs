@@ -2,52 +2,109 @@
 use super::*;
 use bloq_graph::CubeKind;
 
+/// Collect emitted couplings relative to the patch center, including
+/// their physical slot and control direction.
+fn host_couplings(
+    template: &CompiledTemplate,
+    d: u32,
+    include: impl Fn(IVec2) -> bool,
+) -> Vec<crate::FxSet<(usize, IVec2, IVec2)>> {
+    use bloq_circuit::Op;
+    let circuit = &template.program_template.circuit;
+    let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+    let mut rounds = vec![crate::FxSet::default(); d as usize];
+    let center = IVec2::splat(d as i32);
+    for (t, moment) in ops.split(|op| matches!(op, Op::Tick)).enumerate() {
+        for op in moment {
+            let Op::Gate {
+                gate: GateType::CX,
+                qubits,
+            } = op
+            else {
+                continue;
+            };
+            for &[a, b] in qubits.as_chunks::<2>().0 {
+                let anc = if a.x % 2 == 0 { a } else { b };
+                if include(anc - center) {
+                    rounds[t / (SLOTS + 2)].insert((t % (SLOTS + 2), a - center, b - center));
+                }
+            }
+        }
+    }
+    rounds
+}
+
+#[test]
+fn uncapped_cubes_and_checks_beyond_the_rim_keep_the_native_slots() {
+    use crate::signature::LayerSchedule;
+    let d = 9;
+    let center = IVec2::splat(d as i32);
+    for (kind, axis) in [
+        (CubeKind::XZX, Direction::XPLUS),
+        (CubeKind::ZXZ, Direction::XPLUS),
+        (CubeKind::ZXX, Direction::YPLUS),
+        (CubeKind::XZZ, Direction::YPLUS),
+    ] {
+        let conn = Connectivity::ISOLATED
+            .with_pipe(axis)
+            .with_pipe(axis.negate());
+        let (native, _, _) = super::super::build_cube_patch(kind, conn, d, LayerSchedule::Compact);
+        for dir in [None, Some(axis), Some(axis.negate())] {
+            let caps = dir.map_or(Connectivity::ISOLATED, |dir| {
+                Connectivity::ISOLATED.with_pipe(dir)
+            });
+            let template = cube(kind, conn, d, caps).unwrap();
+            let outside = |pos: IVec2| {
+                dir.is_none_or(|dir| {
+                    let n = dir.to_ivec3().truncate();
+                    let radius = if kind.z() == Basis::X
+                        && matches!(dir, Direction::XPLUS | Direction::YMINUS)
+                    {
+                        3
+                    } else {
+                        5
+                    };
+                    d as i32 - pos.dot(n) > 2 * radius
+                })
+            };
+            let mut expected = crate::FxSet::default();
+            for tile in native.tiles() {
+                let m = tile.measure_qubit() - center;
+                if !outside(m) {
+                    continue;
+                }
+                for (i, q) in tile.data_slots().iter().enumerate() {
+                    if let Some(q) = q {
+                        let q = *q - center;
+                        let (a, b) = if tile.basis() == Basis::X {
+                            (m, q)
+                        } else {
+                            (q, m)
+                        };
+                        expected.insert((i + 1, a, b));
+                    }
+                }
+            }
+            assert!(!expected.is_empty());
+            for actual in host_couplings(&template, d, outside) {
+                assert_eq!(actual, expected, "{kind:?} {dir:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn opposed_host_rotates_the_central_couplings_each_round() {
-    use bloq_circuit::Op;
     let faces = Connectivity::ISOLATED
         .with_pipe(Direction::XPLUS)
         .with_pipe(Direction::XMINUS);
     for d in [9, 11, 13, 15, 17] {
-        let template = cube(
-            CubeKind::XZX,
-            faces,
-            d,
-            crate::signature::SpatialYChain {
-                ends: faces,
-                local: faces,
-                at_join: false,
-            },
-        )
-        .unwrap();
-        let circuit = &template.program_template.circuit;
-        let ops = circuit.body(circuit.entry_body()).unwrap().ops();
-        let mut rounds = vec![crate::FxSet::default(); d as usize];
-        let center = IVec2::splat(d as i32);
+        let template = cube(CubeKind::XZX, faces, d, faces).unwrap();
         // The outermost transition pair in the wide junction is
         // already rotationally symmetric. The inner columns change
         // their coupling order, with at least four changing at any d.
         let radius = 3.max(d as i32 - 12);
-        for (t, moment) in ops.split(|op| matches!(op, Op::Tick)).enumerate() {
-            for op in moment {
-                if let Op::Gate {
-                    gate: GateType::CX,
-                    qubits,
-                } = op
-                {
-                    for &[a, b] in qubits.as_chunks::<2>().0 {
-                        let anc = if a.x % 2 == 0 { a } else { b };
-                        if (anc.x - center.x).abs() <= radius {
-                            rounds[t / (SLOTS + 2)].insert((
-                                t % (SLOTS + 2),
-                                a - center,
-                                b - center,
-                            ));
-                        }
-                    }
-                }
-            }
-        }
+        let rounds = host_couplings(&template, d, |pos| pos.x.abs() <= radius);
         let changed: crate::FxSet<_> = rounds[0]
             .difference(&rounds[1])
             .map(|&(_, a, b)| if a.x % 2 != 0 { a.x } else { b.x })
