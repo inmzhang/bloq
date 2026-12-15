@@ -240,3 +240,55 @@ module main {{
         }
     }
 }
+
+#[test]
+fn independent_cap_choices_link_in_either_arm_order() {
+    // Only one arm has a spatial cut. The two mixed choices each require
+    // a host template absent from the all-false and all-true projections.
+    for cap_on_true in [false, true] {
+        let mut source = String::from("BLOG 1.0\nmodule main {\n  0: XZX [0,0,0]\n");
+        for (x, name, id) in [(-1, "left", 10), (1, "right", 20)] {
+            let (input, off, on, cap) = (id + 1, id + 2, id + 3, id + 4);
+            let plain = format!("{off}: ZXZ [{x},2,0]\n      {input} -> {off}");
+            let capped = format!(
+                "{on}: ZXZ [{x},2,0]\n      {input} -> {on}\n      {cap}: Y [{x},0,0]\n      0 -> {cap}"
+            );
+            let (a, b) = if cap_on_true {
+                (plain, capped)
+            } else {
+                (capped, plain)
+            };
+            writeln!(
+                source,
+                "  {id}: ZXZ [{x},3,-1]
+  {input}: ZXZ [{x},2,-1]
+  branch {name} {{
+    false {{
+      {a}
+    }}
+    true {{
+      {b}
+    }}
+  }}
+  m{id} = measure {id}
+  resolve {name} if m{id}"
+            )
+            .unwrap();
+        }
+        source.push_str("}\n");
+        let graph = BlockGraph::from_blog_text(&source).unwrap();
+        let linked = bloq_compile::compile(&graph, 3).unwrap();
+        let flat = bloq_compile::compile(&graph.flatten().unwrap(), 3).unwrap();
+        for left in [false, true] {
+            for right in [false, true] {
+                let pins = [("left".to_owned(), left), ("right".to_owned(), right)].into();
+                let pinned = linked.pin_membership(&pins).unwrap();
+                check_pinned(&pinned);
+                assert_eq!(
+                    bloq_stim::emit_bloq_stim(&pinned).unwrap(),
+                    bloq_stim::emit_bloq_stim(&flat.pin_membership(&pins).unwrap()).unwrap(),
+                );
+            }
+        }
+    }
+}

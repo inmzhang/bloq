@@ -1404,17 +1404,11 @@ impl BlockGraph {
         validate_flip_pipes(self.pipes(), |p| {
             self.get_block(p).is_some_and(|b| b.kind().is_y())
         })?;
-        let mut hidden_y = HashSet::new();
-        for branch in &self.branches {
-            let arm = branch.arm(!branch.shown_true());
-            arm.validate_basis_flip(self)?;
-            hidden_y.extend(arm.blocks().filter(|b| b.kind().is_y()).map(Block::pos));
-        }
-        // Shared cuts live in the common graph, outside the stored arms.
-        // Their hidden endpoint can be a Y even when the displayed one is not.
-        if !hidden_y.is_empty() {
-            validate_flip_pipes(self.branch_shared_pipes().iter(), |p| hidden_y.contains(&p))?;
-        }
+        self.validate_arm_basis_flips(
+            self.branches
+                .iter()
+                .map(|branch| branch.arm(!branch.shown_true())),
+        )?;
         let mut flipped = self.clone();
         for block in flipped.inner.node_weights_mut() {
             block.kind = block.kind.flip_xz_basis();

@@ -157,14 +157,8 @@ impl BranchArm {
     /// Returns [`BlockGraphError::BasisFlipUnsupportedSpatialY`] for a spatial
     /// Y cap or [`BlockGraphError::CoordinateOverflow`] for an invalid endpoint.
     pub fn try_flip_xz_basis(&self, source: &BlockGraph) -> Result<Self, BlockGraphError> {
-        self.validate_basis_flip(source)?;
+        source.validate_arm_basis_flips([self])?;
         Ok(self.flip_xz_basis(source))
-    }
-
-    pub(crate) fn validate_basis_flip(&self, source: &BlockGraph) -> Result<(), BlockGraphError> {
-        crate::graph::validate_flip_pipes(self.pipes(), |p| {
-            self.block_at(p, source).is_some_and(|b| b.kind().is_y())
-        })
     }
 
     /// Swap X/Z bases on an arm known to have no spatial Y caps. Temporal
@@ -1233,24 +1227,59 @@ impl BlockGraph {
         Ok(targets)
     }
 
-    pub(crate) fn branch_shared_pipes(&self) -> Vec<Pipe> {
+    fn iter_branch_shared_pipes(&self) -> impl Iterator<Item = &Pipe> {
         let owned = self
             .branches
             .iter()
             .flat_map(|region| region.shown_arm().pipes().map(pipe_key))
             .collect::<HashSet<_>>();
         self.pipes()
-            .filter(|pipe| !owned.contains(&pipe_key(pipe)))
-            .cloned()
-            .collect()
+            .filter(move |pipe| !owned.contains(&pipe_key(pipe)))
+    }
+
+    pub(crate) fn branch_shared_pipes(&self) -> Vec<Pipe> {
+        self.iter_branch_shared_pipes().cloned().collect()
+    }
+
+    pub(crate) fn validate_arm_basis_flips<'a>(
+        &self,
+        arms: impl IntoIterator<Item = &'a BranchArm>,
+    ) -> Result<(), BlockGraphError> {
+        let mut endpoints = HashMap::new();
+        for arm in arms {
+            crate::graph::validate_flip_pipes(arm.pipes(), |p| {
+                arm.block_at(p, self).is_some_and(|b| b.kind().is_y())
+            })?;
+            for block in arm.blocks() {
+                for offset in block.connectable_offsets() {
+                    let pos = crate::checked_add_position(block.pos(), offset)?;
+                    endpoints.insert(pos, block.kind().is_y());
+                }
+            }
+        }
+        if endpoints.is_empty() {
+            return Ok(());
+        }
+        // A shared pipe is stored outside both arms. Its endpoint can be Y
+        // in the selected arm even when the displayed endpoint is a cube.
+        let shared = self.iter_branch_shared_pipes().filter(|pipe| {
+            endpoints.contains_key(&pipe.src()) || endpoints.contains_key(&pipe.dst())
+        });
+        crate::graph::validate_flip_pipes(shared, |p| {
+            endpoints
+                .get(&p)
+                .copied()
+                .unwrap_or_else(|| self.get_block(p).is_some_and(|b| b.kind().is_y()))
+        })
     }
 
     /// Whether any region reconnects to spatial neighbors or later common code.
     pub fn has_continuing_branches(&self) -> bool {
         self.branches.iter().any(|region| {
             region
-                .incoming
+                .arm_incoming(false)
                 .iter()
+                .chain(region.arm_incoming(true))
                 .any(|cut| cut.pipe.dir().is_spatial() || cut.past.z >= cut.inside.z)
         })
     }
@@ -2849,6 +2878,12 @@ module main {
                 )
                 .unwrap();
             assert_ne!(graph.get_block(cap).unwrap().kind(), BlockKind::Y);
+            let region = graph.branch_by_name("cap").unwrap();
+            region.on_true().try_flip_xz_basis(&graph).unwrap();
+            assert!(matches!(
+                region.on_false().try_flip_xz_basis(&graph),
+                Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == cap
+            ));
             assert!(matches!(
                 graph.flip_xz_basis_lenient(),
                 Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == cap
