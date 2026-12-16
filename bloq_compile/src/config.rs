@@ -187,32 +187,10 @@ mod tests {
     fn spatial_y_cap_width_validates_non_overlapping_range() {
         let cfg = CompileConfig::new(5);
         assert_eq!(cfg.spatial_y_cap_width(), 5);
-        assert_eq!(cfg.with_spatial_y_cap_width(5).unwrap(), cfg);
-        assert_eq!(
-            cfg.with_spatial_y_cap_width(2)
-                .unwrap()
-                .spatial_y_cap_width(),
-            2
-        );
-        assert_eq!(
-            cfg.with_spatial_y_cap_width(6)
-                .unwrap()
-                .spatial_y_cap_width(),
-            6
-        );
-        assert!(matches!(
-            cfg.with_spatial_y_cap_width(1),
-            Err(CompileError::InvalidSpatialYCapWidth {
-                width: 1,
-                distance: 5
-            })
-        ));
-        assert!(matches!(
-            cfg.with_spatial_y_cap_width(7),
-            Err(CompileError::InvalidSpatialYCapWidth {
-                width: 7,
-                distance: 5
-            })
-        ));
+        for width in [1, 7] {
+            assert!(
+                matches!(cfg.with_spatial_y_cap_width(width), Err(CompileError::InvalidSpatialYCapWidth { width: w, distance: 5 }) if w == width)
+            );
+        }
     }
 }

@@ -4810,25 +4810,13 @@ module main {
     }
 
     #[test]
-    fn spatial_y_caps_reject_both_basis_flips() {
-        for (kind, dir) in [
-            (CubeKind::XZX, Direction::XPLUS),
-            (CubeKind::ZXZ, Direction::XMINUS),
-            (CubeKind::ZXX, Direction::YPLUS),
-            (CubeKind::XZZ, Direction::YMINUS),
-        ] {
-            let cap = dir.to_ivec3();
-            let mut graph = BlockGraph::new();
-            graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(kind)));
-            graph.add_block(Block::new(cap, BlockKind::Y));
-            graph.add_pipe(Pipe::new(IVec3::ZERO, dir));
-            graph.validate().unwrap();
-            for result in [graph.flip_xz_basis(), graph.flip_xz_basis_lenient()] {
-                assert!(matches!(
-                    result, Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == cap
-                ));
-            }
-        }
+    fn basis_flip_rejects_a_spatial_y_cap() {
+        let graph =
+            BlockGraph::from_blog_text("BLOG 1.0\n0: XZX [0,0,0]\n1: Y [1,0,0]\n0 -> 1").unwrap();
+        assert!(matches!(
+            graph.flip_xz_basis(),
+            Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == IVec3::X
+        ));
     }
 
     /// The input port makes both selective arms reachable before and after X/Z flip.

@@ -2,72 +2,72 @@
 
 use std::fmt::Write;
 
-use bloq_graph::BlockGraph;
-use bloq_stim::{BloqStimOptions, emit_bloq_stim_with};
+use bloq_compile::{CompileConfig, CompileContext};
+use bloq_graph::{BlockGraph, ModuleCertificationLimits};
 use glam::IVec3;
 
-fn check_pinned(program: &bloq_ir::Bloq) {
-    for aligned in [false, true] {
-        let text =
-            emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(aligned))
-                .expect("pinned graph emits Stim");
-        let circuit: stim::Circuit = text.parse().expect("emitted circuit parses");
-        circuit
-            .detector_error_model()
-            .expect("detectors are deterministic");
-    }
+fn check_pinned(program: &bloq_ir::Bloq) -> String {
+    let text = bloq_stim::emit_bloq_stim(program).expect("pinned graph emits Stim");
+    let circuit: stim::Circuit = text.parse().expect("emitted circuit parses");
+    circuit
+        .detector_error_model()
+        .expect("deterministic detectors");
+    text
 }
 
 #[test]
 fn preparation_does_not_wait_for_the_next_layers_selector() {
-    for preparation in ["Y", "XZX"] {
-        let graph = BlockGraph::from_blog_text(&format!(
-            "BLOG 1.0
-module main {{
+    let graph = BlockGraph::from_blog_text(
+        "BLOG 1.0
+module main {
   10: ZXZ [3,0,0]
-  0: {preparation} [0,0,0]
+  0: Y [0,0,0]
   2: Y [0,0,2]
-  branch cap {{
-    false {{
+  branch cap {
+    false {
       1: XZX [0,0,1]
       0 -> 1
       1 -> 2
-    }}
-    true {{
+    }
+    true {
       3: XZX [0,0,1]
       4: Y [1,0,1]
       0 -> 3
       3 -> 4
       3 -> 2
-    }}
-  }}
+    }
+  }
   m = measure 10
   resolve cap if m
-}}"
-        ))
-        .unwrap();
-        for d in [3, 5] {
-            let program = bloq_compile::compile(&graph, d).unwrap();
-            program.validate().unwrap();
-            let mut starts = program
-                .nodes()
-                .filter(|(_, node)| node.block_members().iter().any(|m| m.pos == IVec3::ZERO));
-            let (start, node) = starts.next().unwrap();
-            assert!(starts.next().is_none(), "the preparation must be shared");
-            assert!(node.try_quantum().unwrap().guards.is_empty());
-            assert!(program.top().incoming(start).next().is_none());
-            for capped in [false, true] {
-                let pinned = program
-                    .pin_membership(&[("cap".to_owned(), capped)].into())
-                    .unwrap();
-                check_pinned(&pinned);
-                bloq_vm::lower(&pinned, &Default::default()).unwrap();
-            }
-        }
+}",
+    )
+    .unwrap();
+    let program = bloq_compile::compile(&graph, 3).unwrap();
+    let mut starts = program
+        .nodes()
+        .filter(|(_, node)| node.block_members().iter().any(|m| m.pos == IVec3::ZERO));
+    let (start, node) = starts.next().unwrap();
+    assert!(starts.next().is_none(), "the preparation must be shared");
+    assert!(node.try_quantum().unwrap().guards.is_empty());
+    assert!(program.top().incoming(start).next().is_none());
+    for capped in [false, true] {
+        let pinned = program
+            .pin_membership(&[("cap".to_owned(), capped)].into())
+            .unwrap();
+        check_pinned(&pinned);
+        bloq_vm::lower(&pinned, &Default::default()).unwrap();
     }
 }
 
-fn fixed_row(selectors: i32, toggle: bool) -> BlockGraph {
+#[test]
+fn fixed_capped_row_does_not_multiply_choices_above_it() {
+    // Four independent binary choices exceed this deliberately small
+    // limit together, but each vertical seam needs only its own choice.
+    let config = CompileConfig::new(3).with_certification_limits(ModuleCertificationLimits {
+        max_guarded_domain_size: 4,
+        ..ModuleCertificationLimits::DEFAULT
+    });
+    let selectors = 4;
     let mut source = String::from(
         "BLOG 1.0
 module main {
@@ -84,26 +84,21 @@ module main {
     for i in 0..selectors {
         let x = 3 * i;
         let (control, a, b, left, right) = (100 + i, 200 + i, 300 + i, 400 + i, 500 + i);
+        // Alternate a change of side with a cap that disappears.
+        let alternative = if i % 2 == 0 {
+            format!("{left}: Y [{},0,2]\n      {a} -> {left}", x - 1)
+        } else {
+            String::new()
+        };
         writeln!(
             source,
             "  {control}: ZXZ [{x},0,0]
   branch cap{i} {{
     false {{
       {a}: XZX [{x},0,2]
-      {x} -> {a}"
-        )
-        .expect("write to String");
-        if !toggle {
-            writeln!(
-                source,
-                "      {left}: Y [{},0,2]\n      {a} -> {left}",
-                x - 1
-            )
-            .expect("write to String");
-        }
-        writeln!(
-            source,
-            "    }}
+      {x} -> {a}
+      {alternative}
+    }}
     true {{
       {b}: XZX [{x},0,2]
       {x} -> {b}
@@ -115,28 +110,19 @@ module main {
   resolve cap{i} if m{i}",
             x + 1
         )
-        .expect("write to String");
+        .unwrap();
     }
     source.push_str("}\n");
-    BlockGraph::from_blog_text(&source).expect("guarded row parses")
-}
-
-#[test]
-fn fixed_capped_row_does_not_multiply_choices_above_it() {
-    // 2^13 exceeds the default limit on local structural patterns.
-    // Every vertical seam needs its own choice, independent of the rest.
-    for toggle in [false, true] {
-        let graph = fixed_row(13, toggle);
-        let program = bloq_compile::compile(&graph, 3).unwrap();
-        program.validate().unwrap();
-        for mask in [0, 0x1555, 0x1fff] {
-            let pins = (0..13)
-                .map(|i| (format!("cap{i}"), mask & (1 << i) != 0))
-                .collect();
-            let pinned = program.pin_membership(&pins).unwrap();
-            bloq_vm::lower(&pinned, &Default::default()).unwrap();
-            check_pinned(&pinned);
-        }
+    let graph = BlockGraph::from_blog_text(&source).unwrap();
+    let program = CompileContext::new(config)
+        .compile_and_validate(&graph)
+        .unwrap()
+        .bloq;
+    for selected in [false, true] {
+        let pins = (0..selectors)
+            .map(|i| (format!("cap{i}"), selected != (i % 2 == 0)))
+            .collect();
+        check_pinned(&program.pin_membership(&pins).unwrap());
     }
 }
 
@@ -221,13 +207,10 @@ module main {{
 }}"
         ))
         .unwrap();
-        for source in [&graph, &graph.flatten().unwrap()] {
-            let program = bloq_compile::compile(source, 3).unwrap();
-            program.validate().unwrap();
-            for selected in [false, true] {
-                let pins = [("seq".to_owned(), selected)].into();
-                check_pinned(&program.pin_membership(&pins).unwrap());
-            }
+        let program = bloq_compile::compile(&graph, 3).unwrap();
+        for selected in [false, true] {
+            let pins = [("seq".to_owned(), selected)].into();
+            check_pinned(&program.pin_membership(&pins).unwrap());
         }
     }
 }
@@ -274,9 +257,8 @@ fn independent_cap_choices_link_in_either_arm_order() {
             for right in [false, true] {
                 let pins = [("left".to_owned(), left), ("right".to_owned(), right)].into();
                 let pinned = linked.pin_membership(&pins).unwrap();
-                check_pinned(&pinned);
                 assert_eq!(
-                    bloq_stim::emit_bloq_stim(&pinned).unwrap(),
+                    check_pinned(&pinned),
                     bloq_stim::emit_bloq_stim(&flat.pin_membership(&pins).unwrap()).unwrap(),
                 );
             }

@@ -1,6 +1,5 @@
 //! The east-facing canonical patch and its cardinal orientation on a host.
-use std::collections::BTreeMap;
-
+use bloq_circuit::PauliMap;
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
@@ -66,7 +65,7 @@ pub(super) type Point = (i32, i32);
 
 pub(super) struct Check {
     pub(super) pos: Point,
-    pub(super) terms: BTreeMap<Point, Pauli>,
+    pub(super) terms: PauliMap,
     pub(super) wall: Option<Extraction>,
 }
 
@@ -94,18 +93,20 @@ pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
                 continue;
             }
             let wall = x == d && joined;
-            let mut terms = BTreeMap::new();
-            for column in x..=x + i32::from(wall) {
-                let term = Pauli::from(checker(column, y));
-                for u in [column - 1, column] {
-                    for v in [y - 1, y] {
-                        if (0..end).contains(&u) && (0..d).contains(&v) && (u != d || v < k) {
-                            terms
-                                .entry((u, v))
-                                .and_modify(|p| *p = Pauli::Y)
-                                .or_insert(term);
-                        }
-                    }
+            let mut terms = PauliMap::empty();
+            let last = x + i32::from(wall);
+            for u in (x - 1).max(0)..=last.min(end - 1) {
+                // The two wall arms overlap only at the retiring qubit.
+                let term = if wall && u == d {
+                    Pauli::Y
+                } else if u > x {
+                    Pauli::from(b.flip())
+                } else {
+                    Pauli::from(b)
+                };
+                let height = if u == d { k } else { d };
+                for v in (y - 1).max(0)..=y.min(height - 1) {
+                    terms.insert(IVec2::new(u, v), term);
                 }
             }
             if terms.len() >= 2 || x == end {
@@ -123,6 +124,6 @@ pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
     checks
 }
 
-pub(super) fn data((x, y): Point) -> IVec2 {
-    IVec2::new(2 * x + 1, 2 * y + 1)
+pub(super) fn data(site: impl Into<IVec2>) -> IVec2 {
+    site.into() * 2 + IVec2::ONE
 }

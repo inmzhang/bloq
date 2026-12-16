@@ -844,7 +844,10 @@ mod tests {
             BlockGraph::try_from(&zx).unwrap();
             let result = spatial.stabilizers().unwrap();
             assert_eq!(result.len(), 1);
-            assert_eq!(result[0].stabilizer.sign, reference[0].stabilizer.sign);
+            let actual = &result[0].stabilizer;
+            let expected = &reference[0].stabilizer;
+            assert_eq!(actual.port_stabilizer, expected.port_stabilizer);
+            assert_eq!(actual.sign, expected.sign);
         }
     }
 

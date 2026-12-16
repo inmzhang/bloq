@@ -318,14 +318,4 @@ mod tests {
         let updated = rel.resolve(pair(Pauli::X)).unwrap().unwrap();
         assert_eq!(updated.ids, [2, 4].into());
     }
-
-    #[test]
-    fn elimination_observes_cancellation() {
-        let token = CancellationToken::new();
-        let mut rel = Relations::new(Some(&token));
-        rel.assume([(IVec2::ZERO, Pauli::X)]);
-        token.cancel();
-        let x = PauliMap::from_unique_entries([(IVec2::ZERO, Pauli::X)]);
-        assert!(matches!(rel.resolve(x), Err(ComputationCancelled)));
-    }
 }

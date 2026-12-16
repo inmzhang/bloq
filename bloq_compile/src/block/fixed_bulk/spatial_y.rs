@@ -22,6 +22,7 @@ use super::mixed_seam::{Extraction, LINK, SLOTS, controlled_pauli};
 use super::utils::reset_gate;
 use crate::CompileError;
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
+use crate::block::measurements::MeasurementIndex;
 use crate::block::{CompiledTemplate, LoweringTemplate};
 use crate::signature::{Connectivity, SpatialYHost};
 use geometry::{Check, Face, Point, checker, data};
@@ -76,7 +77,7 @@ struct Cap<'a> {
     frames: Vec<(Frames, Vec<IVec2>)>,
     relations: Relations<'a>,
     boundaries: Vec<(i32, IVec2, PauliMap)>,
-    previous: BTreeMap<Point, (BTreeMap<Point, Pauli>, Parity)>,
+    previous: BTreeMap<Point, (PauliMap, Parity)>,
     previous_flags: Flags,
     gateway: Parity,
 }
@@ -206,7 +207,7 @@ impl<'a> Cap<'a> {
                         continue;
                     }
                     let q = data(p);
-                    let arm = usize::from(p.0 > x);
+                    let arm = usize::from(p.x > x);
                     let basis = if arm == 0 { b } else { b.flip() };
                     debug_assert_eq!(term, Pauli::from(basis));
                     let slot = schedule.data[arm][usize::from(q.y < left.y)];
@@ -221,7 +222,7 @@ impl<'a> Cap<'a> {
                 let basis = face.basis(b);
                 c.do_gate(reset_gate(basis), [face.local(left)])?;
                 let word = front.css(x - d, y);
-                for &p in check.terms.keys() {
+                for (&p, _) in &check.terms {
                     let q = data(p);
                     let slot = word[schedule::corner(q - left)];
                     let (ctrl, targ) = match basis {
@@ -338,20 +339,14 @@ impl<'a> Cap<'a> {
         let mut current = BTreeMap::new();
         for check in checks {
             let (x, y) = check.pos;
-            let p = PauliMap::from_unique_entries(
-                check
-                    .terms
-                    .iter()
-                    .map(|(&coord, &b)| (IVec2::from(coord), b)),
-            );
             if x < d {
-                rel.dephase(&p)?;
+                rel.dephase(&check.terms)?;
             } else {
                 let mut value = results[&check.pos].clone();
                 if check.wall.is_some() && y == k {
                     value.toggle(retired);
                 }
-                if let Some(mut result) = rel.measure(p, value.clone())? {
+                if let Some(mut result) = rel.measure(check.terms.clone(), value.clone())? {
                     // Compare successive outcomes directly when the operator
                     // survives the intervening tip retirement. This keeps a
                     // persistent data fault local in the detector model.
@@ -387,7 +382,7 @@ impl<'a> Cap<'a> {
                 .resolve(PauliMap::from_unique_entries([(*bit, Pauli::Z)]))?
             {
                 let mut f = v.flow(self.face.local(IVec2::new(2 * d, 2 * y)));
-                if self.host.faces.has_pipe(Direction::ZMINUS) {
+                if self.host.past {
                     f.start = op.clone();
                 }
                 self.flows.push(f);
@@ -396,34 +391,35 @@ impl<'a> Cap<'a> {
         Ok(())
     }
 
-    fn read_extension(&mut self) -> Result<BTreeMap<Point, u32>, CompileError> {
+    fn read_extension(&mut self) -> Result<MeasurementIndex, CompileError> {
         let face = &self.face;
         let d = face.d;
         let rel = &mut self.relations;
         // Each surviving Z plaquette wholly inside the readout region
         // closes against its own data measurements. Use its last data
         // record as pivot in the terminal detector basis.
-        let mut closures = BTreeMap::new();
+        let mut closures = crate::FxMap::default();
         for (terms, syndrome) in self.previous.values() {
-            if terms.iter().all(|(&(x, _), &p)| x > d && p == Pauli::Z)
-                && let Some((&last, _)) = terms.last_key_value()
+            if terms.iter().all(|(q, &p)| q.x > d && p == Pauli::Z)
+                && let Some((&last, _)) = terms.iter().next_back()
             {
                 closures.insert(last, (terms, syndrome));
             }
         }
-        let mut measured = BTreeMap::new();
+        let mut measured = MeasurementIndex::default();
+        let basis = PauliBasis::from(face.basis(Basis::Z));
         for x in d + 1..self.end {
             for y in 0..d {
-                let b = Basis::Z;
-                let q = face.local(data((x, y)));
-                let id = self.circuit.measure(PauliBasis::from(face.basis(b)), [q])[0];
-                measured.insert((x, y), id);
-                let p = PauliMap::from_unique_entries([(IVec2::from((x, y)), Pauli::from(b))]);
+                let site = IVec2::new(x, y);
+                let q = face.local(data(site));
+                let id = self.circuit.measure(basis, [q])[0];
+                measured.record(site, id);
+                let p = PauliMap::from_unique_entries([(site, Pauli::Z)]);
                 if let Some(mut v) = rel.measure(p, Parity::record(id))? {
-                    if let Some((terms, syndrome)) = closures.get(&(x, y)) {
+                    if let Some((terms, syndrome)) = closures.get(&site) {
                         v = (*syndrome).clone();
-                        for point in terms.keys() {
-                            v.toggle(measured[point]);
+                        for (&point, _) in terms.iter() {
+                            v.toggle(measured.expect_measurement(point));
                         }
                     }
                     self.flows.push(v.flow(q));
@@ -437,11 +433,11 @@ impl<'a> Cap<'a> {
     fn close_boundary(
         &mut self,
         results: &Syndromes,
-        measured: &BTreeMap<Point, u32>,
+        measured: &MeasurementIndex,
     ) -> Result<(), CompileError> {
         let face = &self.face;
         let d = face.d;
-        let future = self.host.faces.has_pipe(Direction::ZPLUS);
+        let future = self.host.future;
         let edge_readout: Vec<_> = if future {
             Vec::new()
         } else {
@@ -458,8 +454,8 @@ impl<'a> Cap<'a> {
             // At k = 1 the mixed check is XXZZ. The two right-arm records
             // reduce it to the outgoing host pair, also used by the gateway.
             let mut v = results[&(d, y)].clone();
-            v.toggle(measured[&(d + 1, y - 1)]);
-            v.toggle(measured[&(d + 1, y)]);
+            v.toggle(measured.expect_measurement(IVec2::new(d + 1, y - 1)));
+            v.toggle(measured.expect_measurement(IVec2::new(d + 1, y)));
             // The open gate uses the middle host row. The opposed
             // memory closes along the top row and needs every pair.
             if self.host.opposed || y < self.y_rx() {

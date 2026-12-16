@@ -387,12 +387,12 @@ pub(crate) fn cube_rounds(block: &Block, distance: u32) -> Result<u32, CompileEr
     }
 }
 
-/// A cap's own connection does not tell us whether another cap or an
-/// ordinary cube is attached across its host. Include that distinction
-/// in the template key, also for guarded and linked components.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Only the temporal boundaries and the opposite cap affect the Y
+/// template. Ordinary spatial joins change the host's schedule alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SpatialYHost {
-    pub(crate) faces: Connectivity,
+    pub(crate) past: bool,
+    pub(crate) future: bool,
     pub(crate) opposed: bool,
 }
 
@@ -456,6 +456,7 @@ pub(crate) fn derive_block_signature(
             graph.get_endpoint_block(checked_add_position(block.pos(), dir.to_ivec3())?)
         && let BlockKind::Cube(cube) = host.kind()
     {
+        let faces = BlockSignature::template_connectivity(host, graph);
         return Ok(BlockSignature {
             kind,
             rounds: None,
@@ -463,7 +464,8 @@ pub(crate) fn derive_block_signature(
             boundary_basis: Some(cube.z()),
             layer_schedule: None,
             spatial_y_host: Some(SpatialYHost {
-                faces: BlockSignature::template_connectivity(host, graph),
+                past: faces.has_pipe(Direction::ZMINUS),
+                future: faces.has_pipe(Direction::ZPLUS),
                 opposed: cube_spatial_y_caps(graph, host).has_pipe(dir),
             }),
             surgery_side: None,

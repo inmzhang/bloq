@@ -90,33 +90,6 @@ pub(super) struct ScheduledGeometry {
     incoming_cuts: crate::FxMap<IVec3, bool>,
 }
 
-impl ScheduledGeometry {
-    fn signatures(
-        &self,
-        distance: u32,
-        t_sides: &crate::FxMap<IVec3, Direction>,
-    ) -> Result<BlockSignatureMap, CompileError> {
-        let PhysicalGeometry {
-            graph,
-            ports,
-            positions,
-        } = self.geometry.as_ref();
-        let mut signatures = BlockSignatureMap::default();
-        for &position in positions {
-            let signature = crate::compile::linked_block_signature(
-                graph,
-                ports,
-                graph.get_block(position).expect("complete site exists"),
-                distance,
-                self.schedules[&position],
-                t_sides.get(&position).copied(),
-            )?;
-            signatures.insert(position, signature);
-        }
-        Ok(signatures)
-    }
-}
-
 /// Completed physical planning: local registrations refer to realizations on
 /// one common schedule. Temporary expansion and assignment indices end here.
 pub(super) struct ScheduledFamily {
@@ -257,17 +230,15 @@ impl ScheduledFamily {
 /// Clock and incoming-cut predicates are still selected separately.
 fn component_arms(
     topology: &mut GuardedTopology,
-    context: &BTreeSet<[i32; 3]>,
-    owners: &[IVec3],
+    context: &BTreeMap<[i32; 3], bool>,
 ) -> Result<BTreeMap<[i32; 3], Vec<GuardedProjection>>, CompileError> {
     let mut alternatives = BTreeMap::new();
-    for &pos in context {
+    for (&pos, &owner) in context {
         let arms = &topology.sites[&pos];
         if arms.len() < 2 {
             continue;
         }
         let center = IVec3::from_array(pos);
-        let owner = owners.contains(&center);
         let mut indices = crate::FxMap::default();
         let mut merged = Vec::<GuardedProjection>::new();
         for arm in arms {
@@ -278,7 +249,7 @@ fn component_arms(
                     graph
                         .neighbors(center)
                         .into_iter()
-                        .filter(|b| !context.contains(&b.pos().to_array())),
+                        .filter(|b| !context.contains_key(&b.pos().to_array())),
                 );
                 blocks.sort_unstable_by_key(|b| b.pos().to_array());
             }
@@ -413,7 +384,19 @@ impl PhysicalProjection {
             positions,
         } = scheduled.geometry.as_ref();
         let graph = graph.as_ref();
-        let signatures = scheduled.signatures(context.config.code_distance(), t_sides)?;
+        let mut signatures = BlockSignatureMap::default();
+        for &position in positions {
+            let block = graph.get_block(position).expect("complete site exists");
+            let signature = crate::compile::linked_block_signature(
+                graph,
+                ports,
+                block,
+                context.config.code_distance(),
+                scheduled.schedules[&position],
+                t_sides.get(&position).copied(),
+            )?;
+            signatures.insert(position, signature);
+        }
         let compiled = if definitions.is_empty() {
             let blocks = positions
                 .iter()
@@ -598,8 +581,7 @@ impl ScheduleIncidence {
             let target = self.indices[&target];
             self.groups.union(source, target);
             if guard != ZERO && block.kind() == BlockKind::Y {
-                let host = if source == index { target } else { source };
-                self.capped[host] = true;
+                self.capped[index] = true;
                 // The other arm may already require the wall clock here.
                 self.schedules[index] = self.schedules[index].max(LayerSchedule::Padded);
             }
@@ -745,17 +727,18 @@ impl ScheduleEnvelope {
             let schedule = required[group];
             // A cap sets the depth of the whole component. Collect its
             // selected incidence without coupling independent components.
-            if capped_components[group] || matches!(schedule, LayerSchedule::Wall(_)) {
-                let key = if capped_components[group] {
+            let capped = capped_components[group];
+            if capped || matches!(schedule, LayerSchedule::Wall(_)) {
+                let key = if capped {
                     group
                 } else {
                     wall_checks.find(index)
                 };
                 coupled_groups
-                    .entry((capped_components[group], key))
+                    .entry((capped, key))
                     .or_insert_with(|| CoupledGroup {
                         positions: Vec::new(),
-                        capped: capped_components[group],
+                        capped,
                     })
                     .positions
                     .push(position);
@@ -850,22 +833,25 @@ impl ScheduleEnvelope {
                 }
                 continue;
             }
-            let context: BTreeSet<_> = owners
-                .iter()
-                .chain(
-                    groups
+            // Each site supplies its own incidence. Only owners also supply
+            // neighbors outside the context.
+            let mut context = BTreeMap::new();
+            for &i in &groups {
+                context.extend(
+                    self.coupled_groups[i]
+                        .positions
                         .iter()
-                        .flat_map(|&i| &self.coupled_groups[i].positions),
-                )
-                .map(IVec3::to_array)
-                .collect();
+                        .map(|p| (p.to_array(), false)),
+                );
+            }
+            context.extend(owners.iter().map(|p| (p.to_array(), true)));
             let alternatives = if groups.iter().any(|&i| self.coupled_groups[i].capped) {
-                component_arms(topology, &context, &owners)?
+                component_arms(topology, &context)?
             } else {
                 BTreeMap::new()
             };
             let roots = context
-                .iter()
+                .keys()
                 .flat_map(|p| {
                     alternatives
                         .get(p)
@@ -879,7 +865,7 @@ impl ScheduleEnvelope {
                 .collect::<Vec<_>>();
             for (values, guard) in topology.cases(&roots, ONE)? {
                 let selected: BTreeMap<_, _> = context
-                    .iter()
+                    .keys()
                     .filter_map(|p| {
                         alternatives
                             .get(p)
