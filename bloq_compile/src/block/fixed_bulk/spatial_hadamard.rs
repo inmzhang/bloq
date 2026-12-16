@@ -273,7 +273,7 @@ pub(crate) fn compile(
     if let Some(token) = cancellation {
         token.check()?;
     }
-    let (times, schedules) = clock.schedule(walls, &pipes, checks, distance, sweep, pos)?;
+    let (times, schedules) = clock.schedule(walls, &pipes, checks, distance, sweep, members)?;
     let mut compiled = Templates::default();
     for (member, (patch, init, meas, checks)) in members.iter().zip(patches) {
         let key = PatchClock {

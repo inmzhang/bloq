@@ -1,5 +1,6 @@
 //! Local five-slot clock for plaquettes and mixed checks on Hadamard seams.
 mod junction;
+mod meter_first;
 use super::extraction::{self, AncillaSchedule};
 use super::{Extraction, Pipe, SLOTS, WallCheck};
 use crate::FxMap;
@@ -42,10 +43,18 @@ impl Clock {
         plaquettes: impl Iterator<Item = &'a RimCheck>,
         distance: u32,
         sweep: Sweep,
-        pos: glam::IVec3,
+        members: &[super::Member<'_>],
     ) -> Result<(Vec<usize>, Vec<AncillaSchedule>), crate::CompileError> {
         let plaquettes: Vec<_> = plaquettes.collect();
         let mut times = vec![0; self.data.len()];
+        let pos = members[0].block.pos();
+        if let Some(frame) = meter_first::Frame::new(members, pipes, seams) {
+            let schedules = frame.place(&plaquettes, seams, &self.data, &mut times);
+            if !valid(&plaquettes, seams, &self.data, &times) {
+                return Err(crate::CompileError::SpatialWallSchedule { pos });
+            }
+            return Ok((times, schedules));
+        }
         if !matches!(sweep, Sweep::Directed { .. })
             && strip(&plaquettes, seams, pipes, &self.data, &mut times)
             && let Some(schedules) = finish(&plaquettes, seams, &self.data, &times)
