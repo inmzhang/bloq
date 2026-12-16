@@ -69,18 +69,18 @@ pub(crate) struct SelectiveTemplates {
 /// Compile a selective block into its two per-basis arm templates.
 pub(crate) fn compile_selective(
     connectivity: Connectivity,
-    distance: u32,
+    config: crate::CompileConfig,
     boundary_basis: Basis,
     kind: SelectiveKind,
 ) -> Result<SelectiveTemplates, CompileError> {
-    let when_true =
-        compile_selective_arm(kind.pauli_if_true(), connectivity, distance, boundary_basis)?;
-    let when_false = compile_selective_arm(
-        kind.pauli_if_false(),
-        connectivity,
-        distance,
-        boundary_basis,
-    )?;
+    let distance = config.code_distance();
+    let arm = |basis| match basis {
+        PauliBasis::Y => compile_y(boundary_basis, connectivity, config),
+        PauliBasis::X => compile_measurement(Basis::X, connectivity, distance, boundary_basis),
+        PauliBasis::Z => compile_measurement(Basis::Z, connectivity, distance, boundary_basis),
+    };
+    let when_true = arm(kind.pauli_if_true())?;
+    let when_false = arm(kind.pauli_if_false())?;
 
     // Both arms must consume the same incoming stabilizers.
     validate_shared_input_seam(kind, &when_true, &when_false)?;
@@ -89,19 +89,6 @@ pub(crate) fn compile_selective(
         when_true,
         when_false,
     })
-}
-
-fn compile_selective_arm(
-    basis: PauliBasis,
-    connectivity: Connectivity,
-    distance: u32,
-    boundary_basis: Basis,
-) -> Result<CompiledTemplate, CompileError> {
-    match basis {
-        PauliBasis::Y => compile_y(boundary_basis, connectivity, distance),
-        PauliBasis::X => compile_measurement(Basis::X, connectivity, distance, boundary_basis),
-        PauliBasis::Z => compile_measurement(Basis::Z, connectivity, distance, boundary_basis),
-    }
 }
 
 /// Close incoming syndrome history and read out data with the round's ancillas.
@@ -163,6 +150,7 @@ fn build_transversal_gateway(
         gateway.insert(
             key,
             GatewayEntry {
+                sign: false,
                 measurements: measurements.clone(),
                 operator_in: operator_in_face,
                 operator_out: PauliMap::empty(),
@@ -209,8 +197,13 @@ mod tests {
     #[test]
     fn xz_selective_arms_share_seam_signature() {
         let connectivity = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
-        let templates = compile_selective(connectivity, 3, Basis::Z, SelectiveKind::XZ)
-            .expect("XZ selective compiles with matching arm signatures");
+        let templates = compile_selective(
+            connectivity,
+            crate::CompileConfig::new(3),
+            Basis::Z,
+            SelectiveKind::XZ,
+        )
+        .expect("XZ selective compiles with matching arm signatures");
 
         for (template, expected_basis) in [
             (&templates.when_true, PauliBasis::X),

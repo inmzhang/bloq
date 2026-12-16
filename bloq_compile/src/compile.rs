@@ -326,6 +326,7 @@ fn select_link_signatures(
 }
 
 fn select_module_link_templates_with_schedule(
+    context: &CompileContext,
     graph: &BlockGraph,
     ports: &PortExpansionMap,
     definitions: &[Arc<PreparedDefinitionObject>],
@@ -355,13 +356,35 @@ fn select_module_link_templates_with_schedule(
             local_position: site.local_position,
             signature: linked_signature,
         };
-        let Some(&template) = definition.variants.get(&variant) else {
-            return Err(CompileError::MissingModulePhysicalVariant {
-                module: definition.name.clone(),
-                local_position: site.local_position,
-                linked_position: site.position,
-                signature: format!("signature={linked_signature:?}, graph={graph_connectivity:?}"),
-            });
+        let template = if let Some(&template) = definition.variants.get(&variant) {
+            template
+        } else {
+            // A cap can arrive through a port. Its host needs a padded seed.
+            // Folding a wall across that port can also exchange the cube's
+            // X/Z frame and the boundary basis inherited by its Y endpoint.
+            let mut seed = variant;
+            if matches!(
+                linked_signature.layer_schedule,
+                Some(LayerSchedule::SpatialY(_))
+            ) {
+                seed.signature.layer_schedule = Some(LayerSchedule::Padded);
+                if !definition.variants.contains_key(&seed) {
+                    seed.signature.kind = linked_signature.kind.flip_xz_basis();
+                }
+            } else if linked_signature.spatial_y_host.is_some() {
+                seed.signature.boundary_basis = linked_signature.boundary_basis.map(Basis::flip);
+            }
+            if !definition.variants.contains_key(&seed) {
+                return Err(CompileError::MissingModulePhysicalVariant {
+                    module: definition.name.clone(),
+                    local_position: site.local_position,
+                    linked_position: site.position,
+                    signature: format!(
+                        "signature={linked_signature:?}, graph={graph_connectivity:?}"
+                    ),
+                });
+            }
+            context.compile_block_signature(linked_signature)?
         };
         compiled.insert(
             site.position,
@@ -1026,8 +1049,9 @@ impl CompileContext {
         let (source_graph, stabilizers) = proxy
             .summary
             .materialize_clifford_distance_relation(&proxy.pins)?;
-        let (graph, ports) =
+        let (mut graph, ports) =
             crate::port::expand_port_topology(&source_graph, self.config.code_distance())?;
+        crate::signature::fold_y_wires(&mut graph, &ports)?;
         self.proxy_preflight(graph.into_owned(), stabilizers, ports)
     }
 
@@ -1155,8 +1179,9 @@ impl CompileContext {
                 }
                 let graph = oriented_graph.canonical_true_branch_view()?;
                 let graph = graph.fix_shadowed_faces();
-                let (graph, ports) =
+                let (mut graph, ports) =
                     crate::port::expand_port_topology(&graph, self.config.code_distance())?;
+                crate::signature::fold_y_wires(&mut graph, &ports)?;
                 let local_positions = oriented_sites
                     .iter()
                     .filter(|(_, site)| site.definition == *name && site.instance_path.is_empty())
@@ -1455,6 +1480,7 @@ impl CompileContext {
                     connectivity,
                     boundary_basis: Some(expansion.boundary_basis),
                     layer_schedule: None,
+                    spatial_y_host: None,
                     surgery_side: None,
                 })?
             };
@@ -1475,11 +1501,7 @@ impl CompileContext {
     ) -> Result<TemplateRef, CompileError> {
         self.check_cancellation()?;
         let template = self.cache.get_or_compile(Signature::Block(signature), || {
-            compile_signature(
-                signature,
-                self.config.code_distance(),
-                self.config.prepare_t_with_mpps(),
-            )
+            compile_signature(signature, self.config, self.cancellation.as_ref())
         })?;
         self.check_cancellation()?;
         Ok(template)
@@ -1505,6 +1527,7 @@ impl CompileContext {
                 connectivity: Connectivity::ISOLATED.with_pipe(bloq_graph::Direction::ZPLUS),
                 boundary_basis: signature.boundary_basis,
                 layer_schedule: None,
+                spatial_y_host: None,
                 surgery_side: None,
             });
         }
@@ -1687,10 +1710,13 @@ impl PreparedTemplates {
 /// lock: it takes only the config values it needs, never the context.
 fn compile_signature(
     signature: BlockSignature,
-    distance: u32,
-    prepare_t_with_mpps: bool,
+    config: CompileConfig,
+    cancellation: Option<&bloq_graph::CancellationToken>,
 ) -> Result<crate::cache::CompiledTemplates, CompileError> {
     use crate::cache::CompiledTemplates;
+
+    validate_fixed_bulk(signature)?;
+    let distance = config.code_distance();
 
     if let BlockKind::Selective(kind) = signature.kind {
         let boundary_basis = signature
@@ -1699,7 +1725,7 @@ fn compile_signature(
         let SelectiveTemplates {
             when_true,
             when_false,
-        } = compile_selective(signature.connectivity, distance, boundary_basis, kind)?;
+        } = compile_selective(signature.connectivity, config, boundary_basis, kind)?;
         return Ok(CompiledTemplates::Selective {
             when_true,
             when_false,
@@ -1720,7 +1746,7 @@ fn compile_signature(
             boundary_basis,
             distance,
         );
-        if prepare_t_with_mpps {
+        if config.prepare_t_with_mpps() {
             return Ok(CompiledTemplates::Fixed(std::sync::Arc::new(
                 crate::block::fixed_bulk::t::prepare_t_with_mpps(&layout)?,
             )));
@@ -1732,7 +1758,7 @@ fn compile_signature(
             escape: std::sync::Arc::new(escape),
         });
     }
-    let template = compile_fixed_bulk(signature, distance)?;
+    let template = compile_fixed_bulk(signature, config, cancellation)?;
     Ok(CompiledTemplates::Fixed(template))
 }
 
@@ -4543,6 +4569,7 @@ module main {{
 
         assert!(matches!(
             select_module_link_templates_with_schedule(
+                &CompileContext::new(CompileConfig::default()),
                 &graph,
                 &PortExpansionMap::default(),
                 &definitions,
@@ -4971,5 +4998,41 @@ module main {
                 .load(std::sync::atomic::Ordering::Relaxed),
             0
         );
+    }
+
+    #[test]
+    fn reusable_spatial_y_module_links_via_definition_inventory() {
+        let program = BlockGraph::from_text(
+            "BLOG 1.0
+module SpatialS {
+  in q: data = 0
+  out r: data = 2
+  0: Port [0,0,-1] role=input
+  1: XZX [0,0,0]
+  2: Port [0,0,1] role=output
+  3: Y [1,0,0]
+  0 -> +Z
+  1 -> +Z
+  1 -> +X
+}
+module main {
+  in q: data = 0
+  out r: data = 3
+  0: Port [0,0,-2] role=input
+  1: XZX [0,0,-1]
+  0 -> +Z
+  s: SpatialS @ [0,0,0]
+  1 -> s.q
+  2: XZX [0,0,1]
+  3: Port [0,0,2] role=output
+  s.r -> 2
+  2 -> +Z
+}",
+        )
+        .unwrap();
+        let context = CompileContext::new(CompileConfig::new(3));
+        let linked = context.compile_and_validate(&program).unwrap().bloq;
+        let report = bloq_vm::run_bloq(&linked, 8, 7).expect("VM runs linked SpatialS module");
+        assert!(report.all_detectors_constant());
     }
 }

@@ -78,6 +78,7 @@ pub(super) fn compile_walking(
         gateway.insert(
             key,
             GatewayEntry {
+                sign: false,
                 measurements,
                 operator_in,
                 operator_out,

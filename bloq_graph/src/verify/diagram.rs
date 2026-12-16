@@ -51,11 +51,7 @@ impl BoundaryOrder {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         for node in zx.nodes().iter().filter(|node| node.kind == NodeKind::Port) {
-            let neighbors = zx.neighbors(node.id).unwrap_or_default();
-            let temporal_input = !neighbors.is_empty()
-                && neighbors
-                    .iter()
-                    .all(|&neighbor| zx.nodes()[neighbor].pos.z > node.pos.z);
+            let temporal_input = zx.is_state_boundary(node.id);
             let role = source
                 .get_block(node.pos)
                 .and_then(crate::Block::port_role)
@@ -990,7 +986,7 @@ fn build_symbolic_graph(
             node_vertices.push(spider);
             continue;
         }
-        let is_state = is_state_boundary(zx, node.id);
+        let is_state = zx.is_state_boundary(node.id);
         let (vertex_type, phase) = match node.kind {
             NodeKind::X => (VType::X, Phase::from(0_i64)),
             NodeKind::Z => (VType::Z, Phase::from(0_i64)),
@@ -1168,15 +1164,6 @@ fn insert_feedback(
         }
     }
     debug_assert_eq!(node_vertices[node], anchors[&(node, neighbor)].target);
-}
-
-fn is_state_boundary(zx: &ZXGraph, node: usize) -> bool {
-    let position = zx.nodes()[node].pos;
-    let neighbors = zx.neighbors(node).unwrap_or_default();
-    !neighbors.is_empty()
-        && neighbors
-            .iter()
-            .all(|&neighbor| zx.nodes()[neighbor].pos.z > position.z)
 }
 
 fn measurement_spider(pauli: PauliBasis, is_state: bool) -> (VType, Phase) {

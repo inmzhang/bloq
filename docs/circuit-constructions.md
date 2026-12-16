@@ -280,7 +280,7 @@ can also supply the padding.
 
 ## Y Initialization and Measurement
 
-A `Y` block prepares logical +Y through a `+Z` pipe or measures logical Y
+A temporal `Y` block prepares logical +Y through a `+Z` pipe or measures logical Y
 through a `−Z` pipe.
 
 Readout joins opposite corner twists along a diagonal, deforming the patch
@@ -341,6 +341,106 @@ parity without triggering a detector.
 ```
 :::
 ::::
+
+## Spatial Y-Basis Block
+
+A `Y` block on a spatial pipe caps a cube in the same time layer.
+For example, attaching a cap to the `+X` face of an `XZX` cube between two
+temporal Ports and applying Z feedback at the output gives an open S gate.
+The cap and every cube in its spatial component run exactly $d$ rounds.
+Each round has **seven moments** consisting of a reset, five two-qubit
+slots and a readout.
+
+The forward cap owns the extension and both check columns beside the
+seam. Each round measures one more seam qubit in Y. Behind the moving
+tip, mixed checks join the two sides while the outer boundary stays fixed.
+For an open S gate the compiler derives the signed logical parity from
+the opening checks, the $d$ Y measurements and the closing boundary.
+
+**Gate order.** In the east-facing frame of an `XZX` host, number check
+rows $y$ upward from the bottom and columns $h$ from the host arm of the
+wall. The two arm columns are $h=0,1$. In round $t=0,\ldots,d-1$, the
+first joined row is $k=d-t$. In the extension ($h\ge 2$) the last pair of
+visits on each full check sets its hook direction.
+
+| Region | X hook | Z hook |
+| --- | --- | --- |
+| $y\ge k$ | Horizontal | Vertical |
+| $y<k$, $h+y\le d$ | Vertical | Horizontal |
+| $y<k$, $h+y>d$ | Vertical | Vertical |
+
+Each sweep crosses diagonally between its two pairs. A check with four
+visits has one idle slot, so visit $r$ can only use slot $r$ or $r+1$.
+Bloq reserves the boundary and wall gates first, orders simultaneous
+requests at each data site, then slides visits into free slots without
+changing their order. On the host, full X and Z checks ordinarily use
+slots 1,4,3,5 and 1,2,3,5 respectively in NW, NE, SW, SE order.
+
+**Chains and junctions.** Both spatial axes support caps. The pitch
+$d+1$ keeps the checkerboard aligned. Straight arms, bends, T-junctions
+and crosses all use the same five-slot schedule. The bulk keeps its
+quadrant hook directions. Only the three check columns nearest a cap
+can change order as the tip moves. A perpendicular arm adds a third
+contact to the corner check where the two seams meet. In the `ZZX`
+frame the east and south caps run forward, and the west and north
+caps run backward. The dual frame reflects north and south.
+
+**Perpendicular caps.** Two caps on a bend with no other arms can
+use either orientation. If the corner would carry a three-body check,
+the compiler swaps the cube's X and Z bases. The two Y signs cancel.
+With additional arms the corner must already be free. On a `ZZX` host
+the allowed pairs are east–north and west–south. On an `XXZ` host
+they are east–south and west–north.
+
+**Opposed caps on one host.** On an isolated host the positive-axis
+cap measures one seam qubit in Y per round. The negative-axis cap runs
+the same circuit backward after a spatial half-turn, preparing one seam
+qubit in Y per round. The compiler swaps resets and readouts and
+reverses the gate layers, preserving CNOT control and target roles.
+Tracing each detector back to the resets
+gives its new readout parity, including the effect of classical feedback.
+Transposing the Y endpoint contributes one sign flip to the joint
+observable. The two sweeps meet on the ordinary host clock, with local
+adjustments where their rims overlap at $d=3,5$.
+
+One or both temporal faces of the host can connect to pipes. The
+reversed sweep exchanges the incoming and outgoing boundary checks.
+When neither temporal face is connected, the straight opposed memory
+closes both logical strings on the final readout.
+
+**Hadamard at the endpoint.** An `-H>` pipe directly incident on the
+`Y` block uses the same physical circuit as a plain pipe. Since $HYH=-Y$,
+the compiler flips the sign of the cap parity in readouts and output
+frames. On a wire of two-legged spatial cubes the compiler can move
+the Hadamard to the cap by swapping the intervening cube bases.
+For example, `Y -- XZX --H-- ZXZ` along X uses the same physical circuit
+as `Y -- ZXZ -- ZXZ`, with a reversed Y parity.
+
+The two-leg simplifications apply to static graphs without classical
+actions. A wall beyond a junction, temporal attachment or Port stays
+in place. A [spatial Hadamard wall](#spatial-hadamard) that remains in
+the component or a planar rotation still prevents a spatial cap.
+Guarded alternatives share a clock, so a rotation in one arm rules out
+a cap in another arm of that component.
+
+Rust's `CompileConfig::with_spatial_y_cap_width` sets the extension width
+$w$ from $2$ to $d+1$ data columns, with $w=d$ by default.
+`with_y_readout_ceil_padding(true)` gives temporal Y readout
+$\lceil d/2\rceil$ padding rounds, including on the Y arm of a selective
+measurement. The default is $\lfloor d/2\rfloor$. A spatial cap leaves
+temporal Y preparation and readout durations unchanged.
+
+At $p=0.001$ under uniform depolarizing noise, two full-width layouts
+have raw circuit distance $d$ at every odd $d$ from 3 through 13. Both
+use a single `XZX` host. Open S has a `+X` cap and two temporal Ports.
+The opposed Y memory has a cap on each end and no temporal pipes.
+For these layouts, varying the width at $d=3,5,7$ gave $\min(d,w)$.
+The raw distance counts a fault once even when it flips several detectors.
+These bounds apply to the tested circuits.
+
+Closing the temporal boundaries of a single-cap host changes the distance
+problem. For example, at $d=7$ closed S reaches 6 with default readout
+padding and 7 with ceiling padding. Other networks require their own checks.
 
 ## Selective Measurement
 
@@ -679,8 +779,29 @@ arm before assigning any slots.
 A full two-arm check with $P=B$ uses a flagged cat. Every other check,
 including shortened ends and shared corners, uses parity meters.
 
-**Straight walls and simple elbows.** In a component without planar
-rotations, try the straight-wall rule first.
+**Straight walls and shared XXZ elbows.** On a single wall between
+ordinary patches and on the two walls of a three-patch XXZ elbow with a
+shared corner, both arms of every full parity meter finish their data
+visits in slots 1 and 2. This leaves the shared sites free for the
+staggered flagged checks. The short end or shared corner visits all its
+data in slot 4.
+
+For a horizontal wall with its short end at the top, the parity meters
+visit south then north. Their west and east arms drive the link in slots
+3 and 5 respectively. Flagged arms visit north then south, with the east
+arm leading by one slot. Ordinary checks use slots 2 through 5, starting
+at the northwest corner of each west check and the southeast corner of
+each east check. Reflect or exchange the axes for the other orientations.
+
+At the shared XXZ corner, the outer and hub arms of a full meter drive
+the link in slots 3 and 4 respectively. The hub arm on the horizontal
+wall reverses its visit order so the two meters reach their common data
+site in different slots. The three corner arms drive the two links in
+slots 3 and 5. Along two neighboring hub diagonals, ordinary checks
+advance some visits without changing their hook axes.
+
+**Other walls and separate ends.** For the remaining components without
+planar rotations, first try the following rule.
 For an X pipe, read each arm north to south and list the west arm first.
 For a Y pipe, read west to east and list the north arm first. Each pair
 below gives the two data slots on one arm.
@@ -707,7 +828,7 @@ axis, and each pair of checks has an even number of order inversions
 among its opposite-basis contacts. Count all arms of a shared check
 together.
 
-**Junctions.** If the straight rule does not fit, a four-block T with
+**Junctions.** If that rule does not fit, a four-block T with
 one wall and two ordinary transverse arms at one endpoint uses a
 transverse schedule. It keeps the staggered flag windows and lets
 neighboring bulk checks skip an occupied middle slot. Other junctions

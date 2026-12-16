@@ -132,12 +132,14 @@ struct FragmentBinding {
     packets: PendingPackets,
     operators: HashMap<InstanceBoundaryOperator, DecisionId>,
     offset: DecisionId,
+    invert: DecisionId,
 }
 
 struct LocalBinding {
     packets: Vec<ParityPacket>,
     boundaries: Vec<InstanceBoundaryOperator>,
     sign: bool,
+    invert: bool,
 }
 
 /// Escape-gateway lookup for the T blocks among a profile set, keyed by block
@@ -306,6 +308,7 @@ pub(super) fn lower(
                     packets: PendingPackets::new(),
                     operators: HashMap::default(),
                     offset: ZERO,
+                    invert: ZERO,
                 };
                 for &profile_index in sites
                     .iter()
@@ -334,7 +337,7 @@ pub(super) fn lower(
                                 .chain(std::iter::once(&mut reference_offset))
                                 .chain(fragment.packets.values_mut().flat_map(HashMap::values_mut))
                                 .chain(fragment.operators.values_mut())
-                                .chain(std::iter::once(&mut fragment.offset)),
+                                .chain([&mut fragment.offset, &mut fragment.invert]),
                         )?;
                         let retained = plan.topology.diagram.nodes().len();
                         check_resource(
@@ -412,7 +415,12 @@ pub(super) fn lower(
                             } else {
                                 // Cache successes only: errors retain this readout's
                                 // original index and measurement name.
-                                let (measurements, boundaries, sign) = context.resolve(
+                                let crate::lower::ResolvedSurface {
+                                    measurements,
+                                    boundaries,
+                                    transport_sign: sign,
+                                    invert,
+                                } = context.resolve(
                                     &[profile.position],
                                     &case.surface,
                                     case.selective.map(|selected| (profile.position, selected)),
@@ -431,6 +439,7 @@ pub(super) fn lower(
                                     packets,
                                     boundaries,
                                     sign,
+                                    invert,
                                 });
                                 let terms = 1usize
                                     .saturating_add(key.edges.len())
@@ -470,6 +479,13 @@ pub(super) fn lower(
                                 fragment.offset = plan.topology.diagram.apply(
                                     BooleanOp::Xor,
                                     fragment.offset,
+                                    guard,
+                                )?;
+                            }
+                            if binding.invert {
+                                fragment.invert = plan.topology.diagram.apply(
+                                    BooleanOp::Xor,
+                                    fragment.invert,
                                     guard,
                                 )?;
                             }
@@ -546,6 +562,14 @@ pub(super) fn lower(
                     BooleanOp::Xor,
                     reference_offset,
                     fragment.offset,
+                )?;
+            }
+            // Native gateway polarity applies to named values and frames too.
+            if fragment.invert != ZERO {
+                reference_offset = plan.topology.diagram.apply(
+                    BooleanOp::Xor,
+                    reference_offset,
+                    fragment.invert,
                 )?;
             }
         }
@@ -633,6 +657,14 @@ pub(super) fn lower(
             let node = boolean.emit(guard, &plan.topology.diagram, &mut assembly.bloq);
             values.push((node.into(), ValueRole::FeedbackFold { action: ordinal }));
         }
+        if reference_offset != ZERO {
+            values.push((
+                boolean
+                    .emit(reference_offset, &plan.topology.diagram, &mut assembly.bloq)
+                    .into(),
+                ValueRole::Data,
+            ));
+        }
         match kind {
             GuardedSurfaceKind::Readout { name, folds } => {
                 for (predecessor, guard) in folds {
@@ -688,14 +720,6 @@ pub(super) fn lower(
                 }
             }
             GuardedSurfaceKind::LogicalReadout => {
-                if reference_offset != ZERO {
-                    values.push((
-                        boolean
-                            .emit(reference_offset, &plan.topology.diagram, &mut assembly.bloq)
-                            .into(),
-                        ValueRole::Data,
-                    ));
-                }
                 emission.readout(assembly, values)?;
             }
         }

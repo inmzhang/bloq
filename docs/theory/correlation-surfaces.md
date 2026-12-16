@@ -22,7 +22,7 @@ surfaces:
 | Patch rotation | Zero-phase Z spider | The extended block contributes one node with its displaced endpoint geometry |
 | Fixed X measurement cap | One-legged, zero-phase Z spider | Terminates the wire with an X-basis measurement |
 | Fixed Z measurement cap | One-legged, zero-phase X spider | Terminates the wire with a Z-basis measurement |
-| Y block | Specialized Y node | Y preparation or measurement; its fixed tensor is a one-legged Z spider with phase $+\pi/2$ for preparation and $-\pi/2$ for measurement |
+| Y block | Specialized Y node | One-legged Z spider with phase $+\pi/2$ for temporal preparation and $-\pi/2$ for temporal measurement or a spatial Y endpoint |
 | Port | Open boundary node | Exposes a logical input or output; a multiplex Port also retains its stationary output |
 | T block | Specialized T resource boundary | An open resource leg during correlation analysis; its fixed T-state tensor is a one-legged Z spider with phase $\pi/4$ |
 | Selective cap (`XY`, `XZ`, `YZ`) | Specialized selective boundary | Keeps both allowed measurement bases and the condition selecting between them |

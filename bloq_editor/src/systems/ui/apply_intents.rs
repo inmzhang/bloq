@@ -995,19 +995,20 @@ pub(crate) fn apply_ui_intents_system(
                 );
             }
             UiIntent::FlipXZBasis => {
-                let next_graph = match graph_state.graph.flip_xz_basis_lenient() {
-                    Ok(graph) => graph,
+                let transformed = graph_state.graph.flip_xz_basis_lenient().and_then(|graph| {
+                    let pending = transform_pending_arm(&graph_state, |arm| {
+                        arm.try_flip_xz_basis(&graph_state.graph)
+                    })?;
+                    Ok((graph, pending))
+                });
+                let (next_graph, pending) = match transformed {
+                    Ok(result) => result,
                     Err(err) => {
                         notifications.push_error(format!("Could not flip X/Z basis: {err}"));
                         continue;
                     }
                 };
-                {
-                    let graph_state = &mut *graph_state;
-                    if let Some(pending) = &mut graph_state.pending_branch_arm {
-                        pending.arm = pending.arm.flip_xz_basis(&graph_state.graph);
-                    }
-                }
+                graph_state.pending_branch_arm = pending;
                 replace_graph_with_cleanup(
                     &mut graph_state,
                     &mut editor_state,
@@ -2491,6 +2492,48 @@ mod tests {
         assert_eq!(branch_state(&app), (false, 1, true));
         apply_intent(&mut app, UiIntent::Undo);
         assert_eq!(branch_state(&app), (true, 0, true));
+    }
+
+    #[test]
+    fn spatial_y_basis_flip_leaves_the_graph_and_pending_arm_unchanged() {
+        for pending in [false, true] {
+            let mut app = intent_app();
+            let (before, revision) = {
+                let mut state = app.world_mut().resource_mut::<GraphState>();
+                let host = Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZX));
+                let cap = Block::new(IVec3::X, BlockKind::Y);
+                let pipe = Pipe::new(IVec3::ZERO, Direction::XPLUS);
+                state.graph.add_block(host);
+                if pending {
+                    state.pending_branch_arm = Some(super::PendingBranchArm {
+                        name: "cap".into(),
+                        arm: BranchArm::new(vec![cap], vec![pipe]),
+                        captured_true: false,
+                    });
+                } else {
+                    state.graph.add_block(cap);
+                    state.graph.add_pipe(pipe);
+                }
+                state.commit();
+                (state.graph.to_blog_text(), state.revision)
+            };
+            apply_intent(&mut app, super::UiIntent::FlipXZBasis);
+            let state = app.world().resource::<GraphState>();
+            assert_eq!(state.revision, revision);
+            assert_eq!(state.graph.to_blog_text(), before);
+            assert_eq!(state.pending_branch_arm.is_some(), pending);
+            if let Some(pending) = &state.pending_branch_arm {
+                assert!(!pending.arm.pipes().next().unwrap().is_hadamard());
+            }
+            let notifications = app.world().resource::<Notifications>();
+            assert!(
+                notifications
+                    .toasts
+                    .iter()
+                    .any(|toast| toast.level == crate::resources::ToastLevel::Error
+                        && toast.message.contains("spatial Y"))
+            );
+        }
     }
 
     #[test]

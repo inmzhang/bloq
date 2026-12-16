@@ -263,6 +263,7 @@ fn prepare_t_observable_gateway(distance: u32, top_basis: Basis) -> ObservableGa
         gateway.insert(
             LocalStabilizer::new(pauli, connectivity),
             GatewayEntry {
+                sign: false,
                 measurements: Vec::new(),
                 operator_in: PauliMap::empty(),
                 operator_out: logical_line_operator(distance, basis, top_basis, pauli),

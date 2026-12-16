@@ -312,6 +312,7 @@ fn realignment_gateway(distance: u32, top_basis: Basis, chunk: &Chunk) -> Observ
         gateway.insert(
             LocalStabilizer::isolated(pauli_in),
             GatewayEntry {
+                sign: false,
                 measurements,
                 operator_in,
                 operator_out,

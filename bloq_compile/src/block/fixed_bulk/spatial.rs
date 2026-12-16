@@ -55,7 +55,6 @@ pub(super) fn build_spatial_patch(
 ) -> PatchData {
     let sbb = cube_kind.x(); // spatial boundary basis = x() = y()
     let classifier = SpatialClassifier::new(sbb, connectivity);
-
     build_patch_from_cells(
         distance,
         connectivity,

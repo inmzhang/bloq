@@ -26,12 +26,14 @@ geometry, while the compiler determines physical qubits and execution times.
 geometry. Its value is a bit: zero for eigenvalue $+1$ and one for eigenvalue
 $-1$.
 
-For a **block target**, the patch terminates at a measured top face, facing
+For a **temporal block target**, the patch terminates at a measured top face, facing
 forward in time. The observable has a correlation surface whose support at
 that face agrees with its measurement basis. For example, an `XZX` cube has
 an X top face, so `mx = measure block_id` names its logical X measurement.
 Fixed `X` and `Z` caps and a terminal `Y` block supply their corresponding
 bases. A selective cap supplies the basis chosen by its resolve action.
+A **spatial Y cap** can also name a readout when its Y correlation surface
+closes. A Hadamard directly on that cap reverses the outcome bit.
 A block with a continuing temporal wire does not become a terminal measurement
 merely because a `measure` statement names it. Ports and T resources are not
 block measurement targets.

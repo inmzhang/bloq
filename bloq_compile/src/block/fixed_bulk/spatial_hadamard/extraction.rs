@@ -1,5 +1,5 @@
 //! Five-slot ancilla couplings for a wall check.
-use super::SLOTS;
+use super::super::mixed_seam::{SLOTS, flagged_links};
 
 /// Each entry gives the slot, control wire, and target wire of a CNOT.
 pub(super) type AncillaSchedule = Vec<(usize, usize, usize)>;
@@ -34,18 +34,12 @@ pub(super) fn parity_meter(
 /// Stagger the two windows by one slot to share the link. Both Z flags then
 /// live on their respective arms and the link alone carries the X syndrome.
 pub(super) fn flagged(data: &[u8]) -> Option<AncillaSchedule> {
-    let (early, late) = match data {
-        [0b00110, 0b01100] => (0, 1),
-        [0b01100, 0b00110] => (1, 0),
+    let early = match data {
+        [0b00110, 0b01100] => 0,
+        [0b01100, 0b00110] => 1,
         _ => return None,
     };
-    let link = 2;
-    Some(vec![
-        (0, link, early),
-        (1, link, late),
-        (3, link, early),
-        (4, link, late),
-    ])
+    Some(flagged_links(early).into())
 }
 
 #[cfg(test)]

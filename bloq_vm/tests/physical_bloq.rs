@@ -164,6 +164,59 @@ fn prepared_rotated_yoke_preserves_source_choi_correlations(
 }
 
 #[test]
+fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
+    // The algebraic cap parity alternates sign as `(-1)^((d - 1) / 2)`. Compare
+    // corrected physical outcomes against the same signed source channel.
+    for (distance, negative) in [(3, true), (5, false)] {
+        let compiler = CompileContext::new(CompileConfig::new(distance));
+        for (terminal, action, edge) in [
+            ("Port", "", "->"),
+            ("X", "m = measure 2", "->"),
+            ("Port", "", "-H>"),
+            ("X", "m = measure 2", "-H>"),
+        ] {
+            let graph = BlockGraph::from_blog_text(&format!(
+                "BLOG 1.0
+                0: Port [0,0,0]
+                1: XZX [0,0,1]
+                2: {terminal} [0,0,2]
+                3: Y [1,0,1]
+                0 -> +Z
+                1 -> +Z
+                1 {edge} +X
+                {action}"
+            ))
+            .unwrap()
+            .with_inferred_interface()
+            .unwrap();
+            let bloq = compiler.compile_and_validate(&graph).unwrap().bloq;
+            let (parity, _) = bloq
+                .top()
+                .nodes()
+                .find(|(_, node)| {
+                    matches!(
+                        node.provenance,
+                        NodeProvenance::OutputFrame {
+                            basis: bloq_ir::Basis::Z,
+                            ..
+                        } | NodeProvenance::Action { .. }
+                    )
+                })
+                .unwrap();
+            let value = bloq
+                .resolve_classical(parity, bloq_ir::ClassicalAssignment::Uniform(false))
+                .unwrap();
+            assert_eq!(
+                value.sign,
+                negative ^ (edge == "-H>"),
+                "{terminal} {edge} at d={distance}"
+            );
+            common::choi::assert_channel(&graph, &bloq, 4);
+        }
+    }
+}
+
+#[test]
 fn junction_feedback_uses_the_same_source_wire_in_graph_and_module_frames() {
     let source = "BLOG 1.0
         0: Port [0,0,-1] role=input
@@ -1345,4 +1398,110 @@ fn named_t_merge_is_not_read_through_repeated_merges() {
         values.contains(&false) && values.contains(&true),
         "{values:?}"
     );
+}
+
+#[test]
+fn straight_spatial_y_chains_preserve_the_channel_and_detectors() {
+    let ctx = CompileContext::new(CompileConfig::new(3));
+    for second_cap in ["", "5: Y [3,0,0]\n2 -> 5"] {
+        let graph = BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0
+0: Y [0,0,0]
+1: XZX [1,0,0]
+2: XZX [2,0,0]
+3: Port [1,0,1]
+4: Port [2,0,1]
+0 -> 1
+1 -> 2
+1 -> 3
+2 -> 4
+{second_cap}"
+        ))
+        .unwrap()
+        .with_inferred_interface()
+        .unwrap();
+        let program = ctx.compile_and_validate(&graph).unwrap().bloq;
+        common::choi::assert_channel(&graph, &program, 4);
+    }
+}
+
+#[test]
+fn spatial_y_junctions_and_opposed_caps_preserve_the_signed_channel() {
+    for source in [
+        "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: ZXZ [2,0,0]\n3: Port [2,0,1]\n\
+        4: Port [2,0,-1]\n0 -> 1\n1 -H> 2\n2 -> 3\n4 -> 2",
+        "0: ZZX [0,0,0]\n1: Y [1,0,0]\n2: Y [0,1,0]\n3: XZX [-1,0,0]\n\
+        4: Port [-1,0,1]\n0 -> 1\n0 -> 2\n0 -> 3\n3 -> 4",
+        "0: Port [0,0,-1]\n1: XZX [0,0,0]\n2: Port [0,0,1]\n3: Y [-1,0,0]\n4: Y [1,0,0]\n\
+        0 -> 1\n1 -> 2\n1 -> 3\n1 -> 4",
+        "0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: ZXX [0,1,0]\n3: Port [0,1,1]\n\
+        0 -> 1\n1 -> 2\n2 -> 3",
+        "0: Y [0,-1,0]\n1: XXZ [0,0,0]\n2: ZXZ [1,0,0]\n3: Port [1,0,1]\n\
+        0 -> 1\n1 -> 2\n2 -> 3",
+    ] {
+        let graph = BlockGraph::from_blog_text(&format!("BLOG 1.0\n{source}\n"))
+            .unwrap()
+            .with_inferred_interface()
+            .unwrap();
+        for distance in [3, 5] {
+            let program = CompileContext::new(CompileConfig::new(distance))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            common::choi::assert_channel(&graph, &program, 4);
+        }
+    }
+}
+
+#[test]
+fn signed_closed_spatial_y_rows_agree_for_native_named_and_proxy_readouts() {
+    // Close S with temporal Y at either end. Then compare opposed caps
+    // on one host with two forward caps whose gateway signs cancel.
+    let source = "BLOG 1.0
+0: XZX [0,0,0]
+1: XZX [0,0,1]
+2: Y [1,0,1]
+3: Y [0,0,2]
+0 -> 1
+1 -> 2
+1 -> 3
+4: Y [4,0,0]
+5: XZX [4,0,1]
+6: Y [5,0,1]
+4 -> 5
+5 -> 6
+7: Y [7,1,1]
+8: ZXZ [8,1,1]
+9: Y [9,1,1]
+7 -> 8
+8 -> 9
+10: Y [11,0,0]
+11: XZX [12,0,0]
+12: XZX [13,0,0]
+13: Y [14,0,0]
+10 -> 11
+11 -> 12
+12 -> 13
+";
+    for (names, expected) in [
+        ("", [true, false, true, true]),
+        (
+            "d = measure 13\nc = measure 9\nb = measure 6\na = measure 3\n",
+            [true, true, false, true],
+        ),
+    ] {
+        let g = BlockGraph::from_blog_text(&format!("{source}{names}")).unwrap();
+        for d in [3, 5] {
+            let cfg = CompileConfig::new(d);
+            let native = CompileContext::new(cfg).compile_and_validate(&g).unwrap();
+            let proxy = bloq_compile::compile_clifford_proxy(cfg, &g, &[]).unwrap();
+            for program in [&native.bloq, &proxy.bloq] {
+                let report = run_bloq(program, 8, 0x5eed).unwrap();
+                assert_eq!(report.observables.len(), expected.len());
+                for (row, sign) in report.observables.iter().zip(expected) {
+                    assert_eq!(row.per_shot, [sign; 8]);
+                }
+            }
+        }
+    }
 }

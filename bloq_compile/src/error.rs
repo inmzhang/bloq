@@ -9,6 +9,33 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CompileError {
+    /// The spatial Y extraction failed to transport its correlation surface.
+    #[error("spatial Y gateway has no deterministic transport")]
+    SpatialYRelation,
+    /// Perpendicular spatial Y caps would measure the same corner check.
+    #[error(
+        "perpendicular spatial Y caps on host cube {pos:?} share a corner check. Use separate hosts or opposite faces"
+    )]
+    PerpendicularSpatialYCaps {
+        /// Position of the host cube.
+        pos: IVec3,
+    },
+    /// The capped host has incompatible pipes or a nonstandard height.
+    #[error("unsupported Spatial-Y attachment on host cube {pos:?}: {reason}")]
+    UnsupportedSpatialYHost {
+        /// Position of the host cube.
+        pos: IVec3,
+        /// Explanation of the unsupported host geometry.
+        reason: &'static str,
+    },
+    /// The requested spatial Y cap width is outside the non-overlapping single-block range.
+    #[error("invalid spatial Y cap width {width} at distance {distance}: must be in 2..={max}", max = distance + 1)]
+    InvalidSpatialYCapWidth {
+        /// Requested cap width in data columns.
+        width: u32,
+        /// Surface code distance.
+        distance: u32,
+    },
     /// The caller cancelled compilation at a safe checkpoint.
     #[error("{0}")]
     Cancelled(#[from] bloq_graph::ComputationCancelled),
