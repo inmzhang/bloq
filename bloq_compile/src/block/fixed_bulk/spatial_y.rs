@@ -4,7 +4,6 @@
 //! flanking the seam.
 mod geometry;
 mod host;
-mod mixed_seam;
 mod relation;
 mod schedule;
 #[cfg(test)]
@@ -18,23 +17,16 @@ use bloq_graph::{Basis, CancellationToken, Direction, Pauli};
 use glam::IVec2;
 
 use super::byproducts::{self, Frames};
+use super::mixed_seam::{Extraction, LINK, SLOTS, controlled_pauli};
 use super::utils::reset_gate;
 use crate::CompileError;
 use crate::block::gateway::{ChunkMeasurements, GatewayEntry, LocalStabilizer, ObservableGateway};
 use crate::block::{CompiledTemplate, LoweringTemplate};
 use crate::signature::Connectivity;
 use geometry::{Check, Face, Point, checker, data};
-use mixed_seam::{LINK, SLOTS, TwoArmCheck, controlled_pauli};
 use relation::{Parity, Relations};
 
 pub(super) use host::cube;
-
-fn wall_check(cube_basis: Basis) -> TwoArmCheck {
-    match cube_basis {
-        Basis::X => TwoArmCheck::ParityMeter,
-        Basis::Z => TwoArmCheck::FlaggedCat,
-    }
-}
 
 pub(super) fn compile(
     dir: Direction,
@@ -183,48 +175,43 @@ impl<'a> Cap<'a> {
             let (x, y) = check.pos;
             let b = checker(x, y);
             let left = IVec2::new(2 * x, 2 * y);
-            let right = left + 2 * IVec2::X;
-            if check.wall {
-                let wires = [left, right, data((x, y))];
-                let kind = wall_check(b);
-                for (step, &(a, dest)) in kind.cx().iter().enumerate() {
-                    let arm = if a == LINK { dest } else { a };
-                    let slot = clock.link(y, b, arm, step >= 2);
-                    ops[slot].push((GateType::CX, wires[a], wires[dest]));
+            if let Some(kind) = check.wall {
+                let wires = [left, left + 2 * IVec2::X, data(check.pos)];
+                let schedule = clock.wall(y, kind);
+                for (slot, control, target) in schedule.links {
+                    ops[slot].push((GateType::CX, wires[control], wires[target]));
                 }
                 for wire in [LINK, 0, 1] {
                     c.do_gate(
-                        reset_gate(kind.reset_basis(wire)),
+                        reset_gate(kind.wire_basis(2, wire)),
                         [face.local(wires[wire])],
                     )?;
                 }
-            } else {
-                c.do_gate(reset_gate(face.basis(b)), [face.local(left)])?;
-            }
-            for (&p, &term) in &check.terms {
-                let q = data(p);
-                if check.wall {
+                for (&p, &term) in &check.terms {
                     // Y at the tip is measured directly on the retiring qubit.
                     if term == Pauli::Y {
                         continue;
                     }
-                    let (arm, basis) = if term == Pauli::from(b) {
-                        (0, b)
-                    } else {
-                        (1, b.flip())
-                    };
-                    let anc = [left, right][arm];
-                    let slot = clock.wall(y, b, arm, q.y < anc.y);
-                    ops[slot].push((controlled_pauli(face.basis(basis)), anc, q));
-                    if wall_check(b) == TwoArmCheck::ParityMeter && arm == 0 {
+                    let q = data(p);
+                    let arm = usize::from(p.0 > x);
+                    let basis = if arm == 0 { b } else { b.flip() };
+                    debug_assert_eq!(term, Pauli::from(basis));
+                    let slot = schedule.data[arm][usize::from(q.y < left.y)];
+                    ops[slot].push((controlled_pauli(face.basis(basis)), wires[arm], q));
+                    if kind == Extraction::ParityMeter && arm == 0 {
                         let target = face.local(q);
                         owned.push(target);
-                        seeds[slot].push((target, face.local(data(check.pos))));
+                        seeds[slot].push((target, face.local(wires[LINK])));
                     }
-                } else {
-                    debug_assert_eq!(term, Pauli::from(b));
-                    let slot = clock.css(x - d, y, b, q - left);
-                    let (ctrl, targ) = match face.basis(b) {
+                }
+            } else {
+                let basis = face.basis(b);
+                c.do_gate(reset_gate(basis), [face.local(left)])?;
+                let word = clock.css(x - d, y, b);
+                for &p in check.terms.keys() {
+                    let q = data(p);
+                    let slot = word[schedule::corner(q - left)];
+                    let (ctrl, targ) = match basis {
                         Basis::X => (left, q),
                         Basis::Z => (q, left),
                     };
@@ -258,15 +245,15 @@ impl<'a> Cap<'a> {
         let face = &self.face;
         let c = &mut self.circuit;
         let left = IVec2::new(2 * x, 2 * y);
-        if !check.wall {
+        let Some(kind) = check.wall else {
             return Parity::record(
                 c.measure(PauliBasis::from(face.basis(b)), [face.local(left)])[0],
             );
-        }
+        };
         let arms = [face.local(left), face.local(left + 2 * IVec2::X)];
         let link = face.local(data(check.pos));
-        match wall_check(b) {
-            TwoArmCheck::ParityMeter => {
+        match kind {
+            Extraction::ParityMeter => {
                 // The two X records give the joined check. Odd link parity
                 // complements the left control, leaving its known data frame.
                 c.measure(PauliBasis::Z, [link]);
@@ -275,7 +262,7 @@ impl<'a> Cap<'a> {
                 syndrome.toggle(ids[1]);
                 syndrome
             }
-            TwoArmCheck::FlaggedCat => {
+            Extraction::FlaggedCat => {
                 let id = c.measure(PauliBasis::X, [link])[0];
                 for arm in arms {
                     let flag = c.measure(PauliBasis::Z, [arm])[0];
@@ -340,7 +327,7 @@ impl<'a> Cap<'a> {
                 rel.dephase(&p)?;
             } else {
                 let mut value = results[&check.pos].clone();
-                if check.wall && y == k {
+                if check.wall.is_some() && y == k {
                     value.toggle(retired);
                 }
                 if let Some(mut result) = rel.measure(p, value.clone())? {

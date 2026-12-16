@@ -3,9 +3,7 @@ use bloq_compile::{
 };
 use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
 use bloq_ir::{Bloq, LevelPath, MemoryRoundTarget};
-use bloq_stim::{
-    BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with, emit_bloq_stim_with_stim_noise,
-};
+use bloq_stim::{emit_bloq_stim, emit_bloq_stim_with_stim_noise};
 use bloq_test::{
     CompileReadyCase, TestCaseError, TestFixture, compile_fixtures, select_test_cases_for_fixture,
 };
@@ -14,7 +12,10 @@ use itertools::{Itertools, iproduct};
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
 
 mod common;
-use common::{check_schedule, checked_noisy_circuit, uniform_depolarizing};
+use common::{
+    aligned_circuit, assert_five_slot_rounds, check_schedule, checked_noisy_circuit,
+    physical_pairs, uniform_depolarizing,
+};
 
 fn make_context(distance: u32) -> CompileContext {
     CompileContext::new(CompileConfig::new(distance))
@@ -302,30 +303,6 @@ fn all_clifford_fixtures_d3() {
     run_backend_fixtures(clifford_fixtures(), 3);
 }
 
-/// Stim may fuse physical pairs and frame updates into one two-qubit gate.
-fn physical_pairs(op: &stim::CircuitInstruction) -> impl Iterator<Item = [stim::GateTarget; 2]> {
-    op.targets()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .copied()
-        .filter(|pair| !pair.iter().any(|t| t.is_classical_bit_target()))
-}
-
-fn aligned_circuit(program: &Bloq) -> Circuit {
-    let aligned: Circuit =
-        emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(true))
-            .expect("emit aligned circuit")
-            .parse()
-            .expect("parse aligned Stim");
-    check_schedule(&aligned, program.sorted_layout_coords().expect("layout"))
-        .expect("aligned schedule");
-    aligned
-        .detector_error_model()
-        .expect("deterministic aligned circuit");
-    aligned
-}
-
 fn check_planar_rotation(ctx: &CompileContext, source: &str, layers: u64, observables: u64) {
     let graph = BlockGraph::from_blog_text(source).expect("parse planar rotation");
     let program = ctx
@@ -610,39 +587,6 @@ fn mixed_wall_elbow(sx: i32, sy: i32, z: bool, ports: [i32; 2], gap: i32) -> Blo
     graph
 }
 
-/// Ignore ideal port projections and check the physical clock of every round.
-fn assert_shared_wall_clock(program: &Bloq, rounds: u32) {
-    let aligned = aligned_circuit(program);
-    let mut slots = vec![None; aligned.num_ticks() as usize + 1];
-    let mut tick = 0;
-    for item in &aligned {
-        let CircuitItem::Instruction(op) = item else {
-            unreachable!("aligned circuit is flat")
-        };
-        let stage = match op.name() {
-            "TICK" => {
-                tick += 1;
-                continue;
-            }
-            "R" | "RX" => "reset",
-            "M" | "MX" | "MY" => "readout",
-            "CX" | "CY" | "CZ" if physical_pairs(&op).next().is_some() => "gate",
-            _ => continue,
-        };
-        assert_eq!(*slots[tick].get_or_insert(stage), stage, "tick {tick}");
-    }
-    let round = ["reset", "gate", "gate", "gate", "gate", "gate", "readout"];
-    let start = slots
-        .iter()
-        .position(Option::is_some)
-        .expect("physical clock");
-    let end = slots
-        .iter()
-        .rposition(Option::is_some)
-        .expect("physical clock");
-    assert_eq!(slots[start..=end], round.map(Some).repeat(rounds as usize));
-}
-
 fn assert_wall_distance(program: &Bloq, observables: u64, distance: u32) {
     let noisy = checked_noisy_circuit(program).expect("valid wall schedule");
     assert_eq!(noisy.num_observables(), observables);
@@ -660,7 +604,7 @@ fn check_wall(graph: &BlockGraph, distance: u32, observables: u64) {
         .compile_and_validate(graph)
         .unwrap_or_else(|e| panic!("wall at d={distance}: {e}"))
         .bloq;
-    assert_shared_wall_clock(&program, distance);
+    assert_five_slot_rounds(&aligned_circuit(&program), distance);
     assert_wall_distance(&program, observables, distance);
 }
 
@@ -874,7 +818,7 @@ module main {
             .compile_and_validate(&simplified)
             .unwrap()
             .bloq;
-        assert_shared_wall_clock(&program, d);
+        assert_five_slot_rounds(&aligned_circuit(&program), d);
         assert_wall_distance(&program, 2, d);
     }
 }

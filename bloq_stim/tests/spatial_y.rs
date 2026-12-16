@@ -4,9 +4,7 @@
 
 use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
 use bloq_graph::BlockGraph;
-use bloq_stim::{
-    BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with, emit_bloq_stim_with_stim_noise,
-};
+use bloq_stim::{emit_bloq_stim, emit_bloq_stim_with_stim_noise};
 use common::uniform_depolarizing;
 use glam::{IVec3, ivec3};
 use rustc_hash::FxHashMap;
@@ -317,64 +315,22 @@ fn spatial_y_gateway_uses_all_my_and_round_zero_z_checks() {
     }
 }
 
-/// Uniform noise puts DEPOLARIZE2 after each physical two-qubit gate.
-fn max_two_qubit_slots_between_readouts(circuit: &Circuit) -> usize {
-    let mut slots = 0;
-    let mut max_slots = 0;
-    let mut counted_tick = false;
-    for item in &circuit.flattened() {
-        let CircuitItem::Instruction(op) = item else {
-            unreachable!("flattened circuit")
-        };
-        match op.name() {
-            "DEPOLARIZE2" if !counted_tick => {
-                slots += 1;
-                max_slots = max_slots.max(slots);
-                counted_tick = true;
-            }
-            "TICK" => counted_tick = false,
-            "M" | "MX" | "MY" => slots = 0,
-            _ => {}
-        }
-    }
-    max_slots
-}
-
-fn assert_spatial_y_schedule(blog: &str, ticks: [u64; 4]) {
+fn assert_spatial_y_schedule(blog: &str, port_ticks: u64) {
     let graph = BlockGraph::from_blog_text(blog).expect("valid spatial Y test graph");
-    for (d, ticks) in [3, 5, 7, 9].into_iter().zip(ticks) {
+    for d in [3, 5, 7, 9] {
         let artifacts = make_context(d)
             .compile(&graph)
             .expect("compile supported spatial Y layout");
-        let aligned: Circuit = emit_bloq_stim_with(
-            &artifacts.bloq,
-            &BloqStimOptions::new().with_align_moments(true),
-        )
-        .expect("align homogeneous spatial Y rounds")
-        .parse()
-        .expect("parse aligned Stim");
-        common::check_schedule(
-            &aligned,
-            artifacts
-                .bloq
-                .sorted_layout_coords()
-                .expect("physical layout"),
-        )
-        .expect("valid aligned spatial Y schedule");
-        aligned
-            .detector_error_model()
-            .expect("deterministic aligned circuit");
-        let circuit: Circuit =
-            emit_bloq_stim_with_stim_noise(&artifacts.bloq, &uniform_depolarizing())
-                .expect("emit noisy Stim circuit")
-                .parse()
-                .expect("parse emitted circuit");
-        assert_eq!(circuit.num_ticks(), ticks, "{blog} at d={d}");
+        let aligned = common::aligned_circuit(&artifacts.bloq);
+        common::assert_five_slot_rounds(&aligned, d);
+        let circuit =
+            common::checked_noisy_circuit(&artifacts.bloq).expect("valid spatial Y schedule");
         assert_eq!(
-            max_two_qubit_slots_between_readouts(&circuit),
-            5,
+            circuit.num_ticks(),
+            7 * u64::from(d) + port_ticks,
             "{blog} at d={d}"
         );
+        common::assert_five_slot_rounds(&circuit, d);
         circuit
             .detector_error_model_with_options(true, false, false, 0.0, false, true)
             .expect("decompose without remnant edges");
@@ -416,7 +372,7 @@ module main {{
     {feedback}
 }}"
             );
-            assert_spatial_y_schedule(&blog, [23, 37, 51, 65]);
+            assert_spatial_y_schedule(&blog, 2);
         }
     }
 }
@@ -463,7 +419,7 @@ fn closed_spatial_y_preserves_five_slot_schedule() {
     for kind in ["XZX", "ZXZ"] {
         let blog =
             format!("BLOG 1.0\n0: Y [0,0,0]\n1: {kind} [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X");
-        assert_spatial_y_schedule(&blog, [21, 35, 49, 63]);
+        assert_spatial_y_schedule(&blog, 0);
     }
 }
 
@@ -596,11 +552,7 @@ fn straight_chains_preserve_five_slot_distance() {
             circuit
                 .detector_error_model_with_options(true, false, false, 0.0, false, true)
                 .expect("strict remnant-free DEM");
-            assert_eq!(
-                max_two_qubit_slots_between_readouts(&circuit),
-                5,
-                "{name} d={d}"
-            );
+            common::assert_five_slot_rounds(&circuit, d);
             assert_eq!(
                 common::graphlike_distance(&circuit).expect(name),
                 d as usize,

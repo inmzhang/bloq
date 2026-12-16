@@ -1,6 +1,7 @@
 mod byproducts;
 mod compiler;
 mod grid;
+mod mixed_seam;
 pub(crate) mod observable;
 mod planar_rotation;
 pub(crate) mod port;

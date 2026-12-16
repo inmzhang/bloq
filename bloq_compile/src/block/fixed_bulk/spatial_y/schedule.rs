@@ -6,70 +6,75 @@
 //! moving tip lets both cap orientations couple their wall arms south last.
 use bloq_graph::Basis;
 use glam::IVec2;
+use smallvec::{SmallVec, smallvec};
 
-const HOST_Z: [usize; 4] = [0, 1, 2, 3];
-const HOST_X: [usize; 4] = [0, 2, 1, 3];
-const EAST_Z: [usize; 4] = [1, 0, 3, 2];
-const EAST_X: [usize; 4] = [2, 0, 4, 1];
-const SHIFT_Z: [usize; 4] = [3, 1, 4, 2];
-const SHIFT_X: [usize; 4] = [2, 1, 4, 3];
+use super::super::mixed_seam::{Extraction, LINK, flagged_links};
+
+pub(super) struct WallSchedule {
+    /// North and south data slots, indexed by arm.
+    pub data: [[usize; 2]; 2],
+    /// Slot, control and target of each link CNOT.
+    pub links: SmallVec<[(usize, usize, usize); 4]>,
+}
+
+/// Slot numbers at NW, NE, SW and SE. A half-turn reverses the word.
+pub(super) type Word = [usize; 4];
+
+pub(super) fn corner(delta: IVec2) -> usize {
+    2 * usize::from(delta.y < 0) + usize::from(delta.x > 0)
+}
+
+const HOST_Z: Word = [0, 1, 2, 3];
+const HOST_X: Word = [0, 2, 1, 3];
+const EAST_Z: Word = [1, 0, 3, 2];
+const EAST_X: Word = [2, 0, 3, 1];
+const EAST_X_LATE: Word = [2, 0, 4, 1];
+const SHIFT_Z: Word = [3, 1, 4, 2];
+const SHIFT_X: Word = [2, 1, 4, 3];
 
 // LATE leaves slot 3 idle, GAP leaves slot 2 idle. REVERSED
 // reads a word after rotating the four corners by a half-turn.
-const HOST_X_LATE: [usize; 4] = [0, 2, 1, 4];
-const HOST_Z_LATE: [usize; 4] = [0, 1, 2, 4];
-const REVERSED_X_LATE: [usize; 4] = [4, 1, 2, 0];
-const REVERSED_Z: [usize; 4] = [3, 2, 1, 0];
-const REVERSED_Z_LATE: [usize; 4] = [4, 2, 1, 0];
-const EAST_Z_GAP: [usize; 4] = [1, 0, 4, 3];
-const HOST_Z_GAP: [usize; 4] = [0, 1, 3, 4];
-const EAST_Z_EARLY: [usize; 4] = [1, 0, 4, 2];
-const SHIFT_Z_TURN: [usize; 4] = [2, 1, 3, 4];
-const SHIFT_X_TURN: [usize; 4] = [1, 2, 4, 3];
-const CENTER_Z: [usize; 4] = [2, 0, 4, 3];
-const TIP_X: [usize; 4] = [3, 0, 4, 1];
-const REFLECTED_TIP_X: [usize; 4] = [3, 0, 2, 1];
+const HOST_X_LATE: Word = [0, 2, 1, 4];
+const HOST_Z_LATE: Word = [0, 1, 2, 4];
+const REVERSED_X_LATE: Word = [4, 1, 2, 0];
+const REVERSED_Z: Word = [3, 2, 1, 0];
+const REVERSED_Z_LATE: Word = [4, 2, 1, 0];
+const EAST_Z_GAP: Word = [1, 0, 4, 3];
+const HOST_Z_GAP: Word = [0, 1, 3, 4];
+const EAST_Z_EARLY: Word = [1, 0, 4, 2];
+const SHIFT_Z_TURN: Word = [2, 1, 3, 4];
+const SHIFT_X_TURN: Word = [1, 2, 4, 3];
+const CENTER_Z: Word = [2, 0, 4, 3];
+const TIP_X: Word = [3, 0, 4, 1];
+const REFLECTED_TIP_X: Word = [3, 0, 2, 1];
 
 const NARROW_OPPOSED_HALF_WIDTH: i32 = 4;
 const WIDE_OPPOSED_HALF_WIDTH: i32 = 7;
 
-#[derive(Clone, Copy)]
-struct Corner {
-    east: bool,
-    south: bool,
+fn sweep(rows: bool, east_first: bool) -> Word {
+    match (rows, east_first) {
+        (true, false) => HOST_Z,
+        (false, false) => HOST_X,
+        (true, true) => EAST_Z,
+        (false, true) => EAST_X,
+    }
 }
 
-impl Corner {
-    fn new(delta: IVec2) -> Self {
-        Self {
-            east: delta.x > 0,
-            south: delta.y < 0,
-        }
-    }
-
-    fn index(self) -> usize {
-        2 * usize::from(self.south) + usize::from(self.east)
-    }
-
-    /// Rank the corner in a row-first or column-first sweep.
-    fn rank(self, rows: bool, east_first: bool) -> usize {
-        let x = usize::from(self.east != east_first);
-        let y = usize::from(self.south);
-        if rows { 2 * y + x } else { 2 * x + y }
-    }
+fn with_idle(word: Word, idle: usize) -> Word {
+    word.map(|rank| rank + usize::from(rank >= idle))
 }
 
 /// The three host columns bordering a cap turn row and column sweeps around
 /// the approaching seam. On the cap side only the two arm columns and their
 /// immediate neighbor need this stagger.
-fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
+fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> Word {
     let z = b == Basis::Z;
     let offset = y - k;
     match h {
         -3 if z => HOST_Z,
         -3 if offset > 0 => HOST_X_LATE,
         -3 => HOST_X,
-        -2 if !z && offset >= 0 => EAST_X,
+        -2 if !z && offset >= 0 => EAST_X_LATE,
         -2 if !z => HOST_X_LATE,
         -2 if offset > 0 => EAST_Z,
         -2 if offset >= -1 => [1, 0, 2, 3],
@@ -82,7 +87,7 @@ fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
         -1 => match offset {
             0.. => SHIFT_Z,
             -1 => TIP_X,
-            _ => EAST_X,
+            _ => EAST_X_LATE,
         },
         0 if z => EAST_Z,
         0 if offset == -1 => [0, 3, 2, 4],
@@ -97,7 +102,7 @@ fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
         2 if y == 0 => HOST_Z,
         2 if y == d => SHIFT_X,
         2 if z => match offset {
-            1.. => [2, 0, 3, 1],
+            1.. => EAST_X,
             0 => SHIFT_Z,
             -1 => SHIFT_X,
             _ => HOST_Z,
@@ -113,7 +118,7 @@ fn moving_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
     }
 }
 
-fn closing_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> [usize; 4] {
+fn closing_rim(h: i32, y: i32, d: i32, k: i32, b: Basis) -> Word {
     if h <= 0 {
         if b == Basis::X {
             return HOST_X;
@@ -155,26 +160,18 @@ impl Round {
     /// Join the native NW sweep to the rim. The physical NW corner
     /// can lie in any quadrant in the cap's frame. None keeps the
     /// original tile, including its trailing idle slot.
-    pub(super) fn single(
-        self,
-        h: i32,
-        y: i32,
-        b: Basis,
-        delta: IVec2,
-        first: IVec2,
-    ) -> Option<usize> {
+    pub(super) fn single(self, h: i32, y: i32, b: Basis, first: IVec2) -> Option<Word> {
         let z = b == Basis::Z;
-        let c = Corner::new(delta);
-        let start = Corner::new(first);
-        if !start.east && !start.south {
-            return (h >= -3).then(|| self.css(h, y, b, delta));
+        let east = first.x > 0;
+        let south = first.y < 0;
+        if !east && !south {
+            return (h >= -3).then(|| self.css(h, y, b));
         }
-        let half_turn = start.east && start.south;
         let moving = self.k > 2 && self.k < self.d;
         // At the first odd row reached by the tip, turn the two
         // columns together so both visits to each shared edge agree.
         let pivot = self.k | 1;
-        if start.east && moving && pivot < self.d && y >= pivot && matches!(h, -3 | -2) {
+        if east && moving && pivot < self.d && y >= pivot && matches!(h, -3 | -2) {
             let word = match (h, z) {
                 (-3, true) => REVERSED_Z_LATE,
                 (-3, false) => [4, 1, 3, 0],
@@ -182,217 +179,192 @@ impl Round {
                 (_, false) if y == pivot => REFLECTED_TIP_X,
                 _ => TIP_X,
             };
-            return Some(word[c.index()]);
+            return Some(word);
         }
         // The opening has no wall yet. Move the turn away from the seam
         // only far enough to clear the active rim on subsequent rounds.
         let edge = match self.k {
             _ if self.k == self.d || self.d == 3 => -1,
             1 | 2 => -2,
-            _ if start.east => -3,
+            _ if east => -3,
             _ => -4,
         };
         // The innermost transition column starts in the southwest.
         // Stagger its idle slot with the outer one or two columns.
-        let south_first = IVec2::new(delta.x, -delta.y);
-        let (corner, gap) = match edge - h {
-            ..0 => return Some(self.css(h, y, b, delta)),
-            0 => (south_first, usize::from(!z)),
-            1 if !start.east => (south_first, if z { 3 } else { 2 }),
-            1 => (-delta, usize::from(!z)),
-            2 if half_turn => (-delta, if z { 2 } else { 0 }),
+        let (east_first, idle) = match edge - h {
+            ..0 => return Some(self.css(h, y, b)),
+            0 => (false, usize::from(!z)),
+            1 if !east => (false, if z { 3 } else { 2 }),
+            1 => (true, usize::from(!z)),
+            2 if east && south => (true, if z { 2 } else { 0 }),
             _ => return None,
         };
-        let rank = Corner::new(corner).rank(z, false);
-        Some(rank + usize::from(rank >= gap))
+        let [nw, ne, sw, se] = sweep(z, east_first);
+        Some(with_idle([sw, se, nw, ne], idle))
     }
 
     /// Turn both sweeps inward and rotate their junction by half a turn
     /// on alternate rounds. A narrow junction uses four columns. Once
     /// each side fits a three-column rim, a bulk column, two transition
     /// columns and an inner column, grow the inner sweep with the host.
-    pub(super) fn opposed(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
-        if self.d / 2 < NARROW_OPPOSED_HALF_WIDTH {
-            return self.css(h, y, b, delta);
+    pub(super) fn opposed(self, h: i32, y: i32, b: Basis) -> Word {
+        let half = self.d / 2;
+        if half < NARROW_OPPOSED_HALF_WIDTH {
+            return self.css(h, y, b);
         }
-        let wide = self.d / 2 >= WIDE_OPPOSED_HALF_WIDTH;
-        let inward = self.d / 2 + h;
-        let in_rim = if wide { h >= -4 } else { inward > 1 };
-        if in_rim {
+
+        // Count columns inward from the edge of the rotating center.
+        let wide = half >= WIDE_OPPOSED_HALF_WIDTH;
+        let edge = if wide { -5 } else { 1 - half };
+        if h > edge {
             return Self {
                 reflected: false,
                 ..self
             }
-            .css(h, y, b, delta);
+            .css(h, y, b);
         }
-        // Evaluate the center word in a frame that turns once per round.
-        let left = self.reflected ^ ((self.d - self.k) % 2 != 0);
-        let delta = if left { -delta } else { delta };
-        let c = Corner::new(delta);
         let z = b == Basis::Z;
-        if wide {
-            let word = match (left, h, z) {
-                (true, -5, true) => REVERSED_Z,
-                (true, -5, false) => REVERSED_X_LATE,
-                (true, -6, true) => REVERSED_Z_LATE,
-                (true, -6, false) => [4, 1, 3, 0],
-                (false, -5, true) => HOST_Z,
-                (false, -5, false) => HOST_X_LATE,
-                (false, -6, true) => SHIFT_Z_TURN,
-                (false, -6, false) => SHIFT_X_TURN,
-                (_, _, true) => CENTER_Z,
-                (true, _, false) => SHIFT_Z,
-                (false, _, false) => EAST_Z_EARLY,
+        let left = self.reflected ^ ((self.d - self.k) % 2 != 0);
+        if h == edge {
+            // Only the narrow junction must delay the right X sweep by one slot.
+            return match (z, wide || left) {
+                (true, _) => HOST_Z,
+                (false, true) => HOST_X_LATE,
+                (false, false) => with_idle(HOST_Z, 0),
             };
-            return word[c.index()];
         }
-        let word = match (left, inward, z) {
-            (true, 1, true) => REVERSED_Z,
-            (true, 1, false) => REVERSED_X_LATE,
-            (true, 0, true) => CENTER_Z,
-            (true, 0, false) => TIP_X,
-            (false, 0, true) => EAST_Z_EARLY,
-            (false, 1, true) => HOST_Z,
-            (false, _, false) => return 1 + c.rank(true, inward == 0),
-            _ => unreachable!("central pair and its neighbors"),
+
+        let mut word = if wide && h == edge - 1 {
+            match (left, z) {
+                (true, true) => REVERSED_Z_LATE,
+                (true, false) => [4, 1, 3, 0],
+                (false, true) => SHIFT_Z_TURN,
+                (false, false) => SHIFT_X_TURN,
+            }
+        } else if wide {
+            match (left, z) {
+                (_, true) => CENTER_Z,
+                (true, false) => SHIFT_Z,
+                (false, false) => EAST_Z_EARLY,
+            }
+        } else {
+            match (left, z) {
+                (true, true) => CENTER_Z,
+                (true, false) => TIP_X,
+                (false, true) => EAST_Z_EARLY,
+                (false, false) => SHIFT_X,
+            }
         };
-        word[c.index()]
+        if left {
+            word.reverse();
+        }
+        word
     }
 
-    pub(super) fn css(self, h: i32, y: i32, b: Basis, delta: IVec2) -> usize {
-        let c = Corner::new(delta);
+    pub(super) fn css(self, h: i32, y: i32, b: Basis) -> Word {
         let z = b == Basis::Z;
         if h < -3 {
-            return c.rank(z, false);
-        }
-        if self.k == self.d {
-            return self.opening(h, y, z, c);
-        }
-        if h >= 3 {
-            return self.extension(h, y, z, c);
-        }
-        let corners = if self.reflected && h < 0 {
+            sweep(z, false)
+        } else if self.k == self.d {
+            self.opening(h, y, z)
+        } else if h >= 3 {
+            self.extension(h, y, z)
+        } else if self.reflected && h < 0 {
             reflected_host(self.d, self.k, h, y, b)
         } else if self.k <= 2 {
             closing_rim(h, y, self.d, self.k, b)
         } else {
             moving_rim(h, y, self.d, self.k, b)
-        };
-        corners[c.index()]
+        }
     }
 
-    fn opening(self, h: i32, y: i32, z: bool, c: Corner) -> usize {
+    fn opening(self, h: i32, y: i32, z: bool) -> Word {
         let d = self.d;
         if h >= 2 {
-            let rows = z && h + y <= d;
-            let rank = c.rank(rows, true);
-            return rank + usize::from(rank >= 2);
+            return with_idle(sweep(z && h + y <= d, true), 2);
         }
         if self.reflected && h < 0 {
-            // Turn the two host columns into the common opening order at h=0.
-            if h == -3 {
-                return 3 - c.rank(z, false);
-            }
-            let corners = if h == -2 {
-                if z && y + 1 == d {
-                    REVERSED_Z_LATE
-                } else {
-                    let swap = usize::from(!z && y != 1);
-                    [3, 4, 1 + swap, 2 - swap]
-                }
-            } else if !z {
-                if y + 1 == d {
-                    REFLECTED_TIP_X
-                } else {
-                    [2, 4, 0, 3]
-                }
-            } else if y == d {
-                [0, 1, 4, 2]
-            } else {
-                [3, 4, usize::from(y == 1), 2]
+            // Turn the host columns into the common opening order at h=0.
+            return match (h, z) {
+                (-3, _) => sweep(z, false).map(|rank| 3 - rank),
+                (-2, true) if y + 1 == d => REVERSED_Z_LATE,
+                (-2, false) if y != 1 => [3, 4, 2, 1],
+                (-2, _) => [3, 4, 1, 2],
+                (_, false) if y + 1 == d => REFLECTED_TIP_X,
+                (_, false) => [2, 4, 0, 3],
+                (_, true) if y == d => [0, 1, 4, 2],
+                (_, true) => [3, 4, usize::from(y == 1), 2],
             };
-            return corners[c.index()];
         }
-        let rank = c.rank(z, h == 1);
-        if h == 0 && z && y + 1 == d && !c.south {
-            return 1 - rank;
+        if h == 0 && z && y + 1 == d {
+            return [1, 0, 2, 3];
         }
-        rank + usize::from(!z && h >= 0 && rank == 3)
+        let word = sweep(z, h == 1);
+        if !z && h >= 0 {
+            with_idle(word, 3)
+        } else {
+            word
+        }
     }
 
-    /// Outside the seam the idle slot moves from the end of the sweep to
-    /// its start as the tip passes. The diagonal through the far corner
-    /// separates horizontal and vertical Z hooks ahead of the tip.
-    fn extension(self, h: i32, y: i32, z: bool, c: Corner) -> usize {
+    /// The diagonal through the far corner separates horizontal and
+    /// vertical Z hooks ahead of the tip. Behind it, swap hook axes and
+    /// move the idle slot to the start of the sweep.
+    fn extension(self, h: i32, y: i32, z: bool) -> Word {
         let offset = y - self.k;
         let closing = self.k <= 2;
-        let joined = offset >= 0 && y > 0;
         let diagonal = h + y;
         if !closing && h == 3 && y > 0 && offset < 0 {
             if !z {
-                return (if offset == -1 { TIP_X } else { EAST_X })[c.index()];
+                return if offset == -1 { TIP_X } else { EAST_X_LATE };
             }
             if offset == -1 {
-                return (if diagonal >= self.d {
+                return if diagonal >= self.d {
                     TIP_X
                 } else {
                     [0, 1, 3, 2]
-                })[c.index()];
+                };
             }
         }
-        let rows = if joined {
-            !z
-        } else {
-            z && (closing || diagonal <= self.d)
-        };
-        let rank = c.rank(rows, !closing);
-        let east_leads = !closing && z && offset == 0 && diagonal >= self.d && c.east;
-        rank + usize::from(joined && !east_leads)
+        if offset < 0 {
+            return sweep(z && (closing || diagonal <= self.d), !closing);
+        }
+        if !closing && z && offset == 0 && diagonal >= self.d {
+            return TIP_X;
+        }
+        with_idle(sweep(!z, !closing), 0)
     }
 
-    /// Triplet of north data, south data and link slots. A flagged arm always
-    /// fans out, couples north, couples south, then uncomputes on the link.
-    fn arm(self, y: i32, b: Basis, a: usize) -> (usize, usize, usize) {
+    /// Both arms visit south last. A flag therefore folds into the next
+    /// comparison of the check immediately below this one.
+    pub(super) fn wall(self, y: i32, kind: Extraction) -> WallSchedule {
+        debug_assert!((self.k..self.d).contains(&y));
         let closing = self.k <= 2;
-        let offset = y - self.k;
-        debug_assert!(offset >= 0, "only joined rows have mixed arms");
-        let tip = offset == 0;
-        if b == Basis::Z {
-            let start = a ^ usize::from(!closing);
-            return (start + 1, start + 2, start);
+        if kind == Extraction::FlaggedCat {
+            // The right arm leads until the final two rounds.
+            let early = usize::from(!closing);
+            return WallSchedule {
+                data: [early, 1 - early].map(|start| [start + 1, start + 2]),
+                links: SmallVec::from_buf(flagged_links(early)),
+            };
         }
-        // The link measures the parity of the two arm controls.
-        // Its byproduct follows the left arm through the remaining couplings.
-        if closing {
-            if a == 0 {
-                (0, if tip { 1 } else { 3 }, if tip { 3 } else { 4 })
-            } else {
-                (
-                    usize::from(!tip),
-                    3 + usize::from(!tip),
-                    3 + usize::from(tip),
-                )
-            }
-        } else if a == 0 {
-            (1, 4, 3)
-        } else {
-            (0, (offset + 1).min(3) as usize, 4)
+        // A parity meter can couple to the link between data visits.
+        // Each row gives [north, south, link] for the left and right arms.
+        let [left, right] = match (closing, y - self.k) {
+            (false, offset) => [[1, 4, 3], [0, (offset + 1).min(3) as usize, 4]],
+            (true, 0) => [[0, 1, 3], [0, 3, 4]],
+            (true, _) => [[0, 3, 4], [1, 4, 3]],
+        };
+        WallSchedule {
+            data: [left, right].map(|[north, south, _]| [north, south]),
+            links: smallvec![(left[2], 0, LINK), (right[2], 1, LINK)],
         }
-    }
-
-    pub(super) fn wall(self, y: i32, b: Basis, a: usize, south: bool) -> usize {
-        let (north, last, _) = self.arm(y, b, a);
-        if south { last } else { north }
-    }
-
-    pub(super) fn link(self, y: i32, b: Basis, a: usize, uncompute: bool) -> usize {
-        self.arm(y, b, a).2 + 3 * usize::from(uncompute)
     }
 }
 
 /// Three columns turn the physical host order into the same south-last wall
 /// clock on either face. The adjacent column changes corner order as the tip passes.
-fn reflected_host(d: i32, k: i32, h: i32, y: i32, b: Basis) -> [usize; 4] {
+fn reflected_host(d: i32, k: i32, h: i32, y: i32, b: Basis) -> Word {
     let z = b == Basis::Z;
     let behind = y >= k;
     if k > 2 {

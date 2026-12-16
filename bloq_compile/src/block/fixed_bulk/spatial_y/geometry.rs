@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use bloq_graph::{Basis, Direction, Pauli};
 use glam::IVec2;
 
+use super::super::mixed_seam::Extraction;
 use super::super::utils::checkerboard_basis;
 
 /// In the canonical frame the cap points east and (0, 0) checks X.
@@ -65,7 +66,7 @@ pub(super) type Point = (i32, i32);
 pub(super) struct Check {
     pub(super) pos: Point,
     pub(super) terms: BTreeMap<Point, Pauli>,
-    pub(super) wall: bool,
+    pub(super) wall: Option<Extraction>,
 }
 
 pub(super) fn checker(x: i32, y: i32) -> Basis {
@@ -110,7 +111,10 @@ pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
                 checks.push(Check {
                     pos: (x, y),
                     terms,
-                    wall,
+                    wall: wall.then_some(match b {
+                        Basis::X => Extraction::ParityMeter,
+                        Basis::Z => Extraction::FlaggedCat,
+                    }),
                 });
             }
         }

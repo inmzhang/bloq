@@ -21,7 +21,7 @@ pub(super) fn resolve(
     }
     // Introduce each factor immediately after its own data visit. Different
     // links can affect the same data. Only one pipe may update that live qubit.
-    let mut seeds = vec![Vec::new(); super::SLOTS];
+    let mut seeds = [const { Vec::new() }; super::SLOTS];
     let mut owned = vec![Vec::new(); pipes.len()];
     let mut assigned = FxSet::default();
     for wall in walls {
@@ -44,7 +44,7 @@ pub(super) fn resolve(
     }
     // All rounds have identical two-qubit gates. Use the actual first round,
     // skipping preparation, so the propagation and the emitted clock agree.
-    let members = blocks
+    let mut members: Vec<_> = blocks
         .iter()
         .zip(&compiled.blocks)
         .map(|(member, template)| (member.origin, template))
@@ -53,36 +53,31 @@ pub(super) fn resolve(
                 .iter()
                 .zip(&compiled.pipes)
                 .map(|(p, (_, t))| (p.origin, t)),
-        );
-    let mut layers = vec![Vec::new(); super::SLOTS];
-    for (origin, template) in members {
-        let circuit = &template.program_template.circuit;
-        let ops = circuit
-            .body(circuit.entry_body())
-            .expect("entry body")
-            .ops();
-        for (layer, ops) in layers
-            .iter_mut()
-            .zip(ops.split(|op| matches!(op, Op::Tick)).skip(1))
-        {
-            layer.push((origin, ops));
-        }
-    }
+        )
+        .map(|(origin, template)| {
+            let circuit = &template.program_template.circuit;
+            let ops = circuit
+                .body(circuit.entry_body())
+                .expect("entry body")
+                .ops();
+            (origin, ops.split(|op| matches!(op, Op::Tick)).skip(1))
+        })
+        .collect();
     let mut frames = Frames::default();
-    for (layer, seeds) in layers.into_iter().zip(seeds) {
-        for (origin, ops) in layer {
-            for op in ops {
+    for factors in seeds {
+        for (origin, layers) in &mut members {
+            for op in layers.next().expect("one interaction layer per slot") {
                 let Op::Gate { gate, qubits } = op else {
                     unreachable!("wall interaction slot")
                 };
                 for &[a, b] in qubits.as_chunks::<2>().0 {
-                    let a = checked_translate_coordinate(a, origin)?;
-                    let b = checked_translate_coordinate(b, origin)?;
+                    let a = checked_translate_coordinate(a, *origin)?;
+                    let b = checked_translate_coordinate(b, *origin)?;
                     byproducts::couple(&mut frames, *gate, a, b);
                 }
             }
         }
-        for (target, link, pauli) in seeds {
+        for (target, link, pauli) in factors {
             toggle(&mut frames, target, link, pauli);
         }
     }

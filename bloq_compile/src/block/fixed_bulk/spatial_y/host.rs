@@ -10,8 +10,9 @@ use super::super::observable::{
     build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
 };
 use super::super::utils::{make_indexed_surface_code_chunk, make_surface_code_cube_chunks};
+use super::SLOTS;
 use super::geometry::Face;
-use super::{SLOTS, schedule::Round};
+use super::schedule::{Round, corner};
 use crate::CompileError;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate};
@@ -29,23 +30,21 @@ fn scheduled_tile(face: &Face, opposed: bool, tile: &Tile, k: i32) -> Tile {
     } else {
         (center.x / 2 - d, center.y / 2)
     };
-    if !opposed && h < -5 {
-        return tile.clone();
-    }
-    let first = face.canonical_delta(IVec2::new(-1, 1));
     let clock = Round { d, k, reflected };
     let b = face.basis(tile.basis());
+    let word = if opposed {
+        clock.opposed(h, y, b)
+    } else {
+        let first = face.canonical_delta(IVec2::new(-1, 1));
+        let Some(word) = clock.single(h, y, b, first) else {
+            return tile.clone();
+        };
+        word
+    };
     let mut slots = [None; SLOTS];
     for &q in tile.data_slots().iter().flatten() {
         let delta = face.canonical_delta(q - m);
-        let slot = if opposed {
-            clock.opposed(h, y, b, if reflected { -delta } else { delta })
-        } else {
-            let Some(slot) = clock.single(h, y, b, delta, first) else {
-                return tile.clone();
-            };
-            slot
-        };
+        let slot = word[corner(if reflected { -delta } else { delta })];
         debug_assert!(slots[slot].is_none());
         slots[slot] = Some(q);
     }
