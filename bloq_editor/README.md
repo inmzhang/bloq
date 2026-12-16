@@ -15,6 +15,18 @@ for setup.
   and **Up/Down** extend pipes, or follow an existing connection without changing
   it. The **Hadamard** checkbox lets trackpad users place Hadamard pipes without
   holding a key; holding **H** is also supported.
+- **Planar rotation**, **Axial rotation**, and **Walking** can start on an
+  empty cell or a Port. Planar rotation accepts a spatial pipe. Axial rotation
+  and Walking accept a pipe from below. Only Walking accepts a Hadamard on
+  that incoming temporal pipe. Multiplex Ports keep their separate output
+  and cannot serve as anchors. Choose a highlighted endpoint to replace the
+  Port and keep its pipe, or press **Esc** to cancel. One undo restores the Port.
+- **Planar rotation** places a 2 × 2 footprint lasting $d$ rounds. Choose a
+  highlighted diagonal corner on the same layer. With the
+  **Pipe** tool, choose one outward spatial face at each corner. A pipe into an
+  empty cell creates an input Port at the start or an output Port at the end.
+  **Axial rotation** places the $2d$-round variant with a cardinal step on the
+  next layer and temporal pipes. Double-click a rotation to edit its basis.
 - **View** selects, inspects, and moves geometry. **Space**
   switches between View and Edit. Shift-click toggles selection; drag on empty
   space to box-select, or Shift-drag to add to the selection. Select one element

@@ -9,16 +9,16 @@ use bloq_graph::{
 use glam::{IVec2, IVec3};
 use web_time::Instant;
 
+use crate::block::fixed_bulk::spatial_hadamard;
 use crate::block::{
-    LoweringTemplateId, SelectiveTemplates, SpatialHadamardKey, WallSide, compile_bell_port,
-    compile_fixed_bulk, compile_multiplex_port, compile_realignment, compile_selective,
-    compile_spatial_hadamard, validate_fixed_bulk,
+    LoweringTemplateId, SelectiveTemplates, compile_bell_port, compile_fixed_bulk,
+    compile_multiplex_port, compile_realignment, compile_selective, validate_fixed_bulk,
 };
 use crate::config::CompileConfig;
 use crate::lower::{PhysicalInput, lower_clifford_proxy};
 use crate::port::PortExpansionMap;
 use crate::signature::{
-    BlockSignature, BlockSignatureMap, block_signatures, derive_block_signature,
+    BlockSignature, BlockSignatureMap, LayerSchedule, block_signatures,
     join_component_layer_schedules, relocatable_block_signatures,
 };
 use crate::{Bloq, CompileError, Connectivity};
@@ -28,8 +28,6 @@ mod registry;
 
 /// Compiled template info for every block, keyed by its grid position.
 pub(crate) type CompiledTemplateMap = crate::FxMap<IVec3, CompiledTemplateInfo>;
-type CompiledDefinitionVariantMap =
-    crate::FxMap<IVec3, Vec<(BlockSignature, CompiledTemplateInfo)>>;
 /// Validated semantic input and signatures for the pinned Clifford oracle.
 struct ProxyPreflight {
     graph: BlockGraph,
@@ -85,14 +83,7 @@ pub struct CompileArtifacts {
     pub bloq: Bloq,
     /// Wall-clock time spent in the compile or link call returning this artifact.
     pub compile_duration: Duration,
-    /// Advisories about the compiled program: constructions that compile but
-    /// whose circuit does not deliver everything the configuration asks for
-    /// (currently only [`spatial_hadamard_distance_warning`]).
-    ///
-    /// In-band so a front end cannot silently forget to ask — the free
-    /// functions stay available for pre-flight, before a compile exists.
-    ///
-    /// [`spatial_hadamard_distance_warning`]: crate::spatial_hadamard_distance_warning
+    /// Advisories emitted during successful compilation.
     pub warnings: Vec<&'static str>,
 }
 
@@ -127,13 +118,40 @@ struct PreparedProxy {
     graph: BlockGraph,
     stabilizers: StabilizerGenerators,
     ports: PortExpansionMap,
+    plan: crate::lower::LinkedPlanInput,
+    templates: PreparedTemplates,
+    padding_templates: crate::padding::PreparedPaddingTemplates,
+}
+
+/// Site-local and coupled templates in a single pool for placement.
+struct PreparedTemplates {
     compiled: CompiledTemplateMap,
     port_templates: CompiledTemplateMap,
-    plan: crate::lower::LinkedPlanInput,
     temporal_templates: crate::FxMap<crate::lower::TemplatePlan, LoweringTemplateId>,
-    wall_templates: crate::FxMap<crate::lower::SpatialPipeRef, LoweringTemplateId>,
-    padding_templates: crate::padding::PreparedPaddingTemplates,
-    template_pool: crate::block::LoweringTemplatePool,
+    wall_templates: WallTemplateMap,
+    pool: crate::block::LoweringTemplatePool,
+}
+
+impl PreparedTemplates {
+    fn physical_input<'a>(
+        &'a self,
+        graph: &'a BlockGraph,
+        ports: &'a PortExpansionMap,
+        plan: &'a crate::lower::LowerPlan,
+        layout: BlockLayout,
+    ) -> PhysicalInput<'a> {
+        PhysicalInput {
+            graph,
+            ports,
+            plan,
+            layout,
+            compiled: &self.compiled,
+            port_templates: &self.port_templates,
+            temporal_templates: &self.temporal_templates,
+            wall_templates: &self.wall_templates,
+            template_pool: &self.pool,
+        }
+    }
 }
 
 /// Selector-free physical inventory. Selective entries retain both measurement
@@ -148,7 +166,6 @@ pub(crate) struct PreparedDefinitionObject {
 pub(crate) struct DefinitionVariantKey {
     local_position: IVec3,
     signature: BlockSignature,
-    graph_connectivity: Connectivity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -164,7 +181,10 @@ struct PreparedSiteRelocation {
     local_position: IVec3,
 }
 
-type CompiledDefinitionVariants = crate::FxMap<DefinitionVariantKey, CompiledTemplateInfo>;
+/// Only independently compiled templates live here. The linker derives temporal
+/// Hadamard flags from the linked graph and binds wall clocks component by component.
+type CompiledDefinitionVariants = crate::FxMap<DefinitionVariantKey, TemplateRef>;
+
 fn build_definition_objects(
     cache: &crate::cache::TemplateCacheShard,
     names: &[String],
@@ -260,6 +280,26 @@ fn relocate_definition_sites(
     relocations
 }
 
+/// Use the same effective connectivity for emitted sites and lookup neighbors.
+fn linked_block_signature(
+    graph: &BlockGraph,
+    ports: &PortExpansionMap,
+    block: &Block,
+    distance: u32,
+    schedule: LayerSchedule,
+    surgery_side: Option<bloq_graph::Direction>,
+) -> Result<BlockSignature, CompileError> {
+    let mut signature =
+        crate::signature::derive_block_signature(graph, block, distance, schedule, surgery_side)?;
+    if let Some(dir) = ports
+        .get(&block.pos())
+        .and_then(|port| port.cube_pipe_dir())
+    {
+        signature.connectivity = signature.connectivity.with_pipe(dir);
+    }
+    Ok(signature)
+}
+
 fn select_link_signatures(
     config: CompileConfig,
     graph: &BlockGraph,
@@ -268,7 +308,7 @@ fn select_link_signatures(
 ) -> Result<BlockSignatureMap, CompileError> {
     #[cfg(test)]
     builds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let schedules = join_component_layer_schedules(graph)?;
+    let schedules = join_component_layer_schedules(graph);
     let mut signatures = block_signatures(graph, &schedules, config)?;
     for (source, dir) in ports
         .values()
@@ -286,58 +326,52 @@ fn select_link_signatures(
 }
 
 fn select_module_link_templates_with_schedule(
-    config: CompileConfig,
     graph: &BlockGraph,
     ports: &PortExpansionMap,
     definitions: &[Arc<PreparedDefinitionObject>],
     sites: &[PreparedSiteRelocation],
-    schedules: &crate::signature::LayerScheduleMap,
-    t_sides: &crate::FxMap<IVec3, bloq_graph::Direction>,
+    signatures: &BlockSignatureMap,
 ) -> Result<CompiledTemplateMap, CompileError> {
-    sites
-        .iter()
-        .map(|site| {
-            let definition = &definitions[site.definition];
-            let block = graph
-                .get_block(site.position)
-                .expect("module relocation names a linked block");
-            let mut graph_connectivity = BlockSignature::graph_connectivity(block, graph);
-            let cube_pipe = ports
-                .get(&site.position)
-                .and_then(|port| port.cube_pipe_dir());
-            if let Some(dir) = cube_pipe {
-                graph_connectivity = graph_connectivity.with_pipe(dir);
-            }
-            let surgery_side = (block.kind() == BlockKind::T).then(|| t_sides[&site.position]);
-            let mut linked_signature = derive_block_signature(
-                graph,
-                block,
-                config.code_distance(),
-                crate::signature::layer_schedule_at(schedules, site.position),
-                surgery_side,
-            )?;
-            if let Some(dir) = cube_pipe {
-                linked_signature.connectivity = linked_signature.connectivity.with_pipe(dir);
-            }
-            let variant = DefinitionVariantKey {
+    let mut compiled = CompiledTemplateMap::default();
+    for site in sites {
+        let linked_signature = signatures[&site.position];
+        validate_fixed_bulk(linked_signature)?;
+        if linked_signature.wall_schedule().is_some() {
+            // The wall clock is only known after the parent connects its sites.
+            continue;
+        }
+        let definition = &definitions[site.definition];
+        let block = graph
+            .get_block(site.position)
+            .expect("module relocation names a linked block");
+        let mut graph_connectivity = BlockSignature::graph_connectivity(block, graph);
+        if let Some(dir) = ports
+            .get(&site.position)
+            .and_then(|port| port.cube_pipe_dir())
+        {
+            graph_connectivity = graph_connectivity.with_pipe(dir);
+        }
+        let variant = DefinitionVariantKey {
+            local_position: site.local_position,
+            signature: linked_signature,
+        };
+        let Some(&template) = definition.variants.get(&variant) else {
+            return Err(CompileError::MissingModulePhysicalVariant {
+                module: definition.name.clone(),
                 local_position: site.local_position,
-                signature: linked_signature,
+                linked_position: site.position,
+                signature: format!("signature={linked_signature:?}, graph={graph_connectivity:?}"),
+            });
+        };
+        compiled.insert(
+            site.position,
+            CompiledTemplateInfo {
                 graph_connectivity,
-            };
-            let Some(info) = definition.variants.get(&variant) else {
-                return Err(CompileError::MissingModulePhysicalVariant {
-                    module: definition.name.clone(),
-                    local_position: site.local_position,
-                    linked_position: site.position,
-                    signature: format!(
-                        "signature={linked_signature:?}, graph={graph_connectivity:?}"
-                    ),
-                });
-            };
-            validate_fixed_bulk(variant.signature)?;
-            Ok((site.position, *info))
-        })
-        .collect()
+                template,
+            },
+        );
+    }
+    Ok(compiled)
 }
 
 /// Compile `graph` at `distance`, returning the lowered program.
@@ -729,10 +763,7 @@ fn proxy_context(config: CompileConfig) -> CompileContext {
     )
 }
 
-/// Cache key for the unified signature→template map: a spatial block signature,
-/// a temporal Hadamard realignment keyed by its top basis, or a spatial Hadamard
-/// wall keyed by its two endpoint cubes' contributions. Collapsing them into one
-/// enum lets `sig_to_template` back every template kind.
+/// Keys for individually compiled block, port and realignment templates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Signature {
     Block(BlockSignature),
@@ -745,7 +776,6 @@ pub(crate) enum Signature {
     Realignment {
         top_basis: Basis,
     },
-    SpatialHadamardPipe(SpatialHadamardKey),
 }
 
 impl CompileContext {
@@ -1132,53 +1162,40 @@ impl CompileContext {
                     .filter(|(_, site)| site.definition == *name && site.instance_path.is_empty())
                     .map(|(&position, _)| position)
                     .collect::<crate::FxSet<_>>();
-                let signatures = relocatable_block_signatures(
-                    &graph,
-                    &local_positions,
-                    self.config.code_distance(),
-                )?;
-                let mut inventories = vec![self.compile_definition_variants(
-                    &graph,
-                    &signatures,
-                    &oriented_sites,
-                    &seam_faces,
-                    &ports,
-                )?];
+                // This is the linked definition, including its descendants. A spatial
+                // public port can later join a rotation in any parent. Both projections
+                // of a branch must also support the common component schedule.
+                let may_join_planar = graph.branch_definitions().iter().any(|region| {
+                    region
+                        .arm(!region.shown_true())
+                        .blocks()
+                        .any(|b| b.kind().is_planar_rotation())
+                }) || ports.values().any(|port| port.is_spatial())
+                    || graph
+                        .blocks()
+                        .any(|block| block.kind().is_planar_rotation());
+                let mut compile_view = |view: &BlockGraph| {
+                    let signatures = relocatable_block_signatures(
+                        view,
+                        &local_positions,
+                        self.config.code_distance(),
+                    )?;
+                    self.compile_definition_variants(
+                        &signatures,
+                        &oriented_sites,
+                        &seam_faces,
+                        &ports,
+                        may_join_planar,
+                        &mut variants,
+                    )
+                };
+                compile_view(&graph)?;
                 let regions = graph.branch_regions()?;
                 if !regions.is_empty() {
                     let projected = graph.project_branches_deferred(
                         regions.iter().map(|region| (region.target, false)),
                     )?;
-                    let signatures = relocatable_block_signatures(
-                        &projected,
-                        &local_positions,
-                        self.config.code_distance(),
-                    )?;
-                    inventories.push(self.compile_definition_variants(
-                        &projected,
-                        &signatures,
-                        &oriented_sites,
-                        &seam_faces,
-                        &ports,
-                    )?);
-                }
-
-                for inventory in inventories {
-                    for (position, entries) in inventory {
-                        let site = &oriented_sites[&position];
-                        debug_assert_eq!(&site.definition, name);
-                        debug_assert!(site.instance_path.is_empty());
-                        for (signature, info) in entries {
-                            let key = DefinitionVariantKey {
-                                local_position: site.local_position,
-                                signature,
-                                graph_connectivity: info.graph_connectivity,
-                            };
-                            if let Some(previous) = variants.insert(key, info) {
-                                debug_assert_eq!(previous, info);
-                            }
-                        }
-                    }
+                    compile_view(&projected)?;
                 }
             }
             Ok(variants)
@@ -1210,48 +1227,25 @@ impl CompileContext {
             ports,
         } = self.preflight_proxy()?;
         self.report_progress(CompileStage::Templates)?;
-        let mut compiled = self.compile_blocks(&graph, &ordered_blocks(&graph), &signatures)?;
-        for (source, dir) in ports
-            .values()
-            .filter_map(|port| port.cube_pipe_dir().map(|dir| (port.source, dir)))
-        {
-            let derived = compiled
-                .get_mut(&source)
-                .expect("derived cube was compiled");
-            derived.graph_connectivity = derived.graph_connectivity.with_pipe(dir);
-        }
-        let port_templates = self.compile_port_templates(&ports)?;
-        for port in ports.values().filter(|port| !port.is_spatial()) {
-            compiled
-                .get_mut(&port.source)
-                .expect("temporal Port was compiled")
-                .template = port_templates[&port.source].template;
-        }
+        let compiled = self.compile_blocks(&graph, &ordered_blocks(&graph), &signatures)?;
         let plan = crate::lower::LinkedPlanInput::from_module_graph(
             &graph,
             &ports,
-            compiled.keys().copied(),
+            signatures.keys().copied(),
         );
-        let temporal_templates = self.compile_temporal_template_plans(plan.temporal_templates())?;
-        let wall_templates =
-            self.compile_spatial_template_walls(&graph, &ports, plan.spatial_walls())?;
+        let templates = self.prepare_templates(&graph, &ports, &plan, &signatures, compiled)?;
         let needs_padding = !ports.is_empty() || graph.pipes().any(|pipe| !pipe.dir().is_spatial());
         let padding_templates = self
             .cache
             .padding
             .prepare(needs_padding, self.config.code_distance())?;
-        let template_pool = self.cache.pool_snapshot();
         Ok(PreparedProxy {
             graph,
             stabilizers,
             ports,
-            compiled,
-            port_templates,
             plan,
-            temporal_templates,
-            wall_templates,
+            templates,
             padding_templates,
-            template_pool,
         })
     }
 
@@ -1263,27 +1257,18 @@ impl CompileContext {
             graph,
             stabilizers,
             ports,
-            compiled,
-            port_templates,
             plan,
-            temporal_templates,
-            wall_templates,
+            templates,
             padding_templates,
-            template_pool,
         } = prepared;
         let plan = crate::lower::LowerPlan::from_linked_input(&plan);
         let mut bloq = lower_clifford_proxy(
-            PhysicalInput {
-                graph: &graph,
-                plan: &plan,
-                compiled: &compiled,
-                port_templates: &port_templates,
-                ports: &ports,
-                temporal_templates: &temporal_templates,
-                wall_templates: &wall_templates,
-                template_pool: &template_pool,
-                layout: BlockLayout::new(config.code_distance()),
-            },
+            templates.physical_input(
+                &graph,
+                &ports,
+                &plan,
+                BlockLayout::new(config.code_distance()),
+            ),
             &stabilizers,
         )?;
         bloq.insert_metadata(CODE_DISTANCE_METADATA_KEY, config.code_distance());
@@ -1299,156 +1284,88 @@ impl CompileContext {
         Ok(CompileArtifacts {
             bloq,
             compile_duration: Duration::ZERO,
-            warnings: crate::config::spatial_hadamard_distance_warning(&graph)
-                .into_iter()
-                .collect(),
+            warnings: Vec::new(),
         })
     }
 
     fn compile_definition_variants(
         &self,
-        graph: &BlockGraph,
         signatures: &BlockSignatureMap,
         module_sites: &std::collections::HashMap<IVec3, bloq_graph::MaterializedModuleSite>,
         seam_faces: &std::collections::HashMap<(String, IVec3), Vec<bloq_graph::Direction>>,
         ports: &PortExpansionMap,
-    ) -> Result<CompiledDefinitionVariantMap, CompileError> {
-        let mut inventory = CompiledDefinitionVariantMap::default();
+        may_join_planar: bool,
+        variants: &mut CompiledDefinitionVariants,
+    ) -> Result<(), CompileError> {
         for (&position, &signature) in signatures {
-            let block = graph
-                .get_block(position)
-                .expect("compiled site belongs to the prepared graph");
+            self.check_cancellation()?;
+            let site = &module_sites[&position];
+            debug_assert!(site.instance_path.is_empty());
             let mut signature = signature;
-            let mut exact_graph_connectivity = BlockSignature::graph_connectivity(block, graph);
             if let Some(dir) = ports.get(&position).and_then(|port| port.cube_pipe_dir()) {
-                exact_graph_connectivity = exact_graph_connectivity.with_pipe(dir);
                 signature.connectivity = signature.connectivity.with_pipe(dir);
             }
-            let site = module_sites
-                .get(&position)
-                .expect("module materialization records every compiled block");
-            let mutable_faces = seam_faces
-                .get(&(site.definition.clone(), site.local_position))
-                .map(|directions| {
-                    directions
-                        .iter()
-                        .map(|&direction| site.orientation.rotate_direction(direction))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let mut connectivity = vec![(signature.connectivity, exact_graph_connectivity)];
-            for direction in &mutable_faces {
-                let direction = *direction;
-                let mut next = Vec::with_capacity(connectivity.len() * 2);
-                for (template, graph) in connectivity {
-                    next.push((
-                        if direction.is_spatial() {
-                            template.with_plain_pipe(direction)
-                        } else {
-                            template
-                        },
-                        graph.with_plain_pipe(direction),
-                    ));
-                    next.push((
-                        if direction.is_spatial() {
-                            template.with_hadamard(direction)
-                        } else {
-                            template
-                        },
-                        graph.with_hadamard(direction),
-                    ));
+            validate_fixed_bulk(signature)?;
+            let mut register = |candidate: BlockSignature| -> Result<(), CompileError> {
+                if candidate.wall_schedule().is_some() {
+                    return Ok(());
                 }
-                connectivity = next;
-            }
+                let key = DefinitionVariantKey {
+                    local_position: site.local_position,
+                    signature: candidate,
+                };
+                if let std::collections::hash_map::Entry::Vacant(entry) = variants.entry(key) {
+                    entry.insert(self.compile_block_signature(candidate)?);
+                }
+                Ok(())
+            };
+            register(signature)?;
 
-            let mut candidates = crate::FxSet::default();
-            for (template_connectivity, graph_connectivity) in connectivity {
-                let schedules: &[crate::signature::LayerSchedule] =
-                    if matches!(signature.kind, BlockKind::Cube(_)) {
-                        match template_connectivity.hadamard_wall_axes() {
-                            (true, true) => continue,
-                            (true, false) => &[crate::signature::LayerSchedule::Extended],
-                            (false, true) => &[crate::signature::LayerSchedule::ExtendedY],
-                            (false, false) => &[
-                                crate::signature::LayerSchedule::Compact,
-                                crate::signature::LayerSchedule::Padded,
-                                crate::signature::LayerSchedule::Extended,
-                                crate::signature::LayerSchedule::ExtendedY,
-                            ],
-                        }
-                    } else {
-                        &[]
-                    };
-                if schedules.is_empty() {
-                    let mut candidate = signature;
-                    candidate.connectivity = template_connectivity;
-                    if candidate.kind == BlockKind::T && !self.config.prepare_t_with_mpps() {
-                        for side in [
-                            bloq_graph::Direction::YMINUS,
-                            bloq_graph::Direction::XPLUS,
-                            bloq_graph::Direction::YPLUS,
-                            bloq_graph::Direction::XMINUS,
-                        ] {
-                            candidate.surgery_side = Some(side);
-                            candidates.insert((candidate, graph_connectivity));
-                        }
-                    } else {
-                        candidates.insert((candidate, graph_connectivity));
+            // A public spatial seam needs only its plain form here. Spatial H
+            // is bound at link time. Temporal H can change the boundary basis.
+            let mut candidate = signature;
+            let mut temporal_seam = false;
+            for &face in seam_faces
+                .get(&(site.definition.clone(), site.local_position))
+                .into_iter()
+                .flatten()
+            {
+                let direction = site.orientation.rotate_direction(face);
+                if direction.is_spatial() {
+                    candidate.connectivity = candidate.connectivity.with_plain_pipe(direction);
+                } else {
+                    temporal_seam = true;
+                }
+            }
+            if signature.layer_schedule.is_some() {
+                for schedule in crate::signature::definition_layer_schedules(
+                    signature.kind,
+                    candidate.connectivity,
+                    may_join_planar,
+                ) {
+                    candidate.layer_schedule = Some(schedule);
+                    register(candidate)?;
+                }
+                continue;
+            }
+            let bases: &[Option<Basis>] = if temporal_seam && signature.boundary_basis.is_some() {
+                &[Some(Basis::X), Some(Basis::Z)]
+            } else {
+                std::slice::from_ref(&signature.boundary_basis)
+            };
+            for &basis in bases {
+                candidate.boundary_basis = basis;
+                if candidate.kind == BlockKind::T && !self.config.prepare_t_with_mpps() {
+                    for side in crate::block::fixed_bulk::t::SurgeryLayout::SIDE_PRIORITY {
+                        candidate.surgery_side = Some(side);
+                        register(candidate)?;
                     }
                 } else {
-                    for &schedule in schedules {
-                        let mut candidate = signature;
-                        candidate.connectivity = template_connectivity;
-                        candidate.layer_schedule = Some(schedule);
-                        candidates.insert((candidate, graph_connectivity));
-                    }
+                    register(candidate)?;
                 }
             }
-            if matches!(
-                signature.kind,
-                BlockKind::Y
-                    | BlockKind::Measurement(_)
-                    | BlockKind::Port
-                    | BlockKind::Selective(_)
-                    | BlockKind::T
-            ) && mutable_faces
-                .iter()
-                .any(|direction| !direction.is_spatial())
-            {
-                candidates = candidates
-                    .drain()
-                    .flat_map(|(candidate, graph_connectivity)| {
-                        [Basis::X, Basis::Z].map(move |basis| {
-                            (
-                                BlockSignature {
-                                    boundary_basis: Some(basis),
-                                    ..candidate
-                                },
-                                graph_connectivity,
-                            )
-                        })
-                    })
-                    .collect();
-            }
-            candidates.insert((signature, exact_graph_connectivity));
-            let mut variants = Vec::with_capacity(candidates.len());
-            for (candidate, graph_connectivity) in candidates {
-                let valid = validate_fixed_bulk(candidate).is_ok();
-                if !valid && candidate != signature {
-                    continue;
-                }
-                let template = self.compile_block_signature(candidate)?;
-                variants.push((
-                    candidate,
-                    CompiledTemplateInfo {
-                        graph_connectivity,
-                        template,
-                    },
-                ));
-            }
-            inventory.insert(position, variants);
         }
-        Ok(inventory)
+        Ok(())
     }
 
     fn compile_blocks(
@@ -1468,6 +1385,11 @@ impl CompileContext {
             let signature = *signatures
                 .get(&block.pos())
                 .expect("signature map includes every ordered block");
+            // Schedule all patches in a wall component together, including
+            // those whose local lookup graph contains no seam.
+            if signature.wall_schedule().is_some() {
+                continue;
+            }
             // Clifford-proxy rewrites are per *site*, not per signature (two
             // same-signature selectives may pin to different arms), so they
             // select an arm after the signature cache.
@@ -1617,25 +1539,40 @@ impl CompileContext {
         Ok(templates)
     }
 
-    fn compile_spatial_template_walls(
+    fn prepare_templates(
         &self,
         graph: &BlockGraph,
         ports: &PortExpansionMap,
-        walls: impl IntoIterator<Item = crate::lower::SpatialPipeRef>,
-    ) -> Result<crate::FxMap<crate::lower::SpatialPipeRef, LoweringTemplateId>, CompileError> {
-        let mut templates = crate::FxMap::default();
-        for wall in walls {
-            self.check_cancellation()?;
-            let distance = self.config.code_distance();
-            let key = spatial_hadamard_key(graph, ports, wall, distance)?;
-            let template = self
-                .cache
-                .get_or_compile_fixed(Signature::SpatialHadamardPipe(key), || {
-                    compile_spatial_hadamard(distance, key)
-                })?;
-            templates.insert(wall, template);
+        plan: &crate::lower::LinkedPlanInput,
+        signatures: &BlockSignatureMap,
+        compiled: CompiledTemplateMap,
+    ) -> Result<PreparedTemplates, CompileError> {
+        // Shared cube clocks have no placement-specific records. Insert the
+        // bound cube and pipe templates into this projection's own pool.
+        let port_templates = self.compile_port_templates(ports)?;
+        let temporal_templates = self.compile_temporal_template_plans(plan.temporal_templates())?;
+        let mut prepared = PreparedTemplates {
+            compiled,
+            port_templates,
+            temporal_templates,
+            wall_templates: WallTemplateMap::default(),
+            pool: self.cache.pool_snapshot(),
+        };
+        prepared.bind_wall_components(self, graph, ports, plan, signatures)?;
+        // A temporal Port uses the boundary template directly. A spatial Port
+        // keeps its derived cube and connects it to a virtual Port.
+        for expansion in ports.values() {
+            let block = prepared
+                .compiled
+                .get_mut(&expansion.source)
+                .expect("expanded Port source has a compiled block");
+            if let Some(direction) = expansion.cube_pipe_dir() {
+                block.graph_connectivity = block.graph_connectivity.with_pipe(direction);
+            } else {
+                block.template = prepared.port_templates[&expansion.source].template;
+            }
         }
-        Ok(templates)
+        Ok(prepared)
     }
 
     pub(crate) fn temporal_template(
@@ -1654,62 +1591,90 @@ impl CompileContext {
     }
 }
 
-/// Derive a wall's cache key from its two endpoint cubes.
-///
-/// The graph validator has already established that the transverse bases flip
-/// across the pipe, so the wall may take the negative-axis cube's perpendicular
-/// face basis as the boundary basis for both halves. The endpoint check below is
-/// defensive because `Walking` signatures omit spatial faces.
-fn spatial_hadamard_key(
-    graph: &BlockGraph,
-    ports: &PortExpansionMap,
-    wall: crate::lower::SpatialPipeRef,
-    distance: u32,
-) -> Result<SpatialHadamardKey, CompileError> {
-    let endpoint = |pos: IVec3| -> Result<(&Block, bloq_graph::CubeKind), CompileError> {
-        let block = graph
-            .get_endpoint_block(pos)
-            .ok_or(CompileError::SpatialHadamardUnsupportedEndpoint { pos })?;
-        match block.kind() {
-            BlockKind::Cube(kind) => Ok((block, kind)),
-            _ => Err(CompileError::SpatialHadamardUnsupportedEndpoint { pos }),
+type WallTemplateMap = crate::FxMap<crate::lower::SpatialPipeRef, LoweringTemplateId>;
+
+impl PreparedTemplates {
+    /// The lookup geometry may be wider than this guarded projection. Time the
+    /// whole component together, but bind only the sites selected by the plan.
+    fn bind_wall_components(
+        &mut self,
+        context: &CompileContext,
+        graph: &BlockGraph,
+        ports: &PortExpansionMap,
+        plan: &crate::lower::LinkedPlanInput,
+        signatures: &BlockSignatureMap,
+    ) -> Result<(), CompileError> {
+        if !signatures.values().any(|sig| sig.wall_schedule().is_some()) {
+            return Ok(());
         }
-    };
-    let (minus_block, minus_kind) = endpoint(wall.src)?;
-    let (plus_block, plus_kind) = endpoint(wall.dst)?;
-    let axis = wall.axis();
-    let boundary_basis = match axis {
-        bloq_graph::UDirection::X => minus_kind.y(),
-        bloq_graph::UDirection::Y => minus_kind.x(),
-        bloq_graph::UDirection::Z => unreachable!("spatial Hadamard walls are not temporal"),
-    };
-    let make_side = |block: &Block, kind: bloq_graph::CubeKind| {
-        let mut connectivity = BlockSignature::template_connectivity(block, graph);
-        // The positionless Port half leaves this face open in the cube template.
-        // The wall must make the same data-collapse decision as that cube.
-        if let Some(dir) = ports
-            .get(&block.pos())
-            .and_then(|port| port.cube_pipe_dir())
-        {
-            connectivity = connectivity.with_pipe(dir);
+        let mut requested: crate::FxSet<_> = plan.spatial_walls().collect();
+        let distance = context.config.code_distance();
+        let layout = BlockLayout::new(distance);
+        for positions in graph.spatial_layer_components().into_values().flatten() {
+            let Some(frames) = positions
+                .iter()
+                .find_map(|p| signatures.get(p)?.wall_schedule())
+            else {
+                continue;
+            };
+            context.check_cancellation()?;
+            let members = positions
+                .iter()
+                .map(|&position| {
+                    let block = graph.get_block(position).expect("component block");
+                    let signature = match signatures.get(&position) {
+                        Some(&sig) => sig,
+                        None => linked_block_signature(
+                            graph,
+                            ports,
+                            block,
+                            distance,
+                            LayerSchedule::Wall(frames),
+                            None,
+                        )?,
+                    };
+                    Ok(spatial_hadamard::Member {
+                        block,
+                        origin: layout.offset(position)?,
+                        connectivity: signature.connectivity,
+                        rounds: signature.rounds.unwrap_or(distance),
+                    })
+                })
+                .collect::<Result<Vec<_>, CompileError>>()?;
+            let templates = spatial_hadamard::compile(
+                &context.cache,
+                distance,
+                &members,
+                graph,
+                frames,
+                context.cancellation.as_ref(),
+            )?;
+            for (member, template) in members.iter().zip(templates.blocks) {
+                let pos = member.block.pos();
+                if signatures.contains_key(&pos) {
+                    self.compiled.insert(
+                        pos,
+                        CompiledTemplateInfo {
+                            graph_connectivity: BlockSignature::graph_connectivity(
+                                member.block,
+                                graph,
+                            ),
+                            template: TemplateRef::Fixed(self.pool.insert(template)),
+                        },
+                    );
+                }
+            }
+            for (wall, template) in templates.pipes {
+                if requested.remove(&wall) {
+                    self.wall_templates.insert(wall, self.pool.insert(template));
+                }
+            }
         }
-        WallSide {
-            temporal_basis: kind.z(),
-            connectivity,
+        if let Some(wall) = requested.into_iter().next() {
+            return Err(CompileError::SpatialWallSchedule { pos: wall.src });
         }
-    };
-    Ok(SpatialHadamardKey {
-        axis,
-        // The wall runs one round per cube round. Its two endpoints are cubes
-        // in one z-layer joined by a spacelike pipe, so they are in the same
-        // spatial component and the validator has already established that they
-        // share a height — the `max` is belt and braces, not a real choice.
-        rounds: crate::signature::cube_rounds(minus_block, distance)?
-            .max(crate::signature::cube_rounds(plus_block, distance)?),
-        boundary_basis,
-        minus: make_side(minus_block, minus_kind),
-        plus: make_side(plus_block, plus_kind),
-    })
+        Ok(())
+    }
 }
 
 /// Compile one block signature into its circuit template(s). A selective block
@@ -1794,7 +1759,6 @@ mod tests {
     use bloq_ir::{LevelPath, MemoryRoundTarget};
 
     use super::*;
-    use crate::signature::LayerSchedule;
     use bloq_graph::{
         Action, BranchArm, CubeKind, Direction, GalleryItem, MeasureTarget, PatchRotationKind,
         Pipe, WalkingBoundaryKind, WalkingKind,
@@ -2264,14 +2228,12 @@ mod tests {
             ])
             .unwrap();
         let context = CompileContext::new(CompileConfig::new(3));
-        assert!(matches!(
-            context.compile_and_validate(&graph),
-            Err(CompileError::MixedSpatialHadamardUnsupported { .. })
-        ));
-        assert!(matches!(
-            context.compile(&graph),
-            Err(CompileError::MixedSpatialHadamardUnsupported { .. })
-        ));
+        context
+            .compile_and_validate(&graph)
+            .expect("both branch schedules validate");
+        context
+            .compile(&graph)
+            .expect("both branch schedules compile");
     }
 
     #[test]
@@ -2485,17 +2447,12 @@ mod tests {
         });
         let prepared = context.prepare_proxy().unwrap();
         let plan = crate::lower::LowerPlan::from_linked_input(&prepared.plan);
-        let placed = crate::lower::PlacedPlan::new(PhysicalInput {
-            graph: &prepared.graph,
-            plan: &plan,
-            compiled: &prepared.compiled,
-            port_templates: &prepared.port_templates,
-            ports: &prepared.ports,
-            temporal_templates: &prepared.temporal_templates,
-            wall_templates: &prepared.wall_templates,
-            template_pool: &prepared.template_pool,
-            layout: BlockLayout::new(3),
-        })
+        let placed = crate::lower::PlacedPlan::new(prepared.templates.physical_input(
+            &prepared.graph,
+            &prepared.ports,
+            &plan,
+            BlockLayout::new(3),
+        ))
         .unwrap();
         assert!(matches!(
             placed.emit(u32::MAX - 1),
@@ -2942,12 +2899,9 @@ mod tests {
     /// size — the Step-3 surface while T lowering lands separately.
     fn compiled_template_pool_len(graph: &BlockGraph) -> usize {
         let ctx = CompileContext::new(CompileConfig::new(3));
-        let signatures = block_signatures(
-            graph,
-            &join_component_layer_schedules(graph).expect("no mixed spatial Hadamard walls"),
-            ctx.config,
-        )
-        .expect("valid graph");
+        let signatures =
+            block_signatures(graph, &join_component_layer_schedules(graph), ctx.config)
+                .expect("valid graph");
         let blocks = ordered_blocks(graph);
         ctx.compile_blocks(graph, &blocks, &signatures)
             .expect("compile blocks");
@@ -3951,8 +3905,7 @@ mod tests {
         let two_cell = capped_cube("2d", 2);
         let one_cell = capped_cube("d+5", 1);
         let signature_of = |graph: &BlockGraph| {
-            let schedules =
-                join_component_layer_schedules(graph).expect("no mixed spatial Hadamard walls");
+            let schedules = join_component_layer_schedules(graph);
             block_signatures(graph, &schedules, config).expect("valid graph")[&ivec3(0, 0, 0)]
         };
         assert_eq!(signature_of(&two_cell), signature_of(&one_cell));
@@ -4091,6 +4044,123 @@ mod tests {
                 layer_round_ends: vec![4, 8],
             })
         );
+    }
+
+    #[test]
+    fn terminal_branch_keeps_planar_timing_on_its_memory_arm() {
+        let graph = BlockGraph::from_text(
+            "BLOG 1.0
+             module Route {
+               0: XZX [-1,0,-1]
+               1: ZXZ [2,1,-1]
+               2: ZXZ [5,4,0]
+               branch b {
+                 false {
+                   3: XZX [-1,0,0]
+                   4: ZXZ [2,1,0]
+                   0 -> 3
+                   1 -> 4
+                 }
+                 true {
+                   5: XZX [-1,0,0]
+                   6: rotate X [0,0,0] -> [1,1,0]
+                   7: ZXZ [2,1,0]
+                   0 -> 5
+                   1 -> 7
+                   5 -> +X
+                   [1,1,0] -> +X
+                 }
+               }
+               m = measure 2
+               resolve b if m
+             }
+             module main {
+               route: Route @ [0,0,0]
+             }",
+        )
+        .unwrap();
+        CompileContext::new(CompileConfig::new(3))
+            .compile_and_validate(&graph)
+            .expect("both branch arms can link with the shared planar schedule");
+    }
+
+    #[test]
+    fn wall_rejects_incompatible_planar_sweeps() {
+        let compile_both = |source: &str| {
+            let graph = BlockGraph::from_blog_text(source).unwrap();
+            [
+                compile(&graph, 3).unwrap_err(),
+                compile_clifford_proxy(CompileConfig::new(3), &graph, &[]).unwrap_err(),
+            ]
+        };
+        for err in compile_both(
+            "BLOG 1.0
+             0: Port [-1,0,0] role=input
+             1: rotate Z [0,0,0] -> [1,1,0]
+             2: rotate X [2,1,0] -> [3,0,0]
+             3: Port [4,0,0] role=output
+             0 -H> 1
+             1 -> 2
+             2 -> 3",
+        ) {
+            assert!(
+                matches!(err, CompileError::SpatialHadamardRotationConflict { .. }),
+                "{err}"
+            );
+        }
+        for err in compile_both(
+            "BLOG 1.0
+             0: Port [-1,0,0] role=input
+             1: rotate Z [0,0,0] -> [1,-1,0]
+             2: XXZ [2,-1,0]
+             3: Port [3,-1,0] role=output
+             4: Port [2,-2,0] role=output
+             0 -> 1
+             1 -H> 2
+             2 -H> 3
+             2 -H> 4",
+        ) {
+            assert!(
+                matches!(err, CompileError::SpatialHadamardRotationBlocked { .. }),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn planar_rotation_and_bound_junction_match_the_flat_clifford_proxy() {
+        let hierarchy = BlockGraph::from_text(
+            "BLOG 1.0
+             module Tail {
+               in q_in: data = 0
+               0: Port [0,0,0] role=input
+               1: ZZX [1,0,0]
+               2: XZX [2,0,0]
+               3: ZXX [1,1,0]
+               0 -> 1
+               1 -> 2
+               1 -> 3
+             }
+             module main {
+               tail: Tail @ [1,1,0]
+               0: ZXZ [-1,0,0]
+               1: rotate Z [0,0,0] -> [1,1,0]
+               0 -> 1
+               1 -> tail.q_in
+             }",
+        )
+        .unwrap();
+        let linked = compile(&hierarchy, 3).unwrap();
+        let flat = hierarchy.flatten().unwrap();
+        let proxy = compile_clifford_proxy(CompileConfig::new(3), &flat, &[]).unwrap();
+        let circuit = |program: &Bloq| {
+            assert_eq!(program.quantum_node_count(), 1);
+            let rotation = program.node_by_block(IVec3::ZERO).unwrap();
+            program[rotation]
+                .instantiate_circuit(program.templates())
+                .unwrap()
+        };
+        assert_eq!(circuit(&linked), circuit(&proxy.bloq));
     }
 
     #[test]
@@ -4316,8 +4386,8 @@ module main {{
                     .variants
                     .iter()
                     .filter(|(key, _)| key.local_position == IVec3::Z)
-                    .map(|(key, info)| {
-                        assert!(matches!(info.template, TemplateRef::Selective { .. }));
+                    .map(|(key, template)| {
+                        assert!(matches!(template, TemplateRef::Selective { .. }));
                         key.signature.boundary_basis.unwrap()
                     })
                     .collect::<crate::FxSet<_>>();
@@ -4449,7 +4519,7 @@ module main {{
                         definition
                             .variants
                             .values()
-                            .any(|info| info.template.is_selective())
+                            .any(|template| template.is_selective())
                     }),
                 "{label} needs selective inventory coverage"
             );
@@ -4473,13 +4543,11 @@ module main {{
 
         assert!(matches!(
             select_module_link_templates_with_schedule(
-                CompileConfig::default(),
                 &graph,
                 &PortExpansionMap::default(),
                 &definitions,
                 &sites,
-                &crate::signature::join_component_layer_schedules(&graph).unwrap(),
-                &crate::FxMap::default(),
+                &block_signatures(&graph, &Default::default(), CompileConfig::default()).unwrap(),
             ),
             Err(CompileError::MissingModulePhysicalVariant { .. })
         ));
@@ -4774,8 +4842,8 @@ module main {
     }
 
     #[test]
-    fn fat_definition_object_reuses_a_cube_across_compact_and_padded_seams() {
-        let pair = |neighbor: &str| {
+    fn definition_reuses_a_cube_across_compact_padded_and_hadamard_seams() {
+        let pair = |connection: &str, neighbor: &str| {
             BlockGraph::from_text(&format!(
                 "BLOG 1.0\n\n\
                  module A {{\n\
@@ -4793,15 +4861,16 @@ module main {
                  module main {{\n\
                    a: A @ [0,0,0]\n\
                    b: B @ [1,0,0]\n\
-                   a.q -> b.q\n\
+                   a.q {connection} b.q\n\
                  }}\n"
             ))
             .unwrap()
         };
         let cache = crate::SharedCompileCache::new();
         let config = CompileConfig::default();
-        let compact_program = pair("ZXZ");
-        let padded_program = pair("XXZ");
+        let compact_program = pair("->", "ZXZ");
+        let padded_program = pair("->", "XXZ");
+        let wall_program = pair("-H>", "XZX");
         let compact_context = CompileContext::with_shared_cache(config, &cache);
         let compact = compact_context.compile(&compact_program).unwrap();
         let compact_definition = cached_module_definitions(&compact_context, &compact_program)
@@ -4813,7 +4882,13 @@ module main {
             .remove("A")
             .unwrap();
 
+        let wall_context = CompileContext::with_shared_cache(config, &cache);
+        let wall = wall_context.compile(&wall_program).unwrap();
+        let wall_definition = cached_module_definitions(&wall_context, &wall_program)
+            .remove("A")
+            .unwrap();
         assert!(Arc::ptr_eq(&compact_definition, &padded_definition));
+        assert!(Arc::ptr_eq(&compact_definition, &wall_definition));
         let schedules = compact_definition
             .variants
             .keys()
@@ -4837,6 +4912,13 @@ module main {
         };
         assert_eq!(selected(&compact_program), LayerSchedule::Compact);
         assert_eq!(selected(&padded_program), LayerSchedule::Padded);
+        assert_eq!(selected(&wall_program), LayerSchedule::WALL);
+        let reference = registry::compile_hierarchy_without_inventory(
+            &CompileContext::new(config),
+            &wall_program,
+        )
+        .unwrap();
+        assert_eq!(wall.bloq.to_binary(), reference.bloq.to_binary());
         compact.bloq.validate().unwrap();
         padded.bloq.validate().unwrap();
     }
@@ -4888,41 +4970,6 @@ module main {
                 .flat_signature_builds
                 .load(std::sync::atomic::Ordering::Relaxed),
             0
-        );
-    }
-
-    /// A spatial Hadamard wall compiles, but its effective distance may fall
-    /// below `d` — the artifact carries that advisory so a front end cannot
-    /// forget to ask for it (LIM-016).
-    #[test]
-    fn artifacts_carry_the_spatial_hadamard_distance_warning() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZX)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::XXZ)));
-        graph.add_pipe(
-            bloq_graph::Pipe::new(IVec3::ZERO, bloq_graph::Direction::XPLUS).with_hadamard(),
-        );
-
-        let artifacts = compile_with(&graph, CompileConfig::default()).expect("wall compiles");
-
-        assert_eq!(
-            artifacts.warnings,
-            crate::spatial_hadamard_distance_warning(&graph)
-                .into_iter()
-                .collect::<Vec<_>>()
-        );
-        assert!(!artifacts.warnings.is_empty());
-        assert!(
-            compile_with(
-                &GalleryItem::CNOT
-                    .build()
-                    .flatten()
-                    .expect("gallery graph expands"),
-                CompileConfig::default()
-            )
-            .expect("CNOT compiles")
-            .warnings
-            .is_empty()
         );
     }
 }

@@ -8,12 +8,12 @@ use bloq_compile::{CompileConfig, CompileContext, compile_clifford_proxy};
 use bloq_graph::{BlockGraph, GalleryItem};
 use bloq_ir::lowering::PaddingInstance;
 use bloq_ir::{Bloq, BloqEdge, EditError, LevelPath, MemoryRoundTarget, NodeProvenance};
-use bloq_stim::{emit_bloq_stim, emit_bloq_stim_with_stim_noise};
+use bloq_stim::emit_bloq_stim;
 use glam::{IVec2, ivec3};
 use stim::Circuit;
 
 mod common;
-use common::{compile_two_cubes, noisy_graphlike_distance, quantum_seam, uniform_depolarizing};
+use common::{checked_noisy_circuit, compile_two_cubes, noisy_graphlike_distance, quantum_seam};
 
 const DISTANCE: u32 = 3;
 
@@ -44,10 +44,7 @@ fn assert_detectors_deterministic(bloq: &Bloq, label: &str) {
         "{label}: a detector fired without noise"
     );
 
-    let noisy: Circuit = emit_bloq_stim_with_stim_noise(bloq, &uniform_depolarizing())
-        .expect("emit noisy Stim")
-        .parse()
-        .expect("parse noisy Stim");
+    let noisy = checked_noisy_circuit(bloq).expect("valid physical schedule");
     noisy
         .detector_error_model()
         .unwrap_or_else(|error| panic!("{label}: detector error model must build: {error}"));
@@ -149,10 +146,7 @@ fn partial_t_seam_wait_preserves_joint_observables() {
         )
         .expect("partial seam accepts exact decoder wait");
         bloq.validate().expect("padded proxy validates");
-        let circuit: Circuit = emit_bloq_stim_with_stim_noise(&bloq, &uniform_depolarizing())
-            .expect("padded proxy emits")
-            .parse()
-            .expect("padded proxy Stim parses");
+        let circuit = checked_noisy_circuit(&bloq).unwrap();
         let dem = circuit
             .detector_error_model()
             .expect("all padded proxy detectors and observables are deterministic");

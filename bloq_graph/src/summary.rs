@@ -28,6 +28,8 @@ pub(crate) struct ModulePortSignature {
     pub hadamard: bool,
     /// Interior block's boundary basis on each lattice axis.
     pub interior_bases: [Option<Basis>; 3],
+    /// Duration of an interior block that participates in spatial surgery.
+    spatial_height: Option<crate::CubeHeight>,
 }
 
 impl ModulePortSignature {
@@ -37,7 +39,25 @@ impl ModulePortSignature {
             direction: orientation.rotate_direction(self.direction),
             hadamard: self.hadamard,
             interior_bases: orientation.rotate_axis_values(self.interior_bases),
+            spatial_height: self.spatial_height,
         }
+    }
+
+    fn check_spatial_height(
+        self,
+        other: Option<crate::CubeHeight>,
+        module: &str,
+    ) -> Result<(), ModuleCertificationError> {
+        if self.direction.is_spatial()
+            && let Some((a, b)) = self.spatial_height.zip(other)
+            && a != b
+        {
+            return Err(invalid(
+                module,
+                &format!("spatial seam has incompatible heights {a} and {b}"),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -353,6 +373,7 @@ fn materialize_summary_row(
 #[derive(Clone)]
 struct BindSeam {
     block: IVec3,
+    endpoint: IVec3,
     signature: ModulePortSignature,
 }
 
@@ -472,9 +493,8 @@ impl PositionedSupport {
     }
 }
 
-#[derive(Clone)]
-struct ModuleGeometry {
-    ports: Vec<QuantumPort>,
+struct ModuleGeometry<'a> {
+    ports: &'a [QuantumPort],
     signatures: Vec<ModulePortSignature>,
 }
 
@@ -631,9 +651,9 @@ impl BlockGraph {
     /// Panics if validated module geometry is internally inconsistent.
     pub fn direct_pipe_endpoints(&self, module: &str) -> Option<Vec<(IVec3, IVec3)>> {
         let definition = self.module(module)?;
-        let mut memo = HashMap::new();
-        module_geometry(self, module, &mut memo).expect("validated module geometry remains valid");
-        Some(direct_pipe_endpoints(definition, &memo))
+        let geometry = module_geometries(module_postorder_from(self, [module]))
+            .expect("validated module geometry remains valid");
+        Some(direct_pipe_endpoints(definition, &geometry))
     }
 
     /// Physical direct-pipe endpoints for every module, sharing geometry work.
@@ -642,20 +662,23 @@ impl BlockGraph {
     ///
     /// Panics if validated module geometry is internally inconsistent.
     pub fn direct_pipe_endpoints_by_module(&self) -> HashMap<String, Vec<(IVec3, IVec3)>> {
-        let mut memo = HashMap::new();
-        for module in self.modules() {
-            module_geometry(self, &module.name, &mut memo)
-                .expect("validated module geometry remains valid");
-        }
+        let roots = self.modules().map(|module| module.name.as_str());
+        let geometry = module_geometries(module_postorder_from(self, roots))
+            .expect("validated module geometry remains valid");
         self.modules()
-            .map(|module| (module.name.clone(), direct_pipe_endpoints(module, &memo)))
+            .map(|module| {
+                (
+                    module.name.clone(),
+                    direct_pipe_endpoints(module, &geometry),
+                )
+            })
             .collect()
     }
 }
 
 fn direct_pipe_endpoints(
     definition: &BlockGraph,
-    geometry: &HashMap<String, ModuleGeometry>,
+    geometry: &HashMap<&str, ModuleGeometry<'_>>,
 ) -> Vec<(IVec3, IVec3)> {
     let children = definition
         .instances
@@ -663,7 +686,7 @@ fn direct_pipe_endpoints(
         .map(|instance| {
             (
                 instance.name.as_str(),
-                (instance, geometry[&instance.definition].clone()),
+                (instance, &geometry[instance.definition.as_str()]),
             )
         })
         .collect::<HashMap<_, _>>();
@@ -784,11 +807,11 @@ fn source_expansion_size(
 /// Count each definition once, then add its cached size for each instance edge.
 /// Both branch arms and Ports consumed by seams count toward the allocation bound.
 pub(crate) fn preflight_program_expansion(
-    program: &BlockGraph,
+    ordered: &[&BlockGraph],
     limits: ModuleCertificationLimits,
 ) -> Result<(), ModuleError> {
     let mut sizes = HashMap::<&str, [usize; 3]>::new();
-    for module in module_postorder(program) {
+    for module in ordered {
         let error = |source| {
             let crate::StabilizerError::ResourceLimited {
                 phase,
@@ -814,26 +837,15 @@ pub(crate) fn preflight_program_expansion(
     Ok(())
 }
 
-pub(crate) fn validate_program_geometry(program: &BlockGraph) -> Result<(), ModuleError> {
-    for module in module_postorder(program)
-        .into_iter()
-        .filter(|module| !module.instances.is_empty())
-    {
+pub(crate) fn validate_program_geometry(
+    program: &BlockGraph,
+    ordered: &[&BlockGraph],
+) -> Result<(), ModuleError> {
+    for module in ordered.iter().filter(|module| !module.instances.is_empty()) {
         validate_composite_geometry(program, module)
             .map_err(|error| program_geometry_error(&module.name, error))?;
     }
-    let mut memo = HashMap::new();
-    for module in program.modules() {
-        module_geometry(program, &module.name, &mut memo)?;
-    }
-    Ok(())
-}
-
-fn module_postorder(program: &BlockGraph) -> Vec<&BlockGraph> {
-    module_postorder_from(
-        program,
-        program.modules().map(|module| module.name.as_str()),
-    )
+    module_geometries(ordered.iter().copied()).map(drop)
 }
 
 fn module_postorder_from<'a>(
@@ -844,41 +856,18 @@ fn module_postorder_from<'a>(
         .modules()
         .map(|module| (module.name.as_str(), module))
         .collect::<HashMap<_, _>>();
-    let mut seen = FxHashSet::default();
-    let mut ordered = Vec::new();
-    for root in roots {
-        let mut pending = vec![(root, false)];
-        while let Some((name, exiting)) = pending.pop() {
-            let module = definitions[name];
-            if exiting {
-                ordered.push(module);
-            } else if seen.insert(name) {
-                pending.push((name, true));
-                pending.extend(
-                    module
-                        .instances
-                        .iter()
-                        .rev()
-                        .map(|instance| (instance.definition.as_str(), false)),
-                );
-            }
-        }
-    }
-    ordered
+    crate::program::module_postorder(
+        roots.into_iter().map(|name| definitions[name]),
+        &definitions,
+    )
+    .expect("validated hierarchy is acyclic")
 }
 
-fn module_geometry(
-    program: &BlockGraph,
-    name: &str,
-    memo: &mut HashMap<String, ModuleGeometry>,
-) -> Result<ModuleGeometry, ModuleError> {
-    if let Some(geometry) = memo.get(name) {
-        return Ok(geometry.clone());
-    }
-    for module in module_postorder_from(program, [name]) {
-        if memo.contains_key(&module.name) {
-            continue;
-        }
+fn module_geometries<'a>(
+    ordered: impl IntoIterator<Item = &'a BlockGraph>,
+) -> Result<HashMap<&'a str, ModuleGeometry<'a>>, ModuleError> {
+    let mut geometries = HashMap::new();
+    for module in ordered {
         let name = module.name.as_str();
         let geometry = if module.instances.is_empty() {
             let body = module.copy_local_geometry().fix_shadowed_faces();
@@ -890,13 +879,13 @@ fn module_geometry(
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| program_geometry_error(name, error))?;
             ModuleGeometry {
-                ports: module.interface.quantum_ports.clone(),
+                ports: &module.interface.quantum_ports,
                 signatures,
             }
         } else {
             let mut children = HashMap::new();
             for instance in &module.instances {
-                let geometry = memo[&instance.definition].clone();
+                let geometry = &geometries[instance.definition.as_str()];
                 children.insert(instance.name.as_str(), (instance, geometry));
             }
 
@@ -908,14 +897,14 @@ fn module_geometry(
                         input,
                         hadamard,
                     } => {
-                        binds.push(geometry_bind_seam(input, *block, *hadamard, &children));
+                        binds.push(geometry_bind_seam(input, *block, *hadamard, &children)?);
                     }
                     QuantumConnection::Output {
                         output,
                         block,
                         hadamard,
                     } => {
-                        binds.push(geometry_bind_seam(output, *block, *hadamard, &children));
+                        binds.push(geometry_bind_seam(output, *block, *hadamard, &children)?);
                     }
                     QuantumConnection::Pipe {
                         output,
@@ -939,14 +928,14 @@ fn module_geometry(
             validate_bind_bases(module, &body, &binds)
                 .map_err(|error| program_geometry_error(name, error))?;
             ModuleGeometry {
-                ports: module.interface.quantum_ports.clone(),
+                ports: &module.interface.quantum_ports,
                 signatures: parent_signatures(module, &body, &binds)
                     .map_err(|error| program_geometry_error(name, error))?,
             }
         };
-        memo.insert(name.to_string(), geometry);
+        geometries.insert(name, geometry);
     }
-    Ok(memo[name].clone())
+    Ok(geometries)
 }
 
 fn program_geometry_error(module: &str, error: ModuleCertificationError) -> ModuleError {
@@ -1527,18 +1516,34 @@ fn geometry_bind_seam(
     endpoint: &InstancePort,
     block: IVec3,
     hadamard: bool,
-    children: &HashMap<&str, (&ModuleInstance, ModuleGeometry)>,
-) -> BindSeam {
-    let mut signature = validated_port(children, endpoint).signature;
+    children: &HashMap<&str, (&ModuleInstance, &ModuleGeometry<'_>)>,
+) -> Result<BindSeam, ModuleError> {
+    let child = validated_port(children, endpoint);
+    let mut signature = child.signature;
     signature.hadamard ^= hadamard;
-    BindSeam { block, signature }
+    Ok(BindSeam {
+        block,
+        endpoint: child
+            .instance
+            .try_transform_position(child.port.position)
+            .map_err(|source| {
+                program_geometry_error(
+                    &child.instance.name,
+                    ModuleCertificationError::Graph {
+                        module: child.instance.name.clone(),
+                        source,
+                    },
+                )
+            })?,
+        signature,
+    })
 }
 
 fn geometry_direct_seam(
     output: &InstancePort,
     input: &InstancePort,
     hadamard: bool,
-    children: &HashMap<&str, (&ModuleInstance, ModuleGeometry)>,
+    children: &HashMap<&str, (&ModuleInstance, &ModuleGeometry<'_>)>,
     module: &str,
 ) -> Result<bool, ModuleCertificationError> {
     direct_seam_hadamard_parts(
@@ -1568,6 +1573,9 @@ fn direct_seam_hadamard_parts(
             "direct pipe faces point in different directions",
         ));
     }
+    output
+        .signature
+        .check_spatial_height(input.signature.spatial_height, module)?;
     if !compatible_bases(
         output.signature.interior_bases,
         input.signature.interior_bases,
@@ -1580,12 +1588,11 @@ fn direct_seam_hadamard_parts(
 }
 
 fn validated_port<'a>(
-    children: &'a HashMap<&str, (&ModuleInstance, ModuleGeometry)>,
+    children: &HashMap<&str, (&'a ModuleInstance, &'a ModuleGeometry<'_>)>,
     endpoint: &InstancePort,
 ) -> PortGeometry<'a> {
-    let (instance, geometry) = children
+    let &(instance, geometry) = children
         .get(endpoint.instance.as_str())
-        .map(|(instance, geometry)| (*instance, geometry))
         .expect("program validation resolved the child instance");
     let index = geometry
         .ports
@@ -1618,16 +1625,59 @@ fn validate_bind_faces(
     binds: &[BindSeam],
 ) -> Result<(), ModuleCertificationError> {
     let mut used = FxHashSet::default();
+    let mut rotation_corners = FxHashSet::default();
     for bind in binds {
-        let neighbor = checked_add_position(bind.block, bind.signature.direction.to_ivec3())
-            .map_err(|source| ModuleCertificationError::Graph {
-                module: module.name.clone(),
-                source,
+        let direction = bind.signature.direction;
+        let block = module
+            .get_block(bind.block)
+            .expect("validated parent anchor");
+        if let BlockKind::PatchRotation(kind) = block.kind()
+            && kind.is_planar()
+        {
+            if !kind.planar_exposes_face(bind.block, bind.endpoint, direction) {
+                return Err(invalid(
+                    &module.name,
+                    "bind reaches a closed face of a planar rotation",
+                ));
+            }
+            if !module.neighbor_positions(bind.endpoint).is_empty()
+                || !rotation_corners.insert(bind.endpoint)
+            {
+                return Err(invalid(
+                    &module.name,
+                    "a planar rotation corner accepts one pipe",
+                ));
+            }
+        } else if block.endpoint_for_direction(direction) != bind.endpoint
+            || (direction.is_spatial()
+                && (block.kind().is_walking() || block.kind().is_patch_rotation()))
+        {
+            return Err(invalid(&module.name, "bind reaches a closed block face"));
+        }
+        if block.kind().is_patch_rotation()
+            && !block.kind().is_planar_rotation()
+            && bind.endpoint == bind.block
+            && bind.signature.hadamard
+        {
+            return Err(invalid(
+                &module.name,
+                "Hadamard bind at axial rotation start",
+            ));
+        }
+        let neighbor =
+            checked_add_position(bind.endpoint, direction.to_ivec3()).map_err(|source| {
+                ModuleCertificationError::Graph {
+                    module: module.name.clone(),
+                    source,
+                }
             })?;
-        if module.local_body().has_pipe_between(bind.block, neighbor) {
+        if module
+            .local_body()
+            .has_pipe_between(bind.endpoint, neighbor)
+        {
             return Err(invalid(&module.name, "bind reuses an authored pipe face"));
         }
-        if !used.insert((bind.block, bind.signature.direction)) {
+        if !used.insert((bind.endpoint, direction)) {
             return Err(invalid(&module.name, "two binds reuse one block face"));
         }
     }
@@ -1640,11 +1690,16 @@ fn validate_bind_bases(
     binds: &[BindSeam],
 ) -> Result<(), ModuleCertificationError> {
     for bind in binds {
-        let mut pipe = Pipe::new(bind.block, bind.signature.direction);
+        let mut pipe = Pipe::new(bind.endpoint, bind.signature.direction);
         if bind.signature.hadamard {
             pipe = pipe.with_hadamard();
         }
-        let parent_bases = body.infer_pipe_endpoint_face_bases(&pipe, bind.block);
+        let parent_bases = body.infer_pipe_endpoint_face_bases(&pipe, bind.endpoint);
+        let parent_height = body
+            .get_endpoint_block(bind.block)
+            .and_then(Block::spatial_height);
+        bind.signature
+            .check_spatial_height(parent_height, &module.name)?;
         if !compatible_bases(
             parent_bases,
             bind.signature.interior_bases,
@@ -1696,15 +1751,16 @@ fn port_signature(
     let pipe = body
         .get_pipe(position, *neighbor)
         .expect("neighbor position names the incident pipe");
-    let direction = if pipe.src() == position {
-        pipe.dir()
-    } else {
-        pipe.dir().negate()
-    };
+    let direction = pipe
+        .direction_from(position)
+        .expect("incident pipe endpoint");
     Ok(ModulePortSignature {
         direction,
         hadamard: pipe.is_hadamard(),
         interior_bases: body.infer_pipe_endpoint_face_bases(pipe, *neighbor),
+        spatial_height: body
+            .get_endpoint_block(*neighbor)
+            .and_then(Block::spatial_height),
     })
 }
 

@@ -102,10 +102,10 @@ Each spatial pipe extends checks across its seam. A missing pipe closes that
 edge with weight-two checks; corners can have weight-three checks. The compiler
 builds these checks from the full set of connections.
 
-Syndrome rounds use five CNOT layers. Their order varies between quadrants to
-keep ancilla faults from creating short logical errors. Regular cubes in the
-same component use this schedule too. A straight two-arm junction reduces to
-a regular cube with four CNOT layers.
+Without a Hadamard wall, syndrome rounds use five CNOT layers. Their order
+varies between quadrants to keep ancilla faults from creating short logical
+errors. Regular cubes in the same component use this schedule too. A straight
+two-arm junction reduces to a regular cube with four CNOT layers.
 
 Horizontal correlation surfaces select first-round stabilizers whose product
 gives the joint operator on the connected patches. Vertical surfaces select
@@ -293,6 +293,18 @@ construction.
 
 ![Twist transition and degenerate patches for Y readout](assets/paper/y-block-patches.png)
 
+For all four examples below, [TropiDist](https://github.com/Fanerst/tropidist)
+certifies the following distances under uniform depolarizing noise at $p = 0.001$.
+
+| Patch distance | 3 | 5 | 7 | 9 |
+| --- | --- | --- | --- | --- |
+| Graphlike distance | 3 | 5 | 7 | 9 |
+| Exact circuit distance | 3 | 5 | 6 | 7 |
+
+The full detector error model includes faults that trigger more than two
+detectors. At $d = 9$, replaying seven faults in Stim flips the logical Y
+parity without triggering a detector.
+
 ### Examples
 
 ::::{md-tab-set}
@@ -399,22 +411,130 @@ spatial face bases; its later memory rounds are outside the displayed attempt. S
 
 ## Patch Rotation
 
-A patch-rotation block turns the patch boundary orientation by 90 degrees
-and moves it one spatial cell. Logical X and Z retain their bases.
+A patch-rotation block turns the patch boundary orientation by 90 degrees.
+Logical X and Z retain their bases. The endpoints select one of two circuits.
 
-The circuit grows the patch, transfers data to the rotated region, then
-shrinks to the output patch. The grown and rotated supports each have
-$d-2$ intervening syndrome rounds. The CNOT order changes across the diagonal to
-control hook errors. Selected stabilizer outcomes from growth and rotated-patch
+### Axial rotation
+
+The output is one spatial cell away and one layer above the input.
+Temporal pipes attach at both ends. Over $2d$ syndrome rounds, the circuit
+grows the patch, transfers data to the rotated region, then shrinks to the
+output patch. The grown and rotated supports each have $d-2$ intervening
+syndrome rounds. The CNOT order changes across the diagonal to control hook
+errors. Selected stabilizer outcomes from growth and rotated-patch
 initialization, together with split-row data readout during shrink, determine
 the signs of the transported logical X and Z.
 
 ![Patch growth, transfer, rotation, and shrink](assets/paper/patch-rotation-physical.svg)
 
-`rotate X` and `rotate Z` connect to one past and one future temporal pipe.
-For translation with the same boundary orientation, use [Walking](#walking).
+### Planar rotation
 
-### Examples
+A planar rotation occupies a $2 \times 2$ square of patch cells in one graph
+layer for $d$ syndrome rounds. Attach one spatial pipe to each of the two
+diagonally opposite corners. In the example below, the first corner accepts
+a west or south pipe and the opposite corner accepts an east or north pipe.
+The two choices are independent.
+
+```{literalinclude} _static/constructions/planar-rotation.blog
+:language: blog
+```
+
+For this west-to-north rotation, prepare the southern $d+1$ data rows in Z
+and the northern $d$ rows in X. After $d$ rounds, read the western $d+1$
+columns in Z and the eastern $d$ columns in X. The first corner owns the
+middle data line on both faces. Changing `rotate Z` to `rotate X` exchanges
+the endpoint colors and the axes of the two cuts.
+
+In each correlation surface, the horizontal sheet marks the quadrant of
+first-round checks whose product deforms the logical string. The lower and
+upper edges trace the preparation and readout paths. The sheet's height is
+schematic. At readout, X runs straight south from the north pipe. Z enters
+from the west, turns north at the center of the southwest patch, and reaches
+the far wall. The check outcomes and final data parities fix the two signs.
+
+::::{md-tab-set}
+:::{md-tab-item} X correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: XX
+```
+:::
+:::{md-tab-item} Z correlation
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+:surface: ZZ
+```
+:::
+::::
+
+#### Four CNOT layers
+
+A weight-four check ancilla must interact with four data qubits, one per
+layer. The rotation and its regular neighbors attain that four-layer minimum.
+Reset and readout add one moment each. In the west-to-north example, the
+data corners around an ancilla are visited in these orders.
+
+| Hook axis | Layer 1 | Layer 2 | Layer 3 | Layer 4 |
+| --- | --- | --- | --- | --- |
+| Horizontal | Southwest | Southeast | Northwest | Northeast |
+| Vertical | Southwest | Northwest | Southeast | Northeast |
+
+The last two CNOTs set the axis along which an ancilla fault can spread to
+two data qubits. In the outward-facing triangular half of each endpoint
+cell, the hook axis matches the adjoining patch. Checks using a shared data
+qubit in the middle layers have the same checkerboard basis and hook axis
+along the diagonal perpendicular to the displacement. One visits the data
+qubit in layer 2 and the other in layer 3. The compiler reflects the order
+for other displacements and exchanges the interior X/Z hook roles when a
+single axis is reflected.
+
+#### When a component needs more layers
+
+Spatially connected blocks share a CNOT schedule. Each row gives the number
+of CNOT layers **per syndrome round** for a component containing a planar
+rotation.
+
+| Component | CNOT layers | Schedule |
+| --- | ---: | --- |
+| Regular neighbors and rotations with the same signed displacement | 4 | Reflected horizontal and vertical hooks |
+| A spatial junction cube with matching rotation displacements | 5 | One extra slot accommodates the junction’s changes in hook direction |
+| A [spatial Hadamard wall](#spatial-hadamard) and rotations with the same signed displacement | 5 | Sweep from the start corner toward the end corner |
+| Rotations with different signed displacements and ordinary pipes | 6 | A common [diagonal-hook schedule](https://arxiv.org/abs/2602.09099) |
+
+### Planar rotation examples
+
+Each diagram shows round 3 of a distance-five circuit. Read the six
+detector slices from left to right, starting with the top row. Ancilla
+reset is followed by four CNOT layers and ancilla readout. The downloadable
+Stim circuit includes all five rounds.
+
+::::{md-tab-set}
+:::{md-tab-item} Spatial Ports · west to north
+The input and output Ports attach directly to the two corners of the
+rotation in the same layer.
+
+```{bloq-view} planar-rotation
+:source: _static/constructions/planar-rotation.blog
+```
+
+```{detector-slices} planar-rotation
+```
+:::
+:::{md-tab-item} Temporal Ports · north to west
+The upper-right cube receives the input from the past. The rotation
+connects its south face to the east face of the lower-left cube, which
+carries the output to the future.
+
+```{bloq-view} planar-rotation-temporal-ports
+:source: _static/constructions/planar-rotation-temporal-ports.blog
+```
+
+```{detector-slices} planar-rotation-temporal-ports
+```
+:::
+::::
+
+### Axial rotation examples
 
 ::::{md-tab-set}
 :::{md-tab-item} rotate X · east
@@ -539,27 +659,176 @@ distance. The other ancilla outcomes form stabilizer detectors.
 
 ## Spatial Hadamard
 
-A spatial Hadamard pipe joins neighboring cubes across a domain wall that
-exchanges logical X and Z.
+A spatial Hadamard pipe exchanges logical X and Z across a domain wall.
+Cubes, planar rotations and pipes in the connected spatial component share
+**seven moments per syndrome round**. Ancilla preparation and readout
+surround five slots of nearest-neighbor CX and CZ gates. Walls along X
+and Y run concurrently, even when they meet at a corner.
 
-Stretched checks use both CX and CZ gates across the wall. The connected
-component uses six entangling layers per syndrome round, alternating their
-direction between rounds. Each connected component has one wall axis per
-spatial layer; separate components can use different axes.
-For surfaces closed by initialization, selected first-round wall-check outcomes
-contribute to the logical parity. Final data readout contributes through the
-neighboring cubes.
+### Geometry and schedule
+
+The two patches cede their seam-facing plaquettes to the pipe. Start with
+the $d+1$ check positions along the seam. On the negative-axis side, use
+the ordinary checkerboard basis $P$ and on the other side use its opposite.
+Let $B$ be the negative-side cube's Y-face basis for an X pipe, or its
+X-face basis for a Y pipe. Keep every interior row and retain only
+the end whose $P=B$. This leaves $d$ checks at odd distance. An ordinary
+transverse pipe can extend an arm at the end. Merge rows that share an
+arm before assigning any slots.
+
+A full two-arm check with $P=B$ uses a flagged cat. Every other check,
+including shortened ends and shared corners, uses parity meters.
+
+**Straight walls and simple elbows.** In a component without planar
+rotations, try the straight-wall rule first.
+For an X pipe, read each arm north to south and list the west arm first.
+For a Y pipe, read west to east and list the north arm first. Each pair
+below gives the two data slots on one arm.
+
+| Full check | First arm | Second arm |
+| --- | --- | --- |
+| Flagged | 2, 3 | 3, 4 |
+| Parity, away from a shortened end | 1, 4 | 3, 5 |
+| Parity, first site next to the center of a shared end | 2, 4 | 4, 5 |
+| Parity, first site next to another shortened end | 4, 5 | 4, 5 |
+| Parity, second site next to a shortened end | 4, 5 | 5, 4 |
+
+The end tests in the table use the first arm. A shortened two-arm end
+uses slot 3 on both arms, except that the second arm uses slot 2 when
+the end comes last. A three-arm end uses slot 1 in the center and slot 3
+on the two outer arms. Each parity link takes the latest slot free on both
+participants for each coupling.
+
+Fill the bulk in compact hook order, full plaquettes first. A full
+plaquette takes the earliest free slots in order. A shortened plaquette
+prefers slots nearest its original ones. Accept a schedule only if each
+qubit has at most one gate per slot, full plaquettes retain their hook
+axis, and each pair of checks has an even number of order inversions
+among its opposite-basis contacts. Count all arms of a shared check
+together.
+
+**Junctions.** If the straight rule does not fit, a four-block T with
+one wall and two ordinary transverse arms at one endpoint uses a
+transverse schedule. It keeps the staggered flag windows and lets
+neighboring bulk checks skip an occupied middle slot. Other junctions
+use a diagonal sweep. Full plaquettes use slots 1 and 5 for their
+outer visits. A nearby flag can shift the two middle visits. If the
+next full plaquette along the diagonal has the opposite hook axis, it
+carries the shift one step. A terminating parity arm can use slot 3.
+The same checks validate the resulting schedule.
+
+**Planar rotations.** A [planar rotation](#planar-rotation) fixes the
+direction of the diagonal sweep for the entire component, including
+patches reached through ordinary pipes. The first and last visits of a
+full plaquette point toward the start and end corners, respectively.
+Preserving only the hook axis can leave a shorter logical path between
+the two temporal caps.
+
+For displacement $(+1,-1)$, sweep northwest to southeast. At a short
+boundary check with just its two northern or two eastern data sites,
+look at the full plaquette to its northeast. Both checks touch the same
+data qubit. The northern pair normally visits it in slot 2 and the
+eastern pair in slot 4. If the full plaquette has a vertical hook in
+the first case or a horizontal hook in the second, move the boundary
+visit to slot 3. Reflect the sweep left to right when the displacement
+signs agree. Reverse the five data slots when the Y displacement is
+positive. Assign the flag and parity links using the resulting arm times.
+
+All planar rotations sharing the wall schedule must have the same signed
+displacement. Otherwise Bloq reports `SpatialHadamardRotationConflict`.
+If a flagged turn blocks the required diagonal, Bloq reports
+`SpatialHadamardRotationBlocked`. Move a Hadamard through the turn or
+separate the operations in time.
+
+**Hadamard rings.** Follow only the spatial Hadamard pipes in one layer.
+If they contain a cycle, Bloq reports `SpatialHadamardRing`. A loop
+with ordinary pipes can still compile. Connections through time do not
+enter this test.
+
+**Blocked diagonals.** In the diagonal sweep, a pair of flagged
+arms meeting at a corner can each request slot 3. At distance three a
+pair of full checks between two flags can also block a diagonal. Without
+a rotation, the sweep can use either diagonal. When both directions are
+blocked, Bloq reports `SpatialHadamardCornerConflict` with two check
+centers. This can happen on an open U of three Hadamard pipes.
+
+At a plain internal cube, exchange X and Z on all faces and toggle the
+Hadamard on every incident pipe, including any temporal pipe. On a
+two-leg turn this cancels both Hadamards. On a ring, changing alternating
+cubes clears the ring and transfers the basis changes to any external
+legs. Keep the external port frames fixed. Bloq reports the obstruction
+and leaves the input graph unchanged.
+
+### Wall checks
+
+A wall check has an ancilla on each side of the seam. Each ancilla controls
+CX gates on the X part of the check or CZ gates on the Z part. Full interior
+checks alternate between parity meters and flagged checks along a straight
+wall. An end check with a shortened arm uses a parity meter.
+
+**Parity meter.** Both arms start in X and drive CNOTs into a link prepared
+in Z. The XOR of the arm X measurements gives the syndrome. An odd link
+measurement in Z signals a known Pauli product on one arm. The compiler
+propagates each factor from its data interaction through the rest of the
+component's schedule, including gates on neighboring pipes. It folds
+[readout flips](backends/ir.md#pauli-byproducts) into measurement parities.
+Data qubits that stay live receive conditional Paulis during the same readout
+moment.
+
+**Flagged check.** A fault on an ancilla can spread to two data qubits,
+creating a hook error. On the checks where such hooks could shorten a
+logical path, a link L controls two arms A and B. The staggered CNOTs
+entangle each arm with L before its two data gates and undo that coupling
+afterward.
+
+| Moment | Link L | Arm A | Arm B |
+| --- | --- | --- | --- |
+| Prepare | X | Z | Z |
+| 1 | CX to A | Target | |
+| 2 | CX to B | First data gate | Target |
+| 3 | | Second data gate | First data gate |
+| 4 | CX to A | Target | Second data gate |
+| 5 | CX to B | | Target |
+| Read out | X syndrome | Z flag | Z flag |
+
+Each flag is a detector by itself. Where an adjacent opposite-basis wall
+check touches the arm's last data site, the flag also enters a comparison
+of that check's syndromes. The order of the two gates at the shared site
+determines which comparison receives the flag.
+
+### Corners
+
+In the XXZ elbow below, two walls share one corner check with three arms.
+The compiler connects the arms with two parity meters and takes the XOR of
+all three X readouts. The ZZX elbow has the opposite checkerboard color at
+the corner, so the checks end separately.
+
+The links of a shared check already form a tree. Each odd link parity
+contributes a frame on the side of the cut with fewer data qubits.
+The shared arm passes both end tests only where the spatial face
+bases agree. Its basis is complementary to the cube's normal basis.
+A surface carries that component on all incident pipes or on none.
+This equality propagates along the links, even when three walls form
+an open U. One pipe therefore emits the entire check and includes its
+first-round syndrome in its ordinary crossing record. Choose X pipes
+before Y pipes, then order by endpoint coordinates.
 
 ### Distance boundary
 
-:::{important}
-This construction can reduce circuit distance. In one crossing fixture,
-requested distance five gives graphlike distance four. Prefer a
-[Temporal Hadamard](#temporal-hadamard) or a different layout when preserving
-distance is required.
-:::
+For the four straight pipes and two elbows below, the circuit distance is $d$
+at $d = 3, 5, 7$ under Bloq's uniform depolarizing noise at $p = 0.001$.
+[TropiDist](https://github.com/Fanerst/tropidist/tree/b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58)
+excludes smaller logical faults in each full detector error model, including
+faults that trigger more than two detectors. The tests replay a set of $d$
+faults in Stim and check that it flips a logical observable without firing
+any detectors. Other layouts and noise models need their own checks.
 
 ### Examples
+
+Each diagram shows the first round, one repeated bulk round and the final
+round. Gray Pauli labels with a `rec` superscript mark classical corrections
+on live data. For measured qubits, the corresponding link records appear in
+the affected `DETECTOR` and `OBSERVABLE_INCLUDE` parities in the Stim files.
 
 ::::{md-tab-set}
 :::{md-tab-item} +X · ZXZ → XZX
@@ -592,6 +861,22 @@ distance is required.
 ```
 
 ```{detector-slices} spatial-hadamard-y-xzx
+```
+:::
+:::{md-tab-item} X/Y elbow · ZZX hub
+```{bloq-view} spatial-hadamard-elbow-zzx
+:source: _static/constructions/spatial-hadamard-elbow-zzx.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-zzx
+```
+:::
+:::{md-tab-item} X/Y elbow · XXZ hub
+```{bloq-view} spatial-hadamard-elbow-xxz
+:source: _static/constructions/spatial-hadamard-elbow-xxz.blog
+```
+
+```{detector-slices} spatial-hadamard-elbow-xxz
 ```
 :::
 ::::

@@ -4,13 +4,17 @@ use std::fmt;
 use std::ops::Bound::{Excluded, Unbounded};
 
 use bloq_graph::{
-    Basis, Block, BlockGraph, BlockKind, Direction, PortRole, UDirection, checked_add_position,
+    Basis, Block, BlockGraph, BlockKind, Direction, PatchRotationKind, PortRole,
+    checked_add_position,
 };
 
 use crate::CompileError;
 use glam::{IVec2, IVec3};
 
 pub(crate) type BlockSignatureMap = crate::FxMap<IVec3, BlockSignature>;
+
+/// Four CNOTs per check, with the X and Z schedules sharing two layers.
+pub(crate) const PLANAR_CX_SLOTS: usize = 6;
 
 /// Connected faces reported by [`CompileError::InvalidConnectivity`].
 ///
@@ -47,15 +51,8 @@ impl Connectivity {
         Self((self.0 & !(0b11 << shift)) | (1 << shift))
     }
 
-    /// Which spatial axes carry a Hadamard wall, as `(x, y)`. A wall on both
-    /// axes has no layer schedule that serves it (LIM-017), so callers reject
-    /// or skip that combination rather than pick one.
-    pub(crate) fn hadamard_wall_axes(self) -> (bool, bool) {
-        let on = |axis: [Direction; 2]| axis.into_iter().any(|dir| self.has_hadamard(dir));
-        (
-            on([Direction::XPLUS, Direction::XMINUS]),
-            on([Direction::YPLUS, Direction::YMINUS]),
-        )
+    pub(crate) fn has_spatial_hadamard(self) -> bool {
+        self.spatial_pipes().any(|dir| self.has_hadamard(dir))
     }
 
     /// Set a hadamard pipe on the given face (implies pipe).
@@ -112,11 +109,10 @@ impl fmt::Debug for Connectivity {
     }
 }
 
-/// The CX-slot depth shared by every cube in one z-layer spatial component.
+/// The CNOT order shared by cubes and planar rotations in a spatial component.
 ///
-/// Depth is a *component-wide* property: merged patches drive shared data
-/// qubits, so their syndrome rounds have to line up moment for moment. A
-/// component therefore takes the deepest schedule any of its members demands.
+/// Merged patches drive shared data qubits. Each syndrome round must align
+/// their gate slots and use compatible hook orientations across their seams.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum LayerSchedule {
     /// 4 slots — the compact schedule, for components of regular cubes only.
@@ -124,25 +120,100 @@ pub(crate) enum LayerSchedule {
     Compact,
     /// 5 slots — the padded schedule a spatial cube's quadrant hooks need.
     Padded,
-    /// 6 slots — room for the GHZ bracket of a spatial Hadamard wall's extended
-    /// stabilizers on the X axis. Ordinary tiles idle through the bracket
-    /// slots.
-    Extended,
-    /// 6 slots — the diagonal transpose of [`Extended`](Self::Extended), for a
-    /// Y-axis spatial Hadamard wall.
-    ExtendedY,
+    /// Five shared slots for walls, cubes and planar rotations.
+    Wall(PlanarFrames),
+    /// Reflected hook order shared with a planar rotation. A spatial cube
+    /// in the component requires a fifth slot to turn its quadrant hooks.
+    PlanarHooks {
+        flip_x: bool,
+        flip_y: bool,
+        padded: bool,
+    },
+    /// Six diagonal-hook slots shared by rotations with different displacements.
+    Planar,
 }
 
 impl LayerSchedule {
-    pub(crate) const fn is_extended(self) -> bool {
-        matches!(self, Self::Extended | Self::ExtendedY)
+    /// A wall without a rotation can choose either sweep diagonal.
+    pub(crate) const WALL: Self = Self::Wall(PlanarFrames::None);
+
+    pub(crate) fn planar_hooks(movement: IVec2, padded: bool) -> Self {
+        Self::PlanarHooks {
+            flip_x: movement.x < 0,
+            flip_y: movement.y > 0,
+            padded,
+        }
     }
 }
 
-/// A block's kind plus its face connectivity, forming a unique compilation signature.
-///
-/// Two blocks with the same `BlockSignature` produce identical compiled output,
-/// enabling caching.
+/// All members of a spatial component must use one CNOT order on shared data.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum PlanarFrames {
+    #[default]
+    None,
+    One([i32; 2]),
+    Mixed,
+}
+
+impl PlanarFrames {
+    pub(crate) fn include(&mut self, kind: PatchRotationKind) {
+        let movement = kind.movement().to_array();
+        match *self {
+            Self::None => *self = Self::One(movement),
+            Self::One(previous) if previous != movement => *self = Self::Mixed,
+            _ => {}
+        }
+    }
+
+    pub(crate) fn apply(self, base: LayerSchedule) -> LayerSchedule {
+        match (self, base) {
+            (_, LayerSchedule::Wall(_)) => LayerSchedule::Wall(self),
+            (Self::None, _) => base,
+            (Self::One(movement), _) => {
+                LayerSchedule::planar_hooks(movement.into(), base == LayerSchedule::Padded)
+            }
+            (Self::Mixed, _) => LayerSchedule::Planar,
+        }
+    }
+}
+
+/// Standalone schedules worth retaining before linking a definition.
+pub(crate) fn definition_layer_schedules(
+    kind: BlockKind,
+    connectivity: Connectivity,
+    may_join_planar: bool,
+) -> Vec<LayerSchedule> {
+    use LayerSchedule::{Compact, Padded};
+    if connectivity.has_spatial_hadamard() {
+        return Vec::new();
+    }
+    let mut schedules = if kind.is_planar_rotation() {
+        Vec::new()
+    } else {
+        vec![Compact, Padded]
+    };
+    if !may_join_planar {
+        return schedules;
+    }
+    schedules.push(LayerSchedule::Planar);
+    for padded in [false, true] {
+        if !padded && needs_padded_schedule(kind) {
+            continue;
+        }
+        if let BlockKind::PatchRotation(rotation) = kind {
+            schedules.push(LayerSchedule::planar_hooks(rotation.movement(), padded));
+        } else {
+            for x in [-1, 1] {
+                for y in [-1, 1] {
+                    schedules.push(LayerSchedule::planar_hooks(IVec2::new(x, y), padded));
+                }
+            }
+        }
+    }
+    schedules
+}
+
+/// Local template cache key. Wall components are rescheduled after linking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct BlockSignature {
     pub kind: BlockKind,
@@ -162,8 +233,7 @@ pub(crate) struct BlockSignature {
     /// cube's y-face basis. `None` for block kinds that do not attach to a
     /// temporal cube seam.
     pub boundary_basis: Option<Basis>,
-    /// For cube blocks: the CX-slot depth of the same-layer spatial component
-    /// this cube belongs to. `None` for every other kind.
+    /// The component's CNOT schedule for a cube or planar rotation.
     pub layer_schedule: Option<LayerSchedule>,
     /// For T blocks: the spatial side whose neighbor cell is reserved for the
     /// Steane cultivation spill — picked deterministically from graph
@@ -175,6 +245,14 @@ pub(crate) struct BlockSignature {
 }
 
 impl BlockSignature {
+    /// These cubes and rotations can only be compiled in their linked component.
+    pub(crate) fn wall_schedule(&self) -> Option<PlanarFrames> {
+        match self.layer_schedule {
+            Some(LayerSchedule::Wall(frames)) => Some(frames),
+            _ => None,
+        }
+    }
+
     /// Patch boundary basis for a Y, Measurement, Port, Selective, or T block,
     /// inherited from its single temporal cube neighbour's top-boundary basis
     /// (`kind.y()`), flipped across a Hadamard pipe.
@@ -223,7 +301,9 @@ impl BlockSignature {
                 preserve_hadamard,
             );
         }
-        if let BlockKind::PatchRotation(kind) = block.kind() {
+        if let BlockKind::PatchRotation(kind) = block.kind()
+            && !kind.is_planar()
+        {
             return Self::two_layer_endpoint_connectivity(
                 block.pos(),
                 kind.end_position(block.pos()),
@@ -322,7 +402,7 @@ pub(crate) fn derive_block_signature(
         rounds: is_cube.then(|| cube_rounds(block, distance)).transpose()?,
         connectivity: BlockSignature::template_connectivity(block, graph),
         boundary_basis,
-        layer_schedule: is_cube.then_some(layer_schedule),
+        layer_schedule: (is_cube || kind.is_planar_rotation()).then_some(layer_schedule),
         surgery_side,
     })
 }
@@ -351,8 +431,8 @@ pub(crate) fn block_signatures(
 
 /// Per-site signatures used to build relocatable definition objects before global
 /// component schedules and T-spill allocation are known. The module compiler
-/// expands these local seeds into every finite public-context variant; the
-/// linker later selects an exact signature with [`block_signatures`].
+/// retains standalone variants. Spatial walls take their clock from the
+/// connected geometry after linking.
 pub(crate) fn relocatable_block_signatures(
     graph: &BlockGraph,
     positions: &crate::FxSet<IVec3>,
@@ -371,15 +451,20 @@ pub(crate) fn relocatable_block_signatures(
                 (kind == BlockKind::T)
                     .then_some(crate::block::fixed_bulk::t::SurgeryLayout::SIDE_PRIORITY[0]),
             )?;
-            signature.layer_schedule = match kind {
-                BlockKind::Cube(cube) => Some(match signature.connectivity.hadamard_wall_axes() {
-                    (true, _) => LayerSchedule::Extended,
-                    (false, true) => LayerSchedule::ExtendedY,
-                    (false, false) if cube.is_spatial() => LayerSchedule::Padded,
-                    (false, false) => LayerSchedule::Compact,
-                }),
-                _ => None,
-            };
+            if signature.layer_schedule.is_some() {
+                let schedule = if signature.connectivity.has_spatial_hadamard() {
+                    LayerSchedule::WALL
+                } else if needs_padded_schedule(kind) {
+                    LayerSchedule::Padded
+                } else {
+                    LayerSchedule::Compact
+                };
+                let mut frames = PlanarFrames::default();
+                if let BlockKind::PatchRotation(rotation) = kind {
+                    frames.include(rotation);
+                }
+                signature.layer_schedule = Some(frames.apply(schedule));
+            }
             Ok((block.pos(), signature))
         })
         .collect()
@@ -568,100 +653,43 @@ fn augment_surgery_matching(
 
 pub(crate) type LayerScheduleMap = crate::FxMap<IVec3, LayerSchedule>;
 
-/// The schedule of the cube at `pos`; cubes outside the map are compact.
+/// The component schedule at `pos`. An omitted position uses the compact schedule.
 pub(crate) fn layer_schedule_at(schedules: &LayerScheduleMap, pos: IVec3) -> LayerSchedule {
     schedules.get(&pos).copied().unwrap_or_default()
 }
 
-/// Per-cube CX-slot depth, derived per z-layer spatial component.
-///
-/// Only the components that demand more than [`LayerSchedule::Compact`] are
-/// recorded, so the map stays empty for the common case. A component carrying
-/// walls on both spatial axes has no schedule at all (LIM-017), so it is
-/// rejected here rather than represented.
-pub(crate) fn join_component_layer_schedules(
-    graph: &BlockGraph,
-) -> Result<LayerScheduleMap, CompileError> {
-    // Without a spatial cube or Hadamard wall, every component is compact.
-    if !graph
-        .blocks()
-        .any(|block| matches!(block.kind(), BlockKind::Cube(kind) if kind.is_spatial()))
-        && !graph
-            .pipes()
-            .any(|pipe| pipe.is_hadamard() && pipe.dir().is_spatial())
-    {
-        return Ok(LayerScheduleMap::default());
-    }
+/// Schedule a pinned component with the same wall and rotation rules as the
+/// guarded planner. All spatial pipes connect their owners, including a
+/// rotation's second corner.
+pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerScheduleMap {
     let mut schedules = LayerScheduleMap::default();
-    let mut mixed = Vec::new();
-
-    // The z-layer spatial partition is `bloq_graph`'s, shared with the cube
-    // height propagation that runs at lowering time: both answer "which cubes
-    // drive the same data qubits, and therefore share a schedule". A component
-    // is named by its lowest member, which is also the position we blame.
-    for (layer, components) in graph.cube_layer_components() {
-        let root: crate::FxMap<IVec3, IVec3> = components
-            .iter()
-            .flat_map(|members| members.iter().map(|&pos| (pos, members[0])))
-            .collect();
-
-        // A spatial Hadamard wall outranks a spatial cube: its extended
-        // stabilizers need the GHZ bracket the padded depth lacks.
-        let mut demanded = crate::FxMap::<IVec3, LayerSchedule>::default();
-        let mut demand = |component: IVec3, schedule: LayerSchedule| {
-            let slot = demanded.entry(component).or_default();
-            *slot = (*slot).max(schedule);
-        };
-        for (&pos, &component) in &root {
-            if matches!(
-                graph.get_block(pos).map(Block::kind),
-                Some(BlockKind::Cube(kind)) if kind.is_spatial()
-            ) {
-                demand(component, LayerSchedule::Padded);
+    for members in graph.spatial_layer_components().into_values().flatten() {
+        let mut base = LayerSchedule::Compact;
+        let mut frames = PlanarFrames::default();
+        for &pos in &members {
+            let block = graph.get_block(pos).expect("component member");
+            if let BlockKind::PatchRotation(kind) = block.kind() {
+                frames.include(kind);
+            }
+            if graph
+                .pipes_at(pos)
+                .any(|pipe| pipe.is_hadamard() && pipe.dir().is_spatial())
+            {
+                base = LayerSchedule::WALL;
+            } else if needs_padded_schedule(block.kind()) {
+                base = base.max(LayerSchedule::Padded);
             }
         }
-
-        let mut wall_axes = crate::FxMap::<IVec3, (bool, bool)>::default();
-        for pipe in graph.layer(layer).spacelike_pipes() {
-            if !pipe.is_hadamard() {
-                continue;
-            }
-            let (src, dst) = pipe.endpoints();
-            let (Some(src), Some(dst)) =
-                (graph.get_endpoint_block(src), graph.get_endpoint_block(dst))
-            else {
-                continue;
-            };
-            let (Some(&component), Some(_)) = (root.get(&src.pos()), root.get(&dst.pos())) else {
-                continue;
-            };
-            let axes = wall_axes.entry(component).or_default();
-            match pipe.dir().as_udirection() {
-                UDirection::X => axes.0 = true,
-                UDirection::Y => axes.1 = true,
-                UDirection::Z => unreachable!("spatial Hadamard walls are not temporal"),
-            }
-        }
-        for (component, (has_x, has_y)) in wall_axes {
-            match (has_x, has_y) {
-                (true, true) => mixed.push(component),
-                (true, false) => demand(component, LayerSchedule::Extended),
-                (false, true) => demand(component, LayerSchedule::ExtendedY),
-                (false, false) => unreachable!("wall axis map is non-empty"),
-            }
-        }
-
-        for (&pos, component) in &root {
-            if let Some(&schedule) = demanded.get(component) {
-                schedules.insert(pos, schedule);
-            }
+        let schedule = frames.apply(base);
+        if schedule != LayerSchedule::Compact {
+            schedules.extend(members.into_iter().map(|pos| (pos, schedule)));
         }
     }
+    schedules
+}
 
-    match mixed.into_iter().min_by_key(glam::IVec3::to_array) {
-        Some(pos) => Err(CompileError::MixedSpatialHadamardUnsupported { pos }),
-        None => Ok(schedules),
-    }
+pub(crate) fn needs_padded_schedule(kind: BlockKind) -> bool {
+    matches!(kind, BlockKind::Cube(cube) if cube.is_spatial())
 }
 
 #[cfg(test)]
@@ -670,38 +698,7 @@ mod tests {
     use bloq_graph::{Pipe, WalkingBoundaryKind, WalkingKind};
     use rstest::rstest;
 
-    use crate::{CompileConfig, CompileContext};
-
-    /// A hub whose spatial Hadamard walls run on *both* in-plane axes has no
-    /// single [`LayerSchedule`], so the compiler must reject it — blaming the
-    /// component's lowest coordinate — rather than silently picking one axis.
-    /// Compilation with and without the explicit audit must agree.
-    #[test]
-    fn quarter_turn_spatial_hadamard_is_rejected() {
-        let graph = BlockGraph::from_blog_text(
-            "BLOG 1.0\n\n\
-             0: ZZX [0, 0, 0]\n\
-             1: XZZ [0, 1, 0]\n\
-             2: ZXZ [1, 0, 0]\n\
-             3: Port [0, 1, 1]\n\
-             4: Port [1, 0, 1]\n\
-             [0, 0, 0] -H> +Y\n\
-             [0, 0, 0] -H> +X\n\
-             [0, 1, 0] -> +Z\n\
-             [1, 0, 0] -> +Z\n",
-        )
-        .expect("quarter-turn graph parses");
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        assert!(matches!(
-            ctx.compile_and_validate(&graph),
-            Err(CompileError::MixedSpatialHadamardUnsupported { pos }) if pos == IVec3::ZERO
-        ));
-        assert!(matches!(
-            ctx.compile(&graph),
-            Err(CompileError::MixedSpatialHadamardUnsupported { pos }) if pos == IVec3::ZERO
-        ));
-    }
+    use crate::CompileConfig;
 
     #[test]
     fn spatial_cube_pads_its_whole_component() {
@@ -730,7 +727,7 @@ mod tests {
         // so the test covers the same spatial-component set the compiler uses.
         let signatures = block_signatures(
             &graph,
-            &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(&graph),
             CompileConfig::new(3),
         )
         .expect("valid graph");
@@ -782,15 +779,14 @@ mod tests {
         // A second component in the same layer, out of the wall's reach.
         graph.add_block(cube(IVec3::new(5, 0, 0), ZXZ));
         graph.add_pipe(Pipe::new(IVec3::new(1, 0, 0), Direction::YPLUS));
-        assert!(join_component_layer_schedules(&graph).unwrap().is_empty());
+        assert!(join_component_layer_schedules(&graph).is_empty());
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS).with_hadamard());
 
-        let schedules =
-            join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls");
+        let schedules = join_component_layer_schedules(&graph);
         for pos in [IVec3::ZERO, IVec3::new(1, 0, 0), IVec3::new(1, 1, 0)] {
             assert_eq!(
                 layer_schedule_at(&schedules, pos),
-                LayerSchedule::Extended,
+                LayerSchedule::WALL,
                 "{pos} shares the wall's component"
             );
         }
@@ -809,16 +805,15 @@ mod tests {
         graph.add_block(cube(IVec3::new(1, 0, 0), XXZ));
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS).with_hadamard());
 
-        let schedules =
-            join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls");
+        let schedules = join_component_layer_schedules(&graph);
         assert_eq!(
             layer_schedule_at(&schedules, IVec3::new(1, 0, 0)),
-            LayerSchedule::Extended,
+            LayerSchedule::WALL,
             "the spatial cube's padded demand must not win over the wall's"
         );
         assert_eq!(
             layer_schedule_at(&schedules, IVec3::ZERO),
-            LayerSchedule::Extended
+            LayerSchedule::WALL
         );
     }
 
@@ -882,7 +877,7 @@ mod tests {
 
         let signature = block_signatures(
             &graph,
-            &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(&graph),
             CompileConfig::new(3),
         )
         .expect("valid graph")[&IVec3::ZERO];
@@ -909,7 +904,7 @@ mod tests {
 
         let signatures = block_signatures(
             &graph,
-            &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(&graph),
             CompileConfig::new(3),
         )
         .expect("valid graph");
@@ -937,7 +932,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &graph,
-                &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&graph),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::new(0, 0, 0)]
@@ -958,7 +953,7 @@ mod tests {
 
         let signatures = block_signatures(
             &graph,
-            &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(&graph),
             CompileConfig::new(3),
         )
         .expect("valid graph");
@@ -987,7 +982,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &graph,
-                &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&graph),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::new(0, 0, 2)]
@@ -1008,7 +1003,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &graph,
-                &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&graph),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::ZERO]
@@ -1031,7 +1026,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &graph,
-                &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&graph),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::ZERO]
@@ -1053,7 +1048,7 @@ mod tests {
 
         let signature = block_signatures(
             &graph,
-            &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(&graph),
             CompileConfig::new(3),
         )
         .expect("valid graph")[&IVec3::ZERO];
@@ -1084,7 +1079,7 @@ mod tests {
     fn t_side(graph: &BlockGraph, pos: IVec3) -> Option<Direction> {
         block_signatures(
             graph,
-            &join_component_layer_schedules(graph).expect("no mixed spatial Hadamard walls"),
+            &join_component_layer_schedules(graph),
             CompileConfig::new(3),
         )
         .expect("valid graph")[&pos]
@@ -1210,7 +1205,7 @@ mod tests {
         }
 
         assert!(matches!(
-            block_signatures(&graph, &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"), CompileConfig::new(3)).unwrap_err(),
+            block_signatures(&graph, &join_component_layer_schedules(&graph), CompileConfig::new(3)).unwrap_err(),
             CompileError::TBlockNeedsFreeNeighbor { pos } if pos == IVec3::new(2, 0, 0)
         ));
     }
@@ -1257,7 +1252,7 @@ mod tests {
             ],
         );
         assert!(matches!(
-            block_signatures(&graph, &join_component_layer_schedules(&graph).expect("no mixed spatial Hadamard walls"), CompileConfig::new(3)).unwrap_err(),
+            block_signatures(&graph, &join_component_layer_schedules(&graph), CompileConfig::new(3)).unwrap_err(),
             CompileError::TBlockNeedsFreeNeighbor { pos: p } if p == pos
         ));
     }
@@ -1268,7 +1263,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &plain,
-                &join_component_layer_schedules(&plain).expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&plain),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::ZERO]
@@ -1286,8 +1281,7 @@ mod tests {
         assert_eq!(
             block_signatures(
                 &hadamard,
-                &join_component_layer_schedules(&hadamard)
-                    .expect("no mixed spatial Hadamard walls"),
+                &join_component_layer_schedules(&hadamard),
                 CompileConfig::new(3)
             )
             .expect("valid graph")[&IVec3::ZERO]

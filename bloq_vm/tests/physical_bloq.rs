@@ -5,7 +5,7 @@
 //! `verify_gallery_physical.rs` cannot reach on its own:
 //!
 //! * spatial-Hadamard walls — hand-built graphs (hub arm shapes, parallel
-//!   walls, the rejected quarter turn) that are not registry fixtures;
+//!   walls, quarter turns) that are not registry fixtures;
 //! * measurement-alias resolution across multi-instance lattice surgery;
 //! * adaptive `T`-gate execution and the exact per-output Pauli frames, incl.
 //!   selector-arm signs and non-linear resolve conditions;
@@ -24,7 +24,7 @@ use bloq_vm::verify::logical_bloch;
 use glam::IVec3;
 
 mod common;
-use common::choi::exact::ExactChoi;
+use common::choi::exact::{ExactChoi, HADAMARD};
 
 fn compiled_case(name: &str, distance: u32) -> (CompileReadyCase, bloq_compile::Bloq) {
     let test_case = find_test_case(name).expect("case exists in the registry");
@@ -136,7 +136,7 @@ fn prepared_rotated_yoke_preserves_source_choi_correlations(
             Ok(())
         },
         |sim, context| {
-            use common::choi::stabilizer::{assert_pauli_expectation, physical_qubit};
+            use common::choi::stabilizer::{pauli_expectation, physical_qubit};
             let refs = [4, 5]
                 .map(|y| physical_qubit(references.borrow()[&position(y, 0, 0)], sim.num_qubits()));
             let mut logicals = refs
@@ -154,7 +154,7 @@ fn prepared_rotated_yoke_preserves_source_choi_correlations(
                 logicals.push((output, (frame.x.unwrap(), frame.z.unwrap())));
             }
             let correlation = EnginePauliString::from_terms(4, (0..4).map(|q| (q, EnginePauli::X)));
-            assert_pauli_expectation(sim, &logicals, &correlation, expected);
+            assert!((pauli_expectation(sim, &logicals, &correlation) - expected).abs() < 1e-9);
             Ok(())
         },
     )
@@ -338,10 +338,7 @@ fn spatial_hadamard_port_substitutions_preserve_the_open_temporal_face() {
                     .try_rotate_position(position)
                     .unwrap()
             };
-            let oracle = ExactChoi::new(&[rotate(input)], &[rotate(output)], |sim| {
-                sim.h(0);
-                Ok(())
-            });
+            let oracle = ExactChoi::flows(&[rotate(input)], &[rotate(output)], HADAMARD);
             let module = graph.clone().with_inferred_interface().unwrap();
             for distance in [3, 5] {
                 let compiler = CompileContext::new(

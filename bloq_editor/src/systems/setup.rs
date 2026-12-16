@@ -278,6 +278,7 @@ pub(crate) fn setup(
         Transform::default(),
         Visibility::Hidden,
         PreviewMesh,
+        Pickable::IGNORE,
         NotShadowCaster,
     ));
     commands.spawn((

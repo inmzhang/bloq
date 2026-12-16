@@ -1,0 +1,18 @@
+BLOG 1.0
+
+module main {
+  in input: data = 4
+  out output: data = 5
+  0: XXZ [0,0,1]
+  1: XZX [1,0,1]
+  2: XZX [0,1,1]
+  3: ZZX [1,1,1]
+  0 -H> 1
+  0 -H> 2
+  1 -> 3
+  2 -> 3
+  4: Port [2,0,1] role=input
+  5: Port [0,2,1] role=output
+  4 -> 1
+  2 -> 5
+}

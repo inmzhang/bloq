@@ -24,6 +24,10 @@ const HELP_BINDINGS: &[(&str, &str)] = &[
     ("BLOG Completion", "Tab / Shift + Tab (BLOG)"),
     ("Accept / Dismiss Completion", "Enter / Esc (BLOG)"),
     ("BLOG Format", "Format button (BLOG)"),
+    (
+        "Place Rotation or Walking Block",
+        "Click an empty cell or compatible Port, then a highlighted endpoint",
+    ),
     ("Pipe Placement Tool", "P"),
     (
         "Extend Pipe To Empty Endpoint",

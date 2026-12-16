@@ -1,4 +1,4 @@
-//! Exact normalized Choi states for small unitary maps and state preparations.
+//! Compare each normalized Choi state against signed Clifford flows or a small ideal circuit.
 //! The ideal circuit acts on output qubits 0..n; reference halves follow them.
 //! Every shot must preserve the corrected channel without discarding Bell outcomes.
 
@@ -16,16 +16,26 @@ use bloq_ir::{
 };
 use bloq_vm::verify::{VerifyReport, logical_signature, signatures_match};
 use bloq_vm::{
-    ExecError, OutputLogical, PreparationContext, ShotContext, Simulator, run_bloq_with_io,
+    EnginePauliString, ExecError, OutputLogical, PreparationContext, ShotContext, Simulator,
+    run_bloq_with_io,
 };
 use glam::IVec3;
 
-use super::stabilizer::physical_qubit;
+use super::stabilizer::{check_stabilizers, physical_qubit};
+
+pub(crate) type Flows = &'static [(&'static str, &'static str)];
+pub(crate) const IDENTITY: Flows = &[("X", "X"), ("Z", "Z")];
+pub(crate) const HADAMARD: Flows = &[("X", "Z"), ("Z", "X")];
+
+enum Expected {
+    Signature(Vec<f64>),
+    Flows(Flows, Vec<EnginePauliString>),
+}
 
 pub(crate) struct ExactChoi {
     inputs: Vec<IVec3>,
     outputs: Vec<IVec3>,
-    expected: Vec<f64>,
+    expected: Expected,
 }
 
 impl ExactChoi {
@@ -67,19 +77,57 @@ impl ExactChoi {
         Self {
             inputs: inputs.to_vec(),
             outputs: outputs.to_vec(),
-            expected,
+            expected: Expected::Signature(expected),
         }
     }
 
-    fn matches(
+    /// A signed flow P -> Q fixes Q_out ⊗ P_ref^T on the Bell state.
+    /// Each input Y is antisymmetric and contributes one minus sign.
+    pub(crate) fn flows(inputs: &[IVec3], outputs: &[IVec3], flows: Flows) -> Self {
+        assert!(!outputs.is_empty());
+        assert_eq!(flows.len(), inputs.len() + outputs.len());
+        let generators = flows
+            .iter()
+            .map(|&(input, output)| {
+                let unsigned = output.strip_prefix('-').unwrap_or(output);
+                assert_eq!(input.len(), inputs.len());
+                assert_eq!(unsigned.len(), outputs.len());
+                let mut generator =
+                    EnginePauliString::try_from(format!("{unsigned}{input}").as_str())
+                        .expect("flow uses only I, X, Y, Z and an optional output minus sign");
+                if output.starts_with('-') ^ (input.matches(['Y', 'y']).count() % 2 == 1) {
+                    generator.phase_shift(2);
+                }
+                generator
+            })
+            .collect();
+        Self {
+            inputs: inputs.to_vec(),
+            outputs: outputs.to_vec(),
+            expected: Expected::Flows(flows, generators),
+        }
+    }
+
+    fn check(
         &self,
         sim: &Simulator,
         outputs: &[(&OutputLogical, (bool, bool))],
-    ) -> Result<bool, ExecError> {
-        Ok(signatures_match(
-            &logical_signature(sim, outputs)?,
-            &self.expected,
-        ))
+    ) -> Result<(), String> {
+        match &self.expected {
+            Expected::Flows(flows, generators) => check_stabilizers(sim, outputs, generators)
+                .map_err(|(i, actual)| {
+                    let (input, output) = flows[i];
+                    format!("flow {input} -> {output}: expected correlation +1, got {actual}")
+                }),
+            Expected::Signature(expected) => {
+                let actual = logical_signature(sim, outputs).expect("valid Choi readout");
+                if signatures_match(&actual, expected) {
+                    Ok(())
+                } else {
+                    Err("corrected Choi state differs from ideal".into())
+                }
+            }
+        }
     }
 
     /// Bell-pair every declared input and compare the corrected output/reference
@@ -224,11 +272,12 @@ impl ExactChoi {
                 let ideal = select(ctx);
                 assert_eq!(ideal.inputs, self.inputs, "branch ideal input interface");
                 assert_eq!(ideal.outputs, self.outputs, "branch ideal output interface");
-                assert!(
-                    ideal.matches(sim, &outputs)?,
-                    "seed={seed} shot={}: corrected Choi state differs from ideal",
-                    ctx.shot
-                );
+                ideal.check(sim, &outputs).unwrap_or_else(|error| {
+                    panic!(
+                        "seed={seed} shot={} frames={:?}: {error}",
+                        ctx.shot, ctx.frames
+                    )
+                });
                 scored += 1;
                 inspect(sim, ctx)
             },
@@ -307,30 +356,18 @@ pub(crate) fn assert_wrong_phase_and_uncorrected_byproduct_rejected() {
     let mut sim = Simulator::with_seed(2, 0);
     sim.h(0);
     sim.cx(0, 1).expect("Bell pair uses two allocated qubits");
-    sim.t(0).expect("T acts on an allocated qubit");
     let outputs = [physical_qubit(0, 2), physical_qubit(1, 2)];
     let plain = [(&outputs[0], (false, false)), (&outputs[1], (false, false))];
-    assert!(
-        oracle
-            .matches(&sim, &plain)
-            .expect("two-qubit Choi readout is valid")
-    );
-    sim.z(0);
-    assert!(
-        !oracle
-            .matches(&sim, &plain)
-            .expect("two-qubit Choi readout is valid")
-    );
-    let corrected = [(&outputs[0], (false, true)), (&outputs[1], (false, false))];
-    assert!(
-        oracle
-            .matches(&sim, &corrected)
-            .expect("two-qubit Choi readout is valid")
-    );
+    let identity = ExactChoi::flows(&[IVec3::ZERO], &[IVec3::Z], &[("Y", "Y"), ("Z", "Z")]);
+    identity.check(&sim, &plain).expect("Y transposes to -Y");
+    let z_frame = [(&outputs[0], (false, true)), (&outputs[1], (false, false))];
+    assert!(identity.check(&sim, &z_frame).is_err());
+
     sim.t(0).expect("T acts on an allocated qubit");
-    assert!(
-        !oracle
-            .matches(&sim, &corrected)
-            .expect("two-qubit Choi readout is valid")
-    );
+    oracle.check(&sim, &plain).expect("ideal T");
+    sim.z(0);
+    assert!(oracle.check(&sim, &plain).is_err());
+    oracle.check(&sim, &z_frame).expect("frame restores T");
+    sim.t(0).expect("T acts on an allocated qubit");
+    assert!(oracle.check(&sim, &z_frame).is_err());
 }

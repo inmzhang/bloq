@@ -7,7 +7,7 @@
 use bloq_graph::{Basis, CubeKind, Direction};
 
 use crate::block::fixed_bulk::grid::{
-    ActiveCorners, Cell, PatchData, TileSpec, build_patch_from_cells_with_reverse, hook_orientation,
+    ActiveCorners, Cell, PatchData, TileSpec, build_patch_from_cells, hook_orientation,
 };
 use crate::block::fixed_bulk::utils::{Corner, Corner::*};
 use crate::signature::{Connectivity, LayerSchedule};
@@ -47,32 +47,20 @@ fn classify_quadrant(row: usize, col: usize, last: usize) -> Quadrant {
 /// Build a Patch + init/meas data maps for a spatial (ZZX/XXZ) cube.
 ///
 /// Returns `(patch, init_data, meas_data)`.
-#[cfg(test)]
 pub(super) fn build_spatial_patch(
     cube_kind: CubeKind,
     distance: u32,
     connectivity: Connectivity,
     layer_schedule: LayerSchedule,
 ) -> PatchData {
-    build_spatial_patch_with_reverse(cube_kind, distance, connectivity, layer_schedule, false)
-}
-
-pub(super) fn build_spatial_patch_with_reverse(
-    cube_kind: CubeKind,
-    distance: u32,
-    connectivity: Connectivity,
-    layer_schedule: LayerSchedule,
-    reverse_schedule: bool,
-) -> PatchData {
     let sbb = cube_kind.x(); // spatial boundary basis = x() = y()
     let classifier = SpatialClassifier::new(sbb, connectivity);
 
-    build_patch_from_cells_with_reverse(
+    build_patch_from_cells(
         distance,
         connectivity,
         cube_kind.z(),
         layer_schedule,
-        reverse_schedule,
         |cell| classifier.classify(cell),
     )
 }
@@ -98,7 +86,10 @@ impl SpatialClassifier {
             spatial_boundary_basis,
             boundary_is_z,
             arms,
-            hooks: spatial_hooks(arms, boundary_is_z),
+            hooks: spatial_hooks(
+                PerEdge::from_fn(|dir| connectivity.has_pipe(dir)),
+                boundary_is_z,
+            ),
             connectivity,
         }
     }
@@ -137,6 +128,15 @@ struct PerEdge<T> {
 }
 
 impl<T: Copy> PerEdge<T> {
+    fn from_fn(f: impl Fn(Direction) -> T) -> Self {
+        Self {
+            up: f(Direction::YPLUS),
+            down: f(Direction::YMINUS),
+            left: f(Direction::XMINUS),
+            right: f(Direction::XPLUS),
+        }
+    }
+
     const fn at_dir(self, dir: Direction) -> T {
         match dir {
             Direction::YPLUS => self.up,
@@ -171,16 +171,10 @@ impl<T: Copy> PerEdge<T> {
 type SpatialArms = PerEdge<bool>;
 type SpatialHooks = PerEdge<bool>;
 
-/// A ceded (spatial Hadamard) edge has no arm: the wall replaces the cube's
-/// boundary there rather than continuing its lattice, so the corner, edge and
-/// quadrant-hook rules all treat it as closed.
+/// A wall owns the boundary tiles on its edge. Plaquette hook orientation
+/// still takes the incident pipe into account in `SpatialClassifier::new`.
 fn spatial_arms(connectivity: Connectivity) -> SpatialArms {
-    PerEdge {
-        up: connectivity.has_open_edge(Direction::YPLUS),
-        down: connectivity.has_open_edge(Direction::YMINUS),
-        left: connectivity.has_open_edge(Direction::XMINUS),
-        right: connectivity.has_open_edge(Direction::XPLUS),
-    }
+    PerEdge::from_fn(|dir| connectivity.has_open_edge(dir))
 }
 
 /// A missing arm flips the hook, so hook errors cannot shortcut the boundary
@@ -423,15 +417,14 @@ mod tests {
 
     /// The CZ gallery's far endpoint: a spatial cube whose `-X` edge carries the
     /// wall and whose `±Y` arms merge on. The ceded column is gone and the
-    /// `-X` direction counts as armless for the corner, edge and quadrant-hook
-    /// rules, so the shape differs from the plain `±Y`-only cube below.
+    /// `-X` pipe still sets the hook orientation of neighboring plaquettes.
     #[test]
     fn spatial_xxz_d3_hadamard_xminus_with_y_arms_patch() {
         let connectivity = Connectivity::ISOLATED
             .with_hadamard(Direction::XMINUS)
             .with_pipe(Direction::YPLUS)
             .with_pipe(Direction::YMINUS);
-        let patch = build_spatial_patch(CubeKind::XXZ, 3, connectivity, LayerSchedule::Extended);
+        let patch = build_spatial_patch(CubeKind::XXZ, 3, connectivity, LayerSchedule::Compact);
 
         insta::assert_snapshot!(
             "spatial_xxz_d3_hadamard_xminus_y_arms",
@@ -449,7 +442,7 @@ mod tests {
         // The classifier sees no `-X` arm...
         assert_eq!(spatial_arms(ceded).left, spatial_arms(arms).left);
         // ...and the wall owns the `-X` cell column outright.
-        let (patch, _, _) = build_spatial_patch(CubeKind::XXZ, 3, ceded, LayerSchedule::Extended);
+        let (patch, _, _) = build_spatial_patch(CubeKind::XXZ, 3, ceded, LayerSchedule::Compact);
         assert!(patch.tiles().iter().all(|tile| tile.measure_qubit().x > 0));
     }
 }

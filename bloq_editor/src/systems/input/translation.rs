@@ -194,6 +194,18 @@ fn hit_handle(cursor: Vec2, handles: &[(UDirection, Vec2, Vec2)]) -> Option<UDir
         .map(|(axis, _)| axis)
 }
 
+fn translation_enabled(editor: &EditorState, graph: &GraphState) -> bool {
+    match editor.mode {
+        EditorMode::Module => true,
+        EditorMode::View | EditorMode::Edit => {
+            !editor.is_pipe_tool_active()
+                && !editor.is_moving_block_tool_active()
+                && !graph.is_composed()
+        }
+        EditorMode::Bloq => false,
+    }
+}
+
 /// Captures the chosen blocks plus their internal pipes, exactly as the
 /// keyboard transformation does. A pipe by itself needs its endpoint blocks.
 fn drag_target(
@@ -216,9 +228,6 @@ fn drag_target(
                 ))
             })
             .transpose();
-    }
-    if graph.is_composed() {
-        return Ok(None);
     }
     let mut selected = editor.selected_element_set().clone();
     if let Some(element) = element
@@ -283,7 +292,7 @@ pub(crate) fn translation_drag_system(
         || is_ctrl_pressed(&keys)
         || buttons.pressed(MouseButton::Right)
         || buttons.pressed(MouseButton::Middle);
-    if cancelled {
+    if cancelled || !translation_enabled(&editor, &graph) {
         if drag.current.take().is_some_and(|current| current.active) {
             drag.suppress_click = true;
         }
@@ -299,10 +308,6 @@ pub(crate) fn translation_drag_system(
         if ui.blocks_viewport_pointer_input()
             || action_edit.picking().is_some()
             || is_shift_pressed(&keys)
-            || !matches!(
-                editor.mode,
-                EditorMode::View | EditorMode::Edit | EditorMode::Module
-            )
         {
             return;
         }
@@ -321,9 +326,7 @@ pub(crate) fn translation_drag_system(
         } else {
             editor.hovered_element
         };
-        if axis.is_none()
-            && (element.is_none() || editor.is_pipe_tool_active() || editor.is_block_tool_active())
-        {
+        if axis.is_none() && (element.is_none() || editor.is_block_tool_active()) {
             return;
         }
         let (target, elements) = match drag_target(&editor, &graph, &files, element) {
@@ -397,6 +400,7 @@ pub(crate) fn translation_drag_system(
         if current.active {
             editor.replace_selection(current.elements.iter().copied());
             editor.pipe_start = None;
+            editor.clear_preview_hover();
             editor.last_element_click = None;
             let raw = drag_delta(current.hit_start, hit, current.axis, editor.pipe_length);
             let delta = match &current.target {
@@ -462,11 +466,7 @@ pub(crate) fn draw_translation_gizmo_system(
     central: Res<CentralViewport>,
     camera: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
 ) {
-    if !matches!(
-        editor.mode,
-        EditorMode::View | EditorMode::Edit | EditorMode::Module
-    ) || (graph.is_composed() && editor.mode != EditorMode::Module)
-    {
+    if !translation_enabled(&editor, &graph) {
         return;
     }
     let Some(mut anchor) = selection_center(
@@ -620,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn edit_mode_preserves_selection_and_modifier_click_can_select_for_handles() {
+    fn edit_mode_preserves_selection_and_disables_handles_during_pipe_placement() {
         let mut graph = GraphState {
             graph: crate::module_authoring::tests::stage().flatten().unwrap(),
             ..Default::default()
@@ -631,7 +631,7 @@ mod tests {
         assert_eq!(editor.selection_count(), 5);
         editor.clear_selection();
         let mut keys = ButtonInput::default();
-        keys.press(KeyCode::ControlLeft);
+        editor.set_placement_tool(PlacementTool::Pipe);
         let mut target = TargetState::default();
         let mut action = ActionEditState::default();
         let mut notifications = Notifications::default();
@@ -646,6 +646,10 @@ mod tests {
             &keys,
         );
         assert_eq!(editor.selection_count(), 1);
+        assert_eq!(editor.pipe_start, Some(IVec3::Z));
+        assert!(!translation_enabled(&editor, &graph));
+        editor.set_placement_tool(PlacementTool::Block);
+        assert!(translation_enabled(&editor, &graph));
         keys.press(KeyCode::ControlLeft);
         super::super::picking::handle_element_click(
             GraphElement::Block(IVec3::ZERO),

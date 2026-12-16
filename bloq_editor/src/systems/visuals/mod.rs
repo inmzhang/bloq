@@ -20,10 +20,9 @@ use crate::resources::{
 };
 use crate::systems::input::{
     PIPE_HINT_OFFSETS, WALKING_MOVEMENTS, is_hadamard_pipe_modifier_pressed,
-    moving_block_candidate_kind, moving_block_movements, moving_block_start_has_candidate,
-    patch_rotation_pipe_hint_target, pipe_candidate_at_with_snapshot,
-    pipe_hint_target_with_snapshot, pipe_mode_selected_elements, tall_cube_pipe_hint_target,
-    walking_pipe_hint_target, walking_port_promotion_candidate,
+    moving_block_candidates, moving_block_start_has_candidate, patch_rotation_pipe_hint_target,
+    pipe_candidate_at_with_snapshot, pipe_hint_target_with_snapshot, pipe_mode_selected_elements,
+    tall_cube_pipe_hint_target, walking_pipe_hint_target, walking_port_promotion_candidate,
 };
 use crate::theme::{self, ThemePreset};
 use crate::utils::{
@@ -973,7 +972,7 @@ mod tests {
     use crate::theme::ThemePreset;
     use crate::utils::{GraphAdjacencySnapshot, adjacent_direction_bit};
     use bevy::picking::Pickable;
-    use bevy::prelude::Visibility;
+    use bevy::prelude::{App, Entity, Visibility};
     use bevy::render::render_resource::PrimitiveTopology;
     use bloq_graph::{
         Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, Pipe, SelectiveKind,
@@ -2204,8 +2203,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pipe_preview_refreshes_when_switching_equal_revision_tabs() {
+    fn placement_preview_app(editor: EditorState) -> (App, Entity) {
         use super::*;
         let mut app = App::new();
         app.init_resource::<GraphState>()
@@ -2214,22 +2212,21 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<RenderAssetCache>()
-            .insert_resource(EditorState {
-                mode: EditorMode::Edit,
-                placement_tool: PlacementTool::Pipe,
-                pipe_start: Some(IVec3::ZERO),
-                ..Default::default()
-            })
+            .insert_resource(editor)
             .add_systems(Update, add_block_preview_system);
         app.world_mut()
             .spawn((PreviewMesh, Transform::default(), Visibility::Hidden));
-        app.world_mut()
-            .spawn((WalkingPreviewMesh, Transform::default(), Visibility::Hidden));
-        let endpoint = app
+        let moving = app
             .world_mut()
-            .spawn((
+            .spawn((WalkingPreviewMesh, Transform::default(), Visibility::Hidden))
+            .id();
+        for endpoint in [PreviewEndpoint::End, PreviewEndpoint::PipeHint(0)]
+            .into_iter()
+            .chain((0..WALKING_MOVEMENTS.len()).map(PreviewEndpoint::WalkingHint))
+        {
+            app.world_mut().spawn((
                 PreviewEndpointMesh {
-                    endpoint: PreviewEndpoint::PipeHint(0),
+                    endpoint,
                     source_pos: None,
                     target_pos: None,
                 },
@@ -2237,33 +2234,85 @@ mod tests {
                 Visibility::Hidden,
                 Pickable::IGNORE,
                 MeshMaterial3d::<StandardMaterial>::default(),
-            ))
-            .id();
+            ));
+        }
+        (app, moving)
+    }
+
+    fn clickable_targets(app: &mut App) -> Vec<IVec3> {
+        let world = app.world_mut();
+        let mut targets: Vec<_> = world
+            .query::<(&super::PreviewEndpointMesh, &Visibility, &Pickable)>()
+            .iter(world)
+            .filter(|(_, vis, pick)| **vis != Visibility::Hidden && **pick != Pickable::IGNORE)
+            .map(|(marker, _, _)| marker.target_pos.unwrap())
+            .collect();
+        targets.sort_by_key(IVec3::to_array);
+        targets
+    }
+
+    #[test]
+    fn planar_placement_previews_only_a_free_square_at_the_port() {
+        let (mut app, preview) = placement_preview_app(EditorState {
+            mode: EditorMode::Edit,
+            block_kind: crate::resources::placement_block_kinds()
+                .find(BlockKind::is_planar_rotation)
+                .unwrap(),
+            walking_start: Some(IVec3::ZERO),
+            hovered_element: Some(crate::components::GraphElement::Block(IVec3::ZERO)),
+            hovered_preview_endpoint: Some(IVec3::X - IVec3::Y),
+            ..Default::default()
+        });
+        let visibility = |app: &App| *app.world().get::<Visibility>(preview).unwrap();
+        let mut graph = app.world_mut().resource_mut::<GraphState>();
+        graph
+            .graph
+            .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
+        graph
+            .graph
+            .add_block(Block::new(IVec3::NEG_X, BlockKind::Cube(CubeKind::ZXZ)));
+        graph
+            .graph
+            .add_pipe(Pipe::new(IVec3::NEG_X, Direction::XPLUS).with_hadamard());
+        assert_eq!(
+            graph_pickability(app.world().resource::<EditorState>()),
+            Pickable::IGNORE
+        );
+        app.update();
+        assert_eq!(visibility(&app), Visibility::Inherited);
+        assert_eq!(
+            clickable_targets(&mut app),
+            [IVec3::X - IVec3::Y, IVec3::X + IVec3::Y]
+        );
+        let mut graph = app.world_mut().resource_mut::<GraphState>();
+        graph.graph.add_block(Block::new(IVec3::X, BlockKind::Port));
+        graph.commit();
+        app.update();
+        assert_eq!(visibility(&app), Visibility::Hidden);
+        assert!(clickable_targets(&mut app).is_empty());
+    }
+
+    #[test]
+    fn pipe_preview_refreshes_when_switching_equal_revision_tabs() {
+        let (mut app, _) = placement_preview_app(EditorState {
+            mode: EditorMode::Edit,
+            placement_tool: PlacementTool::Pipe,
+            pipe_start: Some(IVec3::ZERO),
+            ..Default::default()
+        });
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
         graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
         app.world_mut().resource_mut::<GraphState>().graph = graph.clone();
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<PreviewEndpointMesh>(endpoint)
-                .unwrap()
-                .target_pos,
-            Some(IVec3::X)
-        );
+        assert_eq!(clickable_targets(&mut app), [IVec3::X]);
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
         app.world_mut().resource_mut::<GraphState>().graph = graph;
         let mut tabs = app.world_mut().resource_mut::<EditorTabs>();
         let second = tabs.add_empty_tab(&EditorState::default());
         tabs.active = second;
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<PreviewEndpointMesh>(endpoint)
-                .unwrap()
-                .target_pos,
-            None
-        );
+        assert!(clickable_targets(&mut app).is_empty());
     }
 
     #[test]

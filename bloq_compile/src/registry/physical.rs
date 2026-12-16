@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use bloq_graph::{Block, BlockGraph, BlockKind, GuardedTopology, UDirection};
+use bloq_graph::{Block, BlockGraph, BlockKind, GuardedTopology, PatchRotationKind};
 use bloq_ir::Bloq;
 use bloq_utils::boolean::{
     BooleanDecisionDiagram, BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId,
@@ -13,9 +13,9 @@ use petgraph::unionfind::UnionFind;
 
 use crate::block::{LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::{CompileContext, CompiledTemplateMap};
-use crate::lower::{LinkedPlanInput, LowerPlan, PhysicalInput, PlacedPlan, SpatialPipeRef};
+use crate::lower::{LinkedPlanInput, LowerPlan, PlacedPlan, SpatialPipeRef};
 use crate::port::PortExpansionMap;
-use crate::signature::{LayerSchedule, LayerScheduleMap};
+use crate::signature::{LayerSchedule, LayerScheduleMap, PlanarFrames};
 use crate::{BlockLayout, CompileError, check_resource};
 
 #[path = "anchors.rs"]
@@ -79,6 +79,8 @@ fn geometry(
     };
     Ok(Arc::clone(geometry))
 }
+
+type GeometryVariant = (Vec<IVec3>, DecisionId, Arc<PhysicalGeometry>);
 
 pub(super) struct ScheduledGeometry {
     geometry: Arc<PhysicalGeometry>,
@@ -152,22 +154,26 @@ impl ScheduledFamily {
             schedules,
             incoming_cuts,
         }];
+        // With no branch, every site uses the reference clock. There is
+        // no second geometry to expand, compare or bind at module seams.
+        if topology.branches.is_empty() {
+            let sites = reference
+                .positions
+                .iter()
+                .map(|&pos| (pos, ONE, 0))
+                .collect();
+            return Ok(Self {
+                cases,
+                sites,
+                t_sides: envelope.t_sides,
+                reference,
+                anchors,
+            });
+        }
         let mut sites = Vec::new();
-        let variants = topology
-            .sites
-            .iter()
-            .flat_map(|(&position, variants)| {
-                variants.iter().map(move |variant| {
-                    (
-                        IVec3::from_array(position),
-                        variant.guard,
-                        Arc::clone(&variant.graph),
-                    )
-                })
-            })
-            .collect::<Vec<_>>();
-        for (position, guard, local_source) in variants {
-            let geometry = geometry(&mut expanded, &local_source, position, &source, &reference)?;
+        let variants =
+            envelope.collect_wall_variants(topology, &mut expanded, &source, &reference)?;
+        for (positions, guard, geometry) in variants {
             let roots = envelope.selectors(&geometry);
             for (values, guard) in topology.cases(&roots, guard)? {
                 let values = roots
@@ -201,9 +207,10 @@ impl ScheduledFamily {
                     });
                     case
                 };
-                sites.push((position, guard, case));
+                sites.extend(positions.iter().map(|&p| (p, guard, case)));
             }
         }
+        sites.sort_by_key(|(p, _, _)| p.to_array());
         Ok(Self {
             cases,
             sites,
@@ -212,6 +219,76 @@ impl ScheduledFamily {
             anchors,
         })
     }
+}
+
+/// Join the complete incidence of each selected site and its immediate neighbors.
+fn wall_geometry(
+    owners: &[IVec3],
+    selected: BTreeMap<[i32; 3], &Arc<BlockGraph>>,
+    source: &Arc<BlockGraph>,
+    reference: &PhysicalGeometry,
+) -> Result<Arc<PhysicalGeometry>, CompileError> {
+    let mut complete = BTreeMap::new();
+    for &center in owners {
+        let local = selected[&center.to_array()];
+        for p in local.neighbors(center).into_iter().map(Block::pos) {
+            complete.entry(p.to_array()).or_insert(local);
+        }
+    }
+    complete.extend(selected);
+    let positions = complete
+        .keys()
+        .copied()
+        .map(IVec3::from_array)
+        .collect::<Vec<_>>();
+    if complete.values().all(|local| Arc::ptr_eq(local, source)) {
+        let ports = positions
+            .iter()
+            .filter_map(|p| reference.ports.get(p).map(|v| (*p, *v)))
+            .collect();
+        return Ok(Arc::new(PhysicalGeometry {
+            graph: Arc::clone(&reference.graph),
+            positions,
+            ports,
+        }));
+    }
+    let mut blocks = BTreeMap::new();
+    let mut pipes = BTreeMap::new();
+    for (&pos, local) in &complete {
+        for pipe in local.pipes_at(IVec3::from_array(pos)) {
+            let (a, b) = (pipe.src().to_array(), pipe.dst().to_array());
+            pipes.insert((a.min(b), a.max(b)), pipe);
+            for q in [pipe.src(), pipe.dst()] {
+                let block = local.get_endpoint_block(q).expect("incident endpoint");
+                blocks.entry(block.pos().to_array()).or_insert(block);
+            }
+        }
+    }
+    for (pos, local) in complete {
+        blocks.insert(
+            pos,
+            local
+                .get_block(IVec3::from_array(pos))
+                .expect("selected block"),
+        );
+    }
+    let mut graph = BlockGraph::new();
+    for block in blocks.into_values() {
+        graph.try_add_block(block.clone())?;
+    }
+    for pipe in pipes.into_values() {
+        graph.try_add_pipe(pipe.clone())?;
+    }
+    let (expanded, ports) = crate::port::expand_port_context(&graph, &positions, &reference.ports)?;
+    let graph = match expanded {
+        std::borrow::Cow::Borrowed(_) => graph,
+        std::borrow::Cow::Owned(expanded) => expanded,
+    };
+    Ok(Arc::new(PhysicalGeometry {
+        graph: Arc::new(graph),
+        ports,
+        positions,
+    }))
 }
 
 fn same_local_geometry(reference: &PhysicalGeometry, local: &PhysicalGeometry) -> bool {
@@ -251,27 +328,20 @@ impl PhysicalProjection {
         } = scheduled.geometry.as_ref();
         let graph = graph.as_ref();
         let schedules = &scheduled.schedules;
-        let mut compiled = if definitions.is_empty() {
-            let mut signatures = positions
-                .iter()
-                .map(|&position| {
-                    crate::signature::derive_block_signature(
-                        graph,
-                        graph.get_block(position).expect("complete site exists"),
-                        context.config.code_distance(),
-                        schedules[&position],
-                        t_sides.get(&position).copied(),
-                    )
-                    .map(|signature| (position, signature))
-                })
-                .collect::<Result<crate::signature::BlockSignatureMap, _>>()?;
-            for (source, dir) in ports
-                .values()
-                .filter_map(|port| port.cube_pipe_dir().map(|dir| (port.source, dir)))
-            {
-                let signature = signatures.get_mut(&source).expect("expanded Port cube");
-                signature.connectivity = signature.connectivity.with_pipe(dir);
-            }
+        let mut signatures = crate::signature::BlockSignatureMap::default();
+        for &position in positions {
+            let block = graph.get_block(position).expect("complete site exists");
+            let signature = crate::compile::linked_block_signature(
+                graph,
+                ports,
+                block,
+                context.config.code_distance(),
+                schedules[&position],
+                (block.kind() == BlockKind::T).then(|| t_sides[&position]),
+            )?;
+            signatures.insert(position, signature);
+        }
+        let compiled = if definitions.is_empty() {
             let blocks = positions
                 .iter()
                 .map(|&position| {
@@ -288,37 +358,15 @@ impl PhysicalProjection {
                 sites,
             );
             crate::compile::select_module_link_templates_with_schedule(
-                context.config,
                 graph,
                 ports,
                 definitions,
                 &relocations,
-                schedules,
-                t_sides,
+                &signatures,
             )?
         };
-        for (source, dir) in ports
-            .values()
-            .filter_map(|port| port.cube_pipe_dir().map(|dir| (port.source, dir)))
-        {
-            let info = compiled
-                .get_mut(&source)
-                .expect("compiled geometry contains every expanded Port source");
-            info.graph_connectivity = info.graph_connectivity.with_pipe(dir);
-        }
         let input = LinkedPlanInput::from_module_graph(graph, ports, positions.iter().copied());
-        let port_templates = context.compile_port_templates(ports)?;
-        for port in ports.values().filter(|port| !port.is_spatial()) {
-            compiled
-                .get_mut(&port.source)
-                .expect("temporal Port was compiled")
-                .template = port_templates[&port.source].template;
-        }
-        let temporal_templates =
-            context.compile_temporal_template_plans(input.temporal_templates())?;
-        let wall_templates =
-            context.compile_spatial_template_walls(graph, ports, input.spatial_walls())?;
-        let pool = context.cache.pool_snapshot();
+        let templates = context.prepare_templates(graph, ports, &input, &signatures, compiled)?;
         let mut plan = LowerPlan::from_linked_input(&input);
         plan.set_incoming_cuts(&scheduled.incoming_cuts);
         let pipe_templates = plan
@@ -327,22 +375,17 @@ impl PhysicalProjection {
             .map(|(&pipe, &node)| {
                 (
                     pipe,
-                    temporal_templates
+                    templates.temporal_templates
                         [&plan.graph()[node].template.expect("temporal pipe template")],
                 )
             })
             .collect();
-        let physical = PlacedPlan::new(PhysicalInput {
+        let physical = PlacedPlan::new(templates.physical_input(
             graph,
-            plan: &plan,
-            compiled: &compiled,
-            port_templates: &port_templates,
             ports,
-            temporal_templates: &temporal_templates,
-            wall_templates: &wall_templates,
-            template_pool: &pool,
-            layout: BlockLayout::new(context.config.code_distance()),
-        })?
+            &plan,
+            BlockLayout::new(context.config.code_distance()),
+        ))?
         .emit(0)?;
         let mut bloq = physical.bloq;
         let placements = physical.placements;
@@ -359,11 +402,11 @@ impl PhysicalProjection {
         Ok((
             Self {
                 geometry: Arc::clone(&scheduled.geometry),
-                compiled,
-                port_templates,
+                compiled: templates.compiled,
+                port_templates: templates.port_templates,
                 pipe_templates,
-                wall_templates,
-                pool,
+                wall_templates: templates.wall_templates,
+                pool: templates.pool,
                 placements,
             },
             bloq,
@@ -373,17 +416,16 @@ impl PhysicalProjection {
 
 #[derive(Clone, Copy)]
 struct ScheduleChoice {
-    low: LayerSchedule,
-    high: LayerSchedule,
-    selector: DecisionId,
+    schedule: LayerSchedule,
+    wall: DecisionId,
     incoming: DecisionId,
 }
 
 /// All realizations of a potential spatial component use a common depth.
-/// Axis selection only remains conditional when alternative H walls require
-/// different orientations. Symbolic connectivity propagates that demand.
+/// Tall cubes propagate the guarded presence of incoming temporal cuts.
 struct ScheduleEnvelope {
     choices: crate::FxMap<IVec3, ScheduleChoice>,
+    wall_groups: Vec<Vec<IVec3>>,
     pub t_sides: crate::FxMap<IVec3, bloq_graph::Direction>,
 }
 
@@ -391,9 +433,13 @@ struct ScheduleIncidence {
     positions: Vec<IVec3>,
     indices: crate::FxMap<IVec3, usize>,
     groups: UnionFind<usize>,
+    wall_checks: UnionFind<usize>,
+    wall: Vec<DecisionId>,
     edges: BTreeMap<(usize, usize), DecisionId>,
-    demands: Vec<[DecisionId; 4]>,
+    schedules: Vec<LayerSchedule>,
+    incoming: Vec<DecisionId>,
     tall: Vec<bool>,
+    planar_sites: BTreeSet<(usize, PatchRotationKind)>,
 }
 
 impl ScheduleIncidence {
@@ -408,9 +454,13 @@ impl ScheduleIncidence {
             positions,
             indices,
             groups: UnionFind::new(count),
+            wall_checks: UnionFind::new(count),
+            wall: vec![ZERO; count],
             edges: BTreeMap::new(),
-            demands: vec![[ZERO; 4]; count],
+            schedules: vec![LayerSchedule::Compact; count],
+            incoming: vec![ZERO; count],
             tall: vec![false; count],
+            planar_sites: BTreeSet::new(),
         }
     }
 
@@ -426,6 +476,12 @@ impl ScheduleIncidence {
         let block = graph
             .get_block(position)
             .expect("local block exists after Port expansion");
+        if guard != ZERO
+            && let BlockKind::PatchRotation(kind) = block.kind()
+            && kind.is_planar()
+        {
+            self.planar_sites.insert((index, kind));
+        }
         self.tall[index] |= block.kind().is_cube() && block.height_cells() > 1;
         if geometry
             .ports
@@ -440,10 +496,10 @@ impl ScheduleIncidence {
                     })
             })
         {
-            self.demands[index][3] = diagram.apply(BooleanOp::Or, self.demands[index][3], guard)?;
+            self.incoming[index] = diagram.apply(BooleanOp::Or, self.incoming[index], guard)?;
         }
-        if matches!(block.kind(), BlockKind::Cube(kind) if kind.is_spatial()) {
-            self.demands[index][0] = diagram.apply(BooleanOp::Or, self.demands[index][0], guard)?;
+        if guard != ZERO && crate::signature::needs_padded_schedule(block.kind()) {
+            self.schedules[index] = self.schedules[index].max(LayerSchedule::Padded);
         }
         for pipe in graph
             .pipes_at(position)
@@ -465,14 +521,10 @@ impl ScheduleIncidence {
                 .entry((source.min(target), source.max(target)))
                 .or_insert(ZERO);
             *edge = diagram.apply(BooleanOp::Or, *edge, guard)?;
-            if pipe.is_hadamard() {
-                let axis = match pipe.dir().as_udirection() {
-                    UDirection::X => 1,
-                    UDirection::Y => 2,
-                    UDirection::Z => unreachable!(),
-                };
-                self.demands[index][axis] =
-                    diagram.apply(BooleanOp::Or, self.demands[index][axis], guard)?;
+            if guard != ZERO && pipe.is_hadamard() {
+                self.schedules[index] = LayerSchedule::WALL;
+                self.wall_checks.union(source, target);
+                self.wall[index] = diagram.apply(BooleanOp::Or, self.wall[index], guard)?;
             }
         }
         Ok(())
@@ -521,18 +573,37 @@ impl ScheduleEnvelope {
             positions,
             indices: _,
             groups,
+            wall_checks,
+            mut wall,
             edges,
-            mut demands,
+            schedules,
+            mut incoming,
             tall,
+            planar_sites,
         } = incidence;
-        let mut possible = vec![[false; 3]; positions.len()];
+        // A guarded spatial join can bring a different diagonal into the same
+        // component. All realizations must use a frame compatible with both.
+        let mut planar_frames = crate::FxMap::<usize, PlanarFrames>::default();
+        for (site, kind) in planar_sites {
+            planar_frames
+                .entry(groups.find(site))
+                .or_default()
+                .include(kind);
+        }
+        let mut required = vec![LayerSchedule::Compact; positions.len()];
         let mut tall_components = vec![false; positions.len()];
-        for (index, demand) in demands.iter().enumerate() {
+        for (index, schedule) in schedules.into_iter().enumerate() {
             let group = groups.find(index);
             tall_components[group] |= tall[index];
-            for axis in 0..3 {
-                possible[group][axis] |= demand[axis] != ZERO;
+            required[group] = required[group].max(schedule);
+            // A rotation fixes the sweep even for a local projection
+            // that cannot see it or an arm that removes the last wall.
+            if wall[index] != ZERO && planar_frames.contains_key(&group) {
+                wall[index] = ZERO;
             }
+        }
+        for (group, frames) in planar_frames {
+            required[group] = frames.apply(required[group]);
         }
         let mut neighbors = vec![Vec::new(); positions.len()];
         for ((source, target), guard) in edges {
@@ -540,10 +611,7 @@ impl ScheduleEnvelope {
             neighbors[target].push((source, guard));
         }
         let mut pending = (0..positions.len())
-            .filter(|&index| {
-                let group = groups.find(index);
-                (possible[group][1] && possible[group][2]) || tall_components[group]
-            })
+            .filter(|&index| tall_components[groups.find(index)] || wall[index] != ZERO)
             .collect::<VecDeque<_>>();
         let mut queued = vec![false; positions.len()];
         for &index in &pending {
@@ -552,26 +620,23 @@ impl ScheduleEnvelope {
         while let Some(source) = pending.pop_front() {
             queued[source] = false;
             for &(target, edge) in &neighbors[source] {
+                // Only propagate predicates. A remote wall changes the common
+                // clock, but its exact incidence is local to its endpoints.
                 let mut changed = false;
-                let source_demands = demands[source];
-                let group = groups.find(source);
-                for axis in 1..4 {
-                    if (axis < 3 && !(possible[group][1] && possible[group][2]))
-                        || (axis == 3 && !tall_components[group])
-                    {
+                for values in [&mut wall, &mut incoming] {
+                    if values[source] == ZERO || values[target] == ONE {
                         continue;
                     }
                     let contribution =
                         topology
                             .diagram
-                            .apply(BooleanOp::And, edge, source_demands[axis])?;
-                    let next = topology.diagram.apply(
-                        BooleanOp::Or,
-                        demands[target][axis],
-                        contribution,
-                    )?;
-                    changed |= next != demands[target][axis];
-                    demands[target][axis] = next;
+                            .apply(BooleanOp::And, edge, values[source])?;
+                    let next =
+                        topology
+                            .diagram
+                            .apply(BooleanOp::Or, values[target], contribution)?;
+                    changed |= next != values[target];
+                    values[target] = next;
                 }
                 if changed && !std::mem::replace(&mut queued[target], true) {
                     pending.push_back(target);
@@ -584,44 +649,124 @@ impl ScheduleEnvelope {
             )?;
         }
         let mut choices = crate::FxMap::default();
+        let mut wall_groups = BTreeMap::<usize, Vec<IVec3>>::new();
         for (index, &position) in positions.iter().enumerate() {
-            let [padded, x, y] = possible[groups.find(index)];
-            let (low, high, selector) = match (x, y) {
-                (true, true) => {
-                    if topology.diagram.apply(
-                        BooleanOp::And,
-                        demands[index][1],
-                        demands[index][2],
-                    )? != ZERO
-                    {
-                        return Err(CompileError::MixedSpatialHadamardUnsupported {
-                            pos: position,
-                        });
-                    }
-                    (
-                        LayerSchedule::Extended,
-                        LayerSchedule::ExtendedY,
-                        demands[index][2],
-                    )
-                }
-                (true, false) => (LayerSchedule::Extended, LayerSchedule::Extended, ZERO),
-                (false, true) => (LayerSchedule::ExtendedY, LayerSchedule::ExtendedY, ZERO),
-                (false, false) if padded => (LayerSchedule::Padded, LayerSchedule::Padded, ZERO),
-                (false, false) => (LayerSchedule::Compact, LayerSchedule::Compact, ZERO),
-            };
+            let group = groups.find(index);
+            let schedule = required[group];
+            if matches!(schedule, LayerSchedule::Wall(_)) {
+                wall_groups
+                    .entry(wall_checks.find(index))
+                    .or_default()
+                    .push(position);
+            }
             choices.insert(
                 position,
                 ScheduleChoice {
-                    low,
-                    high,
-                    selector,
-                    incoming: demands[index][3],
+                    schedule,
+                    wall: wall[index],
+                    incoming: incoming[index],
                 },
             );
         }
         // Cultivation reserves one spill cell valid in both source arms.
         let t_sides = crate::signature::t_surgery_sides(&topology.source, prepare_t_with_mpps)?;
-        Ok(Self { choices, t_sides })
+        Ok(Self {
+            choices,
+            t_sides,
+            wall_groups: wall_groups.into_values().collect(),
+        })
+    }
+
+    /// Specialize only connected wall checks and their immediate neighbors.
+    /// Ordinary pipes share a clock, without sharing every structural choice.
+    fn collect_wall_variants(
+        &self,
+        topology: &mut GuardedTopology,
+        expanded: &mut crate::FxMap<(usize, IVec3), Arc<PhysicalGeometry>>,
+        source: &Arc<BlockGraph>,
+        reference: &PhysicalGeometry,
+    ) -> Result<Vec<GeometryVariant>, CompileError> {
+        let wall_group: crate::FxMap<_, _> = self
+            .wall_groups
+            .iter()
+            .enumerate()
+            .flat_map(|(i, group)| group.iter().map(move |&p| (p, i)))
+            .collect();
+        let mut variants = Vec::new();
+        let ordinary = topology
+            .sites
+            .keys()
+            .map(|&p| IVec3::from_array(p))
+            .filter(|p| !wall_group.contains_key(p))
+            .collect::<Vec<_>>();
+        for owners in self
+            .wall_groups
+            .iter()
+            .map(Vec::as_slice)
+            .chain(ordinary.iter().map(std::slice::from_ref))
+        {
+            // A temporal seam registers the template at both endpoints.
+            // Select the neighboring wall checks under the same guard
+            // to obtain exactly the template that its own projection registers.
+            let mut groups = BTreeSet::new();
+            for &p in owners {
+                if let Some(&group) = wall_group.get(&p) {
+                    groups.insert(group);
+                }
+                for arm in &topology.sites[&p.to_array()] {
+                    for neighbor in arm.graph.neighbors(p) {
+                        if let Some(&group) = wall_group.get(&neighbor.pos()) {
+                            groups.insert(group);
+                        }
+                    }
+                }
+            }
+            if groups.is_empty() {
+                let p = owners[0];
+                for arm in &topology.sites[&p.to_array()] {
+                    let local = geometry(expanded, &arm.graph, p, source, reference)?;
+                    variants.push((vec![p], arm.guard, local));
+                }
+                continue;
+            }
+            let context: BTreeSet<_> = owners
+                .iter()
+                .chain(groups.iter().flat_map(|&i| &self.wall_groups[i]))
+                .map(IVec3::to_array)
+                .collect();
+            let roots = context
+                .iter()
+                .flat_map(|p| topology.sites[p].iter().map(|v| v.guard))
+                .filter(|&r| r != ONE)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            for (values, guard) in topology.cases(&roots, ONE)? {
+                let selected: BTreeMap<_, _> = context
+                    .iter()
+                    .filter_map(|p| {
+                        topology.sites[p]
+                            .iter()
+                            .find(|v| {
+                                v.guard == ONE
+                                    || values
+                                        [roots.binary_search(&v.guard).expect("component guard")]
+                            })
+                            .map(|v| (*p, &v.graph))
+                    })
+                    .collect();
+                let active: Vec<_> = owners
+                    .iter()
+                    .copied()
+                    .filter(|p| selected.contains_key(&p.to_array()))
+                    .collect();
+                if !active.is_empty() {
+                    let geometry = wall_geometry(&active, selected, source, reference)?;
+                    variants.push((active, guard, geometry));
+                }
+            }
+        }
+        Ok(variants)
     }
 
     fn selectors(&self, geometry: &PhysicalGeometry) -> Vec<DecisionId> {
@@ -634,12 +779,9 @@ impl ScheduleEnvelope {
                     .graph
                     .get_block(*position)
                     .expect("physical geometry positions belong to the graph");
-                [
-                    (choice.low != choice.high).then_some(choice.selector),
-                    (block.kind().is_cube() && block.height_cells() > 1).then_some(choice.incoming),
-                ]
+                let tall = block.kind().is_cube() && block.height_cells() > 1;
+                [choice.wall, if tall { choice.incoming } else { ZERO }]
             })
-            .flatten()
             .filter(|&root| root != ZERO && root != ONE)
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -655,14 +797,12 @@ impl ScheduleEnvelope {
         let mut incoming = crate::FxMap::default();
         for &position in &geometry.positions {
             let choice = self.choices[&position];
-            schedules.insert(
-                position,
-                if value(choice.selector) {
-                    choice.high
-                } else {
-                    choice.low
-                },
-            );
+            let schedule = if choice.schedule == LayerSchedule::WALL && !value(choice.wall) {
+                LayerSchedule::Padded
+            } else {
+                choice.schedule
+            };
+            schedules.insert(position, schedule);
             let block = geometry
                 .graph
                 .get_block(position)
@@ -682,6 +822,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opposite_authored_directions_share_one_physical_pipe() {
+        use bloq_graph::{CubeKind, Direction, Pipe};
+        let local = |pos, dir| {
+            let mut graph = BlockGraph::new();
+            for p in [IVec3::ZERO, IVec3::X] {
+                graph.add_block(Block::new(p, BlockKind::Cube(CubeKind::ZXZ)));
+            }
+            graph.add_pipe(Pipe::new(pos, dir));
+            Arc::new(graph)
+        };
+        let a = local(IVec3::ZERO, Direction::XPLUS);
+        let b = local(IVec3::X, Direction::XMINUS);
+        let reference = PhysicalGeometry {
+            graph: a.clone(),
+            ports: Default::default(),
+            positions: vec![IVec3::ZERO, IVec3::X],
+        };
+        let selected = BTreeMap::from([(IVec3::ZERO.to_array(), &a), (IVec3::X.to_array(), &b)]);
+        let joined = wall_geometry(&reference.positions, selected, &a, &reference).unwrap();
+        assert_eq!(joined.graph.pipes().count(), 1);
+    }
+
+    #[test]
     fn independent_branches_keep_only_one_full_physical_context() {
         let graph = bloq_test::benchmark::structural_branch_workload(40);
         let mut topology =
@@ -693,6 +856,61 @@ mod tests {
         for case in &family.cases[1..] {
             assert!(case.geometry.positions.len() <= 7);
             assert!(case.geometry.graph.block_count() <= 31);
+        }
+    }
+
+    #[test]
+    fn guarded_rotation_shares_its_schedule_with_the_alternative_arm() {
+        let turn = |dy, tail| {
+            format!("5: rotate X [0,0,0] -> [1,{dy},0]\n6: {tail} [2,{dy},0]\n1 -> 5\n5 -> 6")
+        };
+        let frame = glam::ivec2(1, -1);
+        for (alternative, expected) in [
+            (turn(-1, "ZXZ"), LayerSchedule::planar_hooks(frame, false)),
+            (turn(-1, "XXZ"), LayerSchedule::planar_hooks(frame, true)),
+            (turn(1, "ZXZ"), LayerSchedule::Planar),
+            (
+                "5: ZXZ [0,0,0]\n1 -H> 5".into(),
+                LayerSchedule::Wall(PlanarFrames::One(frame.to_array())),
+            ),
+        ] {
+            let graph = BlockGraph::from_text(&format!(
+                "BLOG 1.0
+module main {{
+  0: XZX [-2,0,0]
+  1: XZX [-1,0,0]
+  2: ZXZ [5,0,0]
+  0 -> 1
+  branch b {{
+    false {{
+      3: rotate X [0,0,0] -> [1,-1,0]
+      4: ZXZ [2,-1,0]
+      1 -> 3
+      3 -> 4
+    }}
+    true {{
+      {alternative}
+    }}
+  }}
+  m = measure 2
+  resolve b if m
+}}"
+            ))
+            .unwrap()
+            .flatten()
+            .unwrap();
+            let mut topology =
+                GuardedTopology::new(&graph, ModuleCertificationLimits::DEFAULT).unwrap();
+            let family = ScheduledFamily::new(&mut topology, crate::CompileConfig::new(3)).unwrap();
+            for case in family.cases {
+                for (pos, schedule) in case.schedules {
+                    if pos == IVec3::new(5, 0, 0) {
+                        assert_eq!(schedule, LayerSchedule::Compact);
+                    } else {
+                        assert_eq!(schedule, expected, "site {pos}, arm {alternative}");
+                    }
+                }
+            }
         }
     }
 

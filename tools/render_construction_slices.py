@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Compile small constructions and render representative detector-slice moments.
 
-Run: uv run --project bloq_py --no-sync --with stim python tools/render_construction_slices.py
-The complete circuit is retained when drawing selected moments. No rounds are
-removed to make a diagram shorter. Y-up coordinates follow the paper's
-src/figures/generate_stim_diagrams.py; SVG composition uses the standard library.
+Run: uv run --project bloq_py --no-sync python tools/render_construction_slices.py
+Use --only spatial-h to regenerate the straight and elbow Hadamard walls.
+Detector propagation uses the complete circuit, including undisplayed rounds.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import hashlib
 import json
@@ -25,6 +25,8 @@ import stim
 
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
+# Stim quotes gradient references (url('#xgrad')) but leaves clip paths unquoted.
+SVG_URL = re.compile(r"""url\(\s*(['"]?)#([^'")\s]+)\1\s*\)""")
 
 
 @dataclass
@@ -114,6 +116,16 @@ def examples() -> list[Example]:
                 f"in q_in: data = 0\nout q_out: data = 2\n0: Port [0,0,0]\n"
                 f"1: rotate {basis} [0,0,1] -> [{x},{y},2]\n"
                 f"2: Port [{x},{y},3]\n0 -> +Z\n[{x},{y},2] -> +Z", (0, 0, 1)))
+    cases.append(Example("planar-rotation", "planar-rotation",
+        "in q_in: data = 0\nout q_out: data = 2\n0: Port [-1,0,1] role=input\n"
+        "1: rotate Z [0,0,1] -> [1,1,1]\n2: Port [1,2,1] role=output\n"
+        "0 -> +X\n[1,1,1] -> +Y"))
+    cases.append(Example("planar-rotation-temporal-ports", "planar-rotation",
+        "in q_in: data = 0\nout q_out: data = 4\n"
+        "0: Port [1,2,0] role=input\n1: XZZ [1,2,1]\n"
+        "2: rotate Z [1,1,1] -> [0,0,1]\n3: XZX [-1,0,1]\n"
+        "4: Port [-1,0,2] role=output\n"
+        "0 -> +Z\n1 -> [1,1,1]\n[0,0,1] -> 3\n3 -> +Z"))
     for kind in ("ZXZ", "XZX", "XZZ", "ZXX"):
         other = kind.translate(str.maketrans("XZ", "ZX"))
         cases.append(Example("temporal-hadamard-" + kind.lower(), "temporal-h",
@@ -127,6 +139,11 @@ def examples() -> list[Example]:
                 f"in q_in: data = 0\nout q_out: data = 3\n0: Port [0,0,0]\n"
                 f"1: {kind} [0,0,1]\n2: {other} [{x},{y},1]\n3: Port [{x},{y},2]\n"
                 "0 -> +Z\n1 -H> 2\n2 -> +Z", (0, 0, 1)))
+    for hub, x_arm, y_arm in (("ZZX", "ZXZ", "XZZ"), ("XXZ", "XZX", "ZXX")):
+        cases.append(Example(f"spatial-hadamard-elbow-{hub.lower()}", "spatial-h",
+            f"in q_in: data = 0\nout q_out: data = 4\n0: Port [1,0,0]\n"
+            f"1: {x_arm} [1,0,1]\n2: {hub} [0,0,1]\n3: {y_arm} [0,1,1]\n"
+            "4: Port [0,1,2]\n0 -> +Z\n2 -H> 1\n2 -H> 3\n3 -> +Z", (0, 0, 1)))
     for suffix, kind in (("", "XZX"), ("-swapped", "ZXZ")):
         cases.append(Example("t-cultivation-and-escape" + suffix, "t",
             f"out q_out: data = 2\n0: T [0,0,0]\n1: {kind} [0,0,1]\n"
@@ -158,6 +175,13 @@ def stage(label: str, start: int, stop: int, repetitions: int = 1, meaning: str 
 def compiled_stages(case: Example, distance: int):
     program = bloq.compile(bloq.BlockGraph.from_text(case.source), distance=distance)
     limitations = []
+    if case.family == "planar-rotation":
+        # Align the enlarged patch and its neighbors on their shared clock.
+        circuit = bloq.emit_stim(program, align_moments=True)
+        assert circuit.num_ticks == 6 * distance + 2
+        middle = (distance + 1) // 2
+        start = 1 + 6 * (middle - 1)
+        return circuit, [stage(f"Round {middle}, from ancilla reset to readout", start, start + 6)], [], {}
     if case.family == "t":
         artifact = bloq.emit_isolated_t_attempts(program, noise=0)
         circuit = stim.Circuit(artifact.companion)
@@ -167,15 +191,15 @@ def compiled_stages(case: Example, distance: int):
                  for n in body.deterministic_emit_order() if body.node(n).quantum is not None]
         assert len(plans) == 2
         cultivation, escape = plans
-        # Compiled boundaries: injection13, syndrome10, certification14.
-        assert tick_count(cultivation.circuit) + 1 == 37
+        # Compiled boundaries: injection 11, syndrome 10, certification 14.
+        assert tick_count(cultivation.circuit) + 1 == 35
         assert repeat_depth(escape.circuit) == 6
         assert tick_count(escape.circuit) == 45
         offset = tick_count(cultivation.circuit) + 1
         assert circuit.num_ticks == offset + tick_count(escape.circuit) + 1
-        stages = [stage("Injection (Clifford proxy)", 0, 13),
-                  stage("Steane syndrome extraction", 13, 23),
-                  stage("Certification (Clifford proxy)", 23, offset)]
+        stages = [stage("Injection (Clifford proxy)", 0, 11),
+                  stage("Steane syndrome extraction", 11, 21),
+                  stage("Certification (Clifford proxy)", 21, offset)]
         stages += [stage(f"Escape merge round {i+1} (d = 5)", offset + 7*i, offset + 7*(i+1)) for i in range(3)]
         stages += [stage(f"Growth (d = 5 → {distance})" if distance > 5 else "Patch recovery (d = 5)", offset + 21, offset + 27),
                    stage(f"Stabilization (d = {distance})", offset + 27, offset + 33, 3, "Three unchanged surface code rounds")]
@@ -276,12 +300,11 @@ def compiled_stages(case: Example, distance: int):
         assert depth == 6
         stages = [stage("Realignment and transversal Hadamard", start, start+depth)]
     elif family == "spatial-h":
-        assert depth == 8 * distance
-        stages = [stage("Initialization round", start, start+8),
-                  stage("Backward wall round", start+8, start+16, distance//2, "Interior backward schedule appears floor(d/2) times"),
-                  stage("Forward wall round", start+16, start+24, max(1, distance//2-1), "Interior forward schedule; boundary initialization and measurement are displayed separately"),
-                  stage("Final measurement round", start+(distance-1)*8, start+depth)]
-        limitations.append("The current spatial Hadamard construction is distance degraded. Alternating rounds are displayed separately; they must not be collapsed into one repeated round.")
+        assert depth == 7 * distance
+        stages = [stage("Initialization round", start, start+7),
+                  stage("Bulk wall round", start+7, start+14, distance-2,
+                        "The same seven moments repeat in each interior round"),
+                  stage("Final measurement round", start+depth-7, start+depth)]
     elif family == "padding":
         assert depth == 18
         stages = [stage("Protected memory round", start, start+6, 3, "Three inserted QEC rounds on the temporal seam")]
@@ -307,7 +330,53 @@ def y_up(circuit: stim.Circuit) -> stim.Circuit:
     return out
 
 
-def compose(circuit: stim.Circuit, stages: list[dict], title: str) -> str:
+def align_wall_readouts(panel: ET.Element, ticks: range, circuit: stim.Circuit) -> None:
+    """Center wall measurements and place multiple feedback labels side by side."""
+    # Stim can shift subsequent measurements when two controls share a target.
+    # Recover the target of each readout glyph in instruction order.
+    sites = []
+    tick = 0
+    for op in circuit:
+        if op.name == "TICK":
+            tick += 1
+        elif tick in ticks and op.name in {"M", "MX", "MY"}:
+            sites.extend((tick, q.value, op.name) for q in op.targets_copy())
+        elif tick in ticks and op.name in {"CX", "CY", "CZ"}:
+            for control, target in op.target_groups():
+                if control.is_measurement_record_target:
+                    sites.append((tick, target.value, op.name[1] + "rec"))
+
+    # Stim 1.16 reuses dot IDs across rows. Recover ticks in reading order.
+    dots = defaultdict(list)
+    for dot in panel.find(f"{{{SVG}}}g[@id='qubit_dots']"):
+        dots[int(dot.get("id").split(":")[1])].append(dot)
+    positions = {}
+    for q, group in dots.items():
+        group.sort(key=lambda dot: (float(dot.get("cy")), float(dot.get("cx"))))
+        for tick, dot in zip(ticks, group, strict=True):
+            dot.set("id", f"qubit_dot:{q}:{tick}")
+            positions[tick, q] = float(dot.get("cx")), float(dot.get("cy"))
+
+    labels = {"M", "MX", "MY", "Xrec", "Yrec", "Zrec"}
+    glyphs = ((panel[i-1], node) for i, node in enumerate(panel)
+              if node.tag == f"{{{SVG}}}text" and "".join(node.itertext()) in labels)
+    counts = Counter((t, q) for t, q, _ in sites)
+    used = Counter()
+    for (tick, q, label), (rect, text) in zip(sites, glyphs, strict=True):
+        if rect.tag != f"{{{SVG}}}rect" or "".join(text.itertext()) != label:
+            raise ValueError("Unexpected Stim readout glyph")
+        x, y = positions[tick, q]
+        width, height = float(rect.get("width")), float(rect.get("height"))
+        if label.endswith("rec"):
+            width, height = 26, 16
+            x += (used[tick, q] - (counts[tick, q] - 1) / 2) * width
+            used[tick, q] += 1
+            rect.attrib.update(width=str(width), height=str(height))
+        rect.attrib.update(x=f"{x - width / 2:.3f}", y=f"{y - height / 2:.3f}")
+        text.attrib.update(x=str(x), y=str(y))
+
+
+def compose(circuit: stim.Circuit, stages: list[dict], title: str, *, pin_wall_readouts: bool = False) -> str:
     """Stack native Stim diagrams, each with a visible stage/repetition label."""
     panels = []
     reflected = y_up(circuit)
@@ -319,14 +388,16 @@ def compose(circuit: stim.Circuit, stages: list[dict], title: str) -> str:
         # Native Stim uses repeated ids (qubit_dots, tick_borders, clip paths).
         # Prefix them so combining panels cannot change another panel's references.
         root = ET.fromstring(raw)
+        if pin_wall_readouts:
+            align_wall_readouts(root, ticks, reflected)
         ids = {element.attrib["id"] for element in root.iter() if "id" in element.attrib}
         for element in root.iter():
             for key, value in list(element.attrib.items()):
                 if key == "id":
                     element.set(key, f"p{i}-{value}")
                 else:
-                    value = re.sub(r"url\(#([^)]+)\)",
-                                   lambda m: f"url(#p{i}-{m[1]})" if m[1] in ids else m[0], value)
+                    value = SVG_URL.sub(
+                        lambda m, i=i, ids=ids: f"url(#p{i}-{m[2]})" if m[2] in ids else m[0], value)
                     if value.startswith("#") and value[1:] in ids:
                         value = f"#p{i}-{value[1:]}"
                     element.set(key, value)
@@ -355,9 +426,15 @@ def compose(circuit: stim.Circuit, stages: list[dict], title: str) -> str:
 
 def retain_unselected(manifest: dict, previous: dict, selected: list[Example]) -> None:
     """Keep other diagrams when updating a subset with the same compiler settings."""
-    if any(previous[key] != manifest[key] for key in ("distance", "stim_version", "bloq_version")):
-        raise ValueError("Settings changed; regenerate all constructions without --only")
     names = {case.name for case in selected}
+    old_cases = [case for case in previous["examples"] if case["name"] in names]
+    if (any(previous[key] != manifest[key] for key in ("distance", "stim_version"))
+            or any(case.get("bloq_version", previous["bloq_version"]) != manifest["bloq_version"]
+                   for case in old_cases)):
+        raise ValueError("Settings changed; regenerate all constructions without --only")
+    # Historical entries inherit the manifest version. A new example records
+    # its own compiler version if the retained examples came from an older one.
+    manifest["bloq_version"] = previous["bloq_version"]
     for key in ("examples", "errors"):
         manifest[key] = [case for case in previous[key] if case["name"] not in names]
 
@@ -387,7 +464,7 @@ def main() -> int:
         try:
             distance = case.distance if case.distance is not None else args.distance
             circuit, stages, limitations, edits = compiled_stages(case, distance)
-            svg = compose(circuit, stages, case.name)
+            svg = compose(circuit, stages, case.name, pin_wall_readouts=case.family == "spatial-h")
             ET.fromstring(svg)
             source = args.output_dir / f"{case.name}.blog"
             output = args.output_dir / f"{case.name}.stim"
@@ -400,6 +477,8 @@ def main() -> int:
                 circuit_sha256=hashlib.sha256(output.read_bytes()).hexdigest(), ticks=circuit.num_ticks,
                 measurements=circuit.num_measurements, detectors=circuit.num_detectors,
                 stages=stages, limitations=limitations))
+            if bloq.__version__ != manifest["bloq_version"]:
+                manifest["examples"][-1]["bloq_version"] = bloq.__version__
             print(f"{case.name}: {circuit.num_ticks} ticks, {len(stages)} displayed stages", flush=True)
         except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"

@@ -16,15 +16,16 @@
 //! must be evaluated in every shot to rule out vacuous success.
 //!
 use bloq_compile::{CompileConfig, CompileContext, CompileError};
-use bloq_graph::GalleryCategory;
+use bloq_graph::{BlockGraph, GalleryCategory};
 use bloq_test::{TestFixture, compile_fixtures, select_test_cases_for_fixture};
 use bloq_vm::verify::VerifyReport;
 use bloq_vm::{ExecError, PreparationContext, ShotContext, Simulator, run_bloq, run_bloq_with_io};
 
 mod common;
 
-use common::choi::exact::ExactChoi;
-use common::choi::stabilizer::assert_stabilizer_state;
+use common::choi::exact::{ExactChoi, Flows, HADAMARD, IDENTITY};
+use common::choi::stabilizer::check_stabilizers;
+use glam::{IVec3, ivec3};
 
 /// Shots per case. Noiseless post-selection never discards (see module docs),
 /// so the factories need no larger sample than any other fixture.
@@ -78,7 +79,7 @@ fn assert_basis_state(sim: &Simulator, ctx: &ShotContext<'_>, expected: &[(glam:
             generator
         })
         .collect::<Vec<_>>();
-    assert_stabilizer_state(sim, &outputs, &generators);
+    check_stabilizers(sim, &outputs, &generators).expect("signed stabilizer (index, expectation)");
 }
 
 fn verify_fixture(fixture: TestFixture) -> Result<(), String> {
@@ -235,49 +236,174 @@ fn non_clifford_gallery_d3() {
     assert!(count > 0, "non-Clifford fixture selection was empty");
 }
 
-fn assert_identity_choi(source: &str, input_port: glam::IVec3, output_port: glam::IVec3) {
-    let graph = bloq_graph::BlockGraph::from_blog_text(source)
-        .expect("identity graph parses")
-        .fix_shadowed_faces();
+fn assert_logical_flows(
+    graph: &BlockGraph,
+    input: IVec3,
+    output: IVec3,
+    flows: Flows,
+    distances: &[u32],
+    shots: usize,
+) {
+    let choi = ExactChoi::flows(&[input], &[output], flows);
+    for &d in distances {
+        let program = CompileContext::new(CompileConfig::new(d).with_prepare_t_with_mpps(true))
+            .compile_and_validate(graph)
+            .unwrap_or_else(|e| panic!("{input} to {output} at d={d}: {e}"))
+            .bloq;
+        let report = choi.run(&program, shots, SEED, |_, _| Ok(()));
+        assert!(
+            report.all_detectors_constant(),
+            "{input} to {output} at d={d}"
+        );
+    }
+}
+
+/// A single wall implements H. Turning through two preserves both Pauli signs.
+#[test]
+fn spatial_hadamard_pipes_exchange_axes_and_elbows_preserve_them() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/_static/constructions");
+    let x = ivec3(1, 0, 2);
+    let y = ivec3(0, 1, 2);
+    for (layout, input, output, flows) in [
+        ("x-zxz", IVec3::ZERO, x, HADAMARD),
+        ("y-zxz", IVec3::ZERO, y, HADAMARD),
+        ("x-xzx", IVec3::ZERO, x, HADAMARD),
+        ("y-xzx", IVec3::ZERO, y, HADAMARD),
+        ("elbow-xxz", IVec3::X, y, IDENTITY),
+        ("elbow-zzx", IVec3::X, y, IDENTITY),
+    ] {
+        let graph = BlockGraph::load(dir.join(format!("spatial-hadamard-{layout}.blog")))
+            .unwrap()
+            .fix_shadowed_faces();
+        assert_logical_flows(&graph, input, output, flows, &[3, 5, 7, 9, 11, 13], SHOTS);
+    }
+}
+
+/// Crossing the wall in either direction takes a +Y preparation to -Y.
+#[test]
+fn spatial_hadamard_preserves_the_signed_y_flow_in_both_directions() {
+    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
+    for x in [-1, 1] {
+        let output = ivec3(x, 0, 2);
+        let source = format!(
+            "BLOG 1.0
+             0: Y [0,0,0]
+             1: ZXZ [0,0,1]
+             2: XZX [{x},0,1]
+             3: Port {output} role=output
+             0 -> 1
+             1 -H> 2
+             2 -> 3"
+        );
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        let bloq = ctx.compile_and_validate(&graph).unwrap().bloq;
+        let ideal = ExactChoi::new(&[], &[output], |sim| {
+            sim.h(0);
+            sim.s(0);
+            sim.z(0);
+            Ok(())
+        });
+        assert!(
+            ideal
+                .run(&bloq, 8, SEED, |_, _| Ok(()))
+                .all_detectors_constant()
+        );
+    }
+}
+
+#[test]
+fn elbow_and_open_u_on_bell_inputs() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bloq_test/assets/spatial_walls");
+    for (name, input, output, flows) in [
+        ("elbow", -IVec3::X, ivec3(2, 1, 2), IDENTITY),
+        ("open-u", IVec3::ZERO, ivec3(-1, -1, 2), HADAMARD),
+    ] {
+        let graph = BlockGraph::load(dir.join(format!("{name}.blog"))).unwrap();
+        assert_logical_flows(&graph, input, output, flows, &[3, 5], 8);
+    }
+}
+
+/// The two instances of the same elbow bind different corner readouts.
+#[test]
+fn linked_wall_elbows_have_distinct_corner_records() {
+    let elbow = include_str!("../../bloq_test/assets/spatial_walls/elbow.blog");
+    let source = elbow.replace("module main", "module Elbow")
+        + r#"
+module main {
+  in q_in: data = 0
+  out q_out: data = 1
+  0: Port [-1,0,0] role=input
+  1: Port [5,2,3] role=output
+  a: Elbow @ [0,0,0]
+  b: Elbow @ [3,1,1]
+  0 -> a.p0
+  a.p1 -> b.p0
+  b.p1 -> 1
+}"#;
+    let graph = BlockGraph::from_text(&source).unwrap();
+    assert_logical_flows(&graph, -IVec3::X, ivec3(5, 2, 3), IDENTITY, &[3, 5], 8);
+}
+
+const GUARDED_ELBOW: &str = include_str!("../../bloq_test/assets/spatial_walls/guarded-elbow.blog");
+
+#[test]
+fn guarded_elbow_transmits_the_bell_input_on_both_branches() {
+    let oracle = ExactChoi::flows(&[ivec3(-1, 0, 2)], &[ivec3(2, 1, 4)], IDENTITY);
+    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
+    for walls in [false, true] {
+        let source = GUARDED_ELBOW.replace("if m", if walls { "if !m" } else { "if m" });
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        let program = ctx.compile_and_validate(&graph).unwrap().bloq;
+        let report = oracle.run(&program, 2, SEED, |_, shot| {
+            assert!(shot.named_branch_selectors.contains(&("walls", walls)));
+            Ok(())
+        });
+        assert!(report.all_detectors_constant());
+    }
+}
+
+#[test]
+fn pinned_tall_elbow_aligns_only_the_selected_rounds() {
+    let source = GUARDED_ELBOW
+        .replace("[2,1,4]", "[2,1,5]")
+        .replace(",3]\n", ",3] height=2d\n");
+    let graph = BlockGraph::from_blog_text(&source).unwrap();
     let bloq = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
-        .compile(&graph)
-        .expect("identity graph compiles")
+        .compile_and_validate(&graph)
+        .unwrap()
         .bloq;
-    ExactChoi::new(&[input_port], &[output_port], |_| Ok(())).run(&bloq, 2, SEED, |_, _| Ok(()));
+    let options = bloq_stim::BloqStimOptions::new().with_align_moments(true);
+    for walls in [false, true] {
+        let pinned = bloq
+            .pin_membership(&[("walls".into(), walls)].into())
+            .unwrap();
+        pinned.validate().unwrap();
+        bloq_stim::emit_bloq_stim_with(&pinned, &options).unwrap();
+        bloq_vm::lower(&pinned, &bloq_vm::LoweringConfig::default()).unwrap();
+    }
 }
 
 #[test]
 fn execution_hooks_handle_temporal_and_spatial_ports() {
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [0,0,0]\n\
-         \x20 1: ZXZ [0,0,1]\n\
-         \x20 2: Port [0,0,2]\n\
-         \x20 [0,0,0] -> +Z\n\
-         \x20 [0,0,1] -> +Z\n",
-        glam::ivec3(0, 0, 0),
-        glam::ivec3(0, 0, 2),
-    );
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [-1,0,0] role=input\n\
-         \x20 1: ZXZ [0,0,0]\n\
-         \x20 2: Port [0,0,1]\n\
-         \x20 [-1,0,0] -> +X\n\
-         \x20 [0,0,0] -> +Z\n",
-        glam::ivec3(-1, 0, 0),
-        glam::ivec3(0, 0, 1),
-    );
-    assert_identity_choi(
-        "BLOG 1.0\n\n\
-         \x20 0: Port [0,0,0]\n\
-         \x20 1: ZXZ [0,0,1]\n\
-         \x20 2: Port [1,0,1] role=output\n\
-         \x20 [0,0,0] -> +Z\n\
-         \x20 [0,0,1] -> +X\n",
-        glam::ivec3(0, 0, 0),
-        glam::ivec3(1, 0, 1),
-    );
+    for (input, cube, output) in [
+        (IVec3::ZERO, IVec3::Z, 2 * IVec3::Z),
+        (-IVec3::X, IVec3::ZERO, IVec3::Z),
+        (IVec3::ZERO, IVec3::Z, IVec3::X + IVec3::Z),
+    ] {
+        let source = format!(
+            "BLOG 1.0\n0: Port {input} role=input\n1: ZXZ {cube}\n2: Port {output} role=output\n0 -> 1\n1 -> 2"
+        );
+        let graph = BlockGraph::from_blog_text(&source)
+            .unwrap()
+            .fix_shadowed_faces();
+        assert_logical_flows(&graph, input, output, IDENTITY, &[3], 2);
+    }
 }
 
 #[test]

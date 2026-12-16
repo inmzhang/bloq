@@ -6,7 +6,7 @@ use bloq_vm::run_bloq_with_io;
 use bloq_vm::{EnginePauli, EnginePauliString};
 
 mod common;
-use common::choi::stabilizer::{assert_stabilizer_state, physical_qubit};
+use common::choi::stabilizer::{check_stabilizers, physical_qubit};
 
 fn assert_noiseless(report: &bloq_vm::verify::VerifyReport) {
     assert_eq!(report.discarded, 0);
@@ -187,7 +187,8 @@ fn three_independent_cz_choices_share_members_and_continue() {
                     product
                 })
                 .collect::<Vec<_>>();
-            assert_stabilizer_state(sim, &logicals, &generators);
+            check_stabilizers(sim, &logicals, &generators)
+                .expect("signed stabilizer (index, expectation)");
             Ok(())
         },
     )
@@ -376,7 +377,8 @@ fn adder_preserves_coherent_state_with_adaptive_corrections() {
             let generators = (0..7)
                 .map(|wire| EnginePauliString::single(7, wire, EnginePauli::X))
                 .collect::<Vec<_>>();
-            assert_stabilizer_state(sim, &logicals, &generators);
+            check_stabilizers(sim, &logicals, &generators)
+                .expect("signed stabilizer (index, expectation)");
             Ok(())
         },
     )

@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-//! Exact physical Choi checks against independently declared ideal circuits.
+//! Choi checks against independent signed Clifford flows or small ideal circuits.
 //!
 //! The common runner Bell-pairs each logical input with a private reference and
 //! compares the complete frame-corrected output/reference state on every shot.
@@ -23,7 +23,7 @@ use bloq_vm::run_bloq;
 use glam::ivec3;
 
 mod common;
-use common::choi::exact::ExactChoi;
+use common::choi::exact::{ExactChoi, HADAMARD, IDENTITY};
 
 /// Seeds and shots for the small-interface Choi checks. Three seeds
 /// give ample byproduct variation at `d=3` while keeping the suite in the CI
@@ -35,8 +35,12 @@ const SHOTS: usize = 6;
 // Compilation
 // ==============================================================================
 
-fn compile_gallery(item: GalleryItem) -> Bloq {
+fn choi_context() -> CompileContext {
     CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+}
+
+fn compile_gallery(item: GalleryItem) -> Bloq {
+    choi_context()
         .compile(&item.build())
         .map(|artifacts| artifacts.bloq)
         .unwrap_or_else(|e| panic!("{item:?}: failed to compile: {e:?}"))
@@ -54,7 +58,7 @@ fn compile_closed_gallery(item: GalleryItem) -> Bloq {
     } else {
         graph
     };
-    CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+    choi_context()
         .compile(&graph)
         .map(|artifacts| artifacts.bloq)
         .unwrap_or_else(|e| panic!("{item:?}: closed variant failed to compile: {e:?}"))
@@ -62,7 +66,28 @@ fn compile_closed_gallery(item: GalleryItem) -> Bloq {
 
 /// Independent declared ideal maps, matching the gallery's QuiZX contracts.
 /// Bell inputs test the complete unitary; zero-input cases test preparation.
-fn assert_gallery_choi(item: GalleryItem, byproduct_varies: bool, both_arms: bool) {
+#[rstest::rstest]
+#[case::cnot(GalleryItem::CNOT, true, false)]
+#[case::cz(GalleryItem::CZTemporalH, false, false)]
+#[case::phase(GalleryItem::S, false, false)]
+#[case::move_rotation(GalleryItem::MoveRotation, true, false)]
+#[case::bell(GalleryItem::BellState, true, false)]
+#[case::ghz(GalleryItem::GHZ, true, false)]
+#[case::ghz_rotations(GalleryItem::GHZPatchRotations, true, false)]
+#[case::ghz_slide(GalleryItem::GHZSlideThenGlide, true, false)]
+#[case::t(GalleryItem::T, false, true)]
+#[case::thth(GalleryItem::THTH, true, true)]
+#[case::t_prepared_y(GalleryItem::TWithPreparedY, false, true)]
+#[case::toffoli(GalleryItem::ToffoliFromAndDelayedCZ, true, true)]
+#[case::ccz_2x3(GalleryItem::CCZ2x3_16, true, true)]
+#[case::ccz_4x2(GalleryItem::CCZ4x2_12, true, true)]
+#[case::perfect_3x3(GalleryItem::Perfect3x3_13, true, true)]
+#[case::perfect_2x3(GalleryItem::Perfect2x3_28, true, true)]
+fn gallery_choi(
+    #[case] item: GalleryItem,
+    #[case] byproduct_varies: bool,
+    #[case] both_arms: bool,
+) {
     let bloq = compile_gallery(item);
     let mut inputs = bloq
         .logical_inputs()
@@ -100,66 +125,50 @@ fn assert_gallery_choi(item: GalleryItem, byproduct_varies: bool, both_arms: boo
         arity,
         "{item:?}: declared interface"
     );
-    let oracle = ExactChoi::new(&inputs, &outputs, |sim| {
-        match item {
-            GalleryItem::CNOT => {
-                sim.cx(0, 1)?;
-            }
-            GalleryItem::CZTemporalH => {
-                sim.h(1);
-                sim.cx(0, 1)?;
-                sim.h(1);
-            }
-            GalleryItem::S => sim.s(0),
-            GalleryItem::T | GalleryItem::TWithPreparedY => {
-                sim.t(0)?;
-            }
-            GalleryItem::THTH => {
-                sim.t(0)?;
-                sim.h(0);
-                sim.t(0)?;
-                sim.h(0);
-            }
-            GalleryItem::BellState => {
-                sim.h(0);
-                sim.cx(0, 1)?;
-            }
-            GalleryItem::CCZ2x3_16 | GalleryItem::CCZ4x2_12 => {
-                for qubit in 0..3 {
-                    sim.h(qubit);
+    let flows = |generators| ExactChoi::flows(&inputs, &outputs, generators);
+    let oracle = match item {
+        GalleryItem::CNOT => flows(&[("XI", "XX"), ("ZI", "ZI"), ("IX", "IX"), ("IZ", "ZZ")]),
+        GalleryItem::CZTemporalH => {
+            flows(&[("XI", "XZ"), ("ZI", "ZI"), ("IX", "ZX"), ("IZ", "IZ")])
+        }
+        GalleryItem::S => flows(&[("X", "Y"), ("Z", "Z")]),
+        GalleryItem::MoveRotation => flows(IDENTITY),
+        GalleryItem::BellState => flows(&[("", "XX"), ("", "ZZ")]),
+        GalleryItem::GHZ => flows(&[("", "XXXX"), ("", "ZZII"), ("", "IZZI"), ("", "IIZZ")]),
+        GalleryItem::GHZPatchRotations | GalleryItem::GHZSlideThenGlide => {
+            flows(&[("", "ZZZZ"), ("", "XXII"), ("", "IXXI"), ("", "IIXX")])
+        }
+        _ => ExactChoi::new(&inputs, &outputs, |sim| {
+            match item {
+                GalleryItem::T | GalleryItem::TWithPreparedY => sim.t(0)?,
+                GalleryItem::THTH => {
+                    sim.t(0)?;
+                    sim.h(0);
+                    sim.t(0)?;
+                    sim.h(0);
                 }
-                sim.ccz(0, 1, 2)?;
-            }
-            GalleryItem::Perfect3x3_13 | GalleryItem::Perfect2x3_28 => {
-                for qubit in 0..2 {
-                    sim.h(qubit);
-                    sim.t_dag(qubit)?;
-                }
-            }
-            GalleryItem::GHZ | GalleryItem::GHZPatchRotations | GalleryItem::GHZSlideThenGlide => {
-                sim.h(0);
-                for qubit in 1..4 {
-                    sim.cx(0, qubit)?;
-                }
-                if matches!(
-                    item,
-                    GalleryItem::GHZPatchRotations | GalleryItem::GHZSlideThenGlide
-                ) {
-                    for qubit in 0..4 {
+                GalleryItem::CCZ2x3_16 | GalleryItem::CCZ4x2_12 => {
+                    for qubit in 0..3 {
                         sim.h(qubit);
                     }
+                    sim.ccz(0, 1, 2)?;
                 }
+                GalleryItem::Perfect3x3_13 | GalleryItem::Perfect2x3_28 => {
+                    for qubit in 0..2 {
+                        sim.h(qubit);
+                        sim.t_dag(qubit)?;
+                    }
+                }
+                GalleryItem::ToffoliFromAndDelayedCZ => {
+                    sim.h(2);
+                    sim.ccz(0, 1, 2)?;
+                    sim.h(2);
+                }
+                _ => panic!("no independent ideal map declared for {item:?}"),
             }
-            GalleryItem::MoveRotation => {}
-            GalleryItem::ToffoliFromAndDelayedCZ => {
-                sim.h(2);
-                sim.ccz(0, 1, 2)?;
-                sim.h(2);
-            }
-            _ => panic!("no independent ideal map declared for {item:?}"),
-        }
-        Ok(())
-    });
+            Ok(())
+        }),
+    };
     let mut frame_combos = BTreeSet::new();
     let mut arms = BTreeSet::new();
     for seed in SEEDS {
@@ -207,42 +216,6 @@ fn assert_gallery_choi(item: GalleryItem, byproduct_varies: bool, both_arms: boo
     }
 }
 
-// ==============================================================================
-// Small unitary maps and state preparations
-// ==============================================================================
-
-#[test]
-fn cnot_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::CNOT, true, false);
-}
-
-#[test]
-fn latte_factories_prepare_declared_states() {
-    for item in [
-        GalleryItem::CCZ2x3_16,
-        GalleryItem::CCZ4x2_12,
-        GalleryItem::Perfect3x3_13,
-        GalleryItem::Perfect2x3_28,
-    ] {
-        assert_gallery_choi(item, true, true);
-    }
-}
-
-#[test]
-fn ghz_slide_then_glide_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::GHZSlideThenGlide, true, false);
-}
-
-#[test]
-fn cz_temporal_h_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::CZTemporalH, false, false);
-}
-
-#[test]
-fn s_gate_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::S, false, false);
-}
-
 #[test]
 fn signed_structural_projections_preserve_s_phase() {
     let compile = |value| {
@@ -275,18 +248,17 @@ fn signed_structural_projections_preserve_s_phase() {
             },
         ]);
         graph.set_actions(actions).unwrap();
-        CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
-            .compile(&graph)
-            .unwrap()
-            .bloq
+        choi_context().compile(&graph).unwrap().bloq
     };
     for value in [false, true] {
         let bloq = compile(value);
-        let oracle = ExactChoi::new(&[ivec3(0, 0, 0)], &[ivec3(0, 0, 2)], |sim| {
-            sim.s(0);
-            Ok(())
-        });
+        let oracle = ExactChoi::flows(
+            &[ivec3(0, 0, 0)],
+            &[ivec3(0, 0, 2)],
+            &[("X", "Y"), ("Z", "Z")],
+        );
         let report = oracle.run(&bloq, SHOTS, SEEDS[0], |_, _| Ok(()));
+        assert!(!report.branch_selectors.is_empty());
         assert!(
             report
                 .branch_selectors
@@ -297,58 +269,74 @@ fn signed_structural_projections_preserve_s_phase() {
 }
 
 #[test]
-fn bell_state_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::BellState, true, false);
+fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
+    let ctx = choi_context();
+    for (input, output, flows) in [
+        ("->", "->", IDENTITY),
+        ("-H>", "->", HADAMARD),
+        ("->", "-H>", HADAMARD),
+        ("-H>", "-H>", IDENTITY),
+    ] {
+        let source = format!(
+            "BLOG 1.0\n0: Port [-1,0,0] role=input\n\
+             1: rotate Z [0,0,0] -> [1,1,0]\n2: Port [1,2,0] role=output\n\
+             0 {input} +X\n1 {output} +Y\n"
+        );
+        let graph = bloq_graph::BlockGraph::from_blog_text(&source).unwrap();
+        let program = ctx.compile(&graph).unwrap().bloq;
+        let oracle = ExactChoi::flows(&[ivec3(-1, 0, 0)], &[ivec3(1, 2, 0)], flows);
+        oracle.run(&program, SHOTS, SEEDS[0], |_, _| Ok(()));
+    }
 }
 
 #[test]
-fn ghz_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::GHZ, true, false);
+fn feedback_on_a_consumed_rotation_port_survives_the_module_seam() {
+    let ctx = choi_context();
+    let turn = |name, basis, dy, feedback| {
+        format!(
+            "module {name} {{
+           in left: data = 0
+           out right: data = 2
+           0: Port [-1,0,0] role=input
+           1: rotate {basis} [0,0,0] -> [1,{dy},0]
+           2: Port [2,{dy},0] role=output
+           0 -> 1
+           1 -> 2
+           {feedback}
+         }}"
+        )
+    };
+    // The ordinary seam joins opposite diagonals on a six-slot schedule.
+    for (seam, second_basis, dy) in [("->", "X", -1), ("-H>", "Z", 1)] {
+        let output = ivec3(4, 1 + dy, 0);
+        let source = format!(
+            "BLOG 1.0\n{}\n{}\nmodule main {{
+               in q_in: data = 0
+               out q_out: data = 1
+               a: First @ [0,0,0]
+               b: Second @ [2,1,0]
+               0: Port [-1,0,0] role=input
+               1: Port {output} role=output
+               0 -> a.left
+               a.right {seam} b.left
+               b.right -> 1
+             }}",
+            turn("First", "Z", 1, "feedback X 2"),
+            turn("Second", second_basis, dy, ""),
+        );
+        let graph = bloq_graph::BlockGraph::from_text(&source).unwrap();
+        let program = ctx.compile(&graph).unwrap().bloq;
+        let flows = if seam == "-H>" {
+            &[("X", "Z"), ("Z", "-X")]
+        } else {
+            &[("X", "X"), ("Z", "-Z")]
+        };
+        let oracle = ExactChoi::flows(&[ivec3(-1, 0, 0)], &[output], flows);
+        oracle.run(&program, SHOTS, SEEDS[0], |_, _| Ok(()));
+    }
 }
 
-#[test]
-fn ghz_patch_rotations_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::GHZPatchRotations, true, false);
-}
-
-#[test]
-fn move_rotation_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::MoveRotation, true, false);
-}
-
-#[test]
-fn t_gate_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::T, false, true);
-}
-
-#[test]
-fn thth_preserves_the_complete_choi_state() {
-    assert_gallery_choi(GalleryItem::THTH, true, true);
-}
-
-#[test]
-fn t_with_prepared_y_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::TWithPreparedY, false, true);
-}
-
-#[test]
-fn toffoli_preserves_choi_state() {
-    assert_gallery_choi(GalleryItem::ToffoliFromAndDelayedCZ, true, true);
-}
-
-// ==============================================================================
-// PhaseGradientK4: consumed magic — frame-evaluability + combo coverage only
-// ==============================================================================
-
-/// PhaseGradientK4's phase-gradient worldline is measured out (0 output
-/// logicals, one frame pair), so there is no output state to score. The one
-/// physically observable property is that the output frame stays *evaluable*
-/// across the many fill assignments the seeded batch exercises. This is
-/// the ONLY frame coverage PGK4 has now that the compile-time P2c differential
-/// is deleted: it samples assignments by seed (no selector-forcing hook exists),
-/// asserts every X/Z frame bit is `Some` on every shot, and requires the frame
-/// bits to have genuinely varied across the sample so the evaluability check is
-/// not vacuous.
+/// The phase-gradient output is consumed. Check its frame varies and stays evaluable.
 #[test]
 fn phase_gradient_k4_frame_stays_evaluable() {
     let bloq = CompileContext::new(CompileConfig::default().with_prepare_t_with_mpps(true))

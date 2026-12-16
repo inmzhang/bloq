@@ -258,8 +258,8 @@ impl PyZXGraph {
         self.0.edge_between(n1, n2).copied().map(Into::into)
     }
 
-    /// True if `node_id` is an output port — a Port whose neighbors all sit
-    /// at a lower z-coordinate.
+    /// True for output and multiplex Ports. A Port with the automatic role
+    /// is an output if its neighbor has a lower z-coordinate.
     ///
     /// Args:
     ///     node_id: The node to classify.

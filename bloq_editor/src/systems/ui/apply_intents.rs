@@ -1211,6 +1211,7 @@ pub(crate) fn apply_ui_intents_system(
                 let selected = editor_state.selected_elements().collect::<Vec<_>>();
                 if let [element] = selected.as_slice() {
                     editor_state.pipe_start = None;
+                    editor_state.clear_preview_hover();
                     crate::systems::input::open_target_editor(
                         *element,
                         &graph_state,

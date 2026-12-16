@@ -295,28 +295,24 @@ pub(super) fn collect_assignment_content(
         }
     }
 
-    Ok((
-        xor_merge_assignment_measurements(measurement_groups),
-        includes,
-    ))
+    Ok((xor_merge_measurements(measurement_groups), includes))
 }
 
-/// XOR-merge non-empty, non-overlapping sorted ranges without sorting every record.
-fn xor_merge_assignment_measurements(
-    mut groups: Vec<(TemplateInstanceId, &[u32])>,
+/// XOR-merge sorted ranges. Normally chunk ids are disjoint and ordered.
+/// A link aliased into an earlier readout can interleave two ranges.
+pub(super) fn xor_merge_measurements(
+    mut groups: Vec<(TemplateInstanceId, impl AsRef<[u32]>)>,
 ) -> Vec<InstanceMeasurement> {
-    groups.sort_unstable_by_key(|&(instance, group)| (instance, group[0]));
-    let mut merged = Vec::with_capacity(groups.iter().map(|(_, group)| group.len()).sum());
-    let mut previous = None;
+    groups.sort_unstable_by_key(|(instance, group)| (*instance, group.as_ref()[0]));
+    let mut merged = Vec::with_capacity(groups.iter().map(|(_, group)| group.as_ref().len()).sum());
     for (instance, group) in groups {
+        let group = group.as_ref();
         debug_assert!(group.is_sorted());
         for &measurement in group {
             let measurement = InstanceMeasurement {
                 instance,
                 measurement,
             };
-            debug_assert!(previous.is_none_or(|previous| previous <= measurement));
-            previous = Some(measurement);
             if merged.last() == Some(&measurement) {
                 merged.pop();
             } else {
@@ -324,7 +320,11 @@ fn xor_merge_assignment_measurements(
             }
         }
     }
-    merged
+    if merged.is_sorted() {
+        merged
+    } else {
+        crate::xor_toggled_sorted(merged)
+    }
 }
 
 fn insertion_offset(
@@ -347,6 +347,21 @@ mod tests {
     use crate::port::PortExpansion;
     use crate::signature::Connectivity;
     use bloq_graph::{Block, BlockKind, CubeKind, PortRole, Stabilizer};
+
+    #[test]
+    fn aliased_records_cancel_across_interleaved_observable_chunks() {
+        let a = TemplateInstanceId(0);
+        let b = TemplateInstanceId(1);
+        let merged =
+            xor_merge_measurements(vec![(a, vec![4, 7, 8]), (b, vec![7]), (a, vec![2, 7])]);
+        assert_eq!(
+            merged,
+            [(a, 2), (a, 4), (a, 8), (b, 7)].map(|(instance, measurement)| InstanceMeasurement {
+                instance,
+                measurement
+            })
+        );
+    }
 
     #[test]
     fn dynamic_anchors_require_nonzero_centers_without_incident_support() {

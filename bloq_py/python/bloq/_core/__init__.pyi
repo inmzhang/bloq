@@ -627,7 +627,8 @@ class BlockGraph:
     def connect(self, source: tuple[builtins.int, builtins.int, builtins.int] | builtins.str, target: tuple[builtins.int, builtins.int, builtins.int] | builtins.str, *, hadamard: builtins.bool = False) -> None:
         r"""
         Connects a child quantum output to an input or a parent-local block.
-        Endpoints are local position tuples or strings such as `gate.q_out`.
+        Use a local block anchor or a string such as `gate.q_out`. The placed
+        child Port selects the physical endpoint on a multi-cell parent block.
         At least one endpoint must belong to an instance. Connections do not route
         geometry; the completed hierarchy checks placement and boundary bases.
 
@@ -922,7 +923,8 @@ class BlockGraph:
         """
     def has_block_at(self, pos: tuple[builtins.int, builtins.int, builtins.int]) -> builtins.bool:
         r"""
-        `True` if a block occupies `pos`.
+        `True` if a block is anchored at `pos`. Use `occupied_positions()`
+        to check the entire footprint of a multi-cell block.
 
         Args:
             pos: The `(x, y, z)` lattice position.
@@ -1355,12 +1357,16 @@ class BlockKind:
     @staticmethod
     def patch_rotation(basis: Basis  |  builtins.str, movement: tuple[builtins.int, builtins.int]) -> BlockKind:
         r"""
-        A patch-rotation block from a basis and an `(x, y)` movement of
-        `(+/-1, 0)` or `(0, +/-1)`.
+        Rotate patch boundaries by 90 degrees. A cardinal step joins temporal
+        pipes across two layers in `2d` syndrome rounds. A diagonal step
+        takes `d` rounds in a `2 × 2` footprint with one spatial pipe at each
+        of two opposite corners. Either outward spatial face can host the pipe.
 
         Args:
             basis: A `Basis` or its `"X"` / `"Z"` letter (case-insensitive).
-            movement: The `(x, y)` step: `(+/-1, 0)` or `(0, +/-1)`.
+                For a diagonal step, this is the time-face basis at the start.
+                Both spatial axes carry its opposite. All three bases flip at the end.
+            movement: A cardinal or diagonal unit step `(dx, dy)`.
 
         Raises:
             InvalidArgumentError: If `basis` or `movement` is invalid.
@@ -3037,10 +3043,7 @@ class CompileContext:
             CompileError: If compilation fails.
 
         Emits:
-            CompileWarning: Once per advisory the compile recorded — currently
-                a spatial Hadamard pipe under the fixed-bulk convention, whose
-                effective distance can be lower than the requested code
-                distance.
+            CompileWarning: Once per advisory recorded by the compiler.
 
         Examples:
             >>> import bloq
@@ -3291,7 +3294,7 @@ class Expr:
 @typing.final
 class FeedbackTarget:
     r"""
-    A Pauli feedback applied to the block at `pos`.
+    A Pauli correction applied to a block or a specific wire.
 
     The `pauli` argument accepts a `PauliBasis` or its `"X"` / `"Y"` / `"Z"`
     letter.
@@ -3310,7 +3313,7 @@ class FeedbackTarget:
     @property
     def pos(self) -> tuple[builtins.int, builtins.int, builtins.int]:
         r"""
-        The target block position `(x, y, z)`.
+        The target block anchor or directed pipe endpoint `(x, y, z)`.
         """
     @property
     def direction(self) -> typing.Optional[Direction]:
@@ -3321,12 +3324,12 @@ class FeedbackTarget:
     def __hash__(self) -> builtins.int: ...
     def __new__(cls, pauli: PauliBasis  |  builtins.str, pos: tuple[builtins.int, builtins.int, builtins.int], *, direction: typing.Optional[Direction  |  builtins.str] = None) -> FeedbackTarget:
         r"""
-        `FeedbackTarget("X", (0, 0, 0))` — a Pauli feedback (`pauli` accepts a
-        `PauliBasis` or its `"X"` / `"Y"` / `"Z"` letter) on the block at `pos`.
+        Selects a correction site in the local Pauli frame.
 
         Args:
             pauli: A `PauliBasis` or its `"X"` / `"Y"` / `"Z"` letter.
-            pos: The `(x, y, z)` target block position.
+            pos: The block anchor, or the physical pipe endpoint when
+                `direction` is specified.
             direction: Optional outgoing wire direction, such as `"+Z"`.
 
         Raises:
@@ -3662,8 +3665,9 @@ class MeasureTarget:
         Measurement of the pipe leaving `src` in `direction`.
 
         Args:
-            src: The `(x, y, z)` source block position.
-            direction: A `Direction` or its BLOG spelling (`"+Z"`, ...).
+            src: The physical pipe endpoint `(x, y, z)`. For a planar rotation,
+                use the corner where the pipe attaches.
+            direction: A spatial `Direction` or its BLOG spelling, such as `"+X"`.
 
         Raises:
             InvalidArgumentError: If `direction` is not a valid spelling.
@@ -4007,12 +4011,12 @@ class Pipe:
     @property
     def src(self) -> tuple[builtins.int, builtins.int, builtins.int]:
         r"""
-        The source block position `(x, y, z)`.
+        The physical source endpoint `(x, y, z)`.
         """
     @property
     def dst(self) -> tuple[builtins.int, builtins.int, builtins.int]:
         r"""
-        The destination block position `(x, y, z)`.
+        The physical destination endpoint `(x, y, z)`.
         """
     @property
     def direction(self) -> Direction:
@@ -4037,7 +4041,8 @@ class Pipe:
         spelling.
 
         Args:
-            src: The source block position `(x, y, z)`.
+            src: The physical source endpoint `(x, y, z)`, which can differ
+                from the block anchor for a multi-cell block.
             direction: A `Direction` or its BLOG spelling (`"+Z"`, ...); the
                 destination is one lattice step from `src` along it.
             hadamard: Whether the pipe applies a Hadamard across the seam.
@@ -5213,8 +5218,8 @@ class ZXGraph:
         """
     def is_output_port(self, node_id: builtins.int) -> builtins.bool:
         r"""
-        True if `node_id` is an output port — a Port whose neighbors all sit
-        at a lower z-coordinate.
+        True for output and multiplex Ports. A Port with the automatic role
+        is an output if its neighbor has a lower z-coordinate.
 
         Args:
             node_id: The node to classify.
@@ -5532,9 +5537,7 @@ def compile(graph: BlockGraph, distance: builtins.int = 3, *, prepare_t_with_mpp
         OverflowError: If a limit count is negative or exceeds `usize`.
 
     Emits:
-        CompileWarning: Once per advisory the compile recorded — currently a
-            spatial Hadamard pipe under the fixed-bulk convention, whose
-            effective distance can be lower than the requested code distance.
+        CompileWarning: Once per advisory recorded by the compiler.
 
     Examples:
         >>> import bloq
@@ -5576,9 +5579,7 @@ def compile_clifford_proxy(graph: BlockGraph, pins: typing.Sequence[builtins.boo
         OverflowError: If a limit count is negative or exceeds `usize`.
 
     Emits:
-        CompileWarning: Once per advisory the compile recorded — currently a
-            spatial Hadamard pipe under the fixed-bulk convention, whose
-            effective distance can be lower than the requested code distance.
+        CompileWarning: Once per advisory recorded by the compiler.
 
     Examples:
         >>> import bloq
@@ -5624,7 +5625,7 @@ def compile_to_stim(graph: BlockGraph, distance: builtins.int = 3, *, noise: typ
         StimEmissionError: If the static backend cannot emit the program.
 
     Emits:
-        CompileWarning: Once per advisory the compile recorded.
+        CompileWarning: Once per advisory recorded by the compiler.
 
     Examples:
         >>> import bloq

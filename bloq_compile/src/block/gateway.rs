@@ -292,6 +292,10 @@ impl ObservableGateway {
         self.0.insert(key, entry)
     }
 
+    pub(super) fn measurements_mut(&mut self) -> impl Iterator<Item = &mut ChunkMeasurements> {
+        self.0.values_mut().flat_map(|e| &mut e.measurements)
+    }
+
     /// Rewrite every measurement id from chunk-local space into template space.
     ///
     /// Block compilers build the gateway while measurements are still numbered
@@ -302,14 +306,11 @@ impl ObservableGateway {
     /// originating chunk, but its `measurements` are sorted, XOR-canonical
     /// template ids afterward so repeated lowering can reuse the range directly.
     pub(crate) fn resolve_to_template_ids(&mut self, mut resolve: impl FnMut(usize, u32) -> u32) {
-        for entry in self.0.values_mut() {
-            for chunk in &mut entry.measurements {
-                for measurement in &mut chunk.measurements {
-                    *measurement = resolve(chunk.chunk_index, *measurement);
-                }
-                chunk.measurements =
-                    crate::xor_toggled_sorted(std::mem::take(&mut chunk.measurements));
+        for chunk in self.measurements_mut() {
+            for measurement in &mut chunk.measurements {
+                *measurement = resolve(chunk.chunk_index, *measurement);
             }
+            chunk.measurements = crate::xor_toggled_sorted(std::mem::take(&mut chunk.measurements));
         }
     }
 
@@ -318,10 +319,8 @@ impl ObservableGateway {
     /// gateway to `LoweringTemplate::from_chunks`.
     #[cfg(test)]
     pub(crate) fn shift_chunk_indices(&mut self, offset: usize) {
-        for entry in self.0.values_mut() {
-            for chunk in &mut entry.measurements {
-                chunk.chunk_index += offset;
-            }
+        for chunk in self.measurements_mut() {
+            chunk.chunk_index += offset;
         }
     }
 

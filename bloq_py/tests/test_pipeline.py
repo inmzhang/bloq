@@ -346,12 +346,13 @@ def test_root_only_module_export_keeps_normal_rendering(tmp_path):
     assert '<details class="module-legend"' not in viewer.read_text()
 
 
-def test_module_view_rejects_a_stabilizer_overlay_before_writing(tmp_path):
+@pytest.mark.parametrize("method,extension", [("export_gltf", "gltf"), ("export_html_viewer", "html")])
+def test_module_view_rejects_a_stabilizer_overlay_before_writing(tmp_path, method, extension):
     graph = bloq.GalleryItem.CNOT.load().flatten()
     generator = graph.stabilizers()[0]
-    output = tmp_path / "invalid.html"
+    output = tmp_path / f"invalid.{extension}"
     with pytest.raises(bloq.InvalidArgumentError, match="stabilizer overlay"):
-        graph.export_html_viewer(output, stabilizer=generator, module_view=True)
+        getattr(graph, method)(output, stabilizer=generator, module_view=True)
     assert not output.exists()
 
 
@@ -649,26 +650,12 @@ def test_source_limit_overrides_apply_to_graph_bodies_modules_and_imports(tmp_pa
 
 
 @pytest.mark.parametrize("validate", [False, True])
-def test_spatial_hadamard_compile_warns_about_distance_loss(validate):
-    graph = bloq.BlockGraph()
-    graph.add_block(bloq.Block((0, 0, 0), "XZX"))
-    graph.add_block(bloq.Block((1, 0, 0), "XXZ"))
-    graph.add_pipe(bloq.Pipe((0, 0, 0), "+X", hadamard=True))
-
-    with pytest.warns(bloq.CompileWarning, match="fixed-bulk spatial Hadamard"):
+def test_spatial_hadamard_compiles_without_distance_warning(validate):
+    graph = bloq.BlockGraph.from_text("BLOG 1.0\n0: XZX [0,0,0]\n1: XXZ [1,0,0]\n0 -H> +X\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", bloq.CompileWarning)
         bloq.compile(graph, distance=3, validate=validate)
-
-    context = bloq.CompileContext(distance=3)
-    with pytest.warns(bloq.CompileWarning, match="fixed-bulk spatial Hadamard"):
-        context.compile(graph, validate=validate)
-
-    # Filterable on its own category, and blamed on the caller's line rather
-    # than on the extension.
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        bloq.compile(graph, distance=3, validate=validate)
-    assert [w.category for w in caught] == [bloq.CompileWarning]
-    assert caught[0].filename == __file__
+        bloq.CompileContext(distance=3).compile(graph, validate=validate)
 
 
 def test_compile_clifford_proxy():
@@ -1439,6 +1426,17 @@ def test_moving_block_kinds_expose_their_movement():
     assert bloq.BlockKind.selective("XY").is_dynamic
     assert bloq.BlockKind.cube("ZXZ").movement is None
 
+
+def test_planar_rotation_uses_the_attached_corner():
+    graph = bloq.BlockGraph.from_text(
+        "BLOG 1.0\n0: Port [-1,0,0] role=input\n1: rotate X [0,0,0] -> [1,1,0]\n"
+        "2: Port [1,2,0] role=output\n0 -> 1\n1 -> 2\nfeedback X 1 -> +Y"
+    )
+    assert graph.get_block((0, 0, 0)).kind == bloq.BlockKind.patch_rotation("X", (1, 1))
+    target = bloq.FeedbackTarget("X", (1, 1, 0), direction="+Y")
+    assert graph.actions() == [bloq.Action.feedback([target])]
+    zx = bloq.to_zx_graph(graph)
+    assert zx.is_output_port(zx.node_at((1, 2, 0)).id)
 
 def test_direction_is_spatial_splits_the_time_axis_off():
     spatial = (

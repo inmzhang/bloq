@@ -27,6 +27,13 @@ The [feature reference](../guide.md#cargo-feature-flags) lists the optional
 capabilities. Ordinary graph authoring, compilation, IR access, and Stim text
 emission require no features.
 
+## Matching Stim errors
+
+`StimEmissionError`, `StimNoiseError`, and `StimVerifyError` are non-exhaustive.
+If your code lists every variant in a `match`, add a catch-all arm so it can
+handle future diagnostics. For example, use `other => return Err(other)` to
+propagate unhandled errors when the enclosing function returns the same error type.
+
 ## Local API documentation
 
 From a Cargo project that depends on `bloq`, build its enabled API with:
