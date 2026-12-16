@@ -378,39 +378,59 @@ module main {{
 }
 
 #[test]
-fn opposed_spatial_y_retires_one_site_per_face_per_round() {
+fn opposed_cap_reverses_the_other_caps_physical_gates() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> +X\n1 -> +X",
     )
     .unwrap();
-    let program = make_context(7).compile_and_validate(&graph).unwrap().bloq;
-    let coords = program.sorted_layout_coords().unwrap();
-    let circuit: Circuit = emit_bloq_stim_with_stim_noise(&program, &uniform_depolarizing())
-        .unwrap()
-        .parse()
-        .unwrap();
-    let mut retired = vec![Vec::new(); 7];
-    let mut tick = 0;
-    for item in &circuit.flattened() {
-        let CircuitItem::Instruction(op) = item else {
-            unreachable!()
-        };
-        match op.name() {
-            "TICK" => tick += 1,
-            "RY" => panic!("both caps must retire by measurement"),
-            "MY" => {
-                assert_eq!(tick % 7, 6);
-                for target in op.targets() {
-                    let q = coords[target.qubit_value().unwrap() as usize];
-                    retired[tick / 7].push((q.x, q.y));
+    for d in [3, 5, 7] {
+        let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+        let coords = program.sorted_layout_coords().unwrap();
+        let circuit = common::checked_noisy_circuit(&program).unwrap();
+        let d = d as i32;
+        let center = glam::ivec2(3 * d + 2, d);
+        let mut east = Vec::new();
+        let mut west = Vec::new();
+        let mut resets = Vec::new();
+        let mut readouts = Vec::new();
+        let mut tick = 0;
+        for item in &circuit.flattened() {
+            let CircuitItem::Instruction(op) = item else {
+                unreachable!()
+            };
+            let pos = |q: stim::GateTarget| coords[q.qubit_value().unwrap() as usize];
+            match op.name() {
+                "TICK" => tick += 1,
+                "RY" => resets.extend(op.targets().iter().map(|&q| (tick, pos(q)))),
+                "MY" => readouts.extend(op.targets().iter().map(|&q| (tick, pos(q)))),
+                "CX" | "CZ" => {
+                    for [a, b] in common::physical_pairs(&op) {
+                        let [a, b] = [pos(a), pos(b)];
+                        let anc = if a.x % 2 == 0 { a } else { b };
+                        // The boundary ancilla belongs to the cap. The
+                        // interior host checks join the two different sweeps.
+                        if anc.x >= center.x + d {
+                            let turn = |q: glam::IVec2| (center * 2 - q).to_array();
+                            east.push((7 * d - 1 - tick, op.name() == "CZ", turn(a), turn(b)));
+                        } else if anc.x <= center.x - d {
+                            west.push((tick, op.name() == "CZ", a.to_array(), b.to_array()));
+                        }
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
-    }
-    for (t, sites) in (0..7).zip(&mut retired) {
-        sites.sort_unstable();
-        assert_eq!(sites.as_slice(), [(15, 1 + 2 * t), (31, 13 - 2 * t)]);
+        east.sort_unstable();
+        west.sort_unstable();
+        assert!(!east.is_empty());
+        assert_eq!(east, west, "d={d}");
+        assert_eq!(resets.len(), d as usize);
+        assert_eq!(readouts.len(), d as usize);
+        for t in 0..d {
+            let y = 2 * (d - t) - 1;
+            assert_eq!(resets[t as usize], (7 * t, glam::ivec2(2 * d + 1, y)));
+            assert_eq!(readouts[t as usize], (7 * t + 6, glam::ivec2(4 * d + 3, y)));
+        }
     }
 }
 
@@ -685,7 +705,7 @@ fn opt_in_y_readout_ceil_padding_preserves_equal_depth_closed_s() {
 }
 
 #[test]
-fn shared_cache_isolates_cap_width_and_temporal_padding() {
+fn shared_cache_isolates_width_padding_and_opposed_caps() {
     let native = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [0,0,2]\n0 -> +Z\n1 -> +Z",
     )
@@ -693,6 +713,16 @@ fn shared_cache_isolates_cap_width_and_temporal_padding() {
     let capped = BlockGraph::from_blog_text(
         "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [0,0,2]\n3: Y [1,0,1]\n0 -> +Z\n1 -> +Z\n1 -> +X",
     ).unwrap();
+    // The negative-axis cap sees the same host faces in both graphs,
+    // but only the first graph needs its time reverse.
+    let opposed = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> 1\n1 -> 2",
+    )
+    .unwrap();
+    let chain = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n0 -> 1\n1 -> 2",
+    )
+    .unwrap();
     let cache = SharedCompileCache::new();
     let default = CompileConfig::new(5);
     for config in [
@@ -702,7 +732,7 @@ fn shared_cache_isolates_cap_width_and_temporal_padding() {
         default,
     ] {
         let warm = CompileContext::with_shared_cache(config, &cache);
-        for graph in [&native, &capped, &native] {
+        for graph in [&native, &capped, &native, &opposed, &chain, &opposed] {
             let emit = |ctx: &CompileContext| {
                 emit_bloq_stim(&ctx.compile_and_validate(graph).unwrap().bloq).unwrap()
             };

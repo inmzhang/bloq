@@ -243,7 +243,7 @@ pub(crate) struct BlockSignature {
     /// The component's CNOT schedule for a cube or planar rotation.
     pub layer_schedule: Option<LayerSchedule>,
     /// The adjoining cube's open faces determine a spatial Y cap's gateway.
-    pub spatial_y_host: Option<Connectivity>,
+    pub spatial_y_host: Option<SpatialYHost>,
     /// For T blocks: the spatial side whose neighbor cell is reserved for the
     /// Steane cultivation spill — picked deterministically from graph
     /// occupancy by `t_surgery_sides`, so it is part of the signature (and thus
@@ -387,6 +387,15 @@ pub(crate) fn cube_rounds(block: &Block, distance: u32) -> Result<u32, CompileEr
     }
 }
 
+/// A cap's own connection does not tell us whether another cap or an
+/// ordinary cube is attached across its host. Include that distinction
+/// in the template key, also for guarded and linked components.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct SpatialYHost {
+    pub(crate) faces: Connectivity,
+    pub(crate) opposed: bool,
+}
+
 /// Direct spatial-Y cap directions attached to `cube` (pointing host -> cap).
 fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
     let mut caps = Connectivity::ISOLATED;
@@ -453,7 +462,10 @@ pub(crate) fn derive_block_signature(
             connectivity,
             boundary_basis: Some(cube.z()),
             layer_schedule: None,
-            spatial_y_host: Some(BlockSignature::template_connectivity(host, graph)),
+            spatial_y_host: Some(SpatialYHost {
+                faces: BlockSignature::template_connectivity(host, graph),
+                opposed: cube_spatial_y_caps(graph, host).has_pipe(dir),
+            }),
             surgery_side: None,
         });
     }

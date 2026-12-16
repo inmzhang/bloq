@@ -2,6 +2,13 @@
 use super::*;
 use bloq_graph::CubeKind;
 
+fn single(faces: Connectivity) -> SpatialYHost {
+    SpatialYHost {
+        faces,
+        opposed: false,
+    }
+}
+
 /// Collect emitted couplings relative to the patch center, including
 /// their physical slot and control direction.
 fn host_couplings(
@@ -94,27 +101,26 @@ fn uncapped_cubes_and_checks_beyond_the_rim_keep_the_native_slots() {
 }
 
 #[test]
-fn opposed_host_rotates_the_central_couplings_each_round() {
+fn opposed_host_keeps_the_center_on_the_junction_clock() {
     let faces = Connectivity::ISOLATED
         .with_pipe(Direction::XPLUS)
         .with_pipe(Direction::XMINUS);
     for d in [9, 11, 13, 15, 17] {
         let template = cube(CubeKind::XZX, faces, d, faces).unwrap();
-        // The outermost transition pair in the wide junction is
-        // already rotationally symmetric. The inner columns change
-        // their coupling order, with at least four changing at any d.
-        let radius = 3.max(d as i32 - 12);
-        let rounds = host_couplings(&template, d, |pos| pos.x.abs() <= radius);
-        let changed: crate::FxSet<_> = rounds[0]
-            .difference(&rounds[1])
-            .map(|&(_, a, b)| if a.x % 2 != 0 { a.x } else { b.x })
-            .collect();
-        assert_eq!(changed.len(), (radius + 1) as usize, "d={d}");
-        for pair in rounds.windows(2) {
-            let rotated: crate::FxSet<_> =
-                pair[0].iter().map(|&(slot, a, b)| (slot, -a, -b)).collect();
-            assert_eq!(rotated, pair[1], "d={d}");
+        let rounds = host_couplings(&template, d, |pos| pos.x.abs() <= d as i32 - 8);
+        // Away from the three transition columns nearest each end,
+        // all X checks use 1435 and all Z checks use 1235 (NW, NE, SW, SE).
+        assert!(!rounds[0].is_empty());
+        for &(slot, a, b) in &rounds[0] {
+            let (delta, order) = if a.x % 2 != 0 {
+                (b - a, [1, 4, 3, 5])
+            } else {
+                (a - b, [1, 2, 3, 5])
+            };
+            let i = usize::from(delta.x > 0) + 2 * usize::from(delta.y < 0);
+            assert_eq!(slot, order[i]);
         }
+        assert!(rounds.iter().all(|round| round == &rounds[0]));
     }
 }
 
@@ -126,7 +132,7 @@ fn ordinary_checks_use_native_reset_measurement_and_cx_direction_in_both_frames(
             .with_pipe(Direction::XPLUS)
             .with_pipe(Direction::ZMINUS)
             .with_pipe(Direction::ZPLUS);
-        let tpl = compile(Direction::XMINUS, temporal, d, faces, d, None).unwrap();
+        let tpl = compile(Direction::XMINUS, temporal, d, single(faces), d, None).unwrap();
         let face = Face::new(Direction::XPLUS, temporal, d);
         let circuit = &tpl.program_template.circuit;
         let body = circuit.body(circuit.entry_body()).unwrap();
@@ -190,6 +196,52 @@ fn ordinary_checks_use_native_reset_measurement_and_cx_direction_in_both_frames(
     }
 }
 
+#[test]
+fn extension_hooks_turn_at_the_moving_front_and_far_diagonal() {
+    use bloq_circuit::Op;
+    let d = 7;
+    let faces = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
+    let template = compile(Direction::XMINUS, Basis::X, d, single(faces), d, None).unwrap();
+    let circuit = &template.program_template.circuit;
+    let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+    let mut visits = BTreeMap::<_, Vec<_>>::new();
+    for (tick, moment) in ops.split(|op| matches!(op, Op::Tick)).enumerate() {
+        let t = (tick / (SLOTS + 2)) as i32;
+        for op in moment {
+            let Op::Gate {
+                gate: GateType::CX,
+                qubits,
+            } = op
+            else {
+                continue;
+            };
+            for &[a, b] in qubits.as_chunks::<2>().0 {
+                let (anc, q) = if a.x % 2 == 0 { (a, b) } else { (b, a) };
+                // In cap-local coordinates the two wall arms lie at x=-2,0.
+                let h = anc.x / 2 + 1;
+                let y = anc.y / 2;
+                if (2..d as i32).contains(&h) && (1..d as i32).contains(&y) {
+                    visits.entry((t, h, y)).or_default().push(q);
+                }
+            }
+        }
+    }
+    assert_eq!(visits.len(), (d * (d - 1) * (d - 2)) as usize);
+    for ((t, h, y), path) in visits {
+        let [a, b, c, e] = path[..] else {
+            panic!("incomplete check at {t},{h},{y}")
+        };
+        let k = d as i32 - t;
+        let horizontal = if (h + y) % 2 == 0 {
+            y < k && h + y <= d as i32
+        } else {
+            y >= k
+        };
+        assert_eq!(c.y == e.y, horizontal, "round {t} check ({h},{y})");
+        assert_eq!(b - a, e - c, "expected a zigzag, round {t} check ({h},{y})");
+    }
+}
+
 fn mul_single(phase: &mut u8, lhs: &mut Pauli, rhs: Pauli) {
     *phase = (*phase + lhs.product_phase(rhs)) & 3;
     *lhs = *lhs ^ rhs;
@@ -243,7 +295,7 @@ fn check_gateway(d: u32, width: u32, temporal: Basis, dir: Direction) {
         .with_pipe(Direction::ZMINUS)
         .with_pipe(Direction::ZPLUS)
         .with_pipe(dir.negate());
-    let template = compile(dir, temporal, d, host_faces, width, None).unwrap_or_else(|e| {
+    let template = compile(dir, temporal, d, single(host_faces), width, None).unwrap_or_else(|e| {
         panic!("compile failed for d={d} width={width} temporal={temporal:?} dir={dir:?}: {e:?}")
     });
     let entry = template
@@ -384,7 +436,7 @@ fn cancellation_stops_the_opening_and_the_next_seam_advance() {
     let mut cap = Cap::prepare(
         Face::new(Direction::XPLUS, Basis::X, 5),
         5,
-        faces,
+        single(faces),
         Some(&token),
     )
     .unwrap();
@@ -392,8 +444,15 @@ fn cancellation_stops_the_opening_and_the_next_seam_advance() {
     token.cancel();
     assert!(cap.round(4).unwrap_err().is_cancelled());
     assert!(
-        compile(Direction::XMINUS, Basis::X, 5, faces, 5, Some(&token))
-            .unwrap_err()
-            .is_cancelled()
+        compile(
+            Direction::XMINUS,
+            Basis::X,
+            5,
+            single(faces),
+            5,
+            Some(&token)
+        )
+        .unwrap_err()
+        .is_cancelled()
     );
 }

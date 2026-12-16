@@ -2,53 +2,69 @@
 use std::sync::Arc;
 
 use bloq_circuit::ChunkOrLoop;
-use bloq_graph::CubeKind;
+use bloq_graph::{CubeKind, Direction, Pauli};
 use glam::IVec2;
 
 use super::super::build_cube_patch;
 use super::super::observable::{
-    build_gateway_from_patch, cube_operator_faces, resolve_gateway_measurements_at,
+    MEAS_CHUNK, SelectedChunkMeasurements, SelectedGateway, build_gateway_from_patch,
+    cube_operator_faces, resolve_gateway_measurements_at,
 };
 use super::super::utils::{make_indexed_surface_code_chunk, make_surface_code_cube_chunks};
 use super::SLOTS;
 use super::geometry::Face;
-use super::schedule::{Round, corner};
+use super::schedule::{HostClock, corner};
 use crate::CompileError;
+use crate::block::LocalStabilizer;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate};
 use crate::signature::{Connectivity, LayerSchedule};
 
-/// One cap uses its own frame. Opposed caps share a bisector and turn
-/// the second half of the patch through 180 degrees.
-fn scheduled_tile(face: &Face, opposed: bool, tile: &Tile, k: i32) -> Tile {
+/// The reversed cap is a half-turn of the forward cap in space, so the
+/// shared patch is described in the frame of its positive-axis end.
+fn scheduled_tile(face: &Face, clock: HostClock, tile: &Tile, k: i32) -> Tile {
     let m = tile.measure_qubit();
     let center = face.to_canonical(m);
     let d = face.d;
-    let reflected = opposed && center.x < d;
-    let (h, y) = if reflected {
-        (-center.x / 2, d - center.y / 2)
-    } else {
-        (center.x / 2 - d, center.y / 2)
-    };
-    let clock = Round { d, k, reflected };
-    let b = face.basis(tile.basis());
-    let word = if opposed {
-        clock.opposed(h, y, b)
-    } else {
-        let first = face.canonical_delta(IVec2::new(-1, 1));
-        let Some(word) = clock.single(h, y, b, first) else {
-            return tile.clone();
-        };
-        word
+    let h = center.x / 2 - d;
+    let y = center.y / 2;
+    let Some(word) = clock.slots(d, k, h, y) else {
+        return tile.clone();
     };
     let mut slots = [None; SLOTS];
     for &q in tile.data_slots().iter().flatten() {
-        let delta = face.canonical_delta(q - m);
-        let slot = word[corner(if reflected { -delta } else { delta })];
+        let slot = word[corner(face.canonical_delta(q - m))];
         debug_assert!(slots[slot].is_none());
         slots[slot] = Some(q);
     }
     Tile::new(tile.basis(), m, slots)
+}
+
+/// Choose both host strings on the closing face, where the reversed
+/// interface is fully populated. The cap gateways supply the two ends.
+fn opposed_gateway(face: &Face, conn: Connectivity, patch: &Patch) -> SelectedGateway {
+    let mut selected = SelectedGateway::default();
+    let d = face.d;
+    let center = IVec2::splat(d);
+    let row = (0..d).map(|x| center + (2 * x + 1 - d) * face.normal + (d - 1) * face.tangent);
+    let checks = patch
+        .tiles()
+        .iter()
+        .filter(|tile| tile.basis() != face.temporal)
+        .map(Tile::measure_qubit);
+    for (basis, qubits) in [
+        (face.temporal, row.collect()),
+        (face.temporal.flip(), checks.collect()),
+    ] {
+        selected.insert(
+            LocalStabilizer::new(Pauli::from(basis), conn),
+            vec![SelectedChunkMeasurements {
+                chunk_index: MEAS_CHUNK,
+                qubits,
+            }],
+        );
+    }
+    selected
 }
 
 pub(in crate::block::fixed_bulk) fn cube(
@@ -63,8 +79,22 @@ pub(in crate::block::fixed_bulk) fn cube(
     let mut chunks = Vec::with_capacity(d as usize);
     let mut measurements = crate::FxMap::default();
     let selected = if let Some(dir) = caps.spatial_pipes().next() {
-        let face = Face::new(dir, kind.z(), d);
         let opposed = caps.has_pipe(dir.negate());
+        let dir = if opposed && matches!(dir, Direction::XMINUS | Direction::YMINUS) {
+            dir.negate()
+        } else {
+            dir
+        };
+        let face = Face::new(dir, kind.z(), d);
+        let clock = if opposed {
+            HostClock::Opposed
+        } else if kind.is_spatial() || conn.spatial_pipes().count() > 1 {
+            HostClock::Chain {
+                first: corner(face.canonical_delta(IVec2::new(-1, 1))),
+            }
+        } else {
+            HostClock::Single
+        };
         // The caps own their seam column. The adjacent host data column
         // remains in the patch, including its terminal readout.
         let cube_owns = |q: IVec2| {
@@ -87,7 +117,7 @@ pub(in crate::block::fixed_bulk) fn cube(
                 regular
                     .tiles()
                     .iter()
-                    .map(|tile| scheduled_tile(&face, opposed, tile, k))
+                    .map(|tile| scheduled_tile(&face, clock, tile, k))
                     .collect(),
             )
         };
@@ -102,9 +132,13 @@ pub(in crate::block::fixed_bulk) fn cube(
             }
             chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
         }
-        let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
-        selected.retain_qubits(cube_owns);
-        selected
+        if opposed {
+            opposed_gateway(&face, conn, &regular)
+        } else {
+            let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
+            selected.retain_qubits(cube_owns);
+            selected
+        }
     } else {
         let cube = make_surface_code_cube_chunks(&regular, Some(&init), &meas)?;
         let (first, first_ids) = cube.init.expect("cube initialization was requested");

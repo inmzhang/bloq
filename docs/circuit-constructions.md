@@ -351,26 +351,47 @@ The cap and every cube in its spatial component run exactly $d$ rounds.
 Each round has **seven moments** consisting of a reset, five two-qubit
 slots and a readout.
 
-The cap owns the extension and both check columns beside the seam. Each round
-measures one more seam qubit in Y. Behind the moving tip, mixed checks join
-the two sides while the outer boundary stays fixed. The compiler derives the
-signed logical parity algebraically from the opening checks, the $d$ Y
-measurements and the closing boundary. Each participating cap contributes
-the sign $(-1)^{\lfloor d/2\rfloor}$ once, including in output frames.
+The forward cap owns the extension and both check columns beside the
+seam. Each round measures one more seam qubit in Y. Behind the moving
+tip, mixed checks join the two sides while the outer boundary stays fixed.
+For an open S gate the compiler derives the signed logical parity from
+the opening checks, the $d$ Y measurements and the closing boundary.
 
-The compiler supports **straight chains** along X or Y with a cap at one or
-both ends. Each cube contributes $d$ data columns and each join contributes
-one. The even pitch $d+1$ keeps the checkerboard aligned across the chain.
-The check basis, corner and distance from the retiring tip determine the
-interaction slot directly.
+**Gate order.** In the east-facing frame of an `XZX` host, number check
+rows $y$ upward from the bottom and columns $h$ from the host arm of the
+wall. The two arm columns are $h=0,1$. In round $t=0,\ldots,d-1$, the
+first joined row is $k=d-t$. In the extension ($h\ge 2$) the last pair of
+visits on each full check sets its hook direction.
 
-The chain uses the ordinary four gate slots and idles in the fifth away
-from the caps. A terminal `XXZ` or `ZZX` cube keeps its three-body corner
-check and uses the hook orientation of its single arm throughout the
-patch. Each cap changes at most the five nearest host check columns to
-turn this sweep toward the seam. Two caps on separate cubes each use this local
-rule. On a shared cube, opposed caps sweep inward and the center strip
-turns by $180^\circ$ on alternate rounds when there is enough room.
+| Region | X hook | Z hook |
+| --- | --- | --- |
+| $y\ge k$ | Horizontal | Vertical |
+| $y<k$, $h+y\le d$ | Vertical | Horizontal |
+| $y<k$, $h+y>d$ | Vertical | Vertical |
+
+Each sweep crosses diagonally between its two pairs. A check with four
+visits has one idle slot, so visit $r$ can only use slot $r$ or $r+1$.
+Bloq reserves the boundary and wall gates first, orders simultaneous
+requests at each data site, then slides visits into free slots without
+changing their order. On the host, full X and Z checks ordinarily use
+slots 1,4,3,5 and 1,2,3,5 respectively in NW, NE, SW, SE order.
+
+**Straight chains.** Both spatial axes support caps at one or both ends.
+The pitch $d+1$ keeps the checkerboard aligned. At an ordinary join,
+up to three columns connect the moving rim to the four-slot bulk sweep.
+An uncapped cube idles in slot five. A terminal `XXZ` or `ZZX` cube keeps
+its three-body corner check and uses the hook orientation of its single
+arm throughout the patch. Caps on separate hosts advance independently.
+
+**Opposed caps on one host.** The positive-axis cap measures one seam
+qubit in Y per round. The negative-axis cap runs the same circuit backward
+after a spatial half-turn, preparing one seam qubit in Y per round. The
+compiler swaps resets and readouts and reverses the gate layers, preserving
+CNOT control and target roles. Tracing each detector back to the resets
+gives its new readout parity, including the effect of classical feedback.
+Transposing the Y endpoint contributes one sign flip to the joint
+observable. The two sweeps meet on the ordinary host clock, with local
+adjustments where their rims overlap at $d=3,5$.
 
 A turn or hub anywhere along a capped chain is unsupported. The compiler
 also rejects a [spatial Hadamard wall](#spatial-hadamard) or a planar
@@ -391,15 +412,13 @@ $\lceil d/2\rceil$ padding rounds, including on the Y arm of a selective
 measurement. The default is $\lfloor d/2\rfloor$. A spatial cap leaves
 temporal Y preparation and readout durations unchanged.
 
-Under uniform depolarizing noise at $p=0.001$, count each fault in the
-undecomposed detector error model once, regardless of how many detectors it
-triggers. The minimum number needed to flip an observable without triggering
-any detector is $d$ at every odd $d$ from 3 through 15 with $w=d$ in two
-tested layouts. Both use a single `XZX` host. Open S has a `+X` cap and
-two temporal Ports. Closed `Y -- Cube -- Y` has no temporal pipes.
-At $d=17$ the bounds are 16 and 17. The width sweep
-on these two geometries at $d=3,5,7$ gave $\min(d,w)$.
-These bounds do not transfer automatically to a different host schedule.
+At $p=0.001$ under uniform depolarizing noise, two full-width layouts
+have raw circuit distance $d$ at every odd $d$ from 3 through 13. Both
+use a single `XZX` host. Open S has a `+X` cap and two temporal Ports.
+The opposed Y memory has a cap on each end and no temporal pipes.
+For these layouts, varying the width at $d=3,5,7$ gave $\min(d,w)$.
+The raw distance counts a fault once even when it flips several detectors.
+These bounds apply to the tested circuits.
 
 Closing the temporal boundaries of a single-cap host changes the distance
 problem. For example, at $d=7$ closed S reaches 6 with default readout

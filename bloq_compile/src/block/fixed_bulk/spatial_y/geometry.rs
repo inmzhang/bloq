@@ -11,6 +11,7 @@ use super::super::utils::checkerboard_basis;
 /// All template geometry is local: d <= 255 and width <= d + 1 bound
 /// even doubled coordinates to 1022. Only component placement touches
 /// arbitrary graph coordinates, via checked translations.
+#[derive(Clone, Copy)]
 pub(super) struct Face {
     pub(super) normal: IVec2,
     pub(super) tangent: IVec2,
@@ -43,7 +44,7 @@ impl Face {
             - (2 * self.d + 2) * self.normal
     }
 
-    pub(super) fn to_canonical(&self, cube_local: IVec2) -> IVec2 {
+    pub(super) fn to_canonical(self, cube_local: IVec2) -> IVec2 {
         let center = IVec2::splat(self.d);
         center + self.canonical_delta(cube_local - center)
     }
