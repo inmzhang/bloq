@@ -131,17 +131,21 @@ allowed, while X or Y support on the retained output is rejected.
 
 **Y-basis initialization and measurement.** A Y block with a `+Z` pipe
 initializes the future patch in $+Y$. With a `-Z` pipe it measures the past
-patch in the Y basis. On a plain spatial pipe it forms a
+patch in the Y basis. On a spatial pipe it forms a
 [spatial Y cap](../circuit-constructions.md#spatial-y-basis-block)
-that runs concurrently with the neighboring cube. A cap can terminate a
-straight chain along X or Y. Turns and hubs in that chain are unsupported.
+that runs concurrently with the neighboring cube. Caps can terminate
+straight chains, bends and junctions. Two perpendicular caps can
+share a bend if their seams do not both own the same corner check.
+A cube with two opposed caps can also connect to temporal pipes. A
+Hadamard directly on the cap pipe reverses the Y sign without adding a
+physical wall.
 A spatial cap does not change the duration of a temporal Y block.
 The [optional readout padding](../circuit-constructions.md#spatial-y-basis-block)
 also applies to the Y arm of a selective measurement.
 
 Author spatial Y caps explicitly. Rust's `filled_graphs()` cannot fill a
-spatial Port with Y. Flipping the X and Z bases of a graph containing a
-spatial Y cap is unsupported because the flip also reverses the Y sign.
+spatial Port with Y. The graph-wide X/Z basis flip remains unsupported
+for spatial Y caps, including caps in hidden branch arms.
 Graphs and modules containing Y blocks allow half-turns about coordinate
 axes. To use a different cap axis, author the desired orientation directly.
 

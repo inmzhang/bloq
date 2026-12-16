@@ -799,7 +799,7 @@ impl BlockGraph {
     ///
     /// Automatic filling supports Y only on temporal Ports. A spatial Port
     /// requiring Y returns [`crate::FillPortsError::UnsupportedPortBasis`].
-    /// To use a spatial Y cap, author the Y block and plain pipe explicitly.
+    /// To use a spatial Y cap, author the Y block and its pipe explicitly.
     ///
     /// # Errors
     ///
@@ -1389,8 +1389,8 @@ impl BlockGraph {
     /// # Errors
     ///
     /// Authored modules require flattening. Multiplex Ports have a fixed Z
-    /// split. Spatial Y caps require a sign correction that a plain spatial
-    /// pipe cannot represent, even when the cap is in a hidden branch arm.
+    /// split. The graph-wide transform does not handle spatial Y caps,
+    /// including caps in hidden branch arms.
     pub fn flip_xz_basis_lenient(&self) -> Result<Self, BlockGraphError> {
         self.require_flat_source("basis flipping")?;
         if let Some(port) = self
@@ -3049,8 +3049,8 @@ impl FromStr for BlockGraph {
     }
 }
 
-/// H conjugation sends Y to −Y. A spatial cap forbids the Hadamard
-/// pipe that implements this change of frame at a temporal Y boundary.
+/// H conjugation sends Y to −Y. The global transform only toggles
+/// temporal pipes, so it cannot supply the sign at a spatial cap.
 pub(crate) fn validate_flip_pipes<'a>(
     pipes: impl Iterator<Item = &'a Pipe>,
     is_y: impl Fn(IVec3) -> bool,

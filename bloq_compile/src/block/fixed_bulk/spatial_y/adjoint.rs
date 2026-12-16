@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use bloq_circuit::{
-    CoordCircuit, DetectorParity, GateType, Op, PauliBasis, SliceDetector,
-    detector_slices_with_seeds,
+    CoordCircuit, DetectorParity, GateType, Op, PauliBasis, RegionTerm, SliceDetector,
+    SliceRegionSeed, detector_slices_with_seeds,
 };
 use bloq_graph::CancellationToken;
 use glam::IVec2;
@@ -17,11 +17,11 @@ use crate::{CompileError, FxMap};
 pub(super) fn reverse(
     face: &Face,
     mut cap: CompiledTemplate,
+    middle: bool,
     cancellation: Option<&CancellationToken>,
 ) -> Result<CompiledTemplate, CompileError> {
     let template = Arc::make_mut(&mut cap);
     let program = Arc::make_mut(&mut template.program_template);
-    debug_assert!(program.boundary_flows.is_empty());
     let source = &program.circuit;
     let ops = source.body(source.entry_body()).expect("cap body").ops();
     // Cut immediately after each reset layer. Keeping a full detector
@@ -37,7 +37,7 @@ pub(super) fn reverse(
             after_reset
         })
         .collect();
-    let detectors: Vec<_> = program
+    let mut detectors: Vec<_> = program
         .detectors
         .iter()
         .enumerate()
@@ -46,10 +46,36 @@ pub(super) fn reverse(
             measurements: d.parity.measurements().collect(),
         })
         .collect();
+    // Open flows carry a pair on the host edge. Seed that pair at
+    // the corresponding cut so it participates in the same reverse
+    // propagation as the internal detector parities.
+    let mut seeds = Vec::new();
+    for flow in &program.boundary_flows {
+        let id = detectors.len() as u32;
+        detectors.push(SliceDetector {
+            id,
+            measurements: flow.measurements.to_vec(),
+        });
+        for (boundary, op) in [(0, &flow.start), (segments.len(), &flow.end)] {
+            if !op.is_empty() {
+                seeds.push(SliceRegionSeed {
+                    id,
+                    boundary,
+                    terms: op
+                        .iter()
+                        .map(|(&qubit, _)| RegionTerm {
+                            qubit,
+                            pauli: face.temporal.into(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+    }
     // The tracker propagates feedback into the controlling measurement
     // records. Only the Pauli support just after each reset contributes
     // to the reversed parity, at the corresponding new measurement.
-    let slices = detector_slices_with_seeds(&segments, &detectors, &[])
+    let slices = detector_slices_with_seeds(&segments, &detectors, &seeds)
         .map_err(|_| CompileError::SpatialYRelation)?;
     if !slices.breaks.is_empty() {
         return Err(CompileError::SpatialYRelation);
@@ -100,7 +126,8 @@ pub(super) fn reverse(
             }
         }
     }
-    for (detector, ids) in program.detectors.iter_mut().zip(records) {
+    let mut records = records.into_iter();
+    for (detector, ids) in program.detectors.iter_mut().zip(&mut records) {
         detector.parity = DetectorParity::from_measurements(ids).with_sign(detector.parity.sign());
     }
     // The seam is full at closing. Measure its entire X string and
@@ -114,9 +141,28 @@ pub(super) fn reverse(
         .observable_gateway
         .measurements_mut()
         .next()
-        .expect("one closed cap gateway");
+        .expect("one cap gateway");
     gateway.measurements = seam.chain(checks).map(|q| reads[&q]).collect();
-    gateway.measurements.sort_unstable();
+    // An ordinary cube selects its middle row. If it ends here, move
+    // the seam string to that row using the measured edge pairs.
+    if middle {
+        gateway
+            .measurements
+            .extend((0..face.middle_cut()).map(|y| reads[&face.local(data((d - 1, y)))]));
+    }
+    for (flow, mut ids) in program.boundary_flows.iter_mut().zip(records) {
+        std::mem::swap(&mut flow.start, &mut flow.end);
+        ids.sort_unstable();
+        // In this half-turned frame, low rows are at the top of the host.
+        let y = face
+            .to_canonical(flow.center.expect("cap boundary check"))
+            .y;
+        if y < face.d {
+            gateway.measurements.extend(&ids);
+        }
+        flow.measurements = ids.into();
+    }
+    gateway.measurements = crate::xor_toggled_sorted(std::mem::take(&mut gateway.measurements));
     program.circuit = circuit;
     Ok(cap)
 }

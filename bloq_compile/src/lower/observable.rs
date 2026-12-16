@@ -333,6 +333,16 @@ pub(super) fn resolve_observable_insertions_at_positions_with_ports(
             });
         };
         invert ^= entry.sign;
+        // The plain cap measures Y. On an authored H edge the same
+        // record measures -Y, including in named outcomes and frames.
+        if pauli == Pauli::Y
+            && compiled.graph_connectivity.has_spatial_hadamard()
+            && graph
+                .get_block(node_pos)
+                .is_some_and(|block| block.kind().is_y())
+        {
+            invert ^= true;
+        }
         push_measurement_insertions(
             &mut insertions,
             ChunkSiteSource::Block(node_pos),
@@ -962,6 +972,10 @@ pub(super) fn push_wall_observable_insertions(
 
     let mut sign = false;
     for (wall, pauli) in walls {
+        sign ^= pauli == Pauli::Y;
+        if crate::signature::has_y_endpoint(graph, wall.src, wall.dst) {
+            continue;
+        }
         let template_id = *wall_templates
             .get(&wall)
             .expect("spatial Hadamard walls are compiled before lowering");
@@ -978,7 +992,6 @@ pub(super) fn push_wall_observable_insertions(
                     observable_index,
                     local_stabilizer: key.to_string(),
                 })?;
-        sign ^= pauli == Pauli::Y;
         push_measurement_insertions(
             insertions,
             ChunkSiteSource::SpatialPipe(wall),

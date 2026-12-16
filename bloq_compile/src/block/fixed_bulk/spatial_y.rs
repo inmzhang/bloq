@@ -39,16 +39,19 @@ pub(super) fn compile(
     cancellation: Option<&CancellationToken>,
 ) -> Result<CompiledTemplate, CompileError> {
     let face = Face::new(dir.negate(), temporal, distance);
-    let reverse = host.opposed && matches!(dir, Direction::XPLUS | Direction::YPLUS);
     let mut cap = Cap::prepare(face, width as i32, host, cancellation)?;
+    let reverse = cap.reverse;
+    let middle = !host.faces.has_pipe(Direction::ZPLUS) && !cap.memory;
     if reverse {
         // The source circuit shares these resets with its host. Under
         // reversal they become the closing edge readouts.
         let d = cap.face.d;
-        cap.circuit.do_gate(
-            reset_gate(temporal),
-            (0..d).map(|y| cap.face.local(data((d - 1, y)))),
-        )?;
+        if !cap.past {
+            cap.circuit.do_gate(
+                reset_gate(temporal),
+                (0..d).map(|y| cap.face.local(data((d - 1, y)))),
+            )?;
+        }
         // A Y preparation and a Y effect differ by transposition.
         cap.gateway.negative ^= true;
     }
@@ -57,7 +60,7 @@ pub(super) fn compile(
     }
     cap.relations.check()?;
     if reverse {
-        adjoint::reverse(&face, cap.finish(dir)?, cancellation)
+        adjoint::reverse(&face, cap.finish(dir)?, middle, cancellation)
     } else {
         cap.finish(dir)
     }
@@ -70,8 +73,12 @@ type Flags = BTreeMap<i32, Parity>;
 /// descends from d to 1. A boundary bit tracks an incoming host XX pair.
 struct Cap<'a> {
     face: Face,
-    host: SpatialYHost,
+    past: bool,
+    future: bool,
+    memory: bool,
+    reverse: bool,
     end: i32,
+    corner: Option<usize>,
     circuit: CoordCircuit,
     flows: Vec<Flow>,
     frames: Vec<(Frames, Vec<IVec2>)>,
@@ -91,6 +98,19 @@ impl<'a> Cap<'a> {
     ) -> Result<Self, CompileError> {
         let d = face.d;
         let temporal = face.temporal;
+        // A connected host uses the junction sweep on straight arms too.
+        let rim = schedule::Rim::new(face, host.faces);
+        let reverse = if host.junction {
+            rim.reverse()
+        } else {
+            host.opposed && face.normal.min_element() < 0
+        };
+        let mut past = host.faces.has_pipe(Direction::ZMINUS);
+        let mut future = host.faces.has_pipe(Direction::ZPLUS);
+        if reverse {
+            std::mem::swap(&mut past, &mut future);
+        }
+        let memory = host.closed_memory();
         let end = d + width;
         let mut rel = Relations::new(cancellation);
         rel.check()?;
@@ -121,8 +141,12 @@ impl<'a> Cap<'a> {
 
         Ok(Self {
             face,
-            host,
+            past,
+            future,
+            memory,
+            reverse,
             end,
+            corner: rim.corner_slot(),
             relations: rel,
             circuit: c,
             boundaries,
@@ -142,7 +166,7 @@ impl<'a> Cap<'a> {
     fn round(&mut self, k: i32) -> Result<(), CompileError> {
         self.relations.check()?;
         let d = self.face.d;
-        let checks = geometry::checks(d, k, self.end);
+        let checks = geometry::checks(d, k, self.end, self.corner.is_some());
         // The host emits its own checks. Their support still dephases the cap.
         let owned = &checks[checks.partition_point(|check| check.pos.0 < d)..];
         if k < d {
@@ -221,7 +245,12 @@ impl<'a> Cap<'a> {
             } else {
                 let basis = face.basis(b);
                 c.do_gate(reset_gate(basis), [face.local(left)])?;
-                let word = front.css(x - d, y);
+                let mut word = front.css(x - d, y);
+                if (x, y) == (d, 0)
+                    && let Some(slot) = self.corner
+                {
+                    word[2] = slot;
+                }
                 for (&p, _) in &check.terms {
                     let q = data(p);
                     let slot = word[schedule::corner(q - left)];
@@ -300,7 +329,7 @@ impl<'a> Cap<'a> {
         let d = self.face.d;
         let y = k - 1;
         self.gateway.toggle(retired);
-        if self.host.opposed {
+        if self.memory {
             // Sweep the vertical parity to the closing face. At each
             // even row the last Z check before retirement carries it.
             if y % 2 == 0 {
@@ -317,14 +346,9 @@ impl<'a> Cap<'a> {
                 }
             }
         }
-        if y < self.y_rx() && checker(d, y) == Basis::X {
+        if y < self.face.middle_cut() && checker(d, y) == Basis::X {
             self.gateway.xor(&results[&(d, y)]);
         }
-    }
-
-    fn y_rx(&self) -> i32 {
-        let middle = self.face.d / 2;
-        middle + (middle & 1)
     }
 
     fn compare(
@@ -382,7 +406,7 @@ impl<'a> Cap<'a> {
                 .resolve(PauliMap::from_unique_entries([(*bit, Pauli::Z)]))?
             {
                 let mut f = v.flow(self.face.local(IVec2::new(2 * d, 2 * y)));
-                if self.host.past {
+                if self.past {
                     f.start = op.clone();
                 }
                 self.flows.push(f);
@@ -437,7 +461,7 @@ impl<'a> Cap<'a> {
     ) -> Result<(), CompileError> {
         let face = &self.face;
         let d = face.d;
-        let future = self.host.future;
+        let future = self.future;
         let edge_readout: Vec<_> = if future {
             Vec::new()
         } else {
@@ -457,8 +481,8 @@ impl<'a> Cap<'a> {
             v.toggle(measured.expect_measurement(IVec2::new(d + 1, y - 1)));
             v.toggle(measured.expect_measurement(IVec2::new(d + 1, y)));
             // The open gate uses the middle host row. The opposed
-            // memory closes along the top row and needs every pair.
-            if self.host.opposed || y < self.y_rx() {
+            // memory closes along the top row unless a pipe carries it on.
+            if self.memory || y < self.face.middle_cut() {
                 self.gateway.xor(&v);
             }
             let terms = [(d - 1, y - 1), (d - 1, y)].map(|p| (IVec2::from(p), Pauli::X));

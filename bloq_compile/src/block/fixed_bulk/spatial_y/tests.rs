@@ -3,8 +3,8 @@ use super::*;
 use bloq_graph::CubeKind;
 
 const SINGLE: SpatialYHost = SpatialYHost {
-    past: false,
-    future: false,
+    faces: Connectivity::ISOLATED,
+    junction: false,
     opposed: false,
 };
 
@@ -37,9 +37,9 @@ fn a_chain_keeps_the_native_clock_outside_the_transition() {
     let conn = Connectivity::ISOLATED
         .with_pipe(axis)
         .with_pipe(axis.negate());
-    let (patch, _, _) = build_cube_patch(CubeKind::XZX, conn, d, LayerSchedule::Compact);
+    let (patch, _, _) = build_cube_patch(CubeKind::XZX, conn, d, LayerSchedule::Padded);
     let native = make_surface_code_chunk(&patch, None, None).unwrap();
-    for (dir, radius) in [(None, 0), (Some(axis), 3), (Some(axis.negate()), 5)] {
+    for (dir, radius) in [(None, 0), (Some(axis), 3), (Some(axis.negate()), 3)] {
         let caps = dir.map_or(Connectivity::ISOLATED, |d| {
             Connectivity::ISOLATED.with_pipe(d)
         });
@@ -132,9 +132,10 @@ fn cap_carries_the_signed_y_to_x_flow_on_the_host_edge() {
         for temporal in [Basis::X, Basis::Z] {
             for dir in Direction::iter().filter(|dir| dir.is_spatial()) {
                 let host = SpatialYHost {
-                    past: true,
-                    future: true,
-                    opposed: false,
+                    faces: Connectivity::ISOLATED
+                        .with_pipe(Direction::ZMINUS)
+                        .with_pipe(Direction::ZPLUS),
+                    ..SINGLE
                 };
                 let cap = compile(dir, temporal, d, host, width, None).unwrap();
                 let entry = cap

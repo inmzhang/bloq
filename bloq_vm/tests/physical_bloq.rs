@@ -169,7 +169,12 @@ fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
     // corrected physical outcomes against the same signed source channel.
     for (distance, negative) in [(3, true), (5, false)] {
         let compiler = CompileContext::new(CompileConfig::new(distance));
-        for (terminal, action) in [("Port", ""), ("X", "m = measure 2")] {
+        for (terminal, action, edge) in [
+            ("Port", "", "->"),
+            ("X", "m = measure 2", "->"),
+            ("Port", "", "-H>"),
+            ("X", "m = measure 2", "-H>"),
+        ] {
             let graph = BlockGraph::from_blog_text(&format!(
                 "BLOG 1.0
                 0: Port [0,0,0]
@@ -178,7 +183,7 @@ fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
                 3: Y [1,0,1]
                 0 -> +Z
                 1 -> +Z
-                1 -> +X
+                1 {edge} +X
                 {action}"
             ))
             .unwrap()
@@ -201,7 +206,11 @@ fn spatial_y_preserves_signed_output_frames_and_named_readouts() {
             let value = bloq
                 .resolve_classical(parity, bloq_ir::ClassicalAssignment::Uniform(false))
                 .unwrap();
-            assert_eq!(value.sign, negative, "{terminal} at d={distance}");
+            assert_eq!(
+                value.sign,
+                negative ^ (edge == "-H>"),
+                "{terminal} {edge} at d={distance}"
+            );
             common::choi::assert_channel(&graph, &bloq, 4);
         }
     }
@@ -1413,6 +1422,34 @@ fn straight_spatial_y_chains_preserve_the_channel_and_detectors() {
         .unwrap();
         let program = ctx.compile_and_validate(&graph).unwrap().bloq;
         common::choi::assert_channel(&graph, &program, 4);
+    }
+}
+
+#[test]
+fn spatial_y_junctions_and_opposed_caps_preserve_the_signed_channel() {
+    for source in [
+        "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: ZXZ [2,0,0]\n3: Port [2,0,1]\n\
+        4: Port [2,0,-1]\n0 -> 1\n1 -H> 2\n2 -> 3\n4 -> 2",
+        "0: ZZX [0,0,0]\n1: Y [1,0,0]\n2: Y [0,1,0]\n3: XZX [-1,0,0]\n\
+        4: Port [-1,0,1]\n0 -> 1\n0 -> 2\n0 -> 3\n3 -> 4",
+        "0: Port [0,0,-1]\n1: XZX [0,0,0]\n2: Port [0,0,1]\n3: Y [-1,0,0]\n4: Y [1,0,0]\n\
+        0 -> 1\n1 -> 2\n1 -> 3\n1 -> 4",
+        "0: Y [-1,0,0]\n1: ZZX [0,0,0]\n2: ZXX [0,1,0]\n3: Port [0,1,1]\n\
+        0 -> 1\n1 -> 2\n2 -> 3",
+        "0: Y [0,-1,0]\n1: XXZ [0,0,0]\n2: ZXZ [1,0,0]\n3: Port [1,0,1]\n\
+        0 -> 1\n1 -> 2\n2 -> 3",
+    ] {
+        let graph = BlockGraph::from_blog_text(&format!("BLOG 1.0\n{source}\n"))
+            .unwrap()
+            .with_inferred_interface()
+            .unwrap();
+        for distance in [3, 5] {
+            let program = CompileContext::new(CompileConfig::new(distance))
+                .compile_and_validate(&graph)
+                .unwrap()
+                .bloq;
+            common::choi::assert_channel(&graph, &program, 4);
+        }
     }
 }
 

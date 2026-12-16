@@ -105,7 +105,10 @@ fn reference_geometry(
     distance: u32,
 ) -> Result<(Arc<BlockGraph>, Arc<PhysicalGeometry>), CompileError> {
     let source = topology.project(ONE)?;
-    let (graph, mut ports) = crate::port::expand_port_topology(&source, distance)?;
+    let (mut graph, mut ports) = crate::port::expand_port_topology(&source, distance)?;
+    if topology.branches.is_empty() {
+        crate::signature::fold_y_wires(&mut graph, &ports)?;
+    }
     crate::port::allocate_private_port_qubits(&topology.source, distance, &mut ports)?;
     let graph = match graph {
         std::borrow::Cow::Borrowed(_) => Arc::clone(&source),
@@ -590,7 +593,7 @@ impl ScheduleIncidence {
                 .entry((source.min(target), source.max(target)))
                 .or_insert(ZERO);
             *edge = diagram.apply(BooleanOp::Or, *edge, guard)?;
-            if guard != ZERO && pipe.is_hadamard() {
+            if guard != ZERO && crate::signature::is_spatial_wall(graph, pipe) {
                 self.schedules[index] = LayerSchedule::WALL;
                 self.wall_checks.union(source, target);
                 self.wall[index] = diagram.apply(BooleanOp::Or, self.wall[index], guard)?;

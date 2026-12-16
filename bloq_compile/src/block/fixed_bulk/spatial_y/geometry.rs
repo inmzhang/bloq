@@ -37,6 +37,11 @@ impl Face {
         }
     }
 
+    /// Round the middle data row up to a complete boundary pair.
+    pub(super) fn middle_cut(self) -> i32 {
+        (self.d / 2 + 1) & !1
+    }
+
     pub(super) fn local(&self, p: IVec2) -> IVec2 {
         let v = p - IVec2::splat(self.d);
         IVec2::splat(self.d) + v.x * self.normal + v.y * self.tangent
@@ -76,7 +81,7 @@ pub(super) fn checker(x: i32, y: i32) -> Basis {
 /// Visit checks in column-major order, the physical measurement order.
 /// At the tip only the data at (d, k-1) belongs to both seam plaquettes.
 /// Their product acts as Y there and nowhere else on the retiring column.
-pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
+pub(super) fn checks(d: i32, k: i32, end: i32, transverse: bool) -> Vec<Check> {
     let mut checks = Vec::new();
     for x in 0..=end {
         for y in 0..=d {
@@ -108,6 +113,11 @@ pub(super) fn checks(d: i32, k: i32, end: i32) -> Vec<Check> {
                 for v in (y - 1).max(0)..=y.min(height - 1) {
                     terms.insert(IVec2::new(u, v), term);
                 }
+            }
+            if transverse && (x, y) == (d, 0) {
+                // The three-body corner shares its third site with the
+                // perpendicular arm. Its reset and readout belong to the cube.
+                terms.insert(IVec2::new(d - 1, -1), Pauli::Z);
             }
             if terms.len() >= 2 || x == end {
                 checks.push(Check {

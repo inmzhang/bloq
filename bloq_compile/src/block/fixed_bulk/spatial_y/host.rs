@@ -1,11 +1,12 @@
-//! A straight chain shares a single five-slot clock across its cube seams.
+//! Every cube in a capped component uses the same five coupling slots.
 use std::sync::Arc;
 
 use bloq_circuit::ChunkOrLoop;
-use bloq_graph::{CubeKind, Direction, Pauli};
+use bloq_graph::{Basis, CubeKind, Direction, Pauli};
 use glam::IVec2;
 
 use super::super::build_cube_patch;
+use super::super::grid::PatchData;
 use super::super::observable::{
     MEAS_CHUNK, SelectedChunkMeasurements, SelectedGateway, build_gateway_from_patch,
     cube_operator_faces, resolve_gateway_measurements_at,
@@ -13,31 +14,29 @@ use super::super::observable::{
 use super::super::utils::{make_indexed_surface_code_chunk, make_surface_code_cube_chunks};
 use super::SLOTS;
 use super::geometry::Face;
-use super::schedule::{HostClock, corner};
+use super::schedule::{HostClock, Rim, corner};
 use crate::CompileError;
 use crate::block::LocalStabilizer;
 use crate::block::patch::{Patch, Tile};
 use crate::block::{CompiledTemplate, LoweringTemplate};
-use crate::signature::{Connectivity, LayerSchedule};
+use crate::signature::{Connectivity, LayerSchedule, SpatialYHost};
 
-/// The reversed cap is a half-turn of the forward cap in space, so the
-/// shared patch is described in the frame of its positive-axis end.
-fn scheduled_tile(face: &Face, clock: HostClock, tile: &Tile, k: i32) -> Tile {
+/// Schedule the tile in the cap's local frame. Outside its rim, leave
+/// the tile to the next cap or to the component's ordinary clock.
+fn scheduled_tile(face: &Face, clock: HostClock, tile: &Tile, k: i32) -> Option<Tile> {
     let m = tile.measure_qubit();
     let center = face.to_canonical(m);
     let d = face.d;
     let h = center.x / 2 - d;
     let y = center.y / 2;
-    let Some(word) = clock.slots(d, k, h, y) else {
-        return tile.clone();
-    };
+    let word = clock.slots(d, k, h, y)?;
     let mut slots = [None; SLOTS];
     for &q in tile.data_slots().iter().flatten() {
         let slot = word[corner(face.canonical_delta(q - m))];
         debug_assert!(slots[slot].is_none());
         slots[slot] = Some(q);
     }
-    Tile::new(tile.basis(), m, slots)
+    Some(Tile::new(tile.basis(), m, slots))
 }
 
 /// Choose both host strings on the closing face, where the reversed
@@ -67,40 +66,80 @@ fn opposed_gateway(face: &Face, conn: Connectivity, patch: &Patch) -> SelectedGa
     selected
 }
 
+/// Use one padded clock throughout the component. Reflect the dual
+/// patch in y to preserve both the checkerboard and the quadrant ties.
+fn junction_patch(kind: CubeKind, conn: Connectivity, d: u32) -> PatchData {
+    if kind.z() == Basis::X {
+        return build_cube_patch(kind, conn, d, LayerSchedule::Padded);
+    }
+    let dual = CubeKind::try_from(kind.bases().map(Basis::flip)).expect("dual cube");
+    let arms = conn.pipe_dirs().fold(Connectivity::ISOLATED, |mask, dir| {
+        mask.with_pipe(if matches!(dir, Direction::YPLUS | Direction::YMINUS) {
+            dir.negate()
+        } else {
+            dir
+        })
+    });
+    let (patch, init, meas) = build_cube_patch(dual, arms, d, LayerSchedule::Padded);
+    let reflect = |q: IVec2| IVec2::new(q.x, 2 * d as i32 - q.y);
+    let mut tiles: Vec<_> = patch
+        .tiles()
+        .iter()
+        .map(|tile| {
+            let slots = tile.data_slots().iter().map(|slot| slot.map(reflect));
+            Tile::new(tile.basis().flip(), reflect(tile.measure_qubit()), slots)
+        })
+        .collect();
+    tiles.sort_unstable();
+    let data = |(q, b): (_, Basis)| (reflect(q), b.flip());
+    (
+        Patch::from_sorted_tiles(tiles),
+        init.into_iter().map(data).collect(),
+        meas.into_iter().map(data).collect(),
+    )
+}
+
 pub(in crate::block::fixed_bulk) fn cube(
     kind: CubeKind,
     conn: Connectivity,
     d: u32,
     caps: Connectivity,
 ) -> Result<CompiledTemplate, CompileError> {
-    let (regular, mut init, mut meas) =
-        build_cube_patch(kind, conn, d, LayerSchedule::SpatialY(caps));
+    let host = SpatialYHost::new(kind, conn, caps);
+    let (regular, mut init, mut meas) = if host.junction {
+        junction_patch(kind, conn, d)
+    } else {
+        build_cube_patch(kind, conn, d, LayerSchedule::Padded)
+    };
     // Every cube shares the moving seam's explicit round boundaries.
     let mut chunks = Vec::with_capacity(d as usize);
     let mut measurements = crate::FxMap::default();
-    let selected = if let Some(dir) = caps.spatial_pipes().next() {
-        let opposed = caps.has_pipe(dir.negate());
-        let dir = if opposed && matches!(dir, Direction::XMINUS | Direction::YMINUS) {
-            dir.negate()
-        } else {
-            dir
-        };
-        let face = Face::new(dir, kind.z(), d);
-        let clock = if opposed {
-            HostClock::Opposed
-        } else if kind.is_spatial() || conn.spatial_pipes().count() > 1 {
-            HostClock::Chain {
-                first: corner(face.canonical_delta(IVec2::new(-1, 1))),
+    let faces: Vec<_> = caps
+        .spatial_pipes()
+        .map(|dir| Face::new(dir, kind.z(), d))
+        .collect();
+    let selected = if let Some(face) = faces.first() {
+        let opposed = faces.len() == 2 && faces[0].normal == -faces[1].normal;
+        let mut clocks = Vec::with_capacity(faces.len());
+        if host.junction {
+            for &side in &faces {
+                clocks.push((side, HostClock::Junction(Rim::new(side, conn))));
+            }
+            // At small distances the reversed sweep takes precedence
+            // where opposing rims overlap.
+            if opposed && Rim::new(*face, conn).reverse() {
+                clocks.reverse();
             }
         } else {
-            HostClock::Single
-        };
-        // The caps own their seam column. The adjacent host data column
-        // remains in the patch, including its terminal readout.
-        let cube_owns = |q: IVec2| {
-            let x = face.to_canonical(q).x;
-            x < 2 * face.d && (!opposed || x > 0)
-        };
+            let clock = if opposed {
+                HostClock::Opposed
+            } else {
+                HostClock::Single
+            };
+            clocks.push((*face, clock));
+        }
+        // Each cap owns the seam on its own face.
+        let cube_owns = |q: IVec2| faces.iter().all(|f| f.to_canonical(q).x < 2 * f.d);
         let regular = Patch::from_sorted_tiles(
             regular
                 .tiles()
@@ -117,7 +156,13 @@ pub(in crate::block::fixed_bulk) fn cube(
                 regular
                     .tiles()
                     .iter()
-                    .map(|tile| scheduled_tile(&face, clock, tile, k))
+                    .map(|tile| {
+                        clocks
+                            .iter()
+                            .rev()
+                            .find_map(|(f, clock)| scheduled_tile(f, *clock, tile, k))
+                            .unwrap_or_else(|| tile.clone())
+                    })
                     .collect(),
             )
         };
@@ -132,8 +177,8 @@ pub(in crate::block::fixed_bulk) fn cube(
             }
             chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
         }
-        if opposed {
-            opposed_gateway(&face, conn, &regular)
+        if host.closed_memory() {
+            opposed_gateway(face, conn, &regular)
         } else {
             let mut selected = build_gateway_from_patch(kind, conn, d, &regular);
             selected.retain_qubits(cube_owns);

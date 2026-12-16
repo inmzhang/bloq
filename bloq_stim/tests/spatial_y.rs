@@ -43,7 +43,7 @@ fn check_rounds(program: &Bloq, d: u32) -> Circuit {
 }
 
 // A raw fault may flip more than two detectors. At d=5 the full syndrome
-// fits in seven words for the straight layouts below.
+// fits in seven words for the layouts checked below.
 const WORDS: usize = 7;
 type Syndrome = [u128; WORDS];
 
@@ -325,12 +325,15 @@ fn shared_cache_isolates_width_padding_and_opposed_caps() {
     let cache = SharedCompileCache::new();
     let config = CompileConfig::new(5);
     let temporal = "0: Y [0,0,0]\n1: XZX [0,0,1]\n2: Y [0,0,2]\n0 -> 1\n1 -> 2";
-    // The negative-axis cap sees identical host faces in both graphs,
-    // but only OPPOSED needs its time reverse.
+    // The west cap sees identical host faces, but opposed caps and
+    // connected hosts use different clocks.
     let chain = "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n0 -> 1\n1 -> 2";
+    let turn = "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: ZZX [2,0,0]\n3: ZXX [2,1,0]\n\
+                0 -> 1\n1 -> 2\n2 -> 3";
     for (source, cfg) in [
         (OPPOSED, config),
         (chain, config),
+        (turn, config),
         (OPPOSED, config.with_spatial_y_cap_width(3).unwrap()),
         (temporal, config),
         (temporal, config.with_y_readout_ceil_padding(true)),
@@ -359,43 +362,65 @@ fn assert_unsupported_host(source: &str, expected: Option<IVec3>) {
 }
 
 #[test]
-fn spatial_y_rejects_turns_and_hubs_anywhere_in_the_chain() {
-    // Both layouts admitted four undetected faults at d=5 despite
-    // graphlike distance five. Also cover a bend remote from the cap.
+fn spatial_y_preserves_distance_through_turns_and_hubs() {
+    // Both the square and elbow used to admit four raw faults at d=5.
+    // The graphlike distance alone did not detect the shorter paths.
     for source in [
-        "0: ZZX [0,0,0]
-1: ZZX [1,0,0]
-2: ZZX [0,1,0]
-3: ZZX [1,1,0]
-4: Y [2,0,0]
-5: Y [2,1,0]
-0 -> 1
-0 -> 2
-1 -> 3
-2 -> 3
-1 -> 4
-3 -> 5",
-        "0: ZZX [0,0,0]
-1: ZZX [1,0,0]
-2: ZZX [1,1,0]
-3: Y [-1,0,0]
-4: Y [2,0,0]
-5: ZXX [0,1,0]
-6: Port [0,1,-1]
-0 -> 1
-1 -> 2
-0 -> 3
-1 -> 4
-0 -> 5
-5 -> 6",
-        "0: Y [-1,0,0]\n1: ZXZ [0,0,0]\n2: XXZ [1,0,0]\n3: XZZ [1,1,0]\n0 -> 1\n1 -> 2\n2 -> 3",
+        "0: ZZX [0,0,0]\n1: ZZX [1,0,0]\n2: ZZX [0,1,0]\n3: ZZX [1,1,0]\n\
+         4: Y [2,0,0]\n5: Y [2,1,0]\n0 -> 1\n0 -> 2\n\
+         1 -> 3\n2 -> 3\n1 -> 4\n3 -> 5",
+        "0: ZZX [0,0,0]\n1: ZZX [1,0,0]\n2: ZZX [1,1,0]\n3: Y [-1,0,0]\n\
+         4: Y [2,0,0]\n5: ZXX [0,1,0]\n6: Port [0,1,-1]\n0 -> 1\n\
+         1 -> 2\n0 -> 3\n1 -> 4\n0 -> 5\n\
+         5 -> 6",
+        // A remote bend. Ports at both ends expose the logical path.
+        "0: Y [-1,0,0]\n1: ZXZ [0,0,0]\n2: XXZ [1,0,0]\n3: XZZ [1,1,0]\n\
+         4: Port [1,1,1]\n5: Port [0,0,1]\n0 -> 1\n1 -> 2\n2 -> 3\n3 -> 4\n1 -> 5",
+        // The two cap corners meet the same transverse seam.
+        "0: ZZX [0,0,0]\n1: ZZX [0,1,0]\n2: Y [1,0,0]\n3: Y [-1,1,0]\n\
+         4: ZXX [0,-1,0]\n5: ZXX [0,2,0]\n6: Port [0,-1,1]\n7: Port [0,2,1]\n\
+         0 -> 1\n0 -> 2\n1 -> 3\n0 -> 4\n1 -> 5\n4 -> 6\n5 -> 7",
+        // Aligned reverse sweeps share a corner at the transverse seam.
+        "0: ZZX [0,0,0]\n1: ZZX [0,1,0]\n2: Y [-1,0,0]\n3: Y [-1,1,0]\n\
+         0 -> 1\n0 -> 2\n1 -> 3",
+        // Opposed caps on a four-way crossing, with dual basis and axis.
+        "0: XXZ [0,0,0]\n1: Y [0,1,0]\n2: Y [0,-1,0]\n3: ZXZ [-1,0,0]\n\
+         4: Port [-1,0,1]\n5: ZXZ [1,0,0]\n6: Port [1,0,1]\n\
+         0 -> 1\n0 -> 2\n0 -> 3\n3 -> 4\n0 -> 5\n5 -> 6",
+        // Perpendicular caps with a spectator arm, and the dual closed elbow.
+        "0: ZZX [0,0,0]\n1: Y [1,0,0]\n2: Y [0,1,0]\n3: XZX [-1,0,0]\n\
+         4: Port [-1,0,1]\n0 -> 1\n0 -> 2\n0 -> 3\n3 -> 4",
+        "0: XXZ [0,0,0]\n1: Y [1,0,0]\n2: Y [0,1,0]\n0 -> 1\n0 -> 2",
+        // Move H through two identity cubes onto the cap.
+        "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: XZX [2,0,0]\n3: ZXZ [3,0,0]\n\
+         4: Port [3,0,1]\n0 -> 1\n1 -> 2\n2 -H> 3\n3 -> 4",
+        // Perpendicular caps on distinct hosts.
+        "0: ZZX [0,0,0]\n1: ZZX [0,-1,0]\n2: Y [1,0,0]\n3: Y [0,-2,0]\n\
+         0 -> 1\n0 -> 2\n1 -> 3\n4: ZXX [0,1,0]\n\
+         5: Port [0,1,1]\n0 -> 4\n4 -> 5\n6: XZX [-1,-1,0]\n\
+         7: Port [-1,-1,1]\n1 -> 6\n6 -> 7",
     ] {
-        assert_unsupported_host(source, None);
+        for d in [3, 5, 7] {
+            let circuit = check_rounds(&compile(source, CompileConfig::new(d)), d);
+            if d == 5 {
+                assert_raw_distance_five(&circuit);
+            }
+        }
     }
 }
 
 #[test]
-fn spatial_y_rejects_mixed_components_and_perpendicular_caps() {
+fn an_endpoint_hadamard_uses_the_plain_cap_circuit() {
+    let stim = |source: &str| emit_bloq_stim(&compile(source, CompileConfig::new(3))).unwrap();
+    let plain = stim(OPPOSED);
+    // Compare physical circuits. The VM checks the signed logical channel.
+    for (edge, h) in [("0 -> 1", "0 -H> 1"), ("1 -> 2", "1 -H> 2")] {
+        assert_eq!(stim(&OPPOSED.replace(edge, h)), plain);
+    }
+}
+
+#[test]
+fn spatial_y_rejects_incompatible_walls_and_shared_corner_checks() {
     // A planar rotation and a separated spatial Hadamard wall.
     assert_unsupported_host(
         "0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n2: ZZX [2,1,0]\n3: Y [3,1,0]\n\
@@ -409,7 +434,9 @@ fn spatial_y_rejects_mixed_components_and_perpendicular_caps() {
          0 -> 1\n1 -> 3\n5 -H> 4\n4 -> 1\n1 -> 2",
         Some(IVec3::Z),
     );
-    let perpendicular = graph("0: Y [0,0,0]\n1: XXZ [1,0,0]\n2: Y [1,1,0]\n0 -> 1\n1 -> 2");
+    // Both caps would own the same three-body corner check.
+    let perpendicular =
+        graph("0: Y [0,0,0]\n1: ZZX [1,0,0]\n2: Y [1,1,0]\n3: XZX [2,0,0]\n0 -> 1\n1 -> 2\n1 -> 3");
     assert!(matches!(
         CompileContext::new(CompileConfig::new(5)).compile(&perpendicular),
         Err(CompileError::PerpendicularSpatialYCaps { pos }) if pos == IVec3::X
@@ -427,19 +454,30 @@ fn spatial_y_requires_exactly_d_rounds() {
 }
 
 #[test]
-fn opposed_caps_reject_temporal_pipes_on_their_shared_host() {
-    // Even a single temporal leg can expose a shorter logical path.
-    for (endpoint, host) in [
-        ("3: Port [1,0,-1]\n3 -> 1", ivec3(1, 0, 1)),
-        ("3: Y [1,0,1]\n1 -> 3", IVec3::X),
+fn opposed_caps_carry_temporal_observables() {
+    for (ends, observables) in [
+        ("3: Port [1,0,-1]\n3 -> 1", 1),
+        ("3: Port [1,0,1]\n1 -> 3", 1),
+        ("3: Port [1,0,-1]\n4: Port [1,0,1]\n3 -> 1\n1 -> 4", 2),
     ] {
-        assert_unsupported_host(&format!("{OPPOSED}\n{endpoint}"), Some(host));
+        let source = format!("{OPPOSED}\n{ends}");
+        for d in [3, 5, 7] {
+            let circuit = check_rounds(&compile(&source, CompileConfig::new(d)), d);
+            assert_eq!(circuit.num_observables(), observables);
+            if d == 5 {
+                assert_raw_distance_five(&circuit);
+            }
+        }
     }
+    // Both Y components of a temporal endpoint must be transported.
+    let source = format!("{OPPOSED}\n3: Y [1,0,-1]\n4: Y [1,0,1]\n3 -> 1\n1 -> 4");
+    let circuit = checked_noisy_circuit(&compile(&source, CompileConfig::new(5))).unwrap();
+    assert_graphlike_distance(&circuit, 5);
 }
 
 #[test]
-fn a_guard_cannot_hide_an_opposed_temporal_host() {
-    assert_unsupported_host(
+fn guarded_opposed_caps_can_share_temporal_ports() {
+    let g = graph(
         "module main {
   in q_in: data = 0
   out q_out: data = 2
@@ -467,6 +505,8 @@ fn a_guard_cannot_hide_an_opposed_temporal_host() {
   m = measure 10
   resolve b0 if m
 }",
-        Some(IVec3::Z),
     );
+    CompileContext::new(CompileConfig::new(5))
+        .compile_and_validate(&g)
+        .unwrap();
 }

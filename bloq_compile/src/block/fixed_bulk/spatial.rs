@@ -55,29 +55,12 @@ pub(super) fn build_spatial_patch(
 ) -> PatchData {
     let sbb = cube_kind.x(); // spatial boundary basis = x() = y()
     let classifier = SpatialClassifier::new(sbb, connectivity);
-    // A one-arm leaf keeps its spatial boundary and three-body corner.
-    // The compact clock of a straight Y chain needs the arm's hook
-    // orientation throughout the leaf, including at the opposite edge.
-    let chain_hooks = match layer_schedule {
-        LayerSchedule::SpatialY(_) => connectivity
-            .spatial_pipes()
-            .next()
-            .map(|dir| classifier.hooks.at_dir(dir)),
-        _ => None,
-    };
-
     build_patch_from_cells(
         distance,
         connectivity,
         cube_kind.z(),
         layer_schedule,
-        |cell| {
-            let mut tile = classifier.classify(cell)?;
-            if let Some(z_is_vertical) = chain_hooks {
-                tile.is_vertical = hook_orientation(tile.basis, z_is_vertical);
-            }
-            Some(tile)
-        },
+        |cell| classifier.classify(cell),
     )
 }
 

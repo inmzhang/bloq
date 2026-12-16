@@ -1,6 +1,9 @@
 //! One five-slot clock for a moving spatial Y seam. In the east-facing
 //! frame h = 0, 1 are the two arm columns. Rows y >= k have joined.
 //! All four-corner words list zero-based slots in NW, NE, SW, SE order.
+use super::geometry::Face;
+use crate::signature::Connectivity;
+use bloq_graph::{Basis, Direction};
 use glam::IVec2;
 use smallvec::{SmallVec, smallvec};
 
@@ -25,8 +28,8 @@ const Z: Word = [0, 1, 2, 4];
 
 /// The mirrored part of the host shrinks by two rows every other round.
 fn host(d: i32, k: i32, h: i32, y: i32) -> Word {
-    let top = (k - 1) & !1;
-    if k < d && top > 0 {
+    let top = mirrored_rows(d, k);
+    if top > 0 {
         if (1..=top).contains(&y) {
             match (h, y % 2) {
                 (-2, 0) => return [0, 1, 2, 3],
@@ -318,7 +321,7 @@ fn outer(d: i32, k: i32, y: i32) -> [usize; 2] {
 pub(super) enum HostClock {
     Single,
     Opposed,
-    Chain { first: usize },
+    Junction(Rim),
 }
 
 impl HostClock {
@@ -326,29 +329,108 @@ impl HostClock {
         match self {
             Self::Single => Some(host(d, k, h, y)),
             Self::Opposed => Some(opposed(d, k, h, y)),
-            Self::Chain { first } => transition(d, k, h, y, first),
+            Self::Junction(rim) => rim.slots(d, k, h, y),
         }
     }
 }
 
-/// Join the compact bulk to the moving rim. Each pair gives the X and Z
-/// slots in a column. The native NW corner, expressed in the cap frame,
-/// selects the reflection. Outside the transition keep the original tile.
-fn transition(d: i32, k: i32, h: i32, y: i32, first: usize) -> Option<Word> {
-    // At d=3 there is no middle sweep, so the turn can reach the seam.
-    let edge = if d == 3 { -1 } else { -3 };
-    let (x, z) = match (edge - h, first) {
-        (..0, _) => return Some(host(d, k, h, y)),
-        (0, 3) => ([0, 3, 1, 4], [0, 1, 3, 4]),
-        (0, _) => ([0, 3, 1, 4], Z),
-        (1, 1 | 2) => ([2, 4, 0, 3], [3, 4, 1, 2]),
-        (1, 3) => (X, [1, 2, 3, 4]),
-        (2, 1) => ([4, 2, 3, 0], [4, 3, 2, 1]),
-        (2, 2) => ([1, 4, 0, 3], [2, 4, 0, 1]),
-        (2, 3) => ([3, 0, 4, 2], [2, 1, 4, 3]),
-        _ => return None,
-    };
-    Some(if (h + y) % 2 == 0 { z } else { x })
+fn mirrored_rows(d: i32, k: i32) -> i32 {
+    if k < d { (k - 1) & !1 } else { 0 }
+}
+
+/// In the east-facing ZZX frame an anti-diagonal reflection exchanges
+/// NE/SW. For a south cap this gives the same bulk clock as a west cap
+/// before its five slots are reversed. Only the two north diagonal
+/// contacts need adjusting for the padded bulk's choice of hook on ties.
+#[derive(Clone, Copy)]
+pub(super) struct Rim {
+    dir: Direction,
+    low: bool,
+    high: bool,
+    opposite_open: bool,
+}
+
+impl Rim {
+    pub(super) fn new(face: Face, conn: Connectivity) -> Self {
+        let open =
+            |v: IVec2| conn.has_open_edge(Direction::try_from(v.extend(0)).expect("cardinal axis"));
+        let mut normal = face.normal;
+        if face.temporal == Basis::Z {
+            normal.y = -normal.y;
+        }
+        Self {
+            dir: Direction::try_from(normal.extend(0)).expect("cardinal axis"),
+            low: open(-face.tangent),
+            high: open(face.tangent),
+            opposite_open: open(-face.normal),
+        }
+    }
+
+    pub(super) fn reverse(self) -> bool {
+        matches!(self.dir, Direction::XMINUS | Direction::YPLUS)
+    }
+
+    fn transposed(self) -> bool {
+        matches!(self.dir, Direction::XMINUS | Direction::YMINUS)
+    }
+
+    pub(super) fn corner_slot(self) -> Option<usize> {
+        self.low.then_some(if self.transposed() { 3 } else { 2 })
+    }
+
+    /// Slot words and h,y are expressed in each cap's local frame.
+    /// None retains the padded host tile (or the other cap's override).
+    fn slots(self, d: i32, k: i32, h: i32, y: i32) -> Option<Word> {
+        let k = if self.reverse() { d + 1 - k } else { k };
+        let top = mirrored_rows(d, k);
+        let moving = top > 0;
+        let z = (h + y) % 2 == 0;
+        let lo = self.low;
+        let hi = self.high;
+        let north = self.dir == Direction::YPLUS;
+        let word = if self.transposed() {
+            match (h, y) {
+                (-1, 0) if lo && k <= 2 => [0, 1, 3, 4],
+                (-1, 1) if lo && moving => [2, 0, 4, 3],
+                (-1, y) if (1..=top).contains(&y) => host(d, k, h, y),
+                (-1, y) if y == 1 && lo => [0, 3, 1, 4],
+                (-1, _) if z && y < d => [0, 1, 3, 4],
+                (-1, _) if !z && y > 0 && y < d - 1 && k < d => [0, 3, 1, 4],
+                (-2, 1) if lo && moving => [0, 1, 2, 3],
+                (-2, y) if z && (1..=top).contains(&y) => [0, 1, 2, 3],
+                (-3, 0) if lo && moving => [0, 1, 3, 4],
+                (-3, y) if z && y < top => {
+                    if lo && y <= 3 {
+                        [0, 3, 1, 4]
+                    } else {
+                        [0, 1, 3, 4]
+                    }
+                }
+                _ => return None,
+            }
+        } else {
+            match (h, y) {
+                (-2, 0) if north && !lo && moving => [0, 1, 2, 4],
+                (-2, y) if north && hi && y == d - 2 && k < d => [0, 1, 2, 4],
+                (-1, 0) if lo && k > 2 => [0, 2, 3, 4],
+                (-2, 0) if lo && moving => [0, 2, 1, 4],
+                (-1, 1) if lo && moving => [2, 0, 4, 3],
+                (-2, 1) if lo && moving => [0, 1, 2, 3],
+                (-3, 2) if lo && top >= 4 => [0, 2, 3, 4],
+                (-1, y) if hi && y == d - 1 && k < d => [0, 2, 3, 4],
+                (-2, 1) if hi && d == 3 && k < d && self.opposite_open => [0, 2, 1, 4],
+                (-1 | -2, y) if moving && (1..=top + i32::from(h == -1)).contains(&y) => {
+                    host(d, k, h, y)
+                }
+                _ => return None,
+            }
+        };
+        Some(if self.reverse() {
+            word.map(|v| super::SLOTS - 1 - v)
+        } else {
+            word
+        })
+    }
 }
 
 /// Distance from the nearest wall determines the transition to the

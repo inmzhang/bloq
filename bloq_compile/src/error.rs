@@ -12,9 +12,9 @@ pub enum CompileError {
     /// The spatial Y extraction failed to transport its correlation surface.
     #[error("spatial Y gateway has no deterministic transport")]
     SpatialYRelation,
-    /// A host cube has spatial Y caps on both spatial axes.
+    /// Perpendicular spatial Y caps would measure the same corner check.
     #[error(
-        "perpendicular multi-cap Spatial-Y attachments on host cube {pos:?} are unsupported. Use a single cap or an opposed same-axis pair"
+        "perpendicular spatial Y caps on host cube {pos:?} share a corner check. Use separate hosts or opposite faces"
     )]
     PerpendicularSpatialYCaps {
         /// Position of the host cube.

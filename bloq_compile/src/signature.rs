@@ -70,11 +70,6 @@ impl Connectivity {
         Direction::iter().filter(move |d| self.has_pipe(*d))
     }
 
-    fn has_perpendicular_spatial_pipes(self) -> bool {
-        (self.has_pipe(Direction::XPLUS) || self.has_pipe(Direction::XMINUS))
-            && (self.has_pipe(Direction::YPLUS) || self.has_pipe(Direction::YMINUS))
-    }
-
     /// Whether this block has no connections on any face.
     pub const fn is_isolated(self) -> bool {
         self.0 == 0
@@ -136,7 +131,7 @@ pub(crate) enum LayerSchedule {
     },
     /// Six diagonal-hook slots shared by rotations with different displacements.
     Planar,
-    /// Five slots shared by a straight chain. The mask records this cube's own caps.
+    /// A capped component shares five slots. Only the cap faces are local.
     SpatialY(Connectivity),
 }
 
@@ -328,16 +323,15 @@ impl BlockSignature {
                 continue;
             };
             if let Some(pipe) = graph.get_pipe(endpoint, neighbor_pos) {
-                // Template signatures strip *temporal* Hadamard flags — the
-                // realignment pipe node owns that flip, so H-adjacent blocks
-                // compile (and cache) as plain. A spatial Hadamard changes its
-                // endpoint cube: the cube cedes its seam column to the wall, so
-                // that flag must survive in the block signature.
-                connectivity = if pipe.is_hadamard() && (preserve_hadamard || dir.is_spatial()) {
-                    connectivity.with_hadamard(dir)
-                } else {
-                    connectivity.with_pipe(dir)
-                };
+                // Templates only need the H flag when the cube cedes
+                // its seam to a wall. Temporal realignment and the Y
+                // endpoint sign are handled separately during lowering.
+                connectivity =
+                    if (preserve_hadamard && pipe.is_hadamard()) || is_spatial_wall(graph, pipe) {
+                        connectivity.with_hadamard(dir)
+                    } else {
+                        connectivity.with_pipe(dir)
+                    };
             }
         }
         connectivity
@@ -387,13 +381,32 @@ pub(crate) fn cube_rounds(block: &Block, distance: u32) -> Result<u32, CompileEr
     }
 }
 
-/// Only the temporal boundaries and the opposite cap affect the Y
-/// template. Ordinary spatial joins change the host's schedule alone.
+/// A cap depends on the host's open faces, the opposite cap and the
+/// clock shared by the connected component.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SpatialYHost {
-    pub(crate) past: bool,
-    pub(crate) future: bool,
+    pub(crate) faces: Connectivity,
     pub(crate) opposed: bool,
+    pub(crate) junction: bool,
+}
+
+impl SpatialYHost {
+    pub(crate) fn new(kind: bloq_graph::CubeKind, faces: Connectivity, caps: Connectivity) -> Self {
+        // A regular isolated host has a dedicated one- or two-cap
+        // schedule. All other hosts use the same padded junction clock.
+        let junction = kind.is_spatial() || faces.spatial_pipes().any(|d| !caps.has_pipe(d));
+        Self {
+            faces,
+            junction,
+            opposed: !junction && caps.spatial_pipes().count() == 2,
+        }
+    }
+
+    pub(crate) fn closed_memory(self) -> bool {
+        self.opposed
+            && !self.faces.has_pipe(Direction::ZMINUS)
+            && !self.faces.has_pipe(Direction::ZPLUS)
+    }
 }
 
 /// Direct spatial-Y cap directions attached to `cube` (pointing host -> cap).
@@ -412,33 +425,105 @@ fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
     caps
 }
 
+/// In a physical copy only, commute H through the degree-two wire
+/// terminating at Y. Its active surfaces carry Y throughout, so the
+/// source Pauli labels are unchanged. Each cube color change toggles
+/// both incident H flags. Only the net sign remains on the cap.
+pub(crate) fn fold_y_wires(
+    graph: &mut std::borrow::Cow<'_, BlockGraph>,
+    ports: &crate::port::PortExpansionMap,
+) -> Result<(), CompileError> {
+    // A named cut or a branch can make a wire externally observable.
+    if graph.has_actions() || !graph.branch_definitions().is_empty() {
+        return Ok(());
+    }
+    let mut leaves: Vec<_> = graph
+        .positions()
+        .filter(|&p| is_spatial_y(graph, p))
+        .collect();
+    leaves.sort_unstable_by_key(IVec3::to_array);
+    for leaf in leaves {
+        let host = graph.neighbors(leaf)[0].pos();
+        let (mut prev, mut pos) = (leaf, host);
+        let mut wire = Vec::new();
+        while let Some(block) = graph.get_block(pos) {
+            let BlockKind::Cube(cube) = block.kind() else {
+                break;
+            };
+            let neighbors = graph.neighbors(pos);
+            let [a, b] = neighbors.as_slice() else { break };
+            let other = if a.pos() == prev { *b } else { *a };
+            let next = other.pos();
+            if next.z != leaf.z || ports.contains_key(&next) {
+                break;
+            }
+            if other.kind().is_y() {
+                // With two Y ends on a lone bend both sign changes
+                // cancel. Choose the frame without a shared check.
+                if prev == leaf && caps_share_check(cube.z(), cube_spatial_y_caps(graph, block)) {
+                    graph
+                        .to_mut()
+                        .set_block_kind(pos, BlockKind::Cube(cube).flip_xz_basis())?;
+                }
+                break;
+            }
+            if !other.kind().is_cube() {
+                break;
+            }
+            wire.push((pos, next, block.kind()));
+            (prev, pos) = (pos, next);
+        }
+        let mut flip = false;
+        for (pos, next, kind) in wire.into_iter().rev() {
+            if graph.get_pipe(pos, next).expect("wire edge").is_hadamard() {
+                graph.to_mut().set_pipe_hadamard(pos, next, false)?;
+                flip = !flip;
+            }
+            if flip {
+                graph.to_mut().set_block_kind(pos, kind.flip_xz_basis())?;
+            }
+        }
+        if flip {
+            let h = graph.get_pipe(leaf, host).expect("cap edge").is_hadamard();
+            graph.to_mut().set_pipe_hadamard(leaf, host, !h)?;
+        }
+    }
+    Ok(())
+}
+
+/// Both sweeps would own the three-body check at this corner.
+/// Reflect the corners for a dual checkerboard.
+fn caps_share_check(temporal: Basis, caps: Connectivity) -> bool {
+    let (south, north) = if temporal == Basis::X {
+        (Direction::YMINUS, Direction::YPLUS)
+    } else {
+        (Direction::YPLUS, Direction::YMINUS)
+    };
+    (caps.has_pipe(Direction::XPLUS) && caps.has_pipe(south))
+        || (caps.has_pipe(Direction::XMINUS) && caps.has_pipe(north))
+}
+
 fn validate_capped_cube(
     block: &Block,
     distance: u32,
     schedule: LayerSchedule,
-    connectivity: Connectivity,
 ) -> Result<(), CompileError> {
     let pos = block.pos();
     let LayerSchedule::SpatialY(caps) = schedule else {
         return Ok(());
     };
-    if caps.has_perpendicular_spatial_pipes() {
+    if let BlockKind::Cube(kind) = block.kind()
+        && caps_share_check(kind.z(), caps)
+    {
         return Err(CompileError::PerpendicularSpatialYCaps { pos });
     }
-    // Opposed sweeps protect only the closed host observable. A temporal
-    // pipe can expose the complementary path shortened by horizontal hooks.
-    let reason = if connectivity.has_perpendicular_spatial_pipes() {
-        "spatial Y caps require a straight chain without turns or junctions"
-    } else if caps.spatial_pipes().count() == 2
-        && (connectivity.has_pipe(Direction::ZMINUS) || connectivity.has_pipe(Direction::ZPLUS))
-    {
-        "opposed spatial Y caps cannot share a host with a temporal pipe. Use separate cubes or layers"
-    } else if block.height().rounds(distance) != i64::from(distance) {
-        "all cubes sharing a spatial Y component must resolve to exactly d rounds"
-    } else {
-        return Ok(());
-    };
-    Err(CompileError::UnsupportedSpatialYHost { pos, reason })
+    if block.height().rounds(distance) != i64::from(distance) {
+        return Err(CompileError::UnsupportedSpatialYHost {
+            pos,
+            reason: "all cubes sharing a spatial Y component must resolve to exactly d rounds",
+        });
+    }
+    Ok(())
 }
 
 pub(crate) fn derive_block_signature(
@@ -463,11 +548,11 @@ pub(crate) fn derive_block_signature(
             connectivity,
             boundary_basis: Some(cube.z()),
             layer_schedule: None,
-            spatial_y_host: Some(SpatialYHost {
-                past: faces.has_pipe(Direction::ZMINUS),
-                future: faces.has_pipe(Direction::ZPLUS),
-                opposed: cube_spatial_y_caps(graph, host).has_pipe(dir),
-            }),
+            spatial_y_host: Some(SpatialYHost::new(
+                cube,
+                faces,
+                cube_spatial_y_caps(graph, host),
+            )),
             surgery_side: None,
         });
     }
@@ -487,7 +572,7 @@ pub(crate) fn derive_block_signature(
                 },
             });
         }
-        validate_capped_cube(block, distance, layer_schedule, connectivity)?;
+        validate_capped_cube(block, distance, layer_schedule)?;
     }
     let boundary_basis = matches!(
         kind,
@@ -762,10 +847,7 @@ pub(crate) fn join_component_layer_schedules(graph: &BlockGraph) -> LayerSchedul
             if let BlockKind::PatchRotation(kind) = block.kind() {
                 frames.include(kind);
             }
-            if graph
-                .pipes_at(pos)
-                .any(|pipe| pipe.is_hadamard() && pipe.dir().is_spatial())
-            {
+            if graph.pipes_at(pos).any(|pipe| is_spatial_wall(graph, pipe)) {
                 base = LayerSchedule::WALL;
             } else if needs_padded_schedule(block.kind()) {
                 base = base.max(LayerSchedule::Padded);
@@ -786,6 +868,20 @@ pub(crate) fn needs_padded_schedule(kind: BlockKind) -> bool {
     matches!(kind, BlockKind::Cube(cube) if cube.is_spatial())
 }
 
+/// H conjugates a terminal Y to -Y. Only a nonterminal spatial H
+/// needs its own physical check schedule and seam template.
+pub(crate) fn is_spatial_wall(graph: &BlockGraph, pipe: &bloq_graph::Pipe) -> bool {
+    pipe.is_hadamard() && pipe.dir().is_spatial() && !has_y_endpoint(graph, pipe.src(), pipe.dst())
+}
+
+pub(crate) fn has_y_endpoint(graph: &BlockGraph, a: IVec3, b: IVec3) -> bool {
+    [a, b].into_iter().any(|pos| {
+        graph
+            .get_block(pos)
+            .is_some_and(|block| block.kind().is_y())
+    })
+}
+
 pub(crate) fn is_spatial_y(graph: &BlockGraph, pos: IVec3) -> bool {
     graph
         .get_block(pos)
@@ -793,7 +889,7 @@ pub(crate) fn is_spatial_y(graph: &BlockGraph, pos: IVec3) -> bool {
         && graph.pipes_at(pos).any(|p| p.dir().is_spatial())
 }
 
-/// A cap sets the component depth, but each cube needs only its own capped faces.
+/// Keep every member of a capped component on the same five slots.
 pub(crate) fn assign_spatial_y_schedules(
     graph: &BlockGraph,
     members: &[IVec3],

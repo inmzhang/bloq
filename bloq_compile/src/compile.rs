@@ -1043,8 +1043,9 @@ impl CompileContext {
         let (source_graph, stabilizers) = proxy
             .summary
             .materialize_clifford_distance_relation(&proxy.pins)?;
-        let (graph, ports) =
+        let (mut graph, ports) =
             crate::port::expand_port_topology(&source_graph, self.config.code_distance())?;
+        crate::signature::fold_y_wires(&mut graph, &ports)?;
         self.proxy_preflight(graph.into_owned(), stabilizers, ports)
     }
 
@@ -1172,8 +1173,9 @@ impl CompileContext {
                 }
                 let graph = oriented_graph.canonical_true_branch_view()?;
                 let graph = graph.fix_shadowed_faces();
-                let (graph, ports) =
+                let (mut graph, ports) =
                     crate::port::expand_port_topology(&graph, self.config.code_distance())?;
+                crate::signature::fold_y_wires(&mut graph, &ports)?;
                 let local_positions = oriented_sites
                     .iter()
                     .filter(|(_, site)| site.definition == *name && site.instance_path.is_empty())

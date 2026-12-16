@@ -344,7 +344,7 @@ parity without triggering a detector.
 
 ## Spatial Y-Basis Block
 
-A `Y` block on a plain spatial pipe caps a cube in the same time layer.
+A `Y` block on a spatial pipe caps a cube in the same time layer.
 For example, attaching a cap to the `+X` face of an `XZX` cube between two
 temporal Ports and applying Z feedback at the output gives an open S gate.
 The cap and every cube in its spatial component run exactly $d$ rounds.
@@ -376,34 +376,52 @@ requests at each data site, then slides visits into free slots without
 changing their order. On the host, full X and Z checks ordinarily use
 slots 1,4,3,5 and 1,2,3,5 respectively in NW, NE, SW, SE order.
 
-**Straight chains.** Both spatial axes support caps at one or both ends.
-The pitch $d+1$ keeps the checkerboard aligned. At an ordinary join,
-up to three columns connect the moving rim to the four-slot bulk sweep.
-An uncapped cube idles in slot five. A terminal `XXZ` or `ZZX` cube keeps
-its three-body corner check and uses the hook orientation of its single
-arm throughout the patch. Caps on separate hosts advance independently.
+**Chains and junctions.** Both spatial axes support caps. The pitch
+$d+1$ keeps the checkerboard aligned. Straight arms, bends, T-junctions
+and crosses all use the same five-slot schedule. The bulk keeps its
+quadrant hook directions. Only the three check columns nearest a cap
+can change order as the tip moves. A perpendicular arm adds a third
+contact to the corner check where the two seams meet. In the `ZZX`
+frame the east and south caps run forward, and the west and north
+caps run backward. The dual frame reflects north and south.
 
-**Opposed caps on one host.** The positive-axis cap measures one seam
-qubit in Y per round. The negative-axis cap runs the same circuit backward
-after a spatial half-turn, preparing one seam qubit in Y per round. The
-compiler swaps resets and readouts and reverses the gate layers, preserving
-CNOT control and target roles. Tracing each detector back to the resets
+**Perpendicular caps.** Two caps on a bend with no other arms can
+use either orientation. If the corner would carry a three-body check,
+the compiler swaps the cube's X and Z bases. The two Y signs cancel.
+With additional arms the corner must already be free. On a `ZZX` host
+the allowed pairs are east–north and west–south. On an `XXZ` host
+they are east–south and west–north.
+
+**Opposed caps on one host.** On an isolated host the positive-axis
+cap measures one seam qubit in Y per round. The negative-axis cap runs
+the same circuit backward after a spatial half-turn, preparing one seam
+qubit in Y per round. The compiler swaps resets and readouts and
+reverses the gate layers, preserving CNOT control and target roles.
+Tracing each detector back to the resets
 gives its new readout parity, including the effect of classical feedback.
 Transposing the Y endpoint contributes one sign flip to the joint
 observable. The two sweeps meet on the ordinary host clock, with local
 adjustments where their rims overlap at $d=3,5$.
 
-A turn or hub anywhere along a capped chain is unsupported. The compiler
-also rejects a [spatial Hadamard wall](#spatial-hadamard) or a planar
-rotation in the same component. Guarded alternatives share a clock, so a
-rotation in one arm rules out a cap in another arm of that component.
+One or both temporal faces of the host can connect to pipes. The
+reversed sweep exchanges the incoming and outgoing boundary checks.
+When neither temporal face is connected, the straight opposed memory
+closes both logical strings on the final readout.
 
-A single cap can share its host with temporal pipes. Two opposed caps on
-the **same cube** require both temporal faces to be free. A temporal pipe
-on either face can expose a shorter chain of hook errors, so the compiler
-returns `UnsupportedSpatialYHost` even if the pipe ends in a Port. To use
-two caps with temporal pipes, place them on separate cubes
-(`Y -- Cube -- Cube -- Y`) or in separate layers.
+**Hadamard at the endpoint.** An `-H>` pipe directly incident on the
+`Y` block uses the same physical circuit as a plain pipe. Since $HYH=-Y$,
+the compiler flips the sign of the cap parity in readouts and output
+frames. On a wire of two-legged spatial cubes the compiler can move
+the Hadamard to the cap by swapping the intervening cube bases.
+For example, `Y -- XZX --H-- ZXZ` along X uses the same physical circuit
+as `Y -- ZXZ -- ZXZ`, with a reversed Y parity.
+
+The two-leg simplifications apply to static graphs without classical
+actions. A wall beyond a junction, temporal attachment or Port stays
+in place. A [spatial Hadamard wall](#spatial-hadamard) that remains in
+the component or a planar rotation still prevents a spatial cap.
+Guarded alternatives share a clock, so a rotation in one arm rules out
+a cap in another arm of that component.
 
 Rust's `CompileConfig::with_spatial_y_cap_width` sets the extension width
 $w$ from $2$ to $d+1$ data columns, with $w=d$ by default.

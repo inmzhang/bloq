@@ -579,11 +579,9 @@ pub(crate) fn make_cube_tile(
     };
     match layer_schedule {
         LayerSchedule::Compact => from_slots(&cx.compact().map(Some)),
-        LayerSchedule::SpatialY(_) => {
-            let [a, b, c, d] = cx.compact().map(Some);
-            from_slots(&[a, b, c, d, None])
+        LayerSchedule::Padded | LayerSchedule::SpatialY(_) | LayerSchedule::Wall(_) => {
+            from_slots(&cx.schedule())
         }
-        LayerSchedule::Padded | LayerSchedule::Wall(_) => from_slots(&cx.schedule()),
         LayerSchedule::PlanarHooks {
             flip_x,
             flip_y,
