@@ -244,6 +244,9 @@ pub enum BlockGraphError {
     /// A multiplex Port's Z split has no X/Z-flipped form.
     #[error("cannot flip the X/Z basis: the multiplex Port at {0} has a fixed Z split")]
     BasisFlipUnsupportedMultiplexPort(IVec3),
+    /// Flipping a spatial Y cap needs an explicit outcome sign correction.
+    #[error("cannot flip the X/Z basis of the spatial Y cap at {0}")]
+    BasisFlipUnsupportedSpatialY(IVec3),
     /// Walking and patch-rotation blocks support only time-axis rotation.
     #[error("Walking and PatchRotation blocks can only rotate around the time axis")]
     RotationWalkingRequiresTimeAxis,

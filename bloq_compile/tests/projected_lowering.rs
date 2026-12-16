@@ -243,3 +243,77 @@ fn selective_y_arm_keeps_spatial_hadamard_records() {
         "selected {selected}: spatial wall records remain in the readout"
     );
 }
+
+#[test]
+fn spatial_y_sweep_crosses_a_public_module_seam() {
+    let program = bloq_graph::BlockGraph::from_text(
+        "BLOG 1.0
+module A {
+  out q: data = 1
+  0: ZXZ [0,0,0]
+  1: Port [1,0,0] role=output <q>
+  2: Y [-1,0,0]
+  0 -> +X
+  0 -> -X
+}
+module B {
+  in q: data = 0
+  0: Port [-1,0,0] role=input <q>
+  1: ZXZ [0,0,0]
+  0 -> +X
+}
+module main {
+  a: A @ [0,0,0]
+  b: B @ [1,0,0]
+  a.q -> b.q
+}",
+    )
+    .unwrap();
+    let linked = bloq_compile::compile(&program, 3).unwrap();
+    let flat = bloq_compile::compile(&program.flatten().unwrap(), 3).unwrap();
+    assert_eq!(
+        bloq_stim::emit_bloq_stim(&linked).unwrap(),
+        bloq_stim::emit_bloq_stim(&flat).unwrap()
+    );
+}
+
+#[test]
+fn linking_a_cap_through_a_module_port_matches_flat_compilation() {
+    use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
+    use bloq_graph::BlockGraph;
+
+    let inner = "BLOG 1.0
+module Inner {
+ out s: data = 2
+ out r: data = 3
+ 0: Y [0,0,-1]
+ 1: XZX [0,0,0]
+ 2: Port [1,0,0] role=output <s>
+ 3: Port [0,0,1] role=output <r>
+ 0 -> +Z
+ 1 -> +X
+ 1 -> +Z
+}
+module main {
+ out r: data = 5
+ a: Inner @ [0,0,0]
+ 4: CAP [1,0,0]
+ 5: Port [0,0,1] role=output <r>
+ a.s -> 4
+ a.r -> 5
+}";
+    // Reuse the same definition with an ordinary neighbor between two
+    // cap attachments. A stale specialization would corrupt the next link.
+    let cfg = CompileConfig::new(3);
+    let cache = SharedCompileCache::default();
+    let warm = CompileContext::with_shared_cache(cfg, &cache);
+    let emit = |ctx: &CompileContext, graph: &BlockGraph| {
+        let compiled = ctx.compile_and_validate(graph).unwrap();
+        bloq_stim::emit_bloq_stim(&compiled.bloq).unwrap()
+    };
+    for neighbor in ["Y", "XZX", "Y"] {
+        let program = BlockGraph::from_text(&inner.replace("CAP", neighbor)).unwrap();
+        let expected = emit(&CompileContext::new(cfg), &program.flatten().unwrap());
+        assert_eq!(emit(&warm, &program), expected);
+    }
+}

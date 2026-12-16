@@ -299,8 +299,8 @@ mod tests {
                 }
             }
         }
-        // Certified Selective/Y caps have one temporal neighbor; equal-z
-        // placements are rejected before the restriction API is reached.
+        // Selective boundaries require one temporal neighbor, even when
+        // one of their bases is Y. Only native Y caps may be spatial.
         for direction in [ivec3(1, 0, 0), ivec3(0, 1, 0)] {
             let mut graph = chain([SelectiveKind::XY; 2], NodeKind::X, 0);
             for node in &mut graph.nodes[..3] {

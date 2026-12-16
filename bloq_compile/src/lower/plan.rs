@@ -157,8 +157,16 @@ impl LinkedPlanInput {
                         top_basis: temporal_hadamard_top_basis(source, &pipe_ref),
                         origin: temporal_hadamard_origin(&pipe_ref),
                     });
+                let pipe = if pipe.dir().is_spatial()
+                    && pipe.is_hadamard()
+                    && crate::signature::has_y_endpoint(source, src, dst)
+                {
+                    Pipe::new(src, pipe.dir())
+                } else {
+                    pipe.clone()
+                };
                 Some(LinkedPipePlan {
-                    pipe: pipe.clone(),
+                    pipe,
                     owners,
                     template,
                 })

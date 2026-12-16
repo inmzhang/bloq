@@ -30,6 +30,15 @@ pub(crate) struct BoundDynamicAnchor<'a> {
     pub source_t: Option<TSourceGateway<'a>>,
 }
 
+pub(crate) struct ResolvedSurface {
+    pub measurements: Vec<InstanceMeasurement>,
+    pub boundaries: Vec<InstanceBoundaryOperator>,
+    /// Transport sign normalized only for a closed logical observable.
+    pub transport_sign: bool,
+    /// Native measurement polarity also applies to named values and frames.
+    pub invert: bool,
+}
+
 pub(crate) struct LocalSurfaceContext<'a> {
     pub graph: &'a BlockGraph,
     pub compiled: &'a CompiledTemplateMap,
@@ -95,14 +104,7 @@ impl LocalSurfaceContext<'_> {
         kind: &StabilizerRowKind,
         index: u32,
         anchor: Option<BoundDynamicAnchor<'_>>,
-    ) -> Result<
-        (
-            Vec<InstanceMeasurement>,
-            Vec<InstanceBoundaryOperator>,
-            bool,
-        ),
-        CompileError,
-    > {
+    ) -> Result<ResolvedSurface, CompileError> {
         debug_assert!(positions.is_sorted_by_key(glam::IVec3::to_array));
         debug_assert!(anchor.is_none() || positions.len() == 1);
         let mut arms = crate::FxMap::default();
@@ -126,7 +128,7 @@ impl LocalSurfaceContext<'_> {
             );
             (position, if selected { when_true } else { when_false })
         });
-        let mut insertions =
+        let (mut insertions, invert) =
             super::observable::resolve_observable_insertions_at_positions_with_ports(
                 self.graph,
                 surface,
@@ -183,7 +185,12 @@ impl LocalSurfaceContext<'_> {
             && (wall_sign
                 ^ pipe_sign
                 ^ super::observable::port_transpose_sign(surface, self.ports, Some(positions)));
-        Ok((crate::xor_toggled_sorted(records), includes, sign))
+        Ok(ResolvedSurface {
+            measurements: crate::xor_toggled_sorted(records),
+            boundaries: includes,
+            transport_sign: sign,
+            invert,
+        })
     }
 }
 

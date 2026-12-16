@@ -70,6 +70,18 @@ pub(crate) fn graphlike_distance(circuit: &Circuit) -> stim::Result<usize> {
         .map(|error| error.len())
 }
 
+/// Search the same strictly decomposed model supplied to a matching decoder.
+#[cfg(feature = "verify")]
+pub(crate) fn assert_graphlike_distance(circuit: &Circuit, expected: u32) {
+    let dem = circuit
+        .detector_error_model_with_options(true, false, false, 0.0, false, true)
+        .expect("strict decomposition without remnant edges");
+    let error = dem
+        .shortest_graphlike_error(false)
+        .expect("graphlike logical fault");
+    assert_eq!(error.len(), expected as usize);
+}
+
 /// Check each emitted tick across template and repeat boundaries. In the rotated
 /// square lattice, nearest neighbors differ by one in *both* coordinates.
 /// Ideal MPP boundaries and record-controlled updates occupy no physical slot.
@@ -132,4 +144,67 @@ pub(crate) fn check_schedule(circuit: &Circuit, coords: &[glam::IVec2]) -> Resul
         }
     }
     Ok(())
+}
+
+/// Stim may fuse physical pairs and frame updates into one two-qubit gate.
+#[cfg(feature = "verify")]
+pub(crate) fn physical_pairs(
+    op: &stim::CircuitInstruction,
+) -> impl Iterator<Item = [stim::GateTarget; 2]> {
+    op.targets()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .filter(|pair| !pair.iter().any(|t| t.is_classical_bit_target()))
+}
+
+#[cfg(feature = "verify")]
+pub(crate) fn aligned_circuit(program: &Bloq) -> Circuit {
+    use bloq_stim::{BloqStimOptions, emit_bloq_stim_with};
+
+    let aligned: Circuit =
+        emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(true))
+            .expect("emit aligned circuit")
+            .parse()
+            .expect("parse aligned Stim");
+    check_schedule(&aligned, program.sorted_layout_coords().expect("layout"))
+        .expect("aligned schedule");
+    aligned
+        .detector_error_model()
+        .expect("deterministic aligned circuit");
+    aligned
+}
+
+/// Ignore ideal port projections and check the physical clock of every round.
+#[cfg(feature = "verify")]
+pub(crate) fn assert_five_slot_rounds(circuit: &Circuit, rounds: u32) {
+    let mut slots = vec![None; circuit.num_ticks() as usize + 1];
+    let mut tick = 0;
+    for item in &circuit.flattened() {
+        let stim::CircuitItem::Instruction(op) = item else {
+            unreachable!("flattened circuit")
+        };
+        let stage = match op.name() {
+            "TICK" => {
+                tick += 1;
+                continue;
+            }
+            "R" | "RX" | "RY" => "reset",
+            "M" | "MX" | "MY" => "readout",
+            "CX" | "CY" | "CZ" if physical_pairs(&op).next().is_some() => "gate",
+            _ => continue,
+        };
+        assert_eq!(*slots[tick].get_or_insert(stage), stage, "tick {tick}");
+    }
+    let round = ["reset", "gate", "gate", "gate", "gate", "gate", "readout"];
+    let start = slots
+        .iter()
+        .position(Option::is_some)
+        .expect("physical clock");
+    let end = slots
+        .iter()
+        .rposition(Option::is_some)
+        .expect("physical clock");
+    assert_eq!(slots[start..=end], round.map(Some).repeat(rounds as usize));
 }

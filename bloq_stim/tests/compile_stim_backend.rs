@@ -3,9 +3,7 @@ use bloq_compile::{
 };
 use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
 use bloq_ir::{Bloq, LevelPath, MemoryRoundTarget};
-use bloq_stim::{
-    BloqStimOptions, emit_bloq_stim, emit_bloq_stim_with, emit_bloq_stim_with_stim_noise,
-};
+use bloq_stim::{emit_bloq_stim, emit_bloq_stim_with_stim_noise};
 use bloq_test::{
     CompileReadyCase, TestCaseError, TestFixture, compile_fixtures, select_test_cases_for_fixture,
 };
@@ -14,7 +12,10 @@ use itertools::{Itertools, iproduct};
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
 
 mod common;
-use common::{check_schedule, checked_noisy_circuit, uniform_depolarizing};
+use common::{
+    aligned_circuit, assert_five_slot_rounds, check_schedule, checked_noisy_circuit,
+    physical_pairs, uniform_depolarizing,
+};
 
 fn make_context(distance: u32) -> CompileContext {
     CompileContext::new(CompileConfig::new(distance))
@@ -302,30 +303,6 @@ fn all_clifford_fixtures_d3() {
     run_backend_fixtures(clifford_fixtures(), 3);
 }
 
-/// Stim may fuse physical pairs and frame updates into one two-qubit gate.
-fn physical_pairs(op: &stim::CircuitInstruction) -> impl Iterator<Item = [stim::GateTarget; 2]> {
-    op.targets()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .copied()
-        .filter(|pair| !pair.iter().any(|t| t.is_classical_bit_target()))
-}
-
-fn aligned_circuit(program: &Bloq) -> Circuit {
-    let aligned: Circuit =
-        emit_bloq_stim_with(program, &BloqStimOptions::new().with_align_moments(true))
-            .expect("emit aligned circuit")
-            .parse()
-            .expect("parse aligned Stim");
-    check_schedule(&aligned, program.sorted_layout_coords().expect("layout"))
-        .expect("aligned schedule");
-    aligned
-        .detector_error_model()
-        .expect("deterministic aligned circuit");
-    aligned
-}
-
 fn check_planar_rotation(ctx: &CompileContext, source: &str, layers: u64, observables: u64) {
     let graph = BlockGraph::from_blog_text(source).expect("parse planar rotation");
     let program = ctx
@@ -403,41 +380,120 @@ fn planar_rotation_shares_the_schedule_of_its_component() {
     check_planar_rotation(&ctx, &walls, 5, 3);
 }
 
-#[test]
-fn straight_wall_keeps_bulk_couplings_in_the_first_four_slots() {
-    let d = 5;
-    let graph = BlockGraph::from_blog_text(include_str!(
-        "../../docs/_static/constructions/spatial-hadamard-x-zxz.blog"
-    ))
-    .unwrap();
-    let program = make_context(d).compile(&graph).unwrap().bloq;
-    let coords = program.sorted_layout_coords().unwrap();
-    let circuit: Circuit = emit_bloq_stim(&program).unwrap().parse().unwrap();
-    let seam_x = 2 * d as i32 + 1;
+/// Check the directed physical interactions in every round of a d=5 wall.
+/// Record-controlled corrections share the readout tick and are not gates here.
+fn assert_wall_slots(
+    graph: &BlockGraph,
+    transform: impl Fn([i32; 2]) -> [i32; 2],
+    expected: &[(u32, [i32; 2], [i32; 2])],
+) {
+    let program = make_context(5)
+        .compile_and_validate(graph)
+        .expect("valid d=5 wall")
+        .bloq;
+    let coords = program.sorted_layout_coords().expect("wall layout");
+    let circuit = aligned_circuit(&program);
+    assert_five_slot_rounds(&circuit, 5);
+    let mut slots = std::collections::HashMap::<_, usize>::new();
     let mut slot = 0;
-    let mut fifth_slot_gates = 0;
-    for item in &circuit.flattened() {
+    for item in &circuit {
         let CircuitItem::Instruction(op) = item else {
             unreachable!("flat circuit")
         };
         match op.name() {
             "R" | "RX" => slot = 0,
             "TICK" => slot += 1,
-            "CX" | "CZ" if slot == 5 => {
-                // The link, wall arms and adjacent plaquettes span four
-                // coordinate units to either side of the seam.
+            "CX" | "CZ" => {
                 for pair in physical_pairs(&op) {
-                    fifth_slot_gates += 1;
-                    for target in pair {
-                        let q = coords[target.qubit_value().unwrap() as usize];
-                        assert!((q.x - seam_x).abs() <= 4, "bulk gate in slot 5 at {q}");
-                    }
+                    let [a, b] = pair.map(|q| {
+                        coords[q.qubit_value().expect("physical gate") as usize].to_array()
+                    });
+                    *slots.entry((slot, a, b)).or_default() += 1;
                 }
             }
             _ => {}
         }
     }
-    assert!(fifth_slot_gates > 0);
+    for &(slot, control, target) in expected {
+        let gate = (slot, transform(control), transform(target));
+        assert_eq!(slots.get(&gate), Some(&5), "missing interaction {gate:?}");
+    }
+}
+
+#[test]
+fn straight_walls_measure_full_meters_first_on_both_axes() {
+    for (axis, basis) in iproduct!(["x", "y"], ["zxz", "xzx"]) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../docs/_static/constructions/spatial-hadamard-{axis}-{basis}.blog"
+        ));
+        let graph = BlockGraph::load(path).expect("straight wall fixture");
+        let reflected = (axis == "x") != (basis == "zxz");
+        let bulk = |slot, anc, data| {
+            if reflected {
+                (slot, data, anc)
+            } else {
+                (slot, anc, data)
+            }
+        };
+        let transform = |[x, y]: [i32; 2]| {
+            let y = if reflected { 10 - y } else { y };
+            if axis == "x" { [x, y] } else { [y, x] }
+        };
+        assert_wall_slots(
+            &graph,
+            transform,
+            &[
+                // The ordinary sweeps start at opposite corners in slot 2.
+                bulk(2, [4, 4], [3, 5]),
+                bulk(5, [4, 4], [5, 3]),
+                bulk(2, [16, 4], [17, 3]),
+                bulk(5, [16, 4], [15, 5]),
+                // Full meter: south, north, then both arms drive the link.
+                (1, [10, 4], [9, 3]),
+                (1, [12, 4], [13, 3]),
+                (2, [10, 4], [9, 5]),
+                (2, [12, 4], [13, 5]),
+                (3, [10, 4], [11, 3]),
+                (5, [12, 4], [11, 3]),
+                // The star link controls both arms, beginning on the right.
+                (1, [11, 5], [12, 6]),
+                (2, [11, 5], [10, 6]),
+                (4, [11, 5], [12, 6]),
+                (5, [11, 5], [10, 6]),
+                // The two shortened arms visit data together.
+                (4, [10, 10], [9, 9]),
+                (4, [12, 10], [13, 9]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn shared_xxz_corner_staggers_meters_and_straddles_the_data_visits() {
+    for sign in [1, -1] {
+        let graph = mixed_wall_elbow(sign, sign, false, [-1, 1], 0);
+        let transform = |[x, y]: [i32; 2]| if sign == 1 { [x, y] } else { [10 - y, 10 - x] };
+        assert_wall_slots(
+            &graph,
+            transform,
+            &[
+                // On either side of the hub diagonal the middle visits skip
+                // a different slot.
+                (3, [6, 6], [7, 5]),
+                (4, [3, 7], [4, 6]),
+                // Only the horizontal hub arm reaches the common site second.
+                (1, [10, 8], [9, 9]),
+                (2, [8, 10], [9, 9]),
+                (3, [10, 10], [9, 11]),
+                (3, [12, 10], [11, 9]),
+                (4, [10, 10], [9, 9]),
+                (4, [12, 10], [13, 9]),
+                (4, [10, 12], [9, 13]),
+                (5, [10, 12], [9, 11]),
+                (5, [10, 10], [11, 9]),
+            ],
+        );
+    }
 }
 
 #[test]
@@ -610,49 +666,10 @@ fn mixed_wall_elbow(sx: i32, sy: i32, z: bool, ports: [i32; 2], gap: i32) -> Blo
     graph
 }
 
-/// Ignore ideal port projections and check the physical clock of every round.
-fn assert_shared_wall_clock(program: &Bloq, rounds: u32) {
-    let aligned = aligned_circuit(program);
-    let mut slots = vec![None; aligned.num_ticks() as usize + 1];
-    let mut tick = 0;
-    for item in &aligned {
-        let CircuitItem::Instruction(op) = item else {
-            unreachable!("aligned circuit is flat")
-        };
-        let stage = match op.name() {
-            "TICK" => {
-                tick += 1;
-                continue;
-            }
-            "R" | "RX" => "reset",
-            "M" | "MX" | "MY" => "readout",
-            "CX" | "CY" | "CZ" if physical_pairs(&op).next().is_some() => "gate",
-            _ => continue,
-        };
-        assert_eq!(*slots[tick].get_or_insert(stage), stage, "tick {tick}");
-    }
-    let round = ["reset", "gate", "gate", "gate", "gate", "gate", "readout"];
-    let start = slots
-        .iter()
-        .position(Option::is_some)
-        .expect("physical clock");
-    let end = slots
-        .iter()
-        .rposition(Option::is_some)
-        .expect("physical clock");
-    assert_eq!(slots[start..=end], round.map(Some).repeat(rounds as usize));
-}
-
 fn assert_wall_distance(program: &Bloq, observables: u64, distance: u32) {
     let noisy = checked_noisy_circuit(program).expect("valid wall schedule");
     assert_eq!(noisy.num_observables(), observables);
-    noisy
-        .detector_error_model_with_options(true, false, false, 0.0, false, true)
-        .expect("strict decomposition without remnant edges");
-    assert_eq!(
-        common::graphlike_distance(&noisy).expect("graphlike distance"),
-        distance as usize
-    );
+    common::assert_graphlike_distance(&noisy, distance);
 }
 
 fn check_wall(graph: &BlockGraph, distance: u32, observables: u64) {
@@ -660,7 +677,7 @@ fn check_wall(graph: &BlockGraph, distance: u32, observables: u64) {
         .compile_and_validate(graph)
         .unwrap_or_else(|e| panic!("wall at d={distance}: {e}"))
         .bloq;
-    assert_shared_wall_clock(&program, distance);
+    assert_five_slot_rounds(&aligned_circuit(&program), distance);
     assert_wall_distance(&program, observables, distance);
 }
 
@@ -874,7 +891,7 @@ module main {
             .compile_and_validate(&simplified)
             .unwrap()
             .bloq;
-        assert_shared_wall_clock(&program, d);
+        assert_five_slot_rounds(&aligned_circuit(&program), d);
         assert_wall_distance(&program, 2, d);
     }
 }

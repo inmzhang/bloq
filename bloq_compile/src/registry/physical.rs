@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use bloq_graph::{Block, BlockGraph, BlockKind, GuardedTopology, PatchRotationKind};
+use bloq_graph::{
+    Block, BlockGraph, BlockKind, Direction, GuardedProjection, GuardedTopology, PatchRotationKind,
+};
 use bloq_ir::Bloq;
 use bloq_utils::boolean::{
     BooleanDecisionDiagram, BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId,
@@ -15,7 +17,7 @@ use crate::block::{LoweringTemplateId, LoweringTemplatePool};
 use crate::compile::{CompileContext, CompiledTemplateMap};
 use crate::lower::{LinkedPlanInput, LowerPlan, PlacedPlan, SpatialPipeRef};
 use crate::port::PortExpansionMap;
-use crate::signature::{LayerSchedule, LayerScheduleMap, PlanarFrames};
+use crate::signature::{BlockSignatureMap, LayerSchedule, LayerScheduleMap, PlanarFrames};
 use crate::{BlockLayout, CompileError, check_resource};
 
 #[path = "anchors.rs"]
@@ -93,7 +95,7 @@ pub(super) struct ScheduledGeometry {
 pub(super) struct ScheduledFamily {
     pub cases: Vec<ScheduledGeometry>,
     pub sites: Vec<(IVec3, DecisionId, usize)>,
-    pub t_sides: crate::FxMap<IVec3, bloq_graph::Direction>,
+    pub t_sides: crate::FxMap<IVec3, Direction>,
     pub reference: Arc<PhysicalGeometry>,
     pub anchors: GuardedDynamicAnchors,
 }
@@ -103,7 +105,10 @@ fn reference_geometry(
     distance: u32,
 ) -> Result<(Arc<BlockGraph>, Arc<PhysicalGeometry>), CompileError> {
     let source = topology.project(ONE)?;
-    let (graph, mut ports) = crate::port::expand_port_topology(&source, distance)?;
+    let (mut graph, mut ports) = crate::port::expand_port_topology(&source, distance)?;
+    if topology.branches.is_empty() {
+        crate::signature::fold_y_wires(&mut graph, &ports)?;
+    }
     crate::port::allocate_private_port_qubits(&topology.source, distance, &mut ports)?;
     let graph = match graph {
         std::borrow::Cow::Borrowed(_) => Arc::clone(&source),
@@ -172,7 +177,7 @@ impl ScheduledFamily {
         }
         let mut sites = Vec::new();
         let variants =
-            envelope.collect_wall_variants(topology, &mut expanded, &source, &reference)?;
+            envelope.collect_coupled_variants(topology, &mut expanded, &source, &reference)?;
         for (positions, guard, geometry) in variants {
             let roots = envelope.selectors(&geometry);
             for (values, guard) in topology.cases(&roots, guard)? {
@@ -221,8 +226,63 @@ impl ScheduledFamily {
     }
 }
 
+/// Coalesce before taking a joint decision product. A site's guard can
+/// mention changes to a neighboring layer even when its own incidence is
+/// fixed. Mirror `coupled_geometry`: owners also supply the full incidence of
+/// neighbors outside the context. Within it, each neighbor supplies its own.
+/// Clock and incoming-cut predicates are still selected separately.
+fn component_arms(
+    topology: &mut GuardedTopology,
+    context: &BTreeMap<[i32; 3], bool>,
+) -> Result<BTreeMap<[i32; 3], Vec<GuardedProjection>>, CompileError> {
+    let mut alternatives = BTreeMap::new();
+    for (&pos, &owner) in context {
+        let arms = &topology.sites[&pos];
+        if arms.len() < 2 {
+            continue;
+        }
+        let center = IVec3::from_array(pos);
+        let mut indices = crate::FxMap::default();
+        let mut merged = Vec::<GuardedProjection>::new();
+        for arm in arms {
+            let graph = &arm.graph;
+            let mut blocks = vec![graph.get_block(center).expect("selected center")];
+            if owner {
+                blocks.extend(
+                    graph
+                        .neighbors(center)
+                        .into_iter()
+                        .filter(|b| !context.contains_key(&b.pos().to_array())),
+                );
+                blocks.sort_unstable_by_key(|b| b.pos().to_array());
+            }
+            let mut pipes = blocks
+                .iter()
+                .flat_map(|b| graph.pipes_at(b.pos()))
+                .map(|pipe| {
+                    let ends = [pipe.src(), pipe.dst()]
+                        .map(|q| graph.get_endpoint_block(q).expect("incident endpoint"));
+                    (pipe, ends)
+                })
+                .collect::<Vec<_>>();
+            pipes.sort_unstable_by_key(|(p, _)| (p.src().to_array(), p.dst().to_array()));
+            let i = *indices.entry((blocks, pipes)).or_insert(merged.len());
+            if i == merged.len() {
+                merged.push(arm.clone());
+            } else {
+                merged[i].guard =
+                    topology
+                        .diagram
+                        .apply(BooleanOp::Or, merged[i].guard, arm.guard)?;
+            }
+        }
+        alternatives.insert(pos, merged);
+    }
+    Ok(alternatives)
+}
+
 /// Join the complete incidence of each selected site and its immediate neighbors.
-fn wall_geometry(
+fn coupled_geometry(
     owners: &[IVec3],
     selected: BTreeMap<[i32; 3], &Arc<BlockGraph>>,
     source: &Arc<BlockGraph>,
@@ -317,7 +377,7 @@ impl PhysicalProjection {
     pub(super) fn new(
         context: &CompileContext,
         scheduled: &ScheduledGeometry,
-        t_sides: &crate::FxMap<IVec3, bloq_graph::Direction>,
+        t_sides: &crate::FxMap<IVec3, Direction>,
         definitions: &[Arc<crate::compile::PreparedDefinitionObject>],
         sites: &std::collections::HashMap<IVec3, bloq_graph::MaterializedModuleSite>,
     ) -> Result<(Self, Bloq), CompileError> {
@@ -327,8 +387,7 @@ impl PhysicalProjection {
             positions,
         } = scheduled.geometry.as_ref();
         let graph = graph.as_ref();
-        let schedules = &scheduled.schedules;
-        let mut signatures = crate::signature::BlockSignatureMap::default();
+        let mut signatures = BlockSignatureMap::default();
         for &position in positions {
             let block = graph.get_block(position).expect("complete site exists");
             let signature = crate::compile::linked_block_signature(
@@ -336,8 +395,8 @@ impl PhysicalProjection {
                 ports,
                 block,
                 context.config.code_distance(),
-                schedules[&position],
-                (block.kind() == BlockKind::T).then(|| t_sides[&position]),
+                scheduled.schedules[&position],
+                t_sides.get(&position).copied(),
             )?;
             signatures.insert(position, signature);
         }
@@ -358,6 +417,7 @@ impl PhysicalProjection {
                 sites,
             );
             crate::compile::select_module_link_templates_with_schedule(
+                context,
                 graph,
                 ports,
                 definitions,
@@ -421,12 +481,17 @@ struct ScheduleChoice {
     incoming: DecisionId,
 }
 
+struct CoupledGroup {
+    positions: Vec<IVec3>,
+    capped: bool,
+}
+
 /// All realizations of a potential spatial component use a common depth.
 /// Tall cubes propagate the guarded presence of incoming temporal cuts.
 struct ScheduleEnvelope {
     choices: crate::FxMap<IVec3, ScheduleChoice>,
-    wall_groups: Vec<Vec<IVec3>>,
-    pub t_sides: crate::FxMap<IVec3, bloq_graph::Direction>,
+    coupled_groups: Vec<CoupledGroup>,
+    pub t_sides: crate::FxMap<IVec3, Direction>,
 }
 
 struct ScheduleIncidence {
@@ -440,6 +505,7 @@ struct ScheduleIncidence {
     incoming: Vec<DecisionId>,
     tall: Vec<bool>,
     planar_sites: BTreeSet<(usize, PatchRotationKind)>,
+    capped: Vec<bool>,
 }
 
 impl ScheduleIncidence {
@@ -461,6 +527,7 @@ impl ScheduleIncidence {
             incoming: vec![ZERO; count],
             tall: vec![false; count],
             planar_sites: BTreeSet::new(),
+            capped: vec![false; count],
         }
     }
 
@@ -516,12 +583,17 @@ impl ScheduleIncidence {
             let source = self.indices[&source];
             let target = self.indices[&target];
             self.groups.union(source, target);
+            if guard != ZERO && block.kind() == BlockKind::Y {
+                self.capped[index] = true;
+                // The other arm may already require the wall clock here.
+                self.schedules[index] = self.schedules[index].max(LayerSchedule::Padded);
+            }
             let edge = self
                 .edges
                 .entry((source.min(target), source.max(target)))
                 .or_insert(ZERO);
             *edge = diagram.apply(BooleanOp::Or, *edge, guard)?;
-            if guard != ZERO && pipe.is_hadamard() {
+            if guard != ZERO && crate::signature::is_spatial_wall(graph, pipe) {
                 self.schedules[index] = LayerSchedule::WALL;
                 self.wall_checks.union(source, target);
                 self.wall[index] = diagram.apply(BooleanOp::Or, self.wall[index], guard)?;
@@ -580,6 +652,7 @@ impl ScheduleEnvelope {
             mut incoming,
             tall,
             planar_sites,
+            capped,
         } = incidence;
         // A guarded spatial join can bring a different diagonal into the same
         // component. All realizations must use a frame compatible with both.
@@ -591,10 +664,12 @@ impl ScheduleEnvelope {
                 .include(kind);
         }
         let mut required = vec![LayerSchedule::Compact; positions.len()];
+        let mut capped_components = vec![false; positions.len()];
         let mut tall_components = vec![false; positions.len()];
         for (index, schedule) in schedules.into_iter().enumerate() {
             let group = groups.find(index);
             tall_components[group] |= tall[index];
+            capped_components[group] |= capped[index];
             required[group] = required[group].max(schedule);
             // A rotation fixes the sweep even for a local projection
             // that cannot see it or an arm that removes the last wall.
@@ -649,14 +724,26 @@ impl ScheduleEnvelope {
             )?;
         }
         let mut choices = crate::FxMap::default();
-        let mut wall_groups = BTreeMap::<usize, Vec<IVec3>>::new();
+        let mut coupled_groups = BTreeMap::new();
         for (index, &position) in positions.iter().enumerate() {
             let group = groups.find(index);
             let schedule = required[group];
-            if matches!(schedule, LayerSchedule::Wall(_)) {
-                wall_groups
-                    .entry(wall_checks.find(index))
-                    .or_default()
+            // A cap sets the depth of the whole component. Collect its
+            // selected incidence without coupling independent components.
+            let capped = capped_components[group];
+            if capped || matches!(schedule, LayerSchedule::Wall(_)) {
+                let key = if capped {
+                    group
+                } else {
+                    wall_checks.find(index)
+                };
+                coupled_groups
+                    .entry((capped, key))
+                    .or_insert_with(|| CoupledGroup {
+                        positions: Vec::new(),
+                        capped,
+                    })
+                    .positions
                     .push(position);
             }
             choices.insert(
@@ -673,54 +760,74 @@ impl ScheduleEnvelope {
         Ok(Self {
             choices,
             t_sides,
-            wall_groups: wall_groups.into_values().collect(),
+            coupled_groups: coupled_groups.into_values().collect(),
         })
     }
 
-    /// Specialize only connected wall checks and their immediate neighbors.
+    /// A static wall registers its checks together. For a moving rim, split
+    /// owners by the groups they actually touch. Otherwise one wide component
+    /// would multiply choices from independent layers along its temporal faces.
+    fn neighborhoods(&self, topology: &GuardedTopology) -> Vec<(BTreeSet<usize>, Vec<IVec3>)> {
+        let coupled_group: crate::FxMap<_, _> = self
+            .coupled_groups
+            .iter()
+            .enumerate()
+            .flat_map(|(i, group)| group.positions.iter().map(move |&p| (p, i)))
+            .collect();
+        let adjacent = |p: IVec3| {
+            let mut groups = BTreeSet::new();
+            if let Some(&group) = coupled_group.get(&p) {
+                groups.insert(group);
+            }
+            for arm in &topology.sites[&p.to_array()] {
+                for neighbor in arm.graph.neighbors(p) {
+                    if let Some(&group) = coupled_group.get(&neighbor.pos()) {
+                        groups.insert(group);
+                    }
+                }
+            }
+            groups
+        };
+        let mut result = Vec::new();
+        for group in &self.coupled_groups {
+            let mut walls = BTreeSet::new();
+            let mut fixed = Vec::new();
+            let mut moving = BTreeMap::<_, Vec<IVec3>>::new();
+            for &p in &group.positions {
+                let groups = adjacent(p);
+                if groups.iter().any(|&i| self.coupled_groups[i].capped) {
+                    moving.entry(groups).or_default().push(p);
+                } else {
+                    walls.extend(groups);
+                    fixed.push(p);
+                }
+            }
+            if !fixed.is_empty() {
+                result.push((walls, fixed));
+            }
+            result.extend(moving);
+        }
+        // Register independent sites last, in stable source order.
+        for &position in topology.sites.keys() {
+            let p = IVec3::from_array(position);
+            if !coupled_group.contains_key(&p) {
+                result.push((adjacent(p), vec![p]));
+            }
+        }
+        result
+    }
+
+    /// Specialize coupled checks and their immediate neighbors.
     /// Ordinary pipes share a clock, without sharing every structural choice.
-    fn collect_wall_variants(
+    fn collect_coupled_variants(
         &self,
         topology: &mut GuardedTopology,
         expanded: &mut crate::FxMap<(usize, IVec3), Arc<PhysicalGeometry>>,
         source: &Arc<BlockGraph>,
         reference: &PhysicalGeometry,
     ) -> Result<Vec<GeometryVariant>, CompileError> {
-        let wall_group: crate::FxMap<_, _> = self
-            .wall_groups
-            .iter()
-            .enumerate()
-            .flat_map(|(i, group)| group.iter().map(move |&p| (p, i)))
-            .collect();
         let mut variants = Vec::new();
-        let ordinary = topology
-            .sites
-            .keys()
-            .map(|&p| IVec3::from_array(p))
-            .filter(|p| !wall_group.contains_key(p))
-            .collect::<Vec<_>>();
-        for owners in self
-            .wall_groups
-            .iter()
-            .map(Vec::as_slice)
-            .chain(ordinary.iter().map(std::slice::from_ref))
-        {
-            // A temporal seam registers the template at both endpoints.
-            // Select the neighboring wall checks under the same guard
-            // to obtain exactly the template that its own projection registers.
-            let mut groups = BTreeSet::new();
-            for &p in owners {
-                if let Some(&group) = wall_group.get(&p) {
-                    groups.insert(group);
-                }
-                for arm in &topology.sites[&p.to_array()] {
-                    for neighbor in arm.graph.neighbors(p) {
-                        if let Some(&group) = wall_group.get(&neighbor.pos()) {
-                            groups.insert(group);
-                        }
-                    }
-                }
-            }
+        for (groups, owners) in self.neighborhoods(topology) {
             if groups.is_empty() {
                 let p = owners[0];
                 for arm in &topology.sites[&p.to_array()] {
@@ -729,23 +836,43 @@ impl ScheduleEnvelope {
                 }
                 continue;
             }
-            let context: BTreeSet<_> = owners
-                .iter()
-                .chain(groups.iter().flat_map(|&i| &self.wall_groups[i]))
-                .map(IVec3::to_array)
-                .collect();
+            // Each site supplies its own incidence. Only owners also supply
+            // neighbors outside the context.
+            let mut context = BTreeMap::new();
+            for &i in &groups {
+                context.extend(
+                    self.coupled_groups[i]
+                        .positions
+                        .iter()
+                        .map(|p| (p.to_array(), false)),
+                );
+            }
+            context.extend(owners.iter().map(|p| (p.to_array(), true)));
+            let alternatives = if groups.iter().any(|&i| self.coupled_groups[i].capped) {
+                component_arms(topology, &context)?
+            } else {
+                BTreeMap::new()
+            };
             let roots = context
-                .iter()
-                .flat_map(|p| topology.sites[p].iter().map(|v| v.guard))
+                .keys()
+                .flat_map(|p| {
+                    alternatives
+                        .get(p)
+                        .unwrap_or(&topology.sites[p])
+                        .iter()
+                        .map(|v| v.guard)
+                })
                 .filter(|&r| r != ONE)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect::<Vec<_>>();
             for (values, guard) in topology.cases(&roots, ONE)? {
                 let selected: BTreeMap<_, _> = context
-                    .iter()
+                    .keys()
                     .filter_map(|p| {
-                        topology.sites[p]
+                        alternatives
+                            .get(p)
+                            .unwrap_or(&topology.sites[p])
                             .iter()
                             .find(|v| {
                                 v.guard == ONE
@@ -761,7 +888,7 @@ impl ScheduleEnvelope {
                     .filter(|p| selected.contains_key(&p.to_array()))
                     .collect();
                 if !active.is_empty() {
-                    let geometry = wall_geometry(&active, selected, source, reference)?;
+                    let geometry = coupled_geometry(&active, selected, source, reference)?;
                     variants.push((active, guard, geometry));
                 }
             }
@@ -811,6 +938,18 @@ impl ScheduleEnvelope {
                 incoming.insert(position, value(choice.incoming));
             }
         }
+        let graph = &geometry.graph;
+        if geometry
+            .positions
+            .iter()
+            .any(|&p| crate::signature::is_spatial_y(graph, p))
+        {
+            for members in graph.cube_layer_components().into_values().flatten() {
+                if schedules.contains_key(&members[0]) {
+                    crate::signature::assign_spatial_y_schedules(graph, &members, &mut schedules);
+                }
+            }
+        }
         (schedules, incoming)
     }
 }
@@ -840,7 +979,7 @@ mod tests {
             positions: vec![IVec3::ZERO, IVec3::X],
         };
         let selected = BTreeMap::from([(IVec3::ZERO.to_array(), &a), (IVec3::X.to_array(), &b)]);
-        let joined = wall_geometry(&reference.positions, selected, &a, &reference).unwrap();
+        let joined = coupled_geometry(&reference.positions, selected, &a, &reference).unwrap();
         assert_eq!(joined.graph.pipes().count(), 1);
     }
 

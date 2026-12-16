@@ -1,21 +1,21 @@
 {"name": "planar-rotation", "d": 3, "lower_bound": 3, "dem_sha256": "053c2cd4f2254da15ed462319a7c6863c11b0a1fe68fe5c1b746abc09c27c2b2", "witness": [0, 6, 14]}
 {"name": "planar-rotation", "d": 5, "lower_bound": 5, "dem_sha256": "c1e41cdeb6ed25cffd1dd7d1d8030eee71da7951d45aa8e7e61f13e9d8da0c12", "witness": [0, 6, 14, 34, 51]}
 {"name": "planar-rotation", "d": 7, "lower_bound": 7, "dem_sha256": "f860c6f1378389e6e11eacaeaef6d5d5ef2de7301957166637b286e7c99360f6", "witness": [0, 6, 14, 34, 51, 71, 88]}
-{"name": "spatial-hadamard-x-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "0edd57cce4d40c972d08017afb3788edacbc3350cc36e9741f0bed84db391488", "witness": [0, 27, 54]}
-{"name": "spatial-hadamard-x-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "a924e946152839db08ae557e4722bb7ace5fef3e7913141e672fe66339c41744", "witness": [0, 2, 28, 55, 83]}
-{"name": "spatial-hadamard-x-zxz", "d": 7, "lower_bound": 7, "dem_sha256": "084174f6f4d2bb71c157d912dad0bef2f7670048d2a06ad316eca77bddec4e5e", "witness": [0, 2, 28, 31, 111, 244, 624]}
-{"name": "spatial-hadamard-x-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "fd366ebe3db707b95894b898bd9550a54f5c9d00fddbf41683a0e20e3dcf8cdf", "witness": [0, 10, 118]}
-{"name": "spatial-hadamard-x-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "b5b618612079b79e9d702499fb334b8eb6b63d867089602ad51bf17689ac1ac8", "witness": [0, 3, 56, 186, 231]}
-{"name": "spatial-hadamard-x-xzx", "d": 7, "lower_bound": 7, "dem_sha256": "048a984a14d39f48c2b4d90b5e1b3f70ca104aaf73e6ec0c739cc1414b516243", "witness": [0, 3, 84, 174, 175, 299, 344]}
-{"name": "spatial-hadamard-y-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "b739190fd15f992b37568ee0554e86a173b142e7598ac030c853577e29ff9826", "witness": [0, 1, 49]}
-{"name": "spatial-hadamard-y-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "c31908561a1ab3f06d3ff7de943c3e421fbcdd1274a7d4b713708af7cecf659c", "witness": [0, 2, 76, 123, 361]}
-{"name": "spatial-hadamard-y-zxz", "d": 7, "lower_bound": 7, "dem_sha256": "2d3e6623849f7714daa04cad0d7a21a5435b078d4e8deb696ee3feaeeaaac1d0", "witness": [0, 2, 28, 30, 56, 57, 105]}
-{"name": "spatial-hadamard-y-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "1280a283c0a490ae5bd8d03c31f8c51564f0bc0847ffbb0b2b3ca472ed0647aa", "witness": [0, 2, 28]}
-{"name": "spatial-hadamard-y-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "72ec74eb0c3eab4fe63a4d6715385ecace65a16720cd6e7f2848895372d56c42", "witness": [0, 3, 56, 146, 147]}
-{"name": "spatial-hadamard-y-xzx", "d": 7, "lower_bound": 7, "dem_sha256": "741f228bc9cbc098bb59dee3f9b07502494ffdab1953e26cb2c0ecc35dfa907b", "witness": [0, 3, 84, 174, 175, 259, 260]}
-{"name": "spatial-hadamard-elbow-xxz", "d": 3, "lower_bound": 3, "dem_sha256": "9a6dd413931f25d54d0f012e0e634a2132f134568226bf6382459084a2ff5adb", "witness": [0, 16, 1095]}
-{"name": "spatial-hadamard-elbow-xxz", "d": 5, "lower_bound": 5, "dem_sha256": "b4dd091ae6951aaa24a55894cf58b4ca546180642493a72c747bb64ebc28badb", "witness": [2, 3, 268, 312, 6422]}
-{"name": "spatial-hadamard-elbow-xxz", "d": 7, "lower_bound": 7, "dem_sha256": "4ccdfdde397de6e6fc5d7dc20c8057cb36d830880c875205d133e6755a148067", "witness": [2, 3, 359, 408, 868, 912, 19293]}
+{"name": "spatial-hadamard-x-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "6d8b0c22943b794b66eda557a21cbae2041d1a7a1a5bc3d8dafda2d84e6eacb8", "witness": [0, 27, 54]}
+{"name": "spatial-hadamard-x-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "8e8e8b44db0bc106c865b86158d85b5e15d9b55f76dab4998ce4150f83925f8a", "witness": [0, 2, 28, 55, 83]}
+{"name": "spatial-hadamard-x-zxz", "d": 7, "lower_bound": 7, "dem_sha256": "a07e728dcbe0a9da66ec472f081462fdce2876d5a883afddbeed8800c1e2838d", "witness": [0, 2, 28, 31, 111, 244, 619]}
+{"name": "spatial-hadamard-x-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "7c4eb9f0d5843a352b81413fbe089d0d43d0fb9ca34945cc00f2e9f7baa94749", "witness": [0, 11, 114]}
+{"name": "spatial-hadamard-x-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "6c972d7788740dbfc79ce89a9f3ac3850db522949d0c572618cb178e54dc4337", "witness": [0, 2, 22, 39, 227]}
+{"name": "spatial-hadamard-x-xzx", "d": 7, "lower_bound": 7, "dem_sha256": "713abb065fc658b799c40819d614807db4d808e0d1f693e212ff2a65138bcff2", "witness": [0, 2, 22, 32, 50, 67, 340]}
+{"name": "spatial-hadamard-y-zxz", "d": 3, "lower_bound": 3, "dem_sha256": "e4e8b020034afb2773ba53e436ff22cc9ad54716e61cdda95aafdc767eff00ab", "witness": [0, 1, 32]}
+{"name": "spatial-hadamard-y-zxz", "d": 5, "lower_bound": 5, "dem_sha256": "3a786e8e94cc03c97d43bdc8569c6edef3f10221db691eb9183604df2b3dae1c", "witness": [0, 10, 28, 29, 55]}
+{"name": "spatial-hadamard-y-zxz", "d": 7, "lower_bound": 7, "dem_sha256": "423534a336cbcab2c102a65378df18f361ed15de0e374c0ded35e57bc2d148f7", "witness": [0, 10, 28, 40, 56, 59, 83]}
+{"name": "spatial-hadamard-y-xzx", "d": 3, "lower_bound": 3, "dem_sha256": "3af50d02288884627ab1075fbf4dc6253c11f4b2038204761bb3288d9a4b904e", "witness": [0, 2, 28]}
+{"name": "spatial-hadamard-y-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "f195de91e95367b9e417e0b173df334f8ef963ef8e047bc3db3e7cc26816e96e", "witness": [0, 3, 56, 146, 147]}
+{"name": "spatial-hadamard-y-xzx", "d": 7, "lower_bound": 7, "dem_sha256": "cd20a42b2c56fccf1a2316880f626d072b4306c160a644e92b4729d64be26472", "witness": [0, 3, 84, 174, 175, 259, 260]}
+{"name": "spatial-hadamard-elbow-xxz", "d": 3, "lower_bound": 3, "dem_sha256": "614ab422189915f7ad1078f6776251c60251f73d73fc5ae30ec6626ece9917d5", "witness": [0, 16, 962]}
+{"name": "spatial-hadamard-elbow-xxz", "d": 5, "lower_bound": 5, "dem_sha256": "a1af4d789511e9670de14c88686caf0c2ef5e82646b46379659ff1d05bd33e34", "witness": [8, 13, 2289, 3779, 5213]}
+{"name": "spatial-hadamard-elbow-xxz", "d": 7, "lower_bound": 7, "dem_sha256": "4a8d6dcbf8235c2cc05a41674301bc3eb86a87ba394d1b7eef14f46618f54ecd", "witness": [8, 13, 4732, 7772, 10772, 13772, 16772]}
 {"name": "spatial-hadamard-elbow-zzx", "d": 3, "lower_bound": 3, "dem_sha256": "faf930539ff791eaf748e0b054afb806f94bace2c7ac6e23fcf668135d1175e8", "witness": [0, 2, 14]}
 {"name": "spatial-hadamard-elbow-zzx", "d": 5, "lower_bound": 5, "dem_sha256": "7599cca62b0354e4348367221949178450b4869e8bf36d418e4cdd8cea04ea0f", "witness": [4, 6, 2261, 3704, 5163]}
 {"name": "spatial-hadamard-elbow-zzx", "d": 7, "lower_bound": 7, "dem_sha256": "59a5043b87c6c5937b4a5620d4495bb93a79698c12a8dafe327fa2c922905608", "witness": [4, 6, 4685, 7670, 10655, 13640, 16664]}

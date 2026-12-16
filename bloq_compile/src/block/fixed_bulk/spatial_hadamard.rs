@@ -13,6 +13,7 @@ use bloq_graph::{Basis, Block, BlockGraph, BlockKind, Pauli, UDirection};
 use glam::IVec2;
 use std::sync::Arc;
 
+use super::mixed_seam::{Extraction, SLOTS, controlled_pauli};
 use super::planar_rotation::Layout as PlanarLayout;
 use super::utils::{record_measurements, reset_gate, sorted_batches, with_data_resets};
 use super::{build_cube_patch, compile_scheduled_cube, syndrome_chunks};
@@ -26,8 +27,6 @@ use crate::{CompileError, FxMap};
 use extraction::AncillaSchedule;
 use geometry::{Face, SpatialHadamardKey, WallTile, collapse_map, wall_tiles};
 use schedule::{Clock, RimCheck, Sweep};
-
-const SLOTS: usize = 5;
 
 /// A component fixes the order of the local visits. At a fixed distance,
 /// the block kind and effective connectivity fix all data sites in compact
@@ -61,12 +60,6 @@ struct WallArm {
     events: Vec<usize>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Extraction {
-    ParityMeter,
-    FlaggedCat,
-}
-
 struct WallCheck {
     arms: Vec<WallArm>,
     links: Vec<Meter>,
@@ -89,18 +82,7 @@ impl WallCheck {
     }
 
     fn syndrome_wires(&self) -> std::ops::Range<usize> {
-        match self.extraction {
-            Extraction::FlaggedCat => self.arms.len()..self.wires().end,
-            Extraction::ParityMeter => 0..self.arms.len(),
-        }
-    }
-
-    fn wire_basis(&self, i: usize) -> Basis {
-        if self.syndrome_wires().contains(&i) {
-            Basis::X
-        } else {
-            Basis::Z
-        }
+        self.extraction.syndrome_wires(self.arms.len())
     }
 
     fn wire(&self, i: usize) -> IVec2 {
@@ -291,7 +273,7 @@ pub(crate) fn compile(
     if let Some(token) = cancellation {
         token.check()?;
     }
-    let (times, schedules) = clock.schedule(walls, &pipes, checks, distance, sweep, pos)?;
+    let (times, schedules) = clock.schedule(walls, &pipes, checks, distance, sweep, members)?;
     let mut compiled = Templates::default();
     for (member, (patch, init, meas, checks)) in members.iter().zip(patches) {
         let key = PatchClock {
@@ -633,7 +615,7 @@ impl PipeRound<'_> {
         for &(wall, gates) in &self.checks {
             for i in wall.wires() {
                 let q = self.wire(wall, i);
-                let basis = wall.wire_basis(i);
+                let basis = wall.extraction.wire_basis(wall.arms.len(), i);
                 c.do_gate(reset_gate(basis), [q])?;
                 anc_measure.push((q, PauliBasis::from(basis)));
             }
@@ -641,10 +623,7 @@ impl PipeRound<'_> {
                 ops[slot].push((GateType::CX, self.wire(wall, a), self.wire(wall, b)));
             }
             for arm in &wall.arms {
-                let gate = match arm.basis {
-                    Basis::X => GateType::CX,
-                    Basis::Z => GateType::CZ,
-                };
+                let gate = controlled_pauli(arm.basis);
                 for (&q, &event) in arm.data.iter().zip(&arm.events) {
                     ops[times[event]].push((
                         gate,

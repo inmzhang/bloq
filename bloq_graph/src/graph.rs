@@ -797,6 +797,10 @@ impl BlockGraph {
     /// The closed graphs [`fill_ports_auto`](Self::fill_ports_auto) produces,
     /// without the generators that selected each fill.
     ///
+    /// Automatic filling supports Y only on temporal Ports. A spatial Port
+    /// requiring Y returns [`crate::FillPortsError::UnsupportedPortBasis`].
+    /// To use a spatial Y cap, author the Y block and its pipe explicitly.
+    ///
     /// # Errors
     ///
     /// Returns the same automatic-filling errors as [`Self::fill_ports_auto`].
@@ -1376,17 +1380,17 @@ impl BlockGraph {
     ///
     /// Swaps block and feedback bases and negates selective resolve conditions
     /// to preserve their ordered choices in the canonical XY/XZ/YZ representation.
-    /// Fixed T/Y resources retain their kind; each incident pipe toggles its
-    /// Hadamard. A selective's Y arm also needs its outcome sign flipped because
+    /// Fixed T/Y resources retain their kind and each incident temporal pipe
+    /// toggles its Hadamard. A selective's Y arm needs a sign correction because
     /// H conjugation sends Y to -Y; Pauli feedback along the other arm's axis
     /// supplies that sign without changing its X/Z outcome. Positions, tags,
     /// and structural branch conditions are retained.
     ///
     /// # Errors
     ///
-    /// Returns a flatten-required error for an authored module source, and
-    /// [`BlockGraphError::BasisFlipUnsupportedMultiplexPort`] for a multiplex
-    /// Port: its split stays Z while the flipped computation would meet it in X.
+    /// Authored modules require flattening. Multiplex Ports have a fixed Z
+    /// split. The graph-wide transform does not handle spatial Y caps,
+    /// including caps in hidden branch arms.
     pub fn flip_xz_basis_lenient(&self) -> Result<Self, BlockGraphError> {
         self.require_flat_source("basis flipping")?;
         if let Some(port) = self
@@ -1397,6 +1401,14 @@ impl BlockGraph {
         {
             return Err(BlockGraphError::BasisFlipUnsupportedMultiplexPort(port));
         }
+        validate_flip_pipes(self.pipes(), |p| {
+            self.get_block(p).is_some_and(|b| b.kind().is_y())
+        })?;
+        self.validate_arm_basis_flips(
+            self.branches
+                .iter()
+                .map(|branch| branch.arm(!branch.shown_true())),
+        )?;
         let mut flipped = self.clone();
         for block in flipped.inner.node_weights_mut() {
             block.kind = block.kind.flip_xz_basis();
@@ -1461,11 +1473,12 @@ impl BlockGraph {
     }
 
     /// Returns a validated copy with X/Z bases flipped, including the Hadamard
-    /// frame on every fixed T/Y resource's incident pipe and selective Y signs.
+    /// frame on temporal pipes at fixed T/Y resources and selective Y signs.
     ///
     /// # Errors
     ///
-    /// Returns an error if the flipped graph or its actions are invalid.
+    /// Returns an error for unsupported transforms, including spatial Y caps,
+    /// or if the flipped graph or its actions are invalid.
     pub fn flip_xz_basis(&self) -> Result<Self, BlockGraphError> {
         fn is_missing_resolve(err: &BlockGraphError) -> bool {
             matches!(
@@ -3036,9 +3049,28 @@ impl FromStr for BlockGraph {
     }
 }
 
-/// A fixed native resource needs one Hadamard for each flipped endpoint frame.
+/// H conjugation sends Y to −Y. The global transform only toggles
+/// temporal pipes, so it cannot supply the sign at a spatial cap.
+pub(crate) fn validate_flip_pipes<'a>(
+    pipes: impl Iterator<Item = &'a Pipe>,
+    is_y: impl Fn(IVec3) -> bool,
+) -> Result<(), BlockGraphError> {
+    for pipe in pipes {
+        let (a, b) = pipe.try_endpoints()?;
+        if pipe.dir().is_spatial()
+            && let Some(pos) = [a, b].into_iter().find(|&p| is_y(p))
+        {
+            return Err(BlockGraphError::BasisFlipUnsupportedSpatialY(pos));
+        }
+    }
+    Ok(())
+}
+
+/// A fixed native resource needs one Hadamard for each flipped temporal endpoint.
 pub(crate) fn flip_pipe_xz_basis(pipe: &mut Pipe, is_fixed_resource: impl Fn(IVec3) -> bool) {
-    pipe.hadamard ^= is_fixed_resource(pipe.src()) ^ is_fixed_resource(pipe.dst());
+    if !pipe.dir().is_spatial() {
+        pipe.hadamard ^= is_fixed_resource(pipe.src()) ^ is_fixed_resource(pipe.dst());
+    }
 }
 
 pub(crate) fn validate_block_orientation<'a>(
@@ -4774,6 +4806,16 @@ module main {
         assert!(matches!(
             graph.rotate_about_origin(UDirection::X, 1),
             Err(BlockGraphError::RotationUnsupportedDynamicBlocks)
+        ));
+    }
+
+    #[test]
+    fn basis_flip_rejects_a_spatial_y_cap() {
+        let graph =
+            BlockGraph::from_blog_text("BLOG 1.0\n0: XZX [0,0,0]\n1: Y [1,0,0]\n0 -> 1").unwrap();
+        assert!(matches!(
+            graph.flip_xz_basis(),
+            Err(BlockGraphError::BasisFlipUnsupportedSpatialY(p)) if p == IVec3::X
         ));
     }
 

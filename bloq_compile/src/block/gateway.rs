@@ -228,6 +228,8 @@ pub(crate) struct ChunkMeasurements {
 /// operator support and binds template records to instance measurements.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct GatewayEntry {
+    /// Constant XOR in the native measurement parity of this relation.
+    pub(crate) sign: bool,
     pub(crate) measurements: Vec<ChunkMeasurements>,
     pub(crate) operator_in: PauliMap,
     pub(crate) operator_out: PauliMap,
@@ -245,7 +247,9 @@ impl GatewayEntry {
         let mut by_chunk: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
         let mut operator_in = PauliMap::empty();
         let mut operator_out = PauliMap::empty();
+        let mut sign = false;
         for entry in entries {
+            sign ^= entry.sign;
             for chunk_measurements in &entry.measurements {
                 by_chunk
                     .entry(chunk_measurements.chunk_index)
@@ -268,6 +272,7 @@ impl GatewayEntry {
             .collect();
 
         Self {
+            sign,
             measurements,
             operator_in,
             operator_out,
@@ -521,7 +526,10 @@ mod tests {
     fn test_lookup_decomposes_reconstructed_flow_components() {
         let local = LocalStabilizer::isolated(Pauli::X).with_arm(Direction::XPLUS, Pauli::Z, false);
         let x_entry = gateway_entry(0);
-        let z_entry = gateway_entry(1);
+        let z_entry = GatewayEntry {
+            sign: true,
+            ..gateway_entry(1)
+        };
         let x_component = LocalStabilizer::isolated(Pauli::X);
         let z_component =
             LocalStabilizer::isolated(Pauli::Z).with_arm(Direction::XPLUS, Pauli::Z, false);
@@ -532,6 +540,7 @@ mod tests {
         assert_eq!(
             gateway.lookup(local),
             Some(GatewayEntry {
+                sign: true,
                 measurements: vec![ChunkMeasurements {
                     chunk_index: 0,
                     measurements: vec![0, 1],
