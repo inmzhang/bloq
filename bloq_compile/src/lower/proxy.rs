@@ -5,7 +5,7 @@ use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalExpr, ClassicalNode, Nod
 
 use super::leaves::ExprLeaves;
 use super::observable::{
-    MaterializedObservables, ResolvedObservables, materialize_observable_nodes, resolve_observables,
+    MaterializedObservable, materialize_observable_nodes, resolve_observables,
 };
 use super::{
     ChunkSiteSource, LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram,
@@ -24,11 +24,7 @@ pub(crate) fn lower_clifford_proxy(
     )?;
     let mut placed = PlacedPlan::new(input)?;
     placed.compose_detectors()?;
-    let ResolvedObservables {
-        observables,
-        reference_offsets,
-        inverted_rows,
-    } = resolve_observables(stabilizers, &placed.context())?;
+    let rows = resolve_observables(stabilizers, &placed.context())?;
     let PhysicalProgram {
         mut bloq,
         placements,
@@ -38,25 +34,7 @@ pub(crate) fn lower_clifford_proxy(
         placements.selectives.is_empty(),
         "proxy selectives are pinned"
     );
-    let mut materialized = materialize_observable_nodes(
-        observables,
-        stabilizers.generators.len() as u32,
-        &mut bloq,
-        &node_map,
-    );
-    materialized.reference_offsets = reference_offsets;
-    if !inverted_rows.is_empty() {
-        let one = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(true),
-        }));
-        for index in inverted_rows {
-            bloq.add_edge(
-                one,
-                materialized.observable_by_index[&index],
-                BloqEdge::value(0),
-            );
-        }
-    }
+    let materialized = materialize_observable_nodes(rows, &mut bloq, &node_map);
     emit_frames(input, stabilizers, &placements, &materialized, &mut bloq)?;
     let interface = super::LogicalInterface::bind(
         &bloq,
@@ -78,7 +56,7 @@ fn emit_frames(
     input: PhysicalInput<'_>,
     stabilizers: &StabilizerGenerators,
     placements: &PhysicalPlacements,
-    materialized: &MaterializedObservables,
+    materialized: &[MaterializedObservable],
     bloq: &mut Bloq,
 ) -> Result<(), CompileError> {
     let outputs = stabilizers.zx_graph.output_ports();
@@ -167,14 +145,9 @@ fn emit_frames(
             bloq.add_edge(owner, parity, BloqEdge::Order);
         }
         for (slot, &ordinal) in row.readout_ordinals.iter().enumerate() {
-            let ordinal = ordinal as u32;
-            let observable = materialized
-                .observable_by_index
-                .get(&ordinal)
-                .copied()
-                .expect("frame member has a public readout");
-            bloq.add_edge(observable, parity, BloqEdge::flip(slot as u32));
-            sign ^= materialized.reference_offsets.contains(&ordinal);
+            let observable = &materialized[ordinal];
+            bloq.add_edge(observable.node, parity, BloqEdge::flip(slot as u32));
+            sign ^= observable.reference_offset;
         }
         terms.push((parity, sign));
     }

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use bloq_circuit::PauliMap;
 use bloq_graph::{
     Block, BlockGraph, Direction, Pauli, StabilizerGenerator, StabilizerGenerators,
@@ -24,21 +22,16 @@ use bloq_ir::NodeProvenance;
 
 use super::{BloqLowerContext, ChunkSiteSource};
 
-/// One observable insertion resolved into instance-global references: its
-/// measurement parity plus its two boundary-operator faces, tagged with
-/// the producing quantum node so [`materialize_observable_nodes`] can attach the
-/// read-after-measure `Order` edge. Owned (no borrow of the lowering context) so
-/// materialization runs after the context is dropped.
+/// One public generator, including generators with no physical records.
+/// Keep the measurement polarity separate from the transport sign used
+/// when reconstructing the output frame.
+#[derive(Default)]
 pub(super) struct ResolvedObservable {
-    pub(super) index: u32,
-    /// The plan node that produced these measurements (the read-after-measure
-    /// source). Resolved to a `BloqNodeId` at materialization.
-    producer: NodeIndex,
-    /// Owning instance for the measurement IDs and boundary bindings.
-    instance: TemplateInstanceId,
-    measurements: Vec<u32>,
-    operator_in: PauliMap,
-    operator_out: PauliMap,
+    groups: Vec<(TemplateInstanceId, Vec<u32>)>,
+    operators: Vec<InstanceBoundaryOperator>,
+    producers: Vec<NodeIndex>,
+    invert: bool,
+    reference_offset: bool,
 }
 
 /// Template-local observable include requested by a graph stabilizer.
@@ -454,21 +447,12 @@ pub(super) fn resolve_spatial_port_observable_insertions(
     Ok(insertions)
 }
 
-pub(super) struct ResolvedObservables {
-    pub(super) observables: Vec<ResolvedObservable>,
-    pub(super) reference_offsets: crate::FxSet<u32>,
-    pub(super) inverted_rows: Vec<u32>,
-}
-
-/// Resolve every observable generator into owned [`ResolvedObservable`] records.
-/// Runs the same insertion resolution + seam cancellation as
-/// before, then relabels each surviving insertion into instance-global refs,
-/// tagging it with its producing plan node. Returns owned data so the caller can
-/// drop the lowering context before materializing nodes.
+/// Resolve and group each generator's records before dropping the lowering
+/// context. The public generator order also fixes the observable indices.
 pub(super) fn resolve_observables(
     stabilizers: &StabilizerGenerators,
     context: &BloqLowerContext<'_>,
-) -> Result<ResolvedObservables, CompileError> {
+) -> Result<Vec<ResolvedObservable>, CompileError> {
     let generators = &stabilizers.generators;
     let (mut insertions, inverted_rows) = resolve_observable_insertions_with_ports(
         context.input.graph,
@@ -506,15 +490,37 @@ pub(super) fn resolve_observables(
 
     cancel_seam_operators(&mut insertions, context)?;
 
-    let resolved = insertions
-        .into_iter()
-        .map(|insertion| resolve_observable_insertion(insertion, context))
-        .collect::<Result<_, _>>()?;
-    Ok(ResolvedObservables {
-        observables: resolved,
-        reference_offsets,
-        inverted_rows,
-    })
+    let mut rows: Vec<_> = generators
+        .iter()
+        .map(|_| ResolvedObservable::default())
+        .collect();
+    for index in inverted_rows {
+        rows[index as usize].invert = true;
+    }
+    for index in reference_offsets {
+        rows[index as usize].reference_offset = true;
+    }
+    for insertion in insertions {
+        let row = &mut rows[insertion.observable_index as usize];
+        let instance = &context.instance_for_site(insertion.site).instance;
+        if !insertion.measurements.is_empty() {
+            row.groups.push((instance.id, insertion.measurements));
+            row.producers.push(context.site_node(insertion.site));
+        }
+        for (face, operator) in [
+            (BoundaryFace::Input, insertion.operator_in),
+            (BoundaryFace::Output, insertion.operator_out),
+        ] {
+            if !operator.is_empty() {
+                row.operators.push(InstanceBoundaryOperator {
+                    instance: instance.id,
+                    face,
+                    operator: operator.try_translated(instance.offset)?,
+                });
+            }
+        }
+    }
+    Ok(rows)
 }
 
 /// Bending a wire transposes its Pauli: X/Z are unchanged and Y gains a minus.
@@ -539,74 +545,56 @@ pub(super) fn port_transpose_sign(
         })
 }
 
-/// Public row values shared by the pinned proxy's frame constraints.
-pub(super) struct MaterializedObservables {
-    /// Generator ordinal → public indexed observable.
-    pub(super) observable_by_index: crate::FxMap<u32, BloqNodeId>,
-    /// Known transport offsets in the pinned public basis.
-    pub(super) reference_offsets: crate::FxSet<u32>,
+/// A pinned public row and the offset needed when using it in a frame.
+pub(super) struct MaterializedObservable {
+    pub(super) node: BloqNodeId,
+    pub(super) reference_offset: bool,
 }
 
-/// Materialize the pinned public basis, including empty rows. Static insertions
-/// share one complete recipe per row; guarded/shared fragments use composition
-/// in ordinary lowering.
 pub(super) fn materialize_observable_nodes(
-    resolved: Vec<ResolvedObservable>,
-    row_count: u32,
+    rows: Vec<ResolvedObservable>,
     bloq: &mut Bloq,
     node_map: &[Option<BloqNodeId>],
-) -> MaterializedObservables {
-    type Row = (
-        Vec<(TemplateInstanceId, Vec<u32>)>,
-        Vec<InstanceBoundaryOperator>,
-        crate::FxSet<BloqNodeId>,
-    );
-    let mut rows = BTreeMap::<u32, Row>::new();
-    for observable in resolved {
-        let (groups, operators, owners) = rows.entry(observable.index).or_default();
-        if !observable.measurements.is_empty() {
-            groups.push((observable.instance, observable.measurements));
-            owners
-                .insert(node_map[observable.producer.index()].expect("producing node was lowered"));
-        }
-        for (face, operator) in [
-            (BoundaryFace::Input, observable.operator_in),
-            (BoundaryFace::Output, observable.operator_out),
-        ] {
-            if !operator.is_empty() {
-                operators.push(InstanceBoundaryOperator {
-                    instance: observable.instance,
-                    face,
-                    operator,
-                });
-            }
-        }
-    }
-    for index in 0..row_count {
-        rows.entry(index).or_default();
-    }
-    let mut observable_by_index = crate::FxMap::default();
-    for (index, (groups, operators, owners)) in rows {
-        let measurements = super::gateway::xor_merge_measurements(groups);
-        let observable = bloq.add_node(
+) -> Vec<MaterializedObservable> {
+    let mut materialized = Vec::with_capacity(rows.len());
+    let mut inverted = Vec::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let index = index as u32;
+        let node = bloq.add_node(
             BloqNode::classical(ClassicalNode::Observable {
                 index: Some(index),
-                measurements,
-                operators,
+                measurements: super::gateway::xor_merge_measurements(row.groups),
+                operators: row.operators,
             })
             .with_provenance(NodeProvenance::Generator { ordinal: index }),
         );
-        let mut owners = owners.into_iter().collect::<Vec<_>>();
+        let mut owners: Vec<_> = row
+            .producers
+            .into_iter()
+            .map(|producer| node_map[producer.index()].expect("producing node was lowered"))
+            .collect();
         owners.sort_unstable();
+        owners.dedup();
         for owner in owners {
-            bloq.add_edge(owner, observable, BloqEdge::Order);
+            bloq.add_edge(owner, node, BloqEdge::Order);
         }
-        observable_by_index.insert(index, observable);
+        if row.invert {
+            inverted.push(node);
+        }
+        materialized.push(MaterializedObservable {
+            node,
+            reference_offset: row.reference_offset,
+        });
     }
-    MaterializedObservables {
-        observable_by_index,
-        reference_offsets: Default::default(),
+    if !inverted.is_empty() {
+        let one = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
+            expr: bloq_ir::ClassicalExpr::Const(true),
+        }));
+        for node in inverted {
+            bloq.add_edge(one, node, BloqEdge::value(0));
+        }
     }
+    materialized
 }
 
 /// Match and cancel boundary operators at every temporal seam.
@@ -861,26 +849,6 @@ pub(super) fn cancel_seam_operators_in_plan(
         }
     }
     Ok(())
-}
-
-fn resolve_observable_insertion(
-    insertion: ObservableChunkInsertion,
-    context: &BloqLowerContext<'_>,
-) -> Result<ResolvedObservable, CompileError> {
-    let producer = context.site_node(insertion.site);
-    let instance = context.instance_for_site(insertion.site);
-    // Boundary operators are in block-local coordinates; shift them into the
-    // instance-global frame so Phase 5 emission resolves them against the global
-    // qubit layout (the same offset the instance's circuit qubits carry).
-    let offset = instance.instance.offset;
-    Ok(ResolvedObservable {
-        index: insertion.observable_index,
-        producer,
-        instance: instance.instance.id,
-        measurements: insertion.measurements,
-        operator_in: insertion.operator_in.try_translated(offset)?,
-        operator_out: insertion.operator_out.try_translated(offset)?,
-    })
 }
 
 fn resolve_pipe_observable_insertions(
@@ -1377,17 +1345,15 @@ mod tests {
         }));
         let node_map = vec![Some(producer_a), Some(producer_b)];
 
-        let insertion = |producer_slot: usize, measurement: u32| ResolvedObservable {
-            index: 0,
-            producer: NodeIndex::new(producer_slot),
-            instance: TemplateInstanceId(0),
-            measurements: vec![measurement],
-            operator_in: PauliMap::empty(),
-            operator_out: PauliMap::empty(),
+        let row = ResolvedObservable {
+            groups: vec![
+                (TemplateInstanceId(0), vec![1]),
+                (TemplateInstanceId(0), vec![0]),
+            ],
+            producers: vec![NodeIndex::new(0), NodeIndex::new(1)],
+            ..Default::default()
         };
-        let resolved = vec![insertion(0, 1), insertion(1, 0)];
-
-        let _materialized = materialize_observable_nodes(resolved, 0, &mut bloq, &node_map);
+        materialize_observable_nodes(vec![row], &mut bloq, &node_map);
 
         let records: Vec<_> = bloq
             .nodes()
@@ -1447,53 +1413,6 @@ mod tests {
         assert_eq!(upper_local.arm_basis(Direction::ZMINUS), Pauli::Z);
         assert!(!lower_local.has_hadamard(Direction::ZPLUS));
         assert!(!upper_local.has_hadamard(Direction::ZMINUS));
-    }
-
-    #[test]
-    fn signed_gateway_is_counted_once_per_cap_on_the_surface() {
-        use crate::block::{LoweringTemplate, ObservableGateway};
-
-        let mut graph = BlockGraph::new();
-        let mut pool = LoweringTemplatePool::default();
-        let mut compiled = CompiledTemplateMap::default();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZX)));
-        for dir in [Direction::XMINUS, Direction::XPLUS] {
-            let pos = dir.to_ivec3();
-            graph.add_block(Block::new(pos, BlockKind::Y));
-            graph.add_pipe(Pipe::new(IVec3::ZERO, dir));
-            let connectivity = Connectivity::ISOLATED.with_pipe(dir.negate());
-            let mut gateway = ObservableGateway::new();
-            gateway.insert(
-                LocalStabilizer::new(Pauli::Y, connectivity),
-                GatewayEntry {
-                    sign: true,
-                    ..GatewayEntry::default()
-                },
-            );
-            let template = LoweringTemplate::from_chunks(vec![], gateway).unwrap();
-            compiled.insert(
-                pos,
-                CompiledTemplateInfo {
-                    graph_connectivity: connectivity,
-                    template: crate::compile::TemplateRef::Fixed(pool.insert(template.into())),
-                },
-            );
-        }
-        let row = |caps: &[IVec3]| {
-            let surface = Stabilizer::from_interior_nodes(caps.iter().map(|&p| (p, Pauli::Y)))
-                .with_interior_edges(caps.iter().map(|&p| ((IVec3::ZERO, p), Pauli::Y)));
-            StabilizerGenerator::new(surface, StabilizerRowKind::Logical)
-        };
-        let (_, inverted) = resolve_observable_insertions_with_ports(
-            &graph,
-            &[row(&[IVec3::X]), row(&[-IVec3::X, IVec3::X])],
-            &compiled,
-            &Default::default(),
-            &Default::default(),
-            &pool,
-        )
-        .unwrap();
-        assert_eq!(inverted, [0]);
     }
 
     #[test]

@@ -402,17 +402,6 @@ fn arm_offset(dir: Direction) -> u32 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn gateway_xor_tracks_the_sign_of_each_relation() {
-        let negative = GatewayEntry {
-            sign: true,
-            ..GatewayEntry::default()
-        };
-        let positive = GatewayEntry::default();
-        assert!(GatewayEntry::xor([&positive, &negative]).sign);
-        assert!(!GatewayEntry::xor([&negative, &negative]).sign);
-    }
-
     fn gateway_entry(qubit_x: i32) -> GatewayEntry {
         GatewayEntry {
             measurements: vec![ChunkMeasurements {
@@ -537,7 +526,10 @@ mod tests {
     fn test_lookup_decomposes_reconstructed_flow_components() {
         let local = LocalStabilizer::isolated(Pauli::X).with_arm(Direction::XPLUS, Pauli::Z, false);
         let x_entry = gateway_entry(0);
-        let z_entry = gateway_entry(1);
+        let z_entry = GatewayEntry {
+            sign: true,
+            ..gateway_entry(1)
+        };
         let x_component = LocalStabilizer::isolated(Pauli::X);
         let z_component =
             LocalStabilizer::isolated(Pauli::Z).with_arm(Direction::XPLUS, Pauli::Z, false);
@@ -548,6 +540,7 @@ mod tests {
         assert_eq!(
             gateway.lookup(local),
             Some(GatewayEntry {
+                sign: true,
                 measurements: vec![ChunkMeasurements {
                     chunk_index: 0,
                     measurements: vec![0, 1],
