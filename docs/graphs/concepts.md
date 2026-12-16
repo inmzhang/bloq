@@ -99,7 +99,8 @@ graph cells in time. The reserved spatial footprint remains $(2d+2)^2$.
 | `3d/2-1` | $\lceil3d/2\rceil-1$ | 2 |
 
 At least two rounds are required. Spatially connected cubes share a height.
-If the component includes a planar rotation, all its cubes must use `height=d`.
+Planar rotations require `height=d`. In a component with a spatial Y cap,
+every cube's height must resolve to exactly $d$ syndrome rounds.
 The next temporal block starts beyond the reserved cells.
 
 **Port roles.** A Port has exactly one pipe and leaves the logical boundary

@@ -669,13 +669,7 @@ fn mixed_wall_elbow(sx: i32, sy: i32, z: bool, ports: [i32; 2], gap: i32) -> Blo
 fn assert_wall_distance(program: &Bloq, observables: u64, distance: u32) {
     let noisy = checked_noisy_circuit(program).expect("valid wall schedule");
     assert_eq!(noisy.num_observables(), observables);
-    noisy
-        .detector_error_model_with_options(true, false, false, 0.0, false, true)
-        .expect("strict decomposition without remnant edges");
-    assert_eq!(
-        common::graphlike_distance(&noisy).expect("graphlike distance"),
-        distance as usize
-    );
+    common::assert_graphlike_distance(&noisy, distance);
 }
 
 fn check_wall(graph: &BlockGraph, distance: u32, observables: u64) {

@@ -359,14 +359,20 @@ fn select_module_link_templates_with_schedule(
         let template = if let Some(&template) = definition.variants.get(&variant) {
             template
         } else {
-            // Linking can attach a cap through a module port. Require
-            // its ordinary padded seed before specializing the cube.
+            // A cap can arrive through a port. Its host needs a padded seed.
+            // Folding a wall across that port can also exchange the cube's
+            // X/Z frame and the boundary basis inherited by its Y endpoint.
             let mut seed = variant;
             if matches!(
                 linked_signature.layer_schedule,
                 Some(LayerSchedule::SpatialY(_))
             ) {
                 seed.signature.layer_schedule = Some(LayerSchedule::Padded);
+                if !definition.variants.contains_key(&seed) {
+                    seed.signature.kind = linked_signature.kind.flip_xz_basis();
+                }
+            } else if linked_signature.spatial_y_host.is_some() {
+                seed.signature.boundary_basis = linked_signature.boundary_basis.map(Basis::flip);
             }
             if !definition.variants.contains_key(&seed) {
                 return Err(CompileError::MissingModulePhysicalVariant {

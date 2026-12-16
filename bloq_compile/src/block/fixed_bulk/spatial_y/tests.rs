@@ -5,7 +5,6 @@ use bloq_graph::CubeKind;
 const SINGLE: SpatialYHost = SpatialYHost {
     faces: Connectivity::ISOLATED,
     junction: false,
-    opposed: false,
 };
 
 /// Physical CX visits in time order. Even coordinates identify ancillas.

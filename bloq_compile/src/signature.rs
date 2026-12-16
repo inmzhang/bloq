@@ -386,7 +386,6 @@ pub(crate) fn cube_rounds(block: &Block, distance: u32) -> Result<u32, CompileEr
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SpatialYHost {
     pub(crate) faces: Connectivity,
-    pub(crate) opposed: bool,
     pub(crate) junction: bool,
 }
 
@@ -395,15 +394,15 @@ impl SpatialYHost {
         // A regular isolated host has a dedicated one- or two-cap
         // schedule. All other hosts use the same padded junction clock.
         let junction = kind.is_spatial() || faces.spatial_pipes().any(|d| !caps.has_pipe(d));
-        Self {
-            faces,
-            junction,
-            opposed: !junction && caps.spatial_pipes().count() == 2,
-        }
+        Self { faces, junction }
+    }
+
+    pub(crate) fn opposed(self) -> bool {
+        !self.junction && self.faces.spatial_pipes().count() == 2
     }
 
     pub(crate) fn closed_memory(self) -> bool {
-        self.opposed
+        self.opposed()
             && !self.faces.has_pipe(Direction::ZMINUS)
             && !self.faces.has_pipe(Direction::ZPLUS)
     }

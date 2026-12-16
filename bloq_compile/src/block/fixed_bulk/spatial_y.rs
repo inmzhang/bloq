@@ -40,26 +40,13 @@ pub(super) fn compile(
 ) -> Result<CompiledTemplate, CompileError> {
     let face = Face::new(dir.negate(), temporal, distance);
     let mut cap = Cap::prepare(face, width as i32, host, cancellation)?;
-    let reverse = cap.reverse;
-    let middle = !host.faces.has_pipe(Direction::ZPLUS) && !cap.memory;
-    if reverse {
-        // The source circuit shares these resets with its host. Under
-        // reversal they become the closing edge readouts.
-        let d = cap.face.d;
-        if !cap.past {
-            cap.circuit.do_gate(
-                reset_gate(temporal),
-                (0..d).map(|y| cap.face.local(data((d - 1, y)))),
-            )?;
-        }
-        // A Y preparation and a Y effect differ by transposition.
-        cap.gateway.negative ^= true;
-    }
     for k in (1..=cap.face.d).rev() {
         cap.round(k)?;
     }
     cap.relations.check()?;
-    if reverse {
+    if cap.reverse {
+        // The reversed output is the forward circuit's input.
+        let middle = !cap.past && !cap.memory;
         adjoint::reverse(&face, cap.finish(dir)?, middle, cancellation)
     } else {
         cap.finish(dir)
@@ -103,14 +90,14 @@ impl<'a> Cap<'a> {
         let reverse = if host.junction {
             rim.reverse()
         } else {
-            host.opposed && face.normal.min_element() < 0
+            host.opposed() && face.normal.min_element() < 0
         };
-        let mut past = host.faces.has_pipe(Direction::ZMINUS);
-        let mut future = host.faces.has_pipe(Direction::ZPLUS);
-        if reverse {
-            std::mem::swap(&mut past, &mut future);
-        }
-        let memory = host.closed_memory();
+        let incoming = if reverse {
+            Direction::ZPLUS
+        } else {
+            Direction::ZMINUS
+        };
+        let past = host.faces.has_pipe(incoming);
         let end = d + width;
         let mut rel = Relations::new(cancellation);
         rel.check()?;
@@ -139,11 +126,18 @@ impl<'a> Cap<'a> {
             }
         }
 
+        // Under time reversal these shared resets become host-edge readouts.
+        if reverse && !past {
+            c.do_gate(
+                reset_gate(temporal),
+                (0..d).map(|y| face.local(data((d - 1, y)))),
+            )?;
+        }
         Ok(Self {
             face,
             past,
-            future,
-            memory,
+            future: host.faces.has_pipe(incoming.negate()),
+            memory: host.closed_memory(),
             reverse,
             end,
             corner: rim.corner_slot(),
@@ -155,9 +149,9 @@ impl<'a> Cap<'a> {
             previous: BTreeMap::new(),
             previous_flags: Flags::new(),
             gateway: Parity {
-                // The product of opening and pair-retirement phases
-                // is (-1)^floor(d/2) in either basis. See transport.
-                negative: d / 2 % 2 == 1,
+                // Transport gives (-1)^floor(d/2). Transposing the Y
+                // endpoint for a reversed sweep contributes one more sign.
+                negative: (d / 2 % 2 == 1) ^ reverse,
                 ..Parity::default()
             },
         })

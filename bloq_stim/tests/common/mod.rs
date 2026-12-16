@@ -70,6 +70,18 @@ pub(crate) fn graphlike_distance(circuit: &Circuit) -> stim::Result<usize> {
         .map(|error| error.len())
 }
 
+/// Search the same strictly decomposed model supplied to a matching decoder.
+#[cfg(feature = "verify")]
+pub(crate) fn assert_graphlike_distance(circuit: &Circuit, expected: u32) {
+    let dem = circuit
+        .detector_error_model_with_options(true, false, false, 0.0, false, true)
+        .expect("strict decomposition without remnant edges");
+    let error = dem
+        .shortest_graphlike_error(false)
+        .expect("graphlike logical fault");
+    assert_eq!(error.len(), expected as usize);
+}
+
 /// Check each emitted tick across template and repeat boundaries. In the rotated
 /// square lattice, nearest neighbors differ by one in *both* coordinates.
 /// Ideal MPP boundaries and record-controlled updates occupy no physical slot.

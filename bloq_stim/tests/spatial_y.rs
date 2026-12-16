@@ -7,7 +7,7 @@ use bloq_compile::{CompileConfig, CompileContext, CompileError, SharedCompileCac
 use bloq_graph::BlockGraph;
 use bloq_ir::Bloq;
 use bloq_stim::emit_bloq_stim;
-use common::{assert_five_slot_rounds, checked_noisy_circuit};
+use common::{assert_five_slot_rounds, assert_graphlike_distance, checked_noisy_circuit};
 use glam::{IVec3, ivec3};
 use rustc_hash::FxHashMap;
 use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
@@ -23,16 +23,6 @@ fn compile(source: &str, config: CompileConfig) -> Bloq {
         .compile_and_validate(&graph(source))
         .unwrap_or_else(|err| panic!("{source}\n{config:?}: {err}"))
         .bloq
-}
-
-fn assert_graphlike_distance(circuit: &Circuit, expected: u32) {
-    circuit
-        .detector_error_model_with_options(true, false, false, 0.0, false, true)
-        .expect("strict decomposition without remnant edges");
-    assert_eq!(
-        common::graphlike_distance(circuit).expect("graphlike logical fault"),
-        expected as usize
-    );
 }
 
 fn check_rounds(program: &Bloq, d: u32) -> Circuit {
@@ -249,6 +239,15 @@ fn spatial_y_width_limits_the_graphlike_distance() {
     }
 }
 
+fn check_distances(source: &str) {
+    for d in [3, 5, 7] {
+        let circuit = check_rounds(&compile(source, CompileConfig::new(d)), d);
+        if d == 5 {
+            assert_raw_distance_five(&circuit);
+        }
+    }
+}
+
 #[test]
 fn straight_chains_preserve_five_slot_distance() {
     // Ideal ports isolate the spatial schedule. Include adjacent capped
@@ -263,12 +262,7 @@ fn straight_chains_preserve_five_slot_distance() {
         "0: Y [0,-1,0]\n1: XZZ [0,0,0]\n2: XZZ [0,1,0]\n3: XZZ [0,2,0]\n4: Y [0,3,0]\n\
          0 -> 1\n1 -> 2\n2 -> 3\n3 -> 4",
     ] {
-        for d in [3, 5, 7] {
-            let circuit = check_rounds(&compile(source, CompileConfig::new(d)), d);
-            if d == 5 {
-                assert_raw_distance_five(&circuit);
-            }
-        }
+        check_distances(source);
     }
 }
 
@@ -348,7 +342,7 @@ fn shared_cache_isolates_width_padding_and_opposed_caps() {
     }
 }
 
-fn assert_unsupported_host(source: &str, expected: Option<IVec3>) {
+fn assert_unsupported_host(source: &str, expected: IVec3) {
     let g = graph(source);
     g.validate().expect("valid block graph");
     let error = CompileContext::new(CompileConfig::new(5))
@@ -356,7 +350,7 @@ fn assert_unsupported_host(source: &str, expected: Option<IVec3>) {
         .expect_err("unsupported spatial Y host");
     assert!(
         matches!(error, CompileError::UnsupportedSpatialYHost { pos, .. }
-        if expected.is_none_or(|p| p == pos)),
+        if expected == pos),
         "{source}\n{error:?}"
     );
 }
@@ -400,13 +394,32 @@ fn spatial_y_preserves_distance_through_turns_and_hubs() {
          5: Port [0,1,1]\n0 -> 4\n4 -> 5\n6: XZX [-1,-1,0]\n\
          7: Port [-1,-1,1]\n1 -> 6\n6 -> 7",
     ] {
-        for d in [3, 5, 7] {
-            let circuit = check_rounds(&compile(source, CompileConfig::new(d)), d);
-            if d == 5 {
-                assert_raw_distance_five(&circuit);
-            }
-        }
+        check_distances(source);
     }
+}
+
+#[test]
+fn fold_a_hadamard_across_a_module_boundary() {
+    let linked = "module Cap {
+  out q: data = 1
+  0: ZXZ [0,0,0]
+  1: Port [1,0,0] role=output
+  2: Y [-1,0,0]
+  0 -> 1
+  2 -> 0
+}
+module main {
+  out r: data = 2
+  cap: Cap @ [0,0,0]
+  1: XZX [1,0,0]
+  2: Port [1,0,1] role=output
+  cap.q -H> 1
+  1 -> 2
+}";
+    let flat = "0: Y [-1,0,0]\n1: ZXZ [0,0,0]\n2: XZX [1,0,0]\n3: Port [1,0,1]\n\
+                0 -> 1\n1 -H> 2\n2 -> 3";
+    let stim = |source| emit_bloq_stim(&compile(source, CompileConfig::new(3))).unwrap();
+    assert_eq!(stim(linked), stim(flat));
 }
 
 #[test]
@@ -426,13 +439,13 @@ fn spatial_y_rejects_incompatible_walls_and_shared_corner_checks() {
         "0: Port [-1,0,0] role=input\n1: rotate Z [0,0,0] -> [1,1,0]\n2: ZZX [2,1,0]\n3: Y [3,1,0]\n\
          4: Port [2,2,0] role=output\n\
          0 -> 1\n1 -> 2\n2 -> 3\n2 -> 4",
-        Some(ivec3(2, 1, 0)),
+        ivec3(2, 1, 0),
     );
     assert_unsupported_host(
         "0: XZX [0,0,0]\n1: XZX [0,0,1]\n2: Y [1,0,1]\n3: Y [0,0,2]\n4: XZX [-1,0,1]\n\
          5: ZXZ [-2,0,1]\n\
          0 -> 1\n1 -> 3\n5 -H> 4\n4 -> 1\n1 -> 2",
-        Some(IVec3::Z),
+        IVec3::Z,
     );
     // Both caps would own the same three-body corner check.
     let perpendicular =
@@ -448,7 +461,7 @@ fn spatial_y_requires_exactly_d_rounds() {
     for height in ["d-1", "d+1", "2d"] {
         assert_unsupported_host(
             &format!("0: Y [0,0,0]\n1: XZX [1,0,0] height={height}\n2: Y [2,0,0]\n0 -> 1\n1 -> 2"),
-            Some(IVec3::X),
+            IVec3::X,
         );
     }
 }

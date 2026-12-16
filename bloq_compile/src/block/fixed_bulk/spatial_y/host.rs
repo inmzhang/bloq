@@ -4,6 +4,7 @@ use std::sync::Arc;
 use bloq_circuit::ChunkOrLoop;
 use bloq_graph::{Basis, CubeKind, Direction, Pauli};
 use glam::IVec2;
+use smallvec::SmallVec;
 
 use super::super::build_cube_patch;
 use super::super::grid::PatchData;
@@ -114,32 +115,29 @@ pub(in crate::block::fixed_bulk) fn cube(
     // Every cube shares the moving seam's explicit round boundaries.
     let mut chunks = Vec::with_capacity(d as usize);
     let mut measurements = crate::FxMap::default();
-    let faces: Vec<_> = caps
+    let mut clocks: SmallVec<[_; 2]> = caps
         .spatial_pipes()
-        .map(|dir| Face::new(dir, kind.z(), d))
-        .collect();
-    let selected = if let Some(face) = faces.first() {
-        let opposed = faces.len() == 2 && faces[0].normal == -faces[1].normal;
-        let mut clocks = Vec::with_capacity(faces.len());
-        if host.junction {
-            for &side in &faces {
-                clocks.push((side, HostClock::Junction(Rim::new(side, conn))));
-            }
-            // At small distances the reversed sweep takes precedence
-            // where opposing rims overlap.
-            if opposed && Rim::new(*face, conn).reverse() {
-                clocks.reverse();
-            }
-        } else {
-            let clock = if opposed {
+        .map(|dir| {
+            let face = Face::new(dir, kind.z(), d);
+            let clock = if host.junction {
+                HostClock::Junction(Rim::new(face, conn))
+            } else if host.opposed() {
                 HostClock::Opposed
             } else {
                 HostClock::Single
             };
-            clocks.push((*face, clock));
-        }
-        // Each cap owns the seam on its own face.
-        let cube_owns = |q: IVec2| faces.iter().all(|f| f.to_canonical(q).x < 2 * f.d);
+            (face, clock)
+        })
+        .collect();
+    // Opposing junction rims overlap at small distances. Give the
+    // reversed sweep priority there. On a bend the second arm wins.
+    if let [(a, HostClock::Junction(rim)), (b, _)] = clocks.as_slice()
+        && (a.normal != -b.normal || !rim.reverse())
+    {
+        clocks.reverse();
+    }
+    let selected = if let Some((face, _)) = clocks.first() {
+        let cube_owns = |q: IVec2| clocks.iter().all(|(f, _)| f.to_canonical(q).x < 2 * f.d);
         let regular = Patch::from_sorted_tiles(
             regular
                 .tiles()
@@ -159,7 +157,6 @@ pub(in crate::block::fixed_bulk) fn cube(
                     .map(|tile| {
                         clocks
                             .iter()
-                            .rev()
                             .find_map(|(f, clock)| scheduled_tile(f, *clock, tile, k))
                             .unwrap_or_else(|| tile.clone())
                     })
