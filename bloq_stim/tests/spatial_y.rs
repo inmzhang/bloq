@@ -550,6 +550,24 @@ fn unsupported_spatial_y_mixed_components_are_rejected_early() {
 }
 
 #[test]
+fn single_arm_spatial_cubes_share_the_capped_chain_clock() {
+    let ctx = make_context(5);
+    // A leaf keeps its three-body corner. Directly adjoining a cap used
+    // to produce random detectors where the moving rim met quadrant hooks.
+    let direct =
+        BlockGraph::from_blog_text("BLOG 1.0\n0: XXZ [0,0,0]\n1: Y [-1,0,0]\n0 -> 1").unwrap();
+    check(&direct, &ctx);
+
+    // At the other end of a chain the same mismatch could double-book
+    // a shared data qubit. An ideal port exposes the protected observable.
+    let remote = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: ZZX [0,0,0]\n1: ZXX [0,1,0]\n2: Y [0,2,0]\n3: Port [0,1,1]\n0 -> 1\n1 -> 2\n1 -> 3",
+    )
+    .unwrap();
+    assert_raw_distance_five(&check(&remote, &ctx));
+}
+
+#[test]
 fn straight_chains_preserve_five_slot_distance() {
     let cases = [
         (

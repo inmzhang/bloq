@@ -136,7 +136,7 @@ pub(crate) enum LayerSchedule {
     },
     /// Six diagonal-hook slots shared by rotations with different displacements.
     Planar,
-    /// A shared five-slot clock. Only directly attached caps change a cube's sweep.
+    /// Five slots shared by a straight chain. The mask records this cube's own caps.
     SpatialY(Connectivity),
 }
 

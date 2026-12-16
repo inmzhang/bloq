@@ -364,10 +364,11 @@ one. The even pitch $d+1$ keeps the checkerboard aligned across the chain.
 The check basis, corner and distance from the retiring tip determine the
 interaction slot directly.
 
-Cubes without a cap keep their ordinary four gate slots and idle in the
-fifth. A single cap changes at most the five nearest host check columns,
-including any transition needed to turn the ordinary northwest-first
-sweep toward the seam. Two caps on separate cubes each use this local
+The chain uses the ordinary four gate slots and idles in the fifth away
+from the caps. A terminal `XXZ` or `ZZX` cube keeps its three-body corner
+check and uses the hook orientation of its single arm throughout the
+patch. Each cap changes at most the five nearest host check columns to
+turn this sweep toward the seam. Two caps on separate cubes each use this local
 rule. On a shared cube, opposed caps sweep inward and the center strip
 turns by $180^\circ$ on alternate rounds when there is enough room.
 
