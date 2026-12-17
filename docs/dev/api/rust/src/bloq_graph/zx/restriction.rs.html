@@ -299,8 +299,8 @@
 <a href=#299 id=299 data-nosnippet>299</a>                }
 <a href=#300 id=300 data-nosnippet>300</a>            }
 <a href=#301 id=301 data-nosnippet>301</a>        }
-<a href=#302 id=302 data-nosnippet>302</a>        <span class="comment">// Certified Selective/Y caps have one temporal neighbor; equal-z
-<a href=#303 id=303 data-nosnippet>303</a>        // placements are rejected before the restriction API is reached.
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="comment">// Selective boundaries require one temporal neighbor, even when
+<a href=#303 id=303 data-nosnippet>303</a>        // one of their bases is Y. Only native Y caps may be spatial.
 <a href=#304 id=304 data-nosnippet>304</a>        </span><span class="kw">for </span>direction <span class="kw">in </span>[ivec3(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>), ivec3(<span class="number">0</span>, <span class="number">1</span>, <span class="number">0</span>)] {
 <a href=#305 id=305 data-nosnippet>305</a>            <span class="kw">let </span><span class="kw-2">mut </span>graph = chain([SelectiveKind::XY; <span class="number">2</span>], NodeKind::X, <span class="number">0</span>);
 <a href=#306 id=306 data-nosnippet>306</a>            <span class="kw">for </span>node <span class="kw">in </span><span class="kw-2">&amp;mut </span>graph.nodes[..<span class="number">3</span>] {

@@ -1204,6 +1204,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#spatial-y-basis-block" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Spatial Y-<wbr>Basis Block</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#selective-measurement" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -3107,6 +3117,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#spatial-y-basis-block" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Spatial Y-<wbr>Basis Block</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#selective-measurement" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -3590,7 +3610,7 @@ universal padding rule. Use <a class="reference internal" href="backends/synchro
 on the incoming readout seam; decoder-wait rounds before selective measurements
 can also supply the padding.</p>
 <h2 id="y-initialization-and-measurement">Y Initialization and Measurement<a class="headerlink" href="#y-initialization-and-measurement" title="Link to this heading">¶</a></h2>
-<p>A <code class="docutils literal notranslate"><span class="pre">Y</span></code> block prepares logical +Y through a <code class="docutils literal notranslate"><span class="pre">+Z</span></code> pipe or measures logical Y
+<p>A temporal <code class="docutils literal notranslate"><span class="pre">Y</span></code> block prepares logical +Y through a <code class="docutils literal notranslate"><span class="pre">+Z</span></code> pipe or measures logical Y
 through a <code class="docutils literal notranslate"><span class="pre">−Z</span></code> pipe.</p>
 <p>Readout joins opposite corner twists along a diagonal, deforming the patch
 into a degenerate code and measuring the corner in Y. After
@@ -3647,7 +3667,109 @@ Measure Y · XZX</label></div>
 <div class="tabbed-block docutils">
 <iframe class="bloq-block-view" src="_static/block-graphs/y-measurement-xzx.html" title="Interactive y-measurement-xzx block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="y measurement xzx detector slices"><img loading="lazy" src="_static/constructions/y-measurement-xzx.svg" alt="y measurement xzx: representative detector-slice moments" /></div><p><a href="_static/constructions/y-measurement-xzx.blog">BLOG source</a> · <a href="_static/constructions/y-measurement-xzx.stim">Complete Stim circuit</a></p></div>
 </div>
-</div><h2 id="selective-measurement">Selective Measurement<a class="headerlink" href="#selective-measurement" title="Link to this heading">¶</a></h2>
+</div><h2 id="spatial-y-basis-block">Spatial Y-Basis Block<a class="headerlink" href="#spatial-y-basis-block" title="Link to this heading">¶</a></h2>
+<p>A <code class="docutils literal notranslate"><span class="pre">Y</span></code> block on a spatial pipe caps a cube in the same time layer.
+For example, attaching a cap to the <code class="docutils literal notranslate"><span class="pre">+X</span></code> face of an <code class="docutils literal notranslate"><span class="pre">XZX</span></code> cube between two
+temporal Ports and applying Z feedback at the output gives an open S gate.
+The cap and every cube in its spatial component run exactly <span class="math notranslate nohighlight">\(d\)</span> rounds.
+Each round has <strong>seven moments</strong> consisting of a reset, five two-qubit
+slots and a readout.</p>
+<p>The forward cap owns the extension and both check columns beside the
+seam. Each round measures one more seam qubit in Y. Behind the moving
+tip, mixed checks join the two sides while the outer boundary stays fixed.
+For an open S gate the compiler derives the signed logical parity from
+the opening checks, the <span class="math notranslate nohighlight">\(d\)</span> Y measurements and the closing boundary.</p>
+<p><strong>Gate order.</strong> In the east-facing frame of an <code class="docutils literal notranslate"><span class="pre">XZX</span></code> host, number check
+rows <span class="math notranslate nohighlight">\(y\)</span> upward from the bottom and columns <span class="math notranslate nohighlight">\(h\)</span> from the host arm of the
+wall. The two arm columns are <span class="math notranslate nohighlight">\(h=0,1\)</span>. In round <span class="math notranslate nohighlight">\(t=0,\ldots,d-1\)</span>, the
+first joined row is <span class="math notranslate nohighlight">\(k=d-t\)</span>. In the extension (<span class="math notranslate nohighlight">\(h\ge 2\)</span>) the last pair of
+visits on each full check sets its hook direction.</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Region</p></th>
+<th class="head"><p>X hook</p></th>
+<th class="head"><p>Z hook</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(y\ge k\)</span></p></td>
+<td><p>Horizontal</p></td>
+<td><p>Vertical</p></td>
+</tr>
+<tr class="row-odd"><td><p><span class="math notranslate nohighlight">\(y&lt;k\)</span>, <span class="math notranslate nohighlight">\(h+y\le d\)</span></p></td>
+<td><p>Vertical</p></td>
+<td><p>Horizontal</p></td>
+</tr>
+<tr class="row-even"><td><p><span class="math notranslate nohighlight">\(y&lt;k\)</span>, <span class="math notranslate nohighlight">\(h+y&gt;d\)</span></p></td>
+<td><p>Vertical</p></td>
+<td><p>Vertical</p></td>
+</tr>
+</tbody>
+</table>
+<p>Each sweep crosses diagonally between its two pairs. A check with four
+visits has one idle slot, so visit <span class="math notranslate nohighlight">\(r\)</span> can only use slot <span class="math notranslate nohighlight">\(r\)</span> or <span class="math notranslate nohighlight">\(r+1\)</span>.
+Bloq reserves the boundary and wall gates first, orders simultaneous
+requests at each data site, then slides visits into free slots without
+changing their order. On the host, full X and Z checks ordinarily use
+slots 1,4,3,5 and 1,2,3,5 respectively in NW, NE, SW, SE order.</p>
+<p><strong>Chains and junctions.</strong> Both spatial axes support caps. The pitch
+<span class="math notranslate nohighlight">\(d+1\)</span> keeps the checkerboard aligned. Straight arms, bends, T-junctions
+and crosses all use the same five-slot schedule. The bulk keeps its
+quadrant hook directions. Only the three check columns nearest a cap
+can change order as the tip moves. A perpendicular arm adds a third
+contact to the corner check where the two seams meet. In the <code class="docutils literal notranslate"><span class="pre">ZZX</span></code>
+frame the east and south caps run forward, and the west and north
+caps run backward. The dual frame reflects north and south.</p>
+<p><strong>Perpendicular caps.</strong> Two caps on a bend with no other arms can
+use either orientation. If the corner would carry a three-body check,
+the compiler swaps the cube’s X and Z bases. The two Y signs cancel.
+With additional arms the corner must already be free. On a <code class="docutils literal notranslate"><span class="pre">ZZX</span></code> host
+the allowed pairs are east–north and west–south. On an <code class="docutils literal notranslate"><span class="pre">XXZ</span></code> host
+they are east–south and west–north.</p>
+<p><strong>Opposed caps on one host.</strong> On an isolated host the positive-axis
+cap measures one seam qubit in Y per round. The negative-axis cap runs
+the same circuit backward after a spatial half-turn, preparing one seam
+qubit in Y per round. The compiler swaps resets and readouts and
+reverses the gate layers, preserving CNOT control and target roles.
+Tracing each detector back to the resets
+gives its new readout parity, including the effect of classical feedback.
+Transposing the Y endpoint contributes one sign flip to the joint
+observable. The two sweeps meet on the ordinary host clock, with local
+adjustments where their rims overlap at <span class="math notranslate nohighlight">\(d=3,5\)</span>.</p>
+<p>One or both temporal faces of the host can connect to pipes. The
+reversed sweep exchanges the incoming and outgoing boundary checks.
+When neither temporal face is connected, the straight opposed memory
+closes both logical strings on the final readout.</p>
+<p><strong>Hadamard at the endpoint.</strong> An <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> pipe directly incident on the
+<code class="docutils literal notranslate"><span class="pre">Y</span></code> block uses the same physical circuit as a plain pipe. Since <span class="math notranslate nohighlight">\(HYH=-Y\)</span>,
+the compiler flips the sign of the cap parity in readouts and output
+frames. On a wire of two-legged spatial cubes the compiler can move
+the Hadamard to the cap by swapping the intervening cube bases.
+For example, <code class="docutils literal notranslate"><span class="pre">Y</span> <span class="pre">--</span> <span class="pre">XZX</span> <span class="pre">--H--</span> <span class="pre">ZXZ</span></code> along X uses the same physical circuit
+as <code class="docutils literal notranslate"><span class="pre">Y</span> <span class="pre">--</span> <span class="pre">ZXZ</span> <span class="pre">--</span> <span class="pre">ZXZ</span></code>, with a reversed Y parity.</p>
+<p>The two-leg simplifications apply to static graphs without classical
+actions. A wall beyond a junction, temporal attachment or Port stays
+in place. A <a class="reference internal" href="#spatial-hadamard">spatial Hadamard wall</a> that remains in
+the component or a planar rotation still prevents a spatial cap.
+Guarded alternatives share a clock, so a rotation in one arm rules out
+a cap in another arm of that component.</p>
+<p>Rust’s <code class="docutils literal notranslate"><span class="pre">CompileConfig::with_spatial_y_cap_width</span></code> sets the extension width
+<span class="math notranslate nohighlight">\(w\)</span> from <span class="math notranslate nohighlight">\(2\)</span> to <span class="math notranslate nohighlight">\(d+1\)</span> data columns, with <span class="math notranslate nohighlight">\(w=d\)</span> by default.
+<code class="docutils literal notranslate"><span class="pre">with_y_readout_ceil_padding(true)</span></code> gives temporal Y readout
+<span class="math notranslate nohighlight">\(\lceil d/2\rceil\)</span> padding rounds, including on the Y arm of a selective
+measurement. The default is <span class="math notranslate nohighlight">\(\lfloor d/2\rfloor\)</span>. A spatial cap leaves
+temporal Y preparation and readout durations unchanged.</p>
+<p>At <span class="math notranslate nohighlight">\(p=0.001\)</span> under uniform depolarizing noise, two full-width layouts
+have raw circuit distance <span class="math notranslate nohighlight">\(d\)</span> at every odd <span class="math notranslate nohighlight">\(d\)</span> from 3 through 13. Both
+use a single <code class="docutils literal notranslate"><span class="pre">XZX</span></code> host. Open S has a <code class="docutils literal notranslate"><span class="pre">+X</span></code> cap and two temporal Ports.
+The opposed Y memory has a cap on each end and no temporal pipes.
+For these layouts, varying the width at <span class="math notranslate nohighlight">\(d=3,5,7\)</span> gave <span class="math notranslate nohighlight">\(\min(d,w)\)</span>.
+The raw distance counts a fault once even when it flips several detectors.
+These bounds apply to the tested circuits.</p>
+<p>Closing the temporal boundaries of a single-cap host changes the distance
+problem. For example, at <span class="math notranslate nohighlight">\(d=7\)</span> closed S reaches 6 with default readout
+padding and 7 with ceiling padding. Other networks require their own checks.</p>
+<h2 id="selective-measurement">Selective Measurement<a class="headerlink" href="#selective-measurement" title="Link to this heading">¶</a></h2>
 <p>A selective measurement chooses between two Pauli bases using an earlier
 corrected logical result.</p>
 <table class="docutils data align-default">
@@ -3941,8 +4063,26 @@ transverse pipe can extend an arm at the end. Merge rows that share an
 arm before assigning any slots.</p>
 <p>A full two-arm check with <span class="math notranslate nohighlight">\(P=B\)</span> uses a flagged cat. Every other check,
 including shortened ends and shared corners, uses parity meters.</p>
-<p><strong>Straight walls and simple elbows.</strong> In a component without planar
-rotations, try the straight-wall rule first.
+<p><strong>Straight walls and shared XXZ elbows.</strong> On a single wall between
+ordinary patches and on the two walls of a three-patch XXZ elbow with a
+shared corner, both arms of every full parity meter finish their data
+visits in slots 1 and 2. This leaves the shared sites free for the
+staggered flagged checks. The short end or shared corner visits all its
+data in slot 4.</p>
+<p>For a horizontal wall with its short end at the top, the parity meters
+visit south then north. Their west and east arms drive the link in slots
+3 and 5 respectively. Flagged arms visit north then south, with the east
+arm leading by one slot. Ordinary checks use slots 2 through 5, starting
+at the northwest corner of each west check and the southeast corner of
+each east check. Reflect or exchange the axes for the other orientations.</p>
+<p>At the shared XXZ corner, the outer and hub arms of a full meter drive
+the link in slots 3 and 4 respectively. The hub arm on the horizontal
+wall reverses its visit order so the two meters reach their common data
+site in different slots. The three corner arms drive the two links in
+slots 3 and 5. Along two neighboring hub diagonals, ordinary checks
+advance some visits without changing their hook axes.</p>
+<p><strong>Other walls and separate ends.</strong> For the remaining components without
+planar rotations, first try the following rule.
 For an X pipe, read each arm north to south and list the west arm first.
 For a Y pipe, read west to east and list the north arm first. Each pair
 below gives the two data slots on one arm.</p>
@@ -3988,7 +4128,7 @@ qubit has at most one gate per slot, full plaquettes retain their hook
 axis, and each pair of checks has an even number of order inversions
 among its opposite-basis contacts. Count all arms of a shared check
 together.</p>
-<p><strong>Junctions.</strong> If the straight rule does not fit, a four-block T with
+<p><strong>Junctions.</strong> If that rule does not fit, a four-block T with
 one wall and two ordinary transverse arms at one endpoint uses a
 transverse schedule. It keeps the staggered flag windows and lets
 neighboring bulk checks skip an occupied middle slot. Other junctions

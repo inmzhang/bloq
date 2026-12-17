@@ -2646,9 +2646,9 @@ time, while spatial pipes join patches for lattice surgery.</p>
 <p>A block starts at an integer coordinate <code class="docutils literal notranslate"><span class="pre">[x,</span> <span class="pre">y,</span> <span class="pre">z]</span></code>, with x and y describing
 space and z describing time. Its physical spacetime occupation can be larger
 or smaller than a <span class="math notranslate nohighlight">\(1\times1\times1\)</span> cell. For example, a taller cube spans
-several time cells, a Y block takes roughly half a cube’s duration, and a moving
-block extends across spatial cells. A pipe joins adjacent connectable positions
-on the blocks.</p>
+several time cells, a temporal Y block takes roughly half a cube’s duration,
+and a moving block extends across spatial cells. A pipe joins adjacent
+connectable positions on the blocks.</p>
 <h2 id="supported-blocks-and-pipes">Supported blocks and pipes<a class="headerlink" href="#supported-blocks-and-pipes" title="Link to this heading">¶</a></h2>
 <p>Let <span class="math notranslate nohighlight">\(d\)</span> be the code distance and <span class="math notranslate nohighlight">\(s=2d+2\)</span> the physical lattice pitch of
 one block cell. Space occupation counts physical-qubit lattice sites,
@@ -2687,8 +2687,8 @@ occupation or duration. Thumbnails show representative orientations.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Y</span></code></p></td>
 <td><p><img alt="Green half-height Y block" src="../_images/y.svg" /></p></td>
 <td><p><span class="math notranslate nohighlight">\(s^2\)</span></p></td>
-<td><p><span class="math notranslate nohighlight">\(\lfloor d/2\rfloor+2\)</span></p></td>
-<td><p>Logical Y-basis initialization or measurement.</p></td>
+<td><p><span class="math notranslate nohighlight">\(\lfloor d/2\rfloor+2\)</span> by default in time, <span class="math notranslate nohighlight">\(d\)</span> on a spatial face</p></td>
+<td><p>Logical Y-basis initialization, measurement or spatial cap.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">X</span></code>, <code class="docutils literal notranslate"><span class="pre">Z</span></code></p></td>
 <td><p><img alt="Fixed terminal measurement cap" src="../_images/measurement.svg" /></p></td>
@@ -2699,7 +2699,7 @@ occupation or duration. Thumbnails show representative orientations.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">XY</span></code>, <code class="docutils literal notranslate"><span class="pre">XZ</span></code>, <code class="docutils literal notranslate"><span class="pre">YZ</span></code></p></td>
 <td><p><img alt="Two-color runtime-selected measurement cap" src="../_images/selective.svg" /></p></td>
 <td><p><span class="math notranslate nohighlight">\(s^2\)</span></p></td>
-<td><p><span class="math notranslate nohighlight">\(1\)</span> for X/Z;<br><span class="math notranslate nohighlight">\(\lfloor d/2\rfloor+2\)</span> for Y</p></td>
+<td><p><span class="math notranslate nohighlight">\(1\)</span> for X/Z;<br><span class="math notranslate nohighlight">\(\lfloor d/2\rfloor+2\)</span> by default for Y</p></td>
 <td><p>Runtime selection between two logical Pauli measurement bases.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">T</span></code></p></td>
@@ -2767,7 +2767,8 @@ graph cells in time. The reserved spatial footprint remains <span class="math no
 </tbody>
 </table>
 <p>At least two rounds are required. Spatially connected cubes share a height.
-If the component includes a planar rotation, all its cubes must use <code class="docutils literal notranslate"><span class="pre">height=d</span></code>.
+Planar rotations require <code class="docutils literal notranslate"><span class="pre">height=d</span></code>. In a component with a spatial Y cap,
+every cube’s height must resolve to exactly <span class="math notranslate nohighlight">\(d\)</span> syndrome rounds.
 The next temporal block starts beyond the reserved cells.</p>
 <p><strong>Port roles.</strong> A Port has exactly one pipe and leaves the logical boundary
 open for an input, output, or module connection. Its role and pipe direction
@@ -2813,8 +2814,23 @@ relation. This lets arithmetic use the qubit’s Z value while retaining the
 qubit. Named readouts at a multiplex Port must be output-safe: Z support is
 allowed, while X or Y support on the retained output is rejected.</p>
 <p><strong>Y-basis initialization and measurement.</strong> A Y block with a <code class="docutils literal notranslate"><span class="pre">+Z</span></code> pipe
-initializes the future patch in <span class="math notranslate nohighlight">\(+Y\)</span>; with a <code class="docutils literal notranslate"><span class="pre">-Z</span></code> pipe it measures the past
-patch in the Y basis.</p>
+initializes the future patch in <span class="math notranslate nohighlight">\(+Y\)</span>. With a <code class="docutils literal notranslate"><span class="pre">-Z</span></code> pipe it measures the past
+patch in the Y basis. On a spatial pipe it forms a
+<a class="reference internal" href="../circuit-constructions.html#spatial-y-basis-block"><span class="std std-ref">spatial Y cap</span></a>
+that runs concurrently with the neighboring cube. Caps can terminate
+straight chains, bends and junctions. Two perpendicular caps can
+share a bend if their seams do not both own the same corner check.
+A cube with two opposed caps can also connect to temporal pipes. A
+Hadamard directly on the cap pipe reverses the Y sign without adding a
+physical wall.
+A spatial cap does not change the duration of a temporal Y block.
+The <a class="reference internal" href="../circuit-constructions.html#spatial-y-basis-block"><span class="std std-ref">optional readout padding</span></a>
+also applies to the Y arm of a selective measurement.</p>
+<p>Author spatial Y caps explicitly. Rust’s <code class="docutils literal notranslate"><span class="pre">filled_graphs()</span></code> cannot fill a
+spatial Port with Y. The graph-wide X/Z basis flip remains unsupported
+for spatial Y caps, including caps in hidden branch arms.
+Graphs and modules containing Y blocks allow half-turns about coordinate
+axes. To use a different cap axis, author the desired orientation directly.</p>
 <p><strong>Moving blocks.</strong> Walking (<code class="docutils literal notranslate"><span class="pre">walk</span></code>) moves one spatial cell by sliding along an
 axis or gliding diagonally. Its endpoints are one graph time layer apart.
 Patch rotation (<code class="docutils literal notranslate"><span class="pre">rotate</span></code>) turns the patch boundary orientation by <span class="math notranslate nohighlight">\(90^\circ\)</span>.

@@ -2826,12 +2826,14 @@ geometry, while the compiler determines physical qubits and execution times.</p>
 <p><code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span> <span class="pre">measure</span> <span class="pre">target</span></code> names a logical observable already measured by the
 geometry. Its value is a bit: zero for eigenvalue <span class="math notranslate nohighlight">\(+1\)</span> and one for eigenvalue
 <span class="math notranslate nohighlight">\(-1\)</span>.</p>
-<p>For a <strong>block target</strong>, the patch terminates at a measured top face, facing
+<p>For a <strong>temporal block target</strong>, the patch terminates at a measured top face, facing
 forward in time. The observable has a correlation surface whose support at
 that face agrees with its measurement basis. For example, an <code class="docutils literal notranslate"><span class="pre">XZX</span></code> cube has
 an X top face, so <code class="docutils literal notranslate"><span class="pre">mx</span> <span class="pre">=</span> <span class="pre">measure</span> <span class="pre">block_id</span></code> names its logical X measurement.
 Fixed <code class="docutils literal notranslate"><span class="pre">X</span></code> and <code class="docutils literal notranslate"><span class="pre">Z</span></code> caps and a terminal <code class="docutils literal notranslate"><span class="pre">Y</span></code> block supply their corresponding
 bases. A selective cap supplies the basis chosen by its resolve action.
+A <strong>spatial Y cap</strong> can also name a readout when its Y correlation surface
+closes. A Hadamard directly on that cap reverses the outcome bit.
 A block with a continuing temporal wire does not become a terminal measurement
 merely because a <code class="docutils literal notranslate"><span class="pre">measure</span></code> statement names it. Ports and T resources are not
 block measurement targets.</p>
