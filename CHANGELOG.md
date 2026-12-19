@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.3.0] - 2026-12-19
+
+### General
+
+#### Changed
+
+- Start development after v0.2.0 ([#58](https://github.com/inmzhang/bloq/pull/58)) ([80e31da](https://github.com/inmzhang/bloq/commit/80e31da7ec15d64c0ccc3fea645798fc84f025d2))
+
+### Rust API and compiler
+
+#### Added
+
+- Add single-layer planar patch rotations ([#64](https://github.com/inmzhang/bloq/pull/64)) ([a30455c](https://github.com/inmzhang/bloq/commit/a30455c1fc0d154906a562e5c819ab241b7c4397))
+- **BREAKING:** Compile concurrent seven-moment spatial Hadamard walls ([#65](https://github.com/inmzhang/bloq/pull/65)) ([f1f7ea2](https://github.com/inmzhang/bloq/commit/f1f7ea22f89b0044a6936355763f84b947983fa6))
+  Move Hadamards through internal cubes to break
+  all-Hadamard spatial cycles or unblock a sweep before compiling. Planar
+  rotations sharing a spatial Hadamard schedule must have the same signed
+  displacement and an open sweep diagonal. Separate the operations in time
+  if needed. Rust callers matching `StimEmissionError`, `StimNoiseError`,
+  or `StimVerifyError` must include a catch-all arm because these enums
+  are now non-exhaustive.
+- Add single-layer five-slot spatial Y-basis block ([#70](https://github.com/inmzhang/bloq/pull/70)) ([8f98f30](https://github.com/inmzhang/bloq/commit/8f98f30c8ffc2ce23d2ee4a053f1966544306395))
+
+#### Changed
+
+- Simplify Bloq internals ([#63](https://github.com/inmzhang/bloq/pull/63)) ([30fc0e9](https://github.com/inmzhang/bloq/commit/30fc0e903497b1b71db7ed8aa276b4e71191c8b6))
+- Check signed logical flows, local schedules and circuit distances ([#71](https://github.com/inmzhang/bloq/pull/71)) ([f4613a4](https://github.com/inmzhang/bloq/commit/f4613a4ef9999210af8a00cb4234effbaa308455))
+
+#### Performance
+
+- Shorten Steane magic-state injection ([#60](https://github.com/inmzhang/bloq/pull/60)) ([2e36b65](https://github.com/inmzhang/bloq/commit/2e36b653a98181cc86e9e490819b74297a41b958))
+
+### Workflows and packaging
+
+#### Changed
+
+- Skip the editor by default and keep only line tables in dev builds ([#59](https://github.com/inmzhang/bloq/pull/59)) ([22b689c](https://github.com/inmzhang/bloq/commit/22b689cdc1786c5d6e3df88c50ee144557a8e5db))
+- Credit contributors in GitHub releases ([#62](https://github.com/inmzhang/bloq/pull/62)) ([7225ce3](https://github.com/inmzhang/bloq/commit/7225ce32a15c85bbbac69c24c719d0334cb7b08a))
+
+
 ## [0.2.0] - 2026-11-14
 
 ### Dependencies
