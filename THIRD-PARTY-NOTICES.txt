@@ -8,10 +8,10 @@ a subset. License expressions and authors are copied from crate metadata.
 Repeated license texts are included once and referenced by SHA-256.
 Bloq's separately bundled editor fonts have accompanying font notices.
 
-ab_glyph@0.2.32
+ab_glyph@0.2.33
 Declared license: Apache-2.0
 Declared authors: Alex Butler <alexheretic@gmail.com>
-  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] ab_glyph@0.2.32/LICENSE
+  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] ab_glyph@0.2.33/LICENSE
 
 ab_glyph_rasterizer@0.1.10
 Declared license: Apache-2.0
@@ -135,15 +135,15 @@ Declared license: MIT OR Apache-2.0
   [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] annotate-snippets@0.12.17/LICENSE-APACHE
   [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] annotate-snippets@0.12.17/LICENSE-MIT
 
-anstream@1.0.0
+anstream@1.0.1
 Declared license: MIT OR Apache-2.0
-  [a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae] anstream@1.0.0/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] anstream@1.0.0/LICENSE-MIT
+  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] anstream@1.0.1/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] anstream@1.0.1/LICENSE-MIT
 
-anstyle@1.0.14
+anstyle@1.0.15
 Declared license: MIT OR Apache-2.0
-  [a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae] anstyle@1.0.14/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] anstyle@1.0.14/LICENSE-MIT
+  [a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae] anstyle@1.0.15/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] anstyle@1.0.15/LICENSE-MIT
 
 anstyle-parse@1.0.0
 Declared license: MIT OR Apache-2.0
@@ -256,12 +256,6 @@ Declared license: Apache-2.0 OR MIT
 Declared authors: Stjepan Glavina <stjepang@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] async-task@4.7.1/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] async-task@4.7.1/LICENSE-MIT
-
-atomic-polyfill@1.0.3
-Declared license: MIT OR Apache-2.0
-Declared authors: Dario Nieuwenhuis <dirbaio@dirbaio.net>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] atomic-polyfill@1.0.3/LICENSE-APACHE
-  [8924c88b998da95624f60eeb8705eaa581586e65b686e6d3367ffb14067b8451] atomic-polyfill@1.0.3/LICENSE-MIT
 
 atomic-waker@1.1.2
 Declared license: Apache-2.0 OR MIT
@@ -404,10 +398,10 @@ Declared license: MIT OR Apache-2.0
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] bevy_ecs_macros@0.20.1/LICENSE-APACHE
   [508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1] bevy_ecs_macros@0.20.1/LICENSE-MIT
 
-bevy_egui@0.43.1
+bevy_egui@0.43.2
 Declared license: MIT
 Declared authors: vladbat00 <vladyslav.batyrenko@gmail.com>
-  [d20646a1dd88543cdc893657d51d33c7d8a1b62de58ebecdfa9da3cae7ffe1d1] bevy_egui@0.43.1/LICENSE
+  [d20646a1dd88543cdc893657d51d33c7d8a1b62de58ebecdfa9da3cae7ffe1d1] bevy_egui@0.43.2/LICENSE
 
 bevy_encase_derive@0.20.1
 Declared license: MIT OR Apache-2.0
@@ -653,10 +647,10 @@ Declared license: MIT OR Apache-2.0
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] bevy_world_serialization@0.20.1/LICENSE-APACHE
   [508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1] bevy_world_serialization@0.20.1/LICENSE-MIT
 
-binar@0.1.8
+binar@0.1.9
 Declared license: MIT
 Declared authors: Microsoft Corporation
-  [3d4ada4e04d153d74f5bc4e5e6aebd12ef20077716529c36089dc07f14fd0dcf] https://raw.githubusercontent.com/microsoft/qdk-ec/8d67a26ca737ddda81a5e87a786a2303a2eb16f4/LICENSE
+  [3d4ada4e04d153d74f5bc4e5e6aebd12ef20077716529c36089dc07f14fd0dcf] https://raw.githubusercontent.com/microsoft/qdk-ec/79445dc2dd75db4f075fbc8a2eb3921b24615dbb/LICENSE
 
 bincode@1.3.3
 Declared license: MIT
@@ -838,10 +832,10 @@ chrono@0.4.45
 Declared license: MIT OR Apache-2.0
   [2200505ceae34bd9ff69176a068316956062b8827fe6b5bdb2746362ef638122] chrono@0.4.45/LICENSE.txt
 
-chumsky@0.14.1
+chumsky@0.14.2
 Declared license: MIT
 Declared authors: Joshua Barretto <joshua.s.barretto@gmail.com>; Elijah Hartvigsen <elijah.reed@hartvigsen.xyz; Jakob Wiesmore <runetynan@gmail.com>
-  [88f7ddf73afcffee97e0a19211ddeecd7d178ecb5c09bbfe472ce4cfcceb6269] chumsky@0.14.1/LICENSE
+  [88f7ddf73afcffee97e0a19211ddeecd7d178ecb5c09bbfe472ce4cfcceb6269] chumsky@0.14.2/LICENSE
 
 ciborium@0.2.2
 Declared license: Apache-2.0
@@ -858,25 +852,25 @@ Declared license: Apache-2.0
 Declared authors: Nathaniel McCallum <npmccallum@profian.com>
   [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] ciborium-ll@0.2.2/LICENSE
 
-clap@4.6.7
+clap@4.6.10
 Declared license: MIT OR Apache-2.0
-  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap@4.6.7/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap@4.6.7/LICENSE-MIT
+  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap@4.6.10/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap@4.6.10/LICENSE-MIT
 
-clap_builder@4.6.7
+clap_builder@4.6.10
 Declared license: MIT OR Apache-2.0
-  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_builder@4.6.7/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_builder@4.6.7/LICENSE-MIT
+  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_builder@4.6.10/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_builder@4.6.10/LICENSE-MIT
 
-clap_complete@4.6.11
+clap_complete@4.6.12
 Declared license: MIT OR Apache-2.0
-  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_complete@4.6.11/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_complete@4.6.11/LICENSE-MIT
+  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_complete@4.6.12/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_complete@4.6.12/LICENSE-MIT
 
-clap_derive@4.6.7
+clap_derive@4.6.9
 Declared license: MIT OR Apache-2.0
-  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_derive@4.6.7/LICENSE-APACHE
-  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_derive@4.6.7/LICENSE-MIT
+  [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_derive@4.6.9/LICENSE-APACHE
+  [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_derive@4.6.9/LICENSE-MIT
 
 clap_lex@1.1.1
 Declared license: MIT OR Apache-2.0
@@ -1590,11 +1584,11 @@ Declared authors: The Rand Project Developers
   [228e99750197fe32f2fe3075e772116b46edbc308b7473f8c30e8b26a4c0a1a4] getrandom@0.3.4/LICENSE-APACHE
   [29e9fe5074bd27e0e5d5d110394fbbcd841baee2651a3c4b4560a632702cede4] getrandom@0.3.4/LICENSE-MIT
 
-getrandom@0.4.3
+getrandom@0.4.4
 Declared license: MIT OR Apache-2.0
 Declared authors: The Rand Project Developers
-  [228e99750197fe32f2fe3075e772116b46edbc308b7473f8c30e8b26a4c0a1a4] getrandom@0.4.3/LICENSE-APACHE
-  [523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b] getrandom@0.4.3/LICENSE-MIT
+  [228e99750197fe32f2fe3075e772116b46edbc308b7473f8c30e8b26a4c0a1a4] getrandom@0.4.4/LICENSE-APACHE
+  [523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b] getrandom@0.4.4/LICENSE-MIT
 
 gimli@0.34.0
 Declared license: MIT OR Apache-2.0
@@ -1656,12 +1650,6 @@ Declared license: MIT
   [3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2] https://raw.githubusercontent.com/harfbuzz/harfrust/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/LICENSE
   [b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MIT.txt
 
-hash32@0.2.1
-Declared license: MIT OR Apache-2.0
-Declared authors: Jorge Aparicio <jorge@japaric.io>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] hash32@0.2.1/LICENSE-APACHE
-  [c986bcdb83103d4ddf58aeb7b5302359782e54dc4eea14a0cc27c62dcbd50729] hash32@0.2.1/LICENSE-MIT
-
 hash32@0.3.1
 Declared license: MIT OR Apache-2.0
 Declared authors: Jorge Aparicio <jorge@japaric.io>
@@ -1685,17 +1673,11 @@ Declared license: MIT OR Apache-2.0
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] hashbrown@0.17.1/LICENSE-APACHE
   [ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2] hashbrown@0.17.1/LICENSE-MIT
 
-heapless@0.7.17
+heapless@0.9.4
 Declared license: MIT OR Apache-2.0
 Declared authors: Jorge Aparicio <jorge@japaric.io>; Per Lindgren <per.lindgren@ltu.se>; Emil Fresk <emil.fresk@gmail.com>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] heapless@0.7.17/LICENSE-APACHE
-  [035e70219855119df4273b3c5b97543ae82e0dd60c520416e759107c602f651b] heapless@0.7.17/LICENSE-MIT
-
-heapless@0.9.3
-Declared license: MIT OR Apache-2.0
-Declared authors: Jorge Aparicio <jorge@japaric.io>; Per Lindgren <per.lindgren@ltu.se>; Emil Fresk <emil.fresk@gmail.com>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] heapless@0.9.3/LICENSE-APACHE
-  [035e70219855119df4273b3c5b97543ae82e0dd60c520416e759107c602f651b] heapless@0.9.3/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] heapless@0.9.4/LICENSE-APACHE
+  [035e70219855119df4273b3c5b97543ae82e0dd60c520416e759107c602f651b] heapless@0.9.4/LICENSE-MIT
 
 heck@0.4.1
 Declared license: MIT OR Apache-2.0
@@ -1868,6 +1850,12 @@ Declared license: MIT OR Apache-2.0
 Declared authors: bluss
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] itertools@0.15.0/LICENSE-APACHE
   [7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545] itertools@0.15.0/LICENSE-MIT
+
+itertools@0.16.0
+Declared license: MIT OR Apache-2.0
+Declared authors: bluss
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] itertools@0.16.0/LICENSE-APACHE
+  [7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545] itertools@0.16.0/LICENSE-MIT
 
 itoa@1.0.19
 Declared license: MIT OR Apache-2.0
@@ -2540,10 +2528,10 @@ Declared license: MIT
 Declared authors: Jack O'Connor
   [8f71659370c5268d9a1dc962a46232540e8fca63462586d8efaa95aab492a208] os_pipe@1.2.3/LICENSE
 
-owned_ttf_parser@0.25.1
+owned_ttf_parser@0.25.3
 Declared license: Apache-2.0
 Declared authors: Alex Butler <alexheretic@gmail.com>
-  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] owned_ttf_parser@0.25.1/LICENSE
+  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] owned_ttf_parser@0.25.3/LICENSE
 
 owo-colors@4.4.0
 Declared license: MIT
@@ -2645,10 +2633,10 @@ Declared license: Apache-2.0 OR MIT
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] pin-project-internal@1.1.13/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] pin-project-internal@1.1.13/LICENSE-MIT
 
-pin-project-lite@0.2.17
+pin-project-lite@0.2.19
 Declared license: Apache-2.0 OR MIT
-  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] pin-project-lite@0.2.17/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] pin-project-lite@0.2.17/LICENSE-MIT
+  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] pin-project-lite@0.2.19/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] pin-project-lite@0.2.19/LICENSE-MIT
 
 piper@0.2.5
 Declared license: MIT OR Apache-2.0
@@ -2721,11 +2709,11 @@ Declared license: Apache-2.0 OR MIT
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] portable-atomic-util@0.2.8/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] portable-atomic-util@0.2.8/LICENSE-MIT
 
-postcard@1.1.3
+postcard@1.2.0
 Declared license: MIT OR Apache-2.0
 Declared authors: James Munns <james@onevariable.com>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] postcard@1.1.3/LICENSE-APACHE
-  [177540cad091a40e8071db310bc3b6115c4e329a92a234609b60c154b008a888] postcard@1.1.3/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] postcard@1.2.0/LICENSE-APACHE
+  [177540cad091a40e8071db310bc3b6115c4e329a92a234609b60c154b008a888] postcard@1.2.0/LICENSE-MIT
 
 potential_utf@0.1.6
 Declared license: Unicode-3.0
@@ -2812,15 +2800,15 @@ Declared authors: PyO3 Project and Contributors <https://github.com/PyO3>
   [32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9] pyo3-macros-backend@0.30.1/LICENSE-APACHE
   [afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6] pyo3-macros-backend@0.30.1/LICENSE-MIT
 
-pyo3-stub-gen@0.23.2
+pyo3-stub-gen@0.23.3
 Declared license: MIT OR Apache-2.0
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/9ee04bb209a27a6970e7c0ac593a42359c6329d5/LICENSE-APACHE
-  [8b58302eeac069dffa230bb1104375f3e0baffc189bd59811816e496e3caa05a] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/9ee04bb209a27a6970e7c0ac593a42359c6329d5/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/4c722f3c0e823c9eb3bb70d836ce07d034cbb55b/LICENSE-APACHE
+  [8b58302eeac069dffa230bb1104375f3e0baffc189bd59811816e496e3caa05a] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/4c722f3c0e823c9eb3bb70d836ce07d034cbb55b/LICENSE-MIT
 
-pyo3-stub-gen-derive@0.23.2
+pyo3-stub-gen-derive@0.23.3
 Declared license: MIT OR Apache-2.0
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/9ee04bb209a27a6970e7c0ac593a42359c6329d5/LICENSE-APACHE
-  [8b58302eeac069dffa230bb1104375f3e0baffc189bd59811816e496e3caa05a] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/9ee04bb209a27a6970e7c0ac593a42359c6329d5/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/4c722f3c0e823c9eb3bb70d836ce07d034cbb55b/LICENSE-APACHE
+  [8b58302eeac069dffa230bb1104375f3e0baffc189bd59811816e496e3caa05a] https://raw.githubusercontent.com/Jij-Inc/pyo3-stub-gen/4c722f3c0e823c9eb3bb70d836ce07d034cbb55b/LICENSE-MIT
 
 quick-error@2.0.1
 Declared license: MIT/Apache-2.0
@@ -2853,7 +2841,7 @@ r-efi@5.3.0
 Declared license: MIT OR Apache-2.0 OR LGPL-2.1-or-later
   [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
 
-r-efi@6.0.0
+r-efi@7.2.0
 Declared license: MIT OR Apache-2.0 OR LGPL-2.1-or-later
   [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
 
@@ -2868,12 +2856,12 @@ Declared authors: Jakub Valtar <jakub.valtar@gmail.com>
   [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] radsort@0.1.1/LICENSE-APACHE.txt
   [e25642ae496e90437ee1af3c3cc4b70c570f6a22383c2047f957b955105d7c8e] radsort@0.1.1/LICENSE-MIT.txt
 
-rand@0.10.3
+rand@0.10.5
 Declared license: MIT OR Apache-2.0
 Declared authors: The Rand Project Developers; The Rust Project Developers
-  [90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5] rand@0.10.3/COPYRIGHT
-  [7fe0ec5fd291b829e20056d50b1c56f947d515655f7eddfe9ce493753550bff0] rand@0.10.3/LICENSE-APACHE
-  [209fbbe0ad52d9235e37badf9cadfe4dbdc87203179c0899e738b39ade42177b] rand@0.10.3/LICENSE-MIT
+  [b45e2cf53cd85e1c44330bdaf8dea7102f3703a113c849009b058bb43d6e2d86] rand@0.10.5/COPYRIGHT
+  [7fe0ec5fd291b829e20056d50b1c56f947d515655f7eddfe9ce493753550bff0] rand@0.10.5/LICENSE-APACHE
+  [209fbbe0ad52d9235e37badf9cadfe4dbdc87203179c0899e738b39ade42177b] rand@0.10.5/LICENSE-MIT
 
 rand@0.8.8
 Declared license: MIT OR Apache-2.0
@@ -3097,11 +3085,11 @@ Declared authors: Michele d'Amico <michele.damico@gmail.com>
   [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest@0.23.0/LICENSE-APACHE
   [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest@0.23.0/LICENSE-MIT
 
-rstest@0.28.0
+rstest@0.29.1
 Declared license: MIT OR Apache-2.0
 Declared authors: Michele d'Amico <michele.damico@gmail.com>
-  [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest@0.28.0/LICENSE-APACHE
-  [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest@0.28.0/LICENSE-MIT
+  [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest@0.29.1/LICENSE-APACHE
+  [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest@0.29.1/LICENSE-MIT
 
 rstest_macros@0.23.0
 Declared license: MIT OR Apache-2.0
@@ -3109,11 +3097,11 @@ Declared authors: Michele d'Amico <michele.damico@gmail.com>
   [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest_macros@0.23.0/LICENSE-APACHE
   [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest_macros@0.23.0/LICENSE-MIT
 
-rstest_macros@0.28.0
+rstest_macros@0.29.1
 Declared license: MIT OR Apache-2.0
 Declared authors: Michele d'Amico <michele.damico@gmail.com>
-  [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest_macros@0.28.0/LICENSE-APACHE
-  [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest_macros@0.28.0/LICENSE-MIT
+  [4601ed41ce37a2812102da7363e50e217e72bb39601e85aae94f802b4a460e85] rstest_macros@0.29.1/LICENSE-APACHE
+  [1a798a36a5cd060870c5fd309faac5ee0d14f240775c6ef24170203011de955e] rstest_macros@0.29.1/LICENSE-MIT
 
 rustc-demangle@0.1.28
 Declared license: MIT/Apache-2.0
@@ -3127,11 +3115,11 @@ Declared authors: The Rust Project Developers
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] rustc-hash@1.1.0/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] rustc-hash@1.1.0/LICENSE-MIT
 
-rustc-hash@2.1.3
+rustc-hash@2.1.5
 Declared license: Apache-2.0 OR MIT
 Declared authors: The Rust Project Developers
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] rustc-hash@2.1.3/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] rustc-hash@2.1.3/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] rustc-hash@2.1.5/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] rustc-hash@2.1.5/LICENSE-MIT
 
 rustc_version@0.4.1
 Declared license: MIT OR Apache-2.0
@@ -3236,28 +3224,28 @@ Declared authors: Thomas Keh
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] send_wrapper@0.6.0/LICENSE-APACHE.txt
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] send_wrapper@0.6.0/LICENSE-MIT.txt
 
-serde@1.0.229
+serde@1.0.230
 Declared license: MIT OR Apache-2.0
 Declared authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde@1.0.229/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde@1.0.229/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde@1.0.230/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde@1.0.230/LICENSE-MIT
 
 serde-wasm-bindgen@0.6.5
 Declared license: MIT
 Declared authors: Ingvar Stepanyan <me@rreverser.com>
   [62f78cf0242220d7dd98074cd2ca3dda4015788c07c0c45d99151bdbd21738a1] serde-wasm-bindgen@0.6.5/LICENSE
 
-serde_core@1.0.229
+serde_core@1.0.230
 Declared license: MIT OR Apache-2.0
 Declared authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde_core@1.0.229/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde_core@1.0.229/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde_core@1.0.230/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde_core@1.0.230/LICENSE-MIT
 
-serde_derive@1.0.229
+serde_derive@1.0.230
 Declared license: MIT OR Apache-2.0
 Declared authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde_derive@1.0.229/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde_derive@1.0.229/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] serde_derive@1.0.230/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] serde_derive@1.0.230/LICENSE-MIT
 
 serde_json@1.0.157
 Declared license: MIT OR Apache-2.0
@@ -3329,11 +3317,11 @@ Declared license: Zlib
 Declared authors: Orson Peters <orsonpeters@gmail.com>
   [6cec81441b2ab2b5090954c1fb5d0bcca81b86487b5849061fa8952d20ef67d4] slotmap@1.1.1/LICENSE
 
-smallvec@1.16.5
+smallvec@1.16.7
 Declared license: MIT OR Apache-2.0
 Declared authors: The Servo Project Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] smallvec@1.16.5/LICENSE-APACHE
-  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@1.16.5/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] smallvec@1.16.7/LICENSE-APACHE
+  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@1.16.7/LICENSE-MIT
 
 smithay-client-toolkit@0.19.2
 Declared license: MIT
@@ -3377,11 +3365,6 @@ spin@0.12.3
 Declared license: MIT
 Declared authors: Mathijs van de Nes <git@mathijs.vd-nes.nl>; John Ericson <git@JohnEricson.me>; Joshua Barretto <joshua.s.barretto@gmail.com>
   [58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79] spin@0.12.3/LICENSE
-
-spin@0.9.9
-Declared license: MIT
-Declared authors: Mathijs van de Nes <git@mathijs.vd-nes.nl>; John Ericson <git@JohnEricson.me>; Joshua Barretto <joshua.s.barretto@gmail.com>
-  [58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79] spin@0.9.9/LICENSE
 
 spirv@0.4.0+sdk-1.4.341.0
 Declared license: Apache-2.0
@@ -3471,11 +3454,11 @@ Declared authors: David Tolnay <dtolnay@gmail.com>
   [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] syn@2.0.119/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] syn@2.0.119/LICENSE-MIT
 
-syn@3.0.9
+syn@3.0.10
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] syn@3.0.9/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] syn@3.0.9/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] syn@3.0.10/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] syn@3.0.10/LICENSE-MIT
 
 synstructure@0.14.0
 Declared license: MIT
@@ -16650,35 +16633,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
---- 8924c88b998da95624f60eeb8705eaa581586e65b686e6d3367ffb14067b8451 ---
-
-Copyright (c) 2020 Dario Nieuwenhuis
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
 --- 898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1 ---
 
 Copyright (c) 2019 Tokio Contributors
@@ -20760,6 +20714,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+--- b45e2cf53cd85e1c44330bdaf8dea7102f3703a113c849009b058bb43d6e2d86 ---
+
+Copyrights in the Rand project are retained by their contributors. No
+copyright assignment is required to contribute to the Rand project.
+
+For full authorship information, see the version control history.
+
+Except as otherwise noted (below and/or in individual files), Rand is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<https://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <https://opensource.org/license/mit>, at your option.
+
+The Rand project includes code from the Rust project
+published under these same licenses.
 
 
 --- b61cf1a75b378860940eb420fd0fd1d8e747fd5dae5f5a2f2c9cd4454e1db78a ---
