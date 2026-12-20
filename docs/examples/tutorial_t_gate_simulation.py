@@ -149,7 +149,7 @@ def simulate(archive, model, state, shots, seed):
             identity = f"{seed}:{directory}:{name}:{start}".encode("ascii")
             batch_seed = int.from_bytes(hashlib.sha256(identity).digest()[:8], "little")
             sample = clifft.sample_survivors(program, shots=batch,
-                      seed=batch_seed, keep_records=True)
+                      seed=batch_seed, keep_records=True, threads=1)
             assert sample.total_shots == batch
             assert len(sample.measurements) + sample.discards == batch
             attempted += batch
@@ -219,7 +219,6 @@ def main():
     with open(args.circuits, "rb") as file:
         if hashlib.file_digest(file, "sha256").hexdigest() != BUNDLE_SHA256:
             parser.error("--circuits must be the retained distance-9 circuit bundle")
-    clifft.set_num_threads(1)
     print("model,input,source-and-gate acceptance,infidelity,nominal 95% half-width")
     with ZipFile(args.circuits) as archive:
         for model in ["physical", "t_proxy"]:
