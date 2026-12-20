@@ -38,9 +38,8 @@ dev = [
     "pytest",
     "ruff>=0.16.10",
 ]
-# sphinx-immaterial 0.13.10 requires array stopwords; Sphinx 9 emits a Set.
-# Upstream: https://github.com/jbms/sphinx-immaterial/issues/485
-docs = ["sphinx>=8.2,<9", "sphinx-immaterial", "myst-parser"]
+# Sphinx 9.1 and 9.2 require Python 3.12 and 3.13 respectively.
+docs = ["sphinx>=9.0.4,<10", "sphinx-immaterial>=0.13.12", "myst-parser"]
 
 [tool.ruff]
 target-version = "py310"
