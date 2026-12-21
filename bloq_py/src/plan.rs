@@ -144,8 +144,8 @@ pub(crate) fn emit_plan_stim(
 ///     'S[HONEST_T] 0'
 #[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-fn clifft_to_stim_text(text: &str) -> String {
-    bloq_stim::clifft_to_stim_text(text)
+fn clifft_to_stim_text(py: Python<'_>, text: &str) -> String {
+    py.detach(|| bloq_stim::clifft_to_stim_text(text))
 }
 
 /// Rewrites Stim text into Clifft text: every `S` / `S_DAG` tagged
@@ -162,8 +162,8 @@ fn clifft_to_stim_text(text: &str) -> String {
 ///     'S 0'
 #[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-fn stim_to_clifft_text(text: &str) -> String {
-    bloq_stim::stim_to_clifft_text(text)
+fn stim_to_clifft_text(py: Python<'_>, text: &str) -> String {
+    py.detach(|| bloq_stim::stim_to_clifft_text(text))
 }
 
 #[cfg(feature = "stub-gen")]

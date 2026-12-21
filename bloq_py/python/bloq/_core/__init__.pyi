@@ -416,7 +416,7 @@ class BlockGraph:
     Blocks sit at integer lattice positions; pipes are lattice-surgery
     connections between adjacent blocks. Build one incrementally with
     `add_block` / `add_pipe`, load a ready-made graph from `GalleryItem`, or parse
-    `.blog` text with `parse_blog`.
+    `.blog` text with `BlockGraph.from_text`.
 
     Examples:
         >>> from bloq import BlockGraph, Block, Pipe

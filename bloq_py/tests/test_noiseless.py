@@ -1,8 +1,43 @@
 """Noiseless physical execution and bounded logical-state inspection."""
 
+import json
+
 import pytest
 
 import bloq
+
+
+def test_noiseless_report_preserves_json_records_and_arrays():
+    program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3, prepare_t_with_mpps=True)
+    report = bloq.run_noiseless(program, shots=2, seed=17, include_signature=True)
+    assert json.loads(json.dumps(report, allow_nan=False)) == report
+    assert set(report) == {
+        "execution", "ideal_boundary_capture", "input_state", "shots", "discarded",
+        "peak_rank", "all_detectors_constant", "detectors", "output_ports", "samples",
+    }
+    assert report["input_state"] == "plus"
+    assert report["output_ports"] == [[0, 0, 2]]
+    assert report["detectors"]
+    for detector in report["detectors"]:
+        assert set(detector) == {"constant", "value", "per_shot"}
+        assert detector["constant"] is True
+        if detector["per_shot"]:
+            assert isinstance(detector["value"], bool)
+            assert all(bit is detector["value"] for bit in detector["per_shot"])
+        else:
+            assert detector["value"] is None
+    assert len(report["samples"]) == 2
+    for shot, sample in enumerate(report["samples"]):
+        assert set(sample) == {
+            "shot", "logical_bloch", "logical_signature", "captured_output_ports", "named_selectors",
+        }
+        assert sample["shot"] == shot
+        assert sample["captured_output_ports"] == []
+        assert sample["named_selectors"]
+        assert all(
+            isinstance(name, str) and isinstance(bit, bool)
+            for name, bit in sample["named_selectors"]
+        )
 
 
 def test_ideal_t_source_returns_corrected_joint_signature():

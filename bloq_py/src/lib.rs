@@ -13,6 +13,7 @@ mod graph;
 mod ir;
 mod plan;
 mod primitives;
+mod py_serde;
 mod vm;
 mod zx;
 

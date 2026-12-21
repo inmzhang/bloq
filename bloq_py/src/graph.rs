@@ -1,5 +1,5 @@
 //! Block-graph bindings: `BlockGraph`, `Block`, `BlockKind`, `Pipe`,
-//! `Stabilizer`, `StabilizerGenerator`, and `parse_blog`.
+//! `Stabilizer`, and `StabilizerGenerator`.
 //!
 //! Mutating CRUD binds the fallible `try_` variants under the plain names and
 //! raises `BlockGraphError`; the panicking twins are deliberately not exposed.
@@ -1037,7 +1037,7 @@ impl PyStabilizerGenerator {
 /// Blocks sit at integer lattice positions; pipes are lattice-surgery
 /// connections between adjacent blocks. Build one incrementally with
 /// `add_block` / `add_pipe`, load a ready-made graph from `GalleryItem`, or parse
-/// `.blog` text with `parse_blog`.
+/// `.blog` text with `BlockGraph.from_text`.
 ///
 /// Examples:
 ///     >>> from bloq import BlockGraph, Block, Pipe
@@ -1497,8 +1497,15 @@ impl PyBlockGraph {
     ///     OverflowError: If a limit count is negative or exceeds `usize`.
     #[staticmethod]
     #[pyo3(signature = (text, *, limits=None))]
-    fn from_text(text: &str, limits: Option<HashMap<String, Option<usize>>>) -> PyResult<Self> {
-        parse_blog(text, crate::compile::resolve_limits(limits)?)
+    fn from_text(
+        py: Python<'_>,
+        text: &str,
+        limits: Option<HashMap<String, Option<usize>>>,
+    ) -> PyResult<Self> {
+        let limits = crate::compile::resolve_limits(limits)?;
+        py.detach(|| bloq_graph::BlockGraph::from_text_with_limits(text, limits))
+            .map(Into::into)
+            .map_err(|error| graph_input_err(error, Some(text)))
     }
 
     /// Loads a `.blog` file through Rust's native `BlockGraph::load` constructor,
@@ -1521,24 +1528,30 @@ impl PyBlockGraph {
     ///     OverflowError: If a limit count is negative or exceeds `usize`.
     #[staticmethod]
     #[pyo3(signature = (path, *, limits=None))]
-    fn load(path: PathBuf, limits: Option<HashMap<String, Option<usize>>>) -> PyResult<Self> {
+    fn load(
+        py: Python<'_>,
+        path: PathBuf,
+        limits: Option<HashMap<String, Option<usize>>>,
+    ) -> PyResult<Self> {
         let limits = crate::compile::resolve_limits(limits)?;
-        bloq_graph::BlockGraph::load_with_limits(&path, limits)
-            .map(Into::into)
-            .map_err(|error| {
-                // Root syntax/lowering failures retain source spans. Read text
-                // only on that failure path to render its original diagnostic;
-                // imported source errors retain their resolver diagnostics.
-                let source = matches!(error, bloq_graph::BlockGraphError::Parse(_))
-                    .then(|| std::fs::read_to_string(&path).ok())
-                    .flatten();
-                graph_input_err(error, source.as_deref())
-            })
+        py.detach(|| {
+            bloq_graph::BlockGraph::load_with_limits(&path, limits)
+                .map(Into::into)
+                .map_err(|error| {
+                    // Root syntax/lowering failures retain source spans. Read text
+                    // only on that failure path to render its original diagnostic;
+                    // imported source errors retain their resolver diagnostics.
+                    let source = matches!(error, bloq_graph::BlockGraphError::Parse(_))
+                        .then(|| std::fs::read_to_string(&path).ok())
+                        .flatten();
+                    graph_input_err(error, source.as_deref())
+                })
+        })
     }
 
     /// Serializes the graph to `.blog` text (BLOG 1.0).
-    fn to_text(&self) -> String {
-        self.0.to_blog_text()
+    fn to_text(&self, py: Python<'_>) -> String {
+        py.detach(|| self.0.to_blog_text())
     }
 
     /// Writes the graph to a `.blog` file.
@@ -1548,8 +1561,8 @@ impl PyBlockGraph {
     ///
     /// Raises:
     ///     OSError: If the file cannot be written.
-    fn save(&self, path: PathBuf) -> PyResult<()> {
-        self.0.to_file(path).map_err(graph_err)
+    fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
+        py.detach(|| self.0.to_file(path)).map_err(graph_err)
     }
 
     /// Whether the graph declares module interfaces, instances, or definitions.
@@ -1577,19 +1590,26 @@ impl PyBlockGraph {
     ///     KeyError: If the definition is absent.
     ///     BlockGraphError: If its independent hierarchy cannot be constructed.
     #[pyo3(signature = (name, *, limits=None))]
-    fn module(&self, name: &str, limits: Option<HashMap<String, Option<usize>>>) -> PyResult<Self> {
+    fn module(
+        &self,
+        py: Python<'_>,
+        name: &str,
+        limits: Option<HashMap<String, Option<usize>>>,
+    ) -> PyResult<Self> {
         if self.0.module(name).is_none() {
             return Err(pyo3::exceptions::PyKeyError::new_err(name.to_owned()));
         }
         let limits = crate::compile::resolve_limits(limits)?;
-        self.0
-            .extract_definition_with_limits(name, limits)
-            .map(Into::into)
-            .map_err(|error| {
-                errors::BlockGraphError::new_err(crate::compile::compile_error_message(
-                    &error.into(),
-                ))
-            })
+        py.detach(|| {
+            self.0
+                .extract_definition_with_limits(name, limits)
+                .map(Into::into)
+                .map_err(|error| {
+                    errors::BlockGraphError::new_err(crate::compile::compile_error_message(
+                        &error.into(),
+                    ))
+                })
+        })
     }
 
     /// Expands module instances into one independent graph for geometry,
@@ -1624,16 +1644,16 @@ impl PyBlockGraph {
     /// Raises:
     ///     BlockGraphError: If a structural or action-semantic constraint is
     ///         violated.
-    fn validate(&self) -> PyResult<()> {
-        self.0.validate().map_err(graph_err)
+    fn validate(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.0.validate()).map_err(graph_err)
     }
 
     /// Validates structural constraints only (skips action semantics).
     ///
     /// Raises:
     ///     BlockGraphError: If a structural constraint is violated.
-    fn validate_structure(&self) -> PyResult<()> {
-        self.0.validate_structure().map_err(graph_err)
+    fn validate_structure(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.0.validate_structure()).map_err(graph_err)
     }
 
     /// Projects every structural branch to a static true or false arm.
@@ -1648,15 +1668,20 @@ impl PyBlockGraph {
     /// Raises:
     ///     BlockGraphError: If a target is unknown, duplicated, or omitted, or
     ///         the branch regions are invalid.
-    fn project_branches(&self, assignments: Vec<(PosTuple, bool)>) -> PyResult<Self> {
-        self.0
-            .project_branches(
+    fn project_branches(
+        &self,
+        py: Python<'_>,
+        assignments: Vec<(PosTuple, bool)>,
+    ) -> PyResult<Self> {
+        py.detach(|| {
+            self.0.project_branches(
                 assignments
                     .into_iter()
                     .map(|(target, value)| (target.into(), value)),
             )
-            .map(PyBlockGraph)
-            .map_err(graph_err)
+        })
+        .map(PyBlockGraph)
+        .map_err(graph_err)
     }
 
     /// Returns an independent snapshot of the current source action DAG.
@@ -1793,12 +1818,12 @@ impl PyBlockGraph {
     #[pyo3(signature = (seed = None))]
     fn randomly_resolve_selectives(
         &self,
+        py: Python<'_>,
         seed: Option<u64>,
     ) -> PyResult<(PyBlockGraph, HashMap<PyBlock, PyBlock>)> {
         let seed = seed.unwrap_or_else(rand::random);
-        let (resolved, replacements) = self
-            .0
-            .randomly_resolve_selectives(seed)
+        let (resolved, replacements) = py
+            .detach(|| self.0.randomly_resolve_selectives(seed))
             .map_err(graph_err)?;
         Ok((
             PyBlockGraph(resolved),
@@ -2122,9 +2147,8 @@ impl PyBlockGraph {
     ///     InvalidArgumentError: If a shifted position exceeds the 32-bit
     ///         coordinate range.
     ///     BlockGraphError: If the graph retains module structure.
-    fn shift_positions(&self, offset: (i32, i32, i32)) -> PyResult<Self> {
-        self.0
-            .shift_positions(offset.into())
+    fn shift_positions(&self, py: Python<'_>, offset: (i32, i32, i32)) -> PyResult<Self> {
+        py.detach(|| self.0.shift_positions(offset.into()))
             .map(Into::into)
             .map_err(graph_transform_err)
     }
@@ -2141,10 +2165,14 @@ impl PyBlockGraph {
     ///     InvalidArgumentError: If `axis` is invalid or a rotated position
     ///         exceeds the 32-bit coordinate range.
     ///     BlockGraphError: If the rotation cannot be applied.
-    fn rotate_about_origin(&self, axis: UDirectionLike, quarter_turns: i32) -> PyResult<Self> {
+    fn rotate_about_origin(
+        &self,
+        py: Python<'_>,
+        axis: UDirectionLike,
+        quarter_turns: i32,
+    ) -> PyResult<Self> {
         let axis = bloq_utils::UDirection::try_from(axis)?;
-        self.0
-            .rotate_about_origin(axis, quarter_turns)
+        py.detach(|| self.0.rotate_about_origin(axis, quarter_turns))
             .map(Into::into)
             .map_err(graph_transform_err)
     }
@@ -2154,8 +2182,10 @@ impl PyBlockGraph {
     ///
     /// Raises:
     ///     BlockGraphError: If the basis flip cannot be applied.
-    fn flip_xz_basis(&self) -> PyResult<Self> {
-        self.0.flip_xz_basis().map(Into::into).map_err(graph_err)
+    fn flip_xz_basis(&self, py: Python<'_>) -> PyResult<Self> {
+        py.detach(|| self.0.flip_xz_basis())
+            .map(Into::into)
+            .map_err(graph_err)
     }
 
     /// Returns a new graph shifted so the minimum z-coordinate is zero.
@@ -2165,9 +2195,8 @@ impl PyBlockGraph {
     ///     InvalidArgumentError: If normalization exceeds the 32-bit
     ///         coordinate range.
     ///     BlockGraphError: If the graph retains module structure.
-    fn with_zero_min_z(&self) -> PyResult<Self> {
-        self.0
-            .with_zero_min_z()
+    fn with_zero_min_z(&self, py: Python<'_>) -> PyResult<Self> {
+        py.detach(|| self.0.with_zero_min_z())
             .map(Into::into)
             .map_err(graph_transform_err)
     }
@@ -2200,6 +2229,7 @@ impl PyBlockGraph {
     )]
     fn export_gltf(
         &self,
+        py: Python<'_>,
         path: PathBuf,
         pipe_length: f32,
         stabilizer: Option<StabilizerLike>,
@@ -2213,15 +2243,17 @@ impl PyBlockGraph {
             pop_faces_at_blocks,
             pop_faces_at_pipes,
         )?;
-        let stabilizer = gltf_stabilizer(&self.0, stabilizer, module_view)?;
-        if module_view {
-            self.0
-                .write_module_gltf_file(pipe_length, path, &popped_faces)
-        } else {
-            self.0
-                .write_to_gltf_file(pipe_length, path, stabilizer.as_ref(), &popped_faces)
-        }
-        .map_err(graph_err)
+        py.detach(|| {
+            let stabilizer = gltf_stabilizer(&self.0, stabilizer, module_view)?;
+            if module_view {
+                self.0
+                    .write_module_gltf_file(pipe_length, path, &popped_faces)
+            } else {
+                self.0
+                    .write_to_gltf_file(pipe_length, path, stabilizer.as_ref(), &popped_faces)
+            }
+            .map_err(graph_err)
+        })
     }
 
     /// Exports the graph as a self-contained HTML viewer page (the
@@ -2251,6 +2283,7 @@ impl PyBlockGraph {
     )]
     fn export_html_viewer(
         &self,
+        py: Python<'_>,
         path: PathBuf,
         pipe_length: f32,
         stabilizer: Option<StabilizerLike>,
@@ -2264,15 +2297,21 @@ impl PyBlockGraph {
             pop_faces_at_blocks,
             pop_faces_at_pipes,
         )?;
-        let stabilizer = gltf_stabilizer(&self.0, stabilizer, module_view)?;
-        if module_view {
-            self.0
-                .write_module_html_viewer(pipe_length, path, &popped_faces)
-        } else {
-            self.0
-                .write_to_gltf_html_viewer(pipe_length, path, stabilizer.as_ref(), &popped_faces)
-        }
-        .map_err(graph_err)
+        py.detach(|| {
+            let stabilizer = gltf_stabilizer(&self.0, stabilizer, module_view)?;
+            if module_view {
+                self.0
+                    .write_module_html_viewer(pipe_length, path, &popped_faces)
+            } else {
+                self.0.write_to_gltf_html_viewer(
+                    pipe_length,
+                    path,
+                    stabilizer.as_ref(),
+                    &popped_faces,
+                )
+            }
+            .map_err(graph_err)
+        })
     }
 
     // --- actions ------------------------------------------------------------------
@@ -2393,36 +2432,40 @@ impl PyBlockGraph {
     /// the codecs round-trip.
     fn __eq__(
         &self,
+        py: Python<'_>,
         #[cfg_attr(
             feature = "stub-gen",
             gen_stub(override_type(type_repr = "builtins.object"))
         )]
         other: &Self,
     ) -> bool {
-        self.0.to_blog_text() == other.0.to_blog_text()
+        if std::ptr::eq(self, other) {
+            return true;
+        }
+        py.detach(|| self.0.to_blog_text() == other.0.to_blog_text())
     }
 
     /// Pickles through the `.blog` text codec, which makes a graph shippable
     /// to a `multiprocessing` worker (sinter's model, chiefly).
     fn __reduce__(&self, py: Python<'_>) -> PyResult<(Py<PyAny>, (String,))> {
         let constructor = py.get_type::<Self>().getattr("from_text")?.unbind();
-        Ok((constructor, (self.0.to_blog_text(),)))
+        Ok((constructor, (self.to_text(py),)))
     }
 
-    fn __copy__(&self) -> Self {
-        self.clone()
+    fn __copy__(&self, py: Python<'_>) -> Self {
+        py.detach(|| self.clone())
     }
 
     /// A graph owns no shared substructure Python can see, so a deep copy is a
     /// plain clone; `memo` is accepted to satisfy the protocol and ignored.
     #[pyo3(signature = (memo=None))]
-    fn __deepcopy__(&self, memo: Option<Bound<'_, PyAny>>) -> Self {
+    fn __deepcopy__(&self, py: Python<'_>, memo: Option<Bound<'_, PyAny>>) -> Self {
         let _ = memo;
-        self.clone()
+        self.__copy__(py)
     }
 
-    fn __str__(&self) -> String {
-        self.0.to_blog_text()
+    fn __str__(&self, py: Python<'_>) -> String {
+        self.to_text(py)
     }
 
     fn __repr__(&self) -> String {
@@ -2437,21 +2480,6 @@ impl PyBlockGraph {
 // ==============================================================================
 // Module functions and registration
 // ==============================================================================
-
-/// Parses a block graph from `.blog` text, raising `ParseError` with a
-/// rendered diagnostic on failure.
-///
-/// Not itself bound: `BlockGraph.from_text` is the public spelling, so that
-/// parsing pairs with `BlockGraph.to_text` the way `Bloq.from_text` pairs with
-/// `Bloq.to_text` rather than being a second, free-function way to say it.
-pub(crate) fn parse_blog(
-    text: &str,
-    limits: bloq_graph::ModuleCertificationLimits,
-) -> PyResult<PyBlockGraph> {
-    bloq_graph::BlockGraph::from_text_with_limits(text, limits)
-        .map(Into::into)
-        .map_err(|error| graph_input_err(error, Some(text)))
-}
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBranchArm>()?;

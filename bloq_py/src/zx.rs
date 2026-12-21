@@ -303,8 +303,8 @@ impl PyZXGraph {
     ///
     /// Raises:
     ///     BlockGraphError: If the actions do not form a runnable program.
-    fn validate_for_program(&self) -> PyResult<()> {
-        self.0.validate_for_program().map_err(zx_err)
+    fn validate_for_program(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.0.validate_for_program()).map_err(zx_err)
     }
 
     fn __repr__(&self) -> String {
@@ -342,8 +342,11 @@ impl PyZXGraph {
 ///     True
 #[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-pub(crate) fn to_zx_graph(graph: PyRef<'_, PyBlockGraph>) -> PyResult<PyZXGraph> {
-    graph.0.to_zx_graph().map(Into::into).map_err(zx_err)
+pub(crate) fn to_zx_graph(py: Python<'_>, graph: PyRef<'_, PyBlockGraph>) -> PyResult<PyZXGraph> {
+    let graph = &graph.0;
+    py.detach(|| graph.to_zx_graph())
+        .map(Into::into)
+        .map_err(zx_err)
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

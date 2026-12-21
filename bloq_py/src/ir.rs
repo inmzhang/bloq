@@ -2483,8 +2483,8 @@ impl PySubGraph {
 
     /// The level's deterministic Kahn topological order. Raises `BloqError`
     /// on a cyclic graph.
-    fn deterministic_emit_order(&self) -> PyResult<Vec<u32>> {
-        level_reads::deterministic_emit_order(&self.0)
+    fn deterministic_emit_order(&self, py: Python<'_>) -> PyResult<Vec<u32>> {
+        py.detach(|| level_reads::deterministic_emit_order(&self.0))
     }
 
     fn __repr__(&self) -> String {
@@ -2601,6 +2601,12 @@ impl From<bloq_ir::Bloq> for PyBloq {
 }
 
 impl PyBloq {
+    fn decode_text(text: &str) -> PyResult<Self> {
+        bloq_ir::Bloq::from_text(text)
+            .map(PyBloq)
+            .map_err(|e| errors::TextParseError::new_err(e.to_string()))
+    }
+
     /// Shared `.bloq` decode path for `from_binary` and `load`.
     fn decode_binary(data: &[u8]) -> PyResult<Self> {
         bloq_ir::Bloq::from_binary(data)
@@ -2631,8 +2637,8 @@ impl PyBloq {
 
     /// Whether guarded quantum stages, seams, or activated quantum regions need
     /// membership selection. Classical activation alone does not require pinning.
-    fn has_conditional_membership(&self) -> bool {
-        self.0.has_conditional_membership()
+    fn has_conditional_membership(&self, py: Python<'_>) -> bool {
+        py.detach(|| self.0.has_conditional_membership())
     }
 
     /// Parses a program from the `.bloqir` text exchange format.
@@ -2643,15 +2649,13 @@ impl PyBloq {
     /// Raises:
     ///     TextParseError: If the text is not a valid `.bloqir` program.
     #[staticmethod]
-    fn from_text(text: &str) -> PyResult<Self> {
-        bloq_ir::Bloq::from_text(text)
-            .map(PyBloq)
-            .map_err(|e| errors::TextParseError::new_err(e.to_string()))
+    fn from_text(py: Python<'_>, text: &str) -> PyResult<Self> {
+        py.detach(|| Self::decode_text(text))
     }
 
     /// Renders the program in the `.bloqir` text exchange format.
-    fn to_text(&self) -> String {
-        self.0.to_text()
+    fn to_text(&self, py: Python<'_>) -> String {
+        py.detach(|| self.0.to_text())
     }
 
     /// Renders the nested IR dependency graph as a self-contained SVG.
@@ -2674,10 +2678,9 @@ impl PyBloq {
     ///     BinaryDecodeError: If the bytes are not a valid `.bloq` artifact.
     #[staticmethod]
     fn from_binary(py: Python<'_>, data: &Bound<'_, PyBytes>) -> PyResult<Self> {
-        // The borrowed buffer cannot cross `detach`, so the bytes are copied
-        // first — cheap next to the decode itself.
-        let data = data.as_bytes().to_vec();
-        py.detach(move || Self::decode_binary(&data))
+        // The caller keeps this immutable bytes object alive for the entire decode.
+        let bytes = data.as_bytes();
+        py.detach(|| Self::decode_binary(bytes))
     }
 
     /// Encodes the program as a binary `.bloq` artifact.
@@ -2699,18 +2702,18 @@ impl PyBloq {
     ///     TextParseError: If a `.bloqir` file fails to parse.
     ///     BinaryDecodeError: If a `.bloq` file fails to decode.
     #[staticmethod]
-    fn load(path: PathBuf) -> PyResult<Self> {
-        match codec_for(&path)? {
+    fn load(py: Python<'_>, path: PathBuf) -> PyResult<Self> {
+        py.detach(|| match codec_for(&path)? {
             Codec::Text => {
                 let text =
                     std::fs::read_to_string(&path).map_err(|e| errors::io_error(path, &e))?;
-                Self::from_text(&text)
+                Self::decode_text(&text)
             }
             Codec::Binary => {
                 let bytes = std::fs::read(&path).map_err(|e| errors::io_error(path, &e))?;
                 Self::decode_binary(&bytes)
             }
-        }
+        })
     }
 
     /// Saves the program to `path`, picking the codec by extension
@@ -2733,12 +2736,14 @@ impl PyBloq {
     ///     ...     bloq.Bloq.load(path).to_binary() == program.to_binary()
     ///     True
     ///     True
-    fn save(&self, path: PathBuf) -> PyResult<()> {
-        let bytes = match codec_for(&path)? {
-            Codec::Text => self.0.to_text().into_bytes(),
-            Codec::Binary => self.0.to_binary(),
-        };
-        std::fs::write(&path, bytes).map_err(|e| errors::io_error(path, &e))
+    fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
+        py.detach(|| {
+            let bytes = match codec_for(&path)? {
+                Codec::Text => self.0.to_text().into_bytes(),
+                Codec::Binary => self.0.to_binary(),
+            };
+            std::fs::write(&path, bytes).map_err(|e| errors::io_error(path, &e))
+        })
     }
 
     // ---- program state -------------------------------------------------------
@@ -2805,8 +2810,8 @@ impl PyBloq {
 
     /// The number of top-level quantum nodes (excludes classical/region).
     #[getter]
-    fn quantum_node_count(&self) -> usize {
-        self.0.quantum_node_count()
+    fn quantum_node_count(&self, py: Python<'_>) -> usize {
+        py.detach(|| self.0.quantum_node_count())
     }
 
     /// The number of distinct layout qubits the program touches.
@@ -2815,8 +2820,9 @@ impl PyBloq {
     ///     InvalidArgumentError: If translating a template qubit by its
     ///         instance offset exceeds the 32-bit coordinate range.
     #[getter]
-    fn qubit_count(&self) -> PyResult<usize> {
-        self.0.qubit_count().map_err(errors::invalid_argument)
+    fn qubit_count(&self, py: Python<'_>) -> PyResult<usize> {
+        py.detach(|| self.0.qubit_count())
+            .map_err(errors::invalid_argument)
     }
 
     /// Structural IR inventory across every graph level, without flattening.
@@ -2834,17 +2840,16 @@ impl PyBloq {
     ///
     /// Raises:
     ///     InvalidArgumentError: If a structural count overflows.
-    fn stats(&self) -> PyResult<PyBloqStats> {
-        self.0
-            .stats()
+    fn stats(&self, py: Python<'_>) -> PyResult<PyBloqStats> {
+        py.detach(|| self.0.stats())
             .map(PyBloqStats)
             .map_err(errors::invalid_argument)
     }
 
     /// The number of static measurement sites. Both branch arms count.
     #[getter]
-    fn measurement_count(&self) -> usize {
-        self.0.measurement_count()
+    fn measurement_count(&self, py: Python<'_>) -> usize {
+        py.detach(|| self.0.measurement_count())
     }
 
     /// The number of templates in the program's shared pool.
@@ -2960,15 +2965,17 @@ impl PyBloq {
     /// Raises:
     ///     InvalidArgumentError: If translating a template qubit by its
     ///         instance offset exceeds the 32-bit coordinate range.
-    fn sorted_layout_coords(&self) -> PyResult<Vec<(i32, i32)>> {
-        Ok(self
-            .0
-            .sorted_layout_coords()
-            .map_err(errors::invalid_argument)?
-            .iter()
-            .copied()
-            .map(Into::into)
-            .collect())
+    fn sorted_layout_coords(&self, py: Python<'_>) -> PyResult<Vec<(i32, i32)>> {
+        py.detach(|| {
+            Ok(self
+                .0
+                .sorted_layout_coords()
+                .map_err(errors::invalid_argument)?
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect())
+        })
     }
 
     /// The layout qubits the node at `id` occupies, sorted by `(x, y)`.
@@ -3011,8 +3018,8 @@ impl PyBloq {
 
     /// The deterministic Kahn topological emit order. Raises `BloqError` on a
     /// cyclic (unvalidated or hand-built) graph.
-    fn deterministic_emit_order(&self) -> PyResult<Vec<u32>> {
-        level_reads::deterministic_emit_order(self.0.top())
+    fn deterministic_emit_order(&self, py: Python<'_>) -> PyResult<Vec<u32>> {
+        py.detach(|| level_reads::deterministic_emit_order(self.0.top()))
     }
 
     // ---- top-level graph reads (mirror `SubGraph`) -----------------------------
@@ -3107,13 +3114,15 @@ impl PyBloq {
     /// True
     /// >>> program.node(nested.top_level_ancestor()).is_region()
     /// True
-    fn walk(&self) -> Vec<PyWalkNode> {
-        let mut visited = Vec::new();
-        self.0.walk(|cx| {
-            visited.push(cx.into());
-            WalkControl::Continue
-        });
-        visited
+    fn walk(&self, py: Python<'_>) -> Vec<PyWalkNode> {
+        py.detach(|| {
+            let mut visited = Vec::new();
+            self.0.walk(|cx| {
+                visited.push(cx.into());
+                WalkControl::Continue
+            });
+            visited
+        })
     }
 
     /// Every graph level as `(path, level)`, pre-order top-down: the top level
@@ -3155,11 +3164,13 @@ impl PyBloq {
     /// ...     for _owner, selector in path
     /// ... )
     /// True
-    fn levels(&self) -> Vec<(Vec<(u32, String)>, PySubGraph)> {
-        self.0
-            .levels()
-            .map(|(path, level)| (level_path_into(&path), PySubGraph(level.clone())))
-            .collect()
+    fn levels(&self, py: Python<'_>) -> Vec<(Vec<(u32, String)>, PySubGraph)> {
+        py.detach(|| {
+            self.0
+                .levels()
+                .map(|(path, level)| (level_path_into(&path), PySubGraph(level.clone())))
+                .collect()
+        })
     }
 
     /// Every top-level `(id, node)`, in ascending id order.
@@ -3362,15 +3373,15 @@ impl PyBloq {
     ///     2
     ///     >>> all(program.node(node_id) is not None for node_id in keys.values())
     ///     True
-    fn stable_key_map(&self) -> PyResult<HashMap<PyNodeKey, u32>> {
-        self.0
-            .stable_key_map()
-            .map(|map| {
+    fn stable_key_map(&self, py: Python<'_>) -> PyResult<HashMap<PyNodeKey, u32>> {
+        py.detach(|| {
+            self.0.stable_key_map().map(|map| {
                 map.into_iter()
                     .map(|(key, node)| (key.into(), node.0))
                     .collect()
             })
-            .map_err(|e| errors::BloqError::new_err(e.to_string()))
+        })
+        .map_err(|e| errors::BloqError::new_err(e.to_string()))
     }
 
     /// Resolves classical dataflow to its measurement parity, constant sign,
@@ -3389,22 +3400,25 @@ impl PyBloq {
     #[pyo3(signature = (node, *, output=PyObservableOutput::Corrected, pins=None, forced_observables=None))]
     fn resolve_classical(
         &self,
+        py: Python<'_>,
         node: u32,
         output: PyObservableOutput,
         pins: Option<bool>,
         forced_observables: Option<HashMap<u32, bool>>,
     ) -> PyResult<PyClassicalResolution> {
         let assignment = PredicateAssignment::from_arguments(pins, forced_observables)?;
-        self.0
-            .resolve_value(
-                ValueRef {
-                    node: BloqNodeId(node),
-                    output: output.into(),
-                },
-                assignment.borrow(),
-            )
-            .map(Into::into)
-            .map_err(|e| errors::BloqError::new_err(e.to_string()))
+        py.detach(|| {
+            self.0
+                .resolve_value(
+                    ValueRef {
+                        node: BloqNodeId(node),
+                        output: output.into(),
+                    },
+                    assignment.borrow(),
+                )
+                .map(Into::into)
+        })
+        .map_err(|e| errors::BloqError::new_err(e.to_string()))
     }
 
     /// The Boolean value fixed by the predicate assignment.
@@ -3428,21 +3442,23 @@ impl PyBloq {
     #[pyo3(signature = (node, *, output=PyObservableOutput::Corrected, pins=None, forced_observables=None))]
     fn classical_value(
         &self,
+        py: Python<'_>,
         node: u32,
         output: PyObservableOutput,
         pins: Option<bool>,
         forced_observables: Option<HashMap<u32, bool>>,
     ) -> PyResult<bool> {
         let assignment = PredicateAssignment::from_arguments(pins, forced_observables)?;
-        self.0
-            .classical_ref_value(
+        py.detach(|| {
+            self.0.classical_ref_value(
                 ValueRef {
                     node: BloqNodeId(node),
                     output: output.into(),
                 },
                 assignment.borrow(),
             )
-            .map_err(|e| errors::BloqError::new_err(e.to_string()))
+        })
+        .map_err(|e| errors::BloqError::new_err(e.to_string()))
     }
 
     // ---- mutation: templates ---------------------------------------------------
@@ -3627,22 +3643,30 @@ impl PyBloq {
     ///     BloqError: If the splice fails (any `EditError`).
     fn subdivide_quantum_edge(
         &mut self,
+        py: Python<'_>,
         from_node: u32,
         to_node: u32,
         padding: Vec<(u32, (i32, i32))>,
         rounds: u32,
     ) -> PyResult<u32> {
-        let padding: Vec<bloq_ir::lowering::PaddingInstance> = padding
-            .into_iter()
-            .map(|(template, offset)| bloq_ir::lowering::PaddingInstance {
-                template: bloq_ir::TemplateId(template),
-                offset: offset.into(),
-            })
-            .collect();
-        self.0
-            .subdivide_quantum_edge(BloqNodeId(from_node), BloqNodeId(to_node), &padding, rounds)
-            .map(|id| id.0)
-            .map_err(|e| errors::BloqError::new_err(e.to_string()))
+        py.detach(|| {
+            let padding: Vec<bloq_ir::lowering::PaddingInstance> = padding
+                .into_iter()
+                .map(|(template, offset)| bloq_ir::lowering::PaddingInstance {
+                    template: bloq_ir::TemplateId(template),
+                    offset: offset.into(),
+                })
+                .collect();
+            self.0
+                .subdivide_quantum_edge(
+                    BloqNodeId(from_node),
+                    BloqNodeId(to_node),
+                    &padding,
+                    rounds,
+                )
+                .map(|id| id.0)
+        })
+        .map_err(|e| errors::BloqError::new_err(e.to_string()))
     }
 
     // ---- mutation: repeat-block flattening --------------------------------------
@@ -3672,8 +3696,8 @@ impl PyBloq {
     // ---- dunders ---------------------------------------------------------------
 
     /// The `.bloqir` text form (same as `to_text()`).
-    fn __str__(&self) -> String {
-        self.0.to_text()
+    fn __str__(&self, py: Python<'_>) -> String {
+        self.to_text(py)
     }
 
     /// Program equality is byte equality of the `.bloq` encoding — the same
@@ -3681,46 +3705,46 @@ impl PyBloq {
     /// they serialize the same.
     fn __eq__(
         &self,
+        py: Python<'_>,
         #[cfg_attr(
             feature = "stub-gen",
             gen_stub(override_type(type_repr = "builtins.object"))
         )]
         other: &Self,
     ) -> bool {
-        self.0.to_binary() == other.0.to_binary()
+        if std::ptr::eq(self, other) {
+            return true;
+        }
+        py.detach(|| self.0.to_binary() == other.0.to_binary())
     }
 
     /// Pickles through the binary `.bloq` codec, which makes a program
     /// shippable to a `multiprocessing` worker (sinter's model, chiefly).
     fn __reduce__(&self, py: Python<'_>) -> PyResult<(Py<PyAny>, (Py<PyBytes>,))> {
         let constructor = py.get_type::<Self>().getattr("from_binary")?.unbind();
-        Ok((
-            constructor,
-            (PyBytes::new(py, &self.0.to_binary()).unbind(),),
-        ))
+        Ok((constructor, (self.to_binary(py).unbind(),)))
     }
 
-    fn __copy__(&self) -> Self {
-        self.clone()
+    fn __copy__(&self, py: Python<'_>) -> Self {
+        py.detach(|| self.clone())
     }
 
     /// A program owns no shared substructure Python can see — every read hands
     /// out a snapshot — so a deep copy is a plain clone; `memo` is accepted to
     /// satisfy the protocol and ignored.
     #[pyo3(signature = (memo=None))]
-    fn __deepcopy__(&self, memo: Option<Bound<'_, PyAny>>) -> Self {
+    fn __deepcopy__(&self, py: Python<'_>, memo: Option<Bound<'_, PyAny>>) -> Self {
         let _ = memo;
-        self.clone()
+        self.__copy__(py)
     }
 
-    fn __repr__(&self) -> String {
+    fn __repr__(&self, py: Python<'_>) -> String {
         // `qubit_count` fails on a program whose instance offsets overflow the
         // coordinate range. A repr that raises breaks debuggers and pytest
         // failure rendering, so an unrepresentable layout prints as `?`
         // instead — `qubit_count` itself still reports the error.
-        let qubits = self
-            .0
-            .qubit_count()
+        let qubits = py
+            .detach(|| self.0.qubit_count())
             .map_or_else(|_| "?".to_owned(), |count| count.to_string());
         format!(
             "<Bloq nodes={} edges={} qubits={qubits}>",
@@ -3835,21 +3859,20 @@ mod tests {
         PyBloq(bloq)
     }
 
-    fn assert_coordinate_error(error: PyErr) {
-        Python::initialize();
-        Python::attach(|py| {
-            assert!(error.is_instance_of::<errors::InvalidArgumentError>(py));
-            assert!(error.value(py).to_string().contains("overflows i32"));
-        });
-    }
-
     #[test]
     fn layout_accessors_map_coordinate_overflow_to_invalid_argument() {
         let bloq = overflowing_layout();
-
-        assert_coordinate_error(bloq.qubit_count().unwrap_err());
-        assert_coordinate_error(bloq.sorted_layout_coords().unwrap_err());
-        assert_coordinate_error(bloq.node_qubits(0).unwrap_err());
+        Python::initialize();
+        Python::attach(|py| {
+            for error in [
+                bloq.qubit_count(py).unwrap_err(),
+                bloq.sorted_layout_coords(py).unwrap_err(),
+                bloq.node_qubits(0).unwrap_err(),
+            ] {
+                assert!(error.is_instance_of::<errors::InvalidArgumentError>(py));
+                assert!(error.value(py).to_string().contains("overflows i32"));
+            }
+        });
     }
 
     /// A `__repr__` that raises breaks debuggers, `print(list_of_programs)`,
@@ -3857,8 +3880,9 @@ mod tests {
     /// degrade instead of propagating.
     #[test]
     fn repr_survives_an_unrepresentable_layout() {
+        Python::initialize();
         assert_eq!(
-            overflowing_layout().__repr__(),
+            Python::attach(|py| overflowing_layout().__repr__(py)),
             "<Bloq nodes=1 edges=0 qubits=?>"
         );
     }
