@@ -12,11 +12,16 @@ enum ResultWire {
 
 #[derive(Serialize, Deserialize)]
 struct AnalysisWire {
-    language: crate::systems::ui::blog_buffer::BlogLanguageState,
+    language: super::BlogLanguageState,
     result: Result<ResultWire, String>,
 }
 
-pub(super) fn encode(analysis: super::LiveBlogAnalysis) -> Result<String, String> {
+/// Encode analysis, omitting duplicate source snapshots.
+///
+/// # Errors
+///
+/// Returns a serialization diagnostic if the transport cannot be encoded.
+pub fn encode(analysis: super::LiveBlogAnalysis) -> Result<String, String> {
     serde_json::to_string(&AnalysisWire {
         language: analysis.language,
         result: analysis.result.map(|result| match result {
@@ -32,7 +37,12 @@ pub(super) fn encode(analysis: super::LiveBlogAnalysis) -> Result<String, String
     .map_err(|e| e.to_string())
 }
 
-pub(super) fn decode(json: &str) -> Result<super::LiveBlogAnalysis, String> {
+/// Decode analysis through the checked graph snapshot API.
+///
+/// # Errors
+///
+/// Returns a diagnostic if the JSON or a graph snapshot is invalid.
+pub fn decode(json: &str) -> Result<super::LiveBlogAnalysis, String> {
     let wire: AnalysisWire = serde_json::from_str(json).map_err(|e| e.to_string())?;
     Ok(super::LiveBlogAnalysis {
         language: wire.language,
@@ -132,14 +142,12 @@ module main {
         let helper = source.as_str();
         super::super::analyze_live_blog(helper, 1)
             .result
-            .err()
-            .expect("missing main");
+            .expect_err("missing main");
         let json = encode(super::super::analyze_live_blog(helper, 1)).unwrap();
         decode(&json)
             .unwrap()
             .result
-            .err()
-            .expect("transported parse error");
+            .expect_err("transported parse error");
     }
 
     #[test]

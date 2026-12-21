@@ -17,11 +17,12 @@ For audit failures, inspect the advisory, resolved features on every supported t
 
 3. **Apply the smallest complete update.** Process independent dependencies or compatible groups separately. Update manifests and lockfiles with targeted package-manager commands; inspect transitive churn. Migrate callers, tests, examples, configuration, and generated artifacts as needed. Adopt new APIs when they directly simplify existing code, fix a problem, or improve existing behavior; list larger opportunities separately. Preserve supported behavior and add focused regression coverage for nontrivial migrations. When an upstream type keeps its name but changes meaning (for example, exact to floating-point values), audit every remaining use, not only the ones that fail to compile: exact equality on floating-point results can pass or fail with iteration or hash order, so compare exact representations or use tolerances. Generate Python stubs with `just py-stub`; never hand-edit them or `CHANGELOG.md`.
 
-4. **Verify each group, then the combined result.** Use current repository recipes and locked resolution. Run `just audit`; report unresolved advisories explicitly. Run affected crate tests via `just test <crate>` and relevant downstream tests; run `just ci-fast` and applicable native CI suites before finishing. Check MSRV for Rust dependency/toolchain changes and license inventory for lockfile changes (`just licenses-check`; regenerate with the repository tool when needed). Use `just ci-python` for Python/PyO3 changes. For editor-related dependencies, require all three:
+4. **Verify each group, then the combined result.** Use current repository recipes and locked resolution. Run `just audit`; report unresolved advisories explicitly. Run affected crate tests via `just test <crate>` and relevant downstream tests; run `just ci-fast` and applicable native CI suites before finishing. Check MSRV for Rust dependency/toolchain changes and license inventory for lockfile changes (`just licenses-check`; regenerate with the repository tool when needed). Use `just ci-python` for Python/PyO3 changes. For editor-related dependencies, run the following checks.
 
    - `just test bloq_editor`
+   - `just test bloq_editor_worker`
    - `cargo build --locked --release -p bloq_editor`
-   - `bevy build --locked --release --yes -p bloq_editor --bin bloq_editor web --bundle` (follow current `tools/site.py` and site CI flags/tooling).
+   - `just web-worker` followed by `bevy build --locked --release --yes -p bloq_editor --bin bloq_editor web --bundle` (follow current `tools/site.py` and site CI flags/tooling).
 
    Also smoke-test affected rendering, input, file handling, and compile-worker behavior on desktop and browser when available. Build success alone does not establish runtime compatibility. Report unavailable platforms/checks as unverified; do not silently waive them.
 

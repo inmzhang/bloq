@@ -161,6 +161,7 @@ fn main() {
             std::process::exit(2);
         });
         let graph = graph.fix_shadowed_faces();
+        let mut tabs = resources::EditorTabs::default();
         if let Some(indices) = request.stabilizer {
             let generators = graph.stabilizers().unwrap_or_else(|error| {
                 eprintln!("failed to derive correlation surfaces: {error}");
@@ -183,25 +184,25 @@ fn main() {
                 "Rendered surface {indices:?}: {:?}",
                 selected.stabilizer.port_stabilizer
             );
-            app.insert_resource(resources::EditorState {
+            tabs.active_mut().editor_state = resources::EditorState {
                 stabilizers: vec![selected],
                 current_stabilizer_index: 0,
                 show_stabilizers: true,
                 ..default()
-            });
+            };
         }
         if !request.pop_faces.is_empty() {
             app.insert_resource(systems::screenshot::AutomatedCutaway(request.pop_faces));
         }
-        let mut graph_state = resources::GraphState { graph, ..default() };
+        let graph_state = &mut tabs.active_mut().graph_state;
+        graph_state.graph = graph;
         graph_state.commit();
-        app.insert_resource(graph_state).insert_resource(
-            systems::screenshot::AutomatedScreenshot::new(
+        app.insert_resource(tabs)
+            .insert_resource(systems::screenshot::AutomatedScreenshot::new(
                 request.output,
                 request.azimuth,
                 request.elevation,
-            ),
-        );
+            ));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

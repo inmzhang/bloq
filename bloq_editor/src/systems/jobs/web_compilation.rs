@@ -4,20 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use bloq_compile::{CompileConfig, CompileContext, CompileStage};
 use bloq_graph::BlockGraph;
 use bloq_ir::Bloq;
-use js_sys::{Array, Reflect, Uint8Array};
-use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
-use web_sys::{
-    DedicatedWorkerGlobalScope, ErrorEvent, Event, MessageEvent, Worker, WorkerOptions, WorkerType,
-};
+use js_sys::{Reflect, Uint8Array};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+use web_sys::{ErrorEvent, Event, MessageEvent, Worker, WorkerOptions, WorkerType};
 
 use super::CompileRequest;
-use crate::systems::ui::zx_viewer::{
-    SimplifiedZxView, decode_zx_worker_source, decode_zx_worker_view, encode_zx_worker_source,
-    encode_zx_worker_view, simplified_zx_graph,
-};
+use bloq_editor_worker::zx::{SimplifiedZxView, decode_zx_worker_view, encode_zx_worker_source};
 
 pub(super) struct WorkerResult {
     pub(super) bloq: Bloq,
@@ -191,7 +185,7 @@ fn decode_blog(message: JsValue) -> Result<super::LiveBlogAnalysis, String> {
     let json = field(&message, "analysisJson")
         .as_string()
         .ok_or("BLOG worker returned invalid analysis")?;
-    super::live_blog_transport::decode(&json)
+    bloq_editor_worker::blog::decode(&json)
 }
 
 /// Explicit imports must not contend with the live-draft worker slot.
@@ -355,76 +349,4 @@ fn field(object: &JsValue, name: &str) -> JsValue {
 
 fn set(object: &js_sys::Object, name: &str, value: &JsValue) {
     Reflect::set(object, &JsValue::from_str(name), value).expect("set plain request property");
-}
-
-fn post_stage(name: &str) {
-    let worker: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
-    let message = js_sys::Object::new();
-    set(&message, "kind", &JsValue::from_str("stage"));
-    set(&message, "name", &JsValue::from_str(name));
-    let _ = worker.post_message(&message);
-}
-
-/// Called by `compile_worker.js` after the shared WASM module initializes.
-#[wasm_bindgen]
-#[expect(
-    unreachable_pub,
-    reason = "wasm-bindgen exports require pub even from a private module"
-)]
-pub fn compile_in_worker(
-    source: &str,
-    code_distance: u32,
-    prepare_t_with_mpps: bool,
-) -> Result<Array, JsValue> {
-    let config = CompileConfig::try_new(code_distance)
-        .map_err(|error| JsValue::from_str(&error.to_string()))?
-        .with_prepare_t_with_mpps(prepare_t_with_mpps);
-    let context = CompileContext::new(config)
-        .with_progress_observer(|stage: CompileStage| post_stage(&stage.to_string()));
-    let graph =
-        BlockGraph::from_text(source).map_err(|error| JsValue::from_str(&error.to_string()))?;
-    let artifacts = context
-        .compile(&graph)
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    post_stage("Transferring compiled program");
-    let result = Array::new();
-    result.push(&Uint8Array::from(artifacts.bloq.to_binary().as_slice()));
-    result.push(&JsValue::from_f64(artifacts.compile_duration.as_secs_f64()));
-    result.push(&serde_wasm_bindgen::to_value(&artifacts.warnings)?);
-    Ok(result)
-}
-
-/// Called by the shared worker for the expensive logical ZX viewer path.
-#[wasm_bindgen]
-#[expect(
-    unreachable_pub,
-    reason = "wasm-bindgen exports require pub from a private module"
-)]
-pub fn simplify_zx_in_worker(source: &str, seed: u64) -> Result<String, JsValue> {
-    let graph = decode_zx_worker_source(source)
-        .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
-    post_stage("Simplifying ZX graph");
-    let graph = simplified_zx_graph(&graph, seed)
-        .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
-    post_stage("Preparing ZX layout");
-    let view = SimplifiedZxView::new(graph);
-    encode_zx_worker_view(&view).map_err(|error| JsValue::from_str(&format!("{error:#}")))
-}
-
-/// Performs language analysis, parsing, module materialization and face repair
-/// in a real browser Worker, not the browser's single-threaded async executor.
-#[wasm_bindgen]
-#[expect(
-    unreachable_pub,
-    reason = "wasm-bindgen exports require pub from a private module"
-)]
-pub fn analyze_blog_in_worker(
-    source: &str,
-    revision: u64,
-    baseline: Option<String>,
-) -> Result<String, JsValue> {
-    post_stage("Analyzing BLOG");
-    let analysis = super::analyze_live_blog_against(source, revision, baseline.as_deref());
-    post_stage("Preparing BLOG result");
-    super::live_blog_transport::encode(analysis).map_err(|error| JsValue::from_str(&error))
 }

@@ -10,7 +10,7 @@ use bevy::ecs::error::ErrorContext;
 use bevy::prelude::*;
 
 use crate::resources::{
-    EditorState, GlobalUiSettings, GraphState, Notifications, OverlayMaterials, ScreenshotState,
+    EditorTabs, GlobalUiSettings, Notifications, OverlayMaterials, ScreenshotState,
 };
 use crate::systems::EditorUpdateSet;
 use crate::systems::camera::CameraPlugin;
@@ -70,8 +70,7 @@ impl Plugin for BloqEditorPlugin {
         app.add_plugins(crate::session::browser::SessionPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(crate::session::native::SessionPlugin);
-        app.init_resource::<GraphState>()
-            .init_resource::<EditorState>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<OverlayMaterials>()
             .init_resource::<ScreenshotState>()
             .init_resource::<GlobalUiSettings>()

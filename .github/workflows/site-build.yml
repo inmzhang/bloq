@@ -58,8 +58,24 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           cache-dependency-glob: bloq_py/uv.lock
 
+      - name: Install the worker's locked wasm-bindgen CLI
+        run: cargo binstall --no-confirm --locked --version "$(just _wasm-bindgen-version)" wasm-bindgen-cli
+
       - name: Install bevy_cli
         run: cargo binstall --git https://github.com/TheBevyFlock/bevy_cli --version 0.1.0-alpha.2 --locked bevy_cli
+
+      # The worker builds first, before Bevy can provision its own optimizer.
+      - name: Install Binaryen for the web worker
+        env:
+          BINARYEN_VERSION: version_134.a
+          BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o binaryen.tar.gz \
+            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN_VERSION/binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz"
+          echo "$BINARYEN_SHA256  binaryen.tar.gz" | sha256sum --check
+          tar -xzf binaryen.tar.gz "binaryen-$BINARYEN_VERSION/bin/wasm-opt"
+          echo "$RUNNER_TEMP/binaryen-$BINARYEN_VERSION/bin" >> "$GITHUB_PATH"
 
       # gh-pages is durable snapshot storage. Preview artifacts have finite
       # retention and must never be the only copy of release documentation.
@@ -77,6 +93,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           MAKE_STABLE: ${{ inputs.make_stable }}
         run: |
+          wasm-opt --version
           args=()
           if [ -n "$RELEASE_TAG" ]; then
             args+=(--tag "$RELEASE_TAG")

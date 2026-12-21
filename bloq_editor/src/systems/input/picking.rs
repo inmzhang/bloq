@@ -1,60 +1,57 @@
 //! Pointer observers for element and preview-endpoint picking.
 use super::*;
-use crate::resources::ImportExportState;
 
 /// Pointer observer: records the hovered graph element, ignoring elements the
 /// current-layer filter hides.
 pub(crate) fn on_element_over(
     trigger: On<PointerOver>,
-    mut editor_state: ResMut<EditorState>,
-    graph_state: Res<GraphState>,
-    query_element: Query<&GraphElement>,
+    mut tabs: ResMut<EditorTabs>,
+    query_element: Query<&RenderedGraphElement>,
     child_of_query: Query<&ChildOf>,
 ) {
+    let tab = tabs.active_mut();
     let entity = trigger.original_event_target();
     if let Some(element) = picked_graph_element(entity, &query_element, &child_of_query) {
-        if element_hidden_by_layer_filter(element, &graph_state.graph, &editor_state) {
+        if element_hidden_by_layer_filter(element, &tab.graph_state.graph, &tab.editor_state) {
             return;
         }
 
-        editor_state.hovered_element = Some(element);
+        tab.editor_state.hovered_element = Some(element);
     }
 }
 
 /// Pointer observer: clears the hovered element when the pointer leaves it.
 pub(crate) fn on_element_out(
     trigger: On<PointerOut>,
-    mut editor_state: ResMut<EditorState>,
-    query_element: Query<&GraphElement>,
+    mut tabs: ResMut<EditorTabs>,
+    query_element: Query<&RenderedGraphElement>,
     child_of_query: Query<&ChildOf>,
 ) {
+    let tab = tabs.active_mut();
     let entity = trigger.original_event_target();
     if let Some(element) = picked_graph_element(entity, &query_element, &child_of_query)
-        && editor_state.hovered_element == Some(element)
+        && tab.editor_state.hovered_element == Some(element)
     {
-        editor_state.hovered_element = None;
+        tab.editor_state.hovered_element = None;
     }
 }
 
 /// Pointer observer: selects graph elements or opens their attributes.
 pub(crate) fn on_element_click(
     trigger: On<PointerClick>,
-    import_export: Res<ImportExportState>,
+    mut tabs: ResMut<EditorTabs>,
     mut intents: ResMut<UiIntentBuffer>,
     time: Res<Time>,
-    mut editor_state: ResMut<EditorState>,
-    graph_state: Res<GraphState>,
-    mut target_state: ResMut<TargetState>,
-    mut action_edit: ResMut<ActionEditState>,
     mut notifications: ResMut<Notifications>,
     translation_drag: Res<TranslationDrag>,
     keys: Res<ButtonInput<KeyCode>>,
-    query_element: Query<&GraphElement>,
+    query_element: Query<&RenderedGraphElement>,
     child_of_query: Query<&ChildOf>,
 ) {
-    if import_export.blocks_graph_editing()
-        || target_state.open_window
-        || target_state.capture_input
+    let tab = tabs.active_mut();
+    if tab.import_export.blocks_graph_editing()
+        || tab.target_state.open_window
+        || tab.target_state.capture_input
     {
         return;
     }
@@ -63,7 +60,7 @@ pub(crate) fn on_element_click(
         return;
     };
 
-    if element_hidden_by_layer_filter(element, &graph_state.graph, &editor_state) {
+    if element_hidden_by_layer_filter(element, &tab.graph_state.graph, &tab.editor_state) {
         return;
     }
 
@@ -73,7 +70,7 @@ pub(crate) fn on_element_click(
     if translation_drag.suppress_click {
         return;
     }
-    if editor_state.mode == EditorMode::Module {
+    if tab.editor_state.mode == EditorMode::Module {
         if !is_ctrl_pressed(&keys) && !is_alt_pressed(&keys) {
             intents.push(UiIntent::InspectModuleElement(element));
         }
@@ -83,10 +80,10 @@ pub(crate) fn on_element_click(
     handle_element_click(
         element,
         time.elapsed_secs_f64(),
-        &mut editor_state,
-        &graph_state,
-        &mut target_state,
-        &mut action_edit,
+        &mut tab.editor_state,
+        &tab.graph_state,
+        &mut tab.target_state,
+        &mut tab.action_edit,
         &mut notifications,
         &keys,
     );
@@ -184,35 +181,37 @@ pub(super) fn handle_element_click(
 
 pub(super) fn picked_graph_element(
     entity: Entity,
-    query_element: &Query<&GraphElement>,
+    query_element: &Query<&RenderedGraphElement>,
     child_of_query: &Query<&ChildOf>,
 ) -> Option<GraphElement> {
-    query_element.get(entity).copied().ok().or_else(|| {
-        child_of_query
-            .iter_ancestors(entity)
-            .find_map(|ancestor| query_element.get(ancestor).copied().ok())
-    })
+    query_element
+        .get(entity)
+        .ok()
+        .map(|element| element.0)
+        .or_else(|| {
+            child_of_query
+                .iter_ancestors(entity)
+                .find_map(|ancestor| query_element.get(ancestor).ok().map(|element| element.0))
+        })
 }
 
 /// Pointer observer: places a pipe or walking block to the clicked preview
 /// endpoint's target while the pipe tool is active.
 pub(crate) fn on_preview_endpoint_click(
     trigger: On<PointerClick>,
-    import_export: Res<ImportExportState>,
+    mut tabs: ResMut<EditorTabs>,
     translation_drag: Res<TranslationDrag>,
     time: Res<Time>,
-    mut editor_state: ResMut<EditorState>,
-    mut graph_state: ResMut<GraphState>,
-    mut target_state: ResMut<TargetState>,
     mut notifications: ResMut<Notifications>,
     keys: Res<ButtonInput<KeyCode>>,
     query_endpoint: Query<&PreviewEndpointMesh>,
 ) {
-    if import_export.blocks_graph_editing()
+    let tab = tabs.active_mut();
+    if tab.import_export.blocks_graph_editing()
         || trigger.button != PointerButton::Primary
-        || target_state.open_window
-        || target_state.capture_input
-        || !editor_state.is_pipe_tool_active()
+        || tab.target_state.open_window
+        || tab.target_state.capture_input
+        || !tab.editor_state.is_pipe_tool_active()
         || translation_drag.suppress_click
         || is_alt_pressed(&keys)
         || is_ctrl_pressed(&keys)
@@ -220,7 +219,7 @@ pub(crate) fn on_preview_endpoint_click(
     {
         return;
     }
-    let Some(default_start) = editor_state.pipe_start else {
+    let Some(default_start) = tab.editor_state.pipe_start else {
         return;
     };
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
@@ -234,26 +233,26 @@ pub(crate) fn on_preview_endpoint_click(
         if open_pipe_start_editor_if_double_clicked(
             start,
             time.elapsed_secs_f64(),
-            &mut editor_state,
-            &graph_state,
-            &mut target_state,
+            &mut tab.editor_state,
+            &tab.graph_state,
+            &mut tab.target_state,
             &mut notifications,
         ) {
             return;
         }
-        editor_state.pipe_start = None;
-        editor_state.clear_preview_hover();
+        tab.editor_state.pipe_start = None;
+        tab.editor_state.clear_preview_hover();
         return;
     }
-    editor_state.last_element_click = None;
+    tab.editor_state.last_element_click = None;
 
     place_pipe_or_walking_target(
         start,
         target,
-        editor_state.pipe_hadamard || is_hadamard_pipe_modifier_pressed(&keys),
+        tab.editor_state.pipe_hadamard || is_hadamard_pipe_modifier_pressed(&keys),
         true,
-        &mut editor_state,
-        &mut graph_state,
+        &mut tab.editor_state,
+        &mut tab.graph_state,
         &mut notifications,
     );
 }
@@ -287,17 +286,20 @@ pub(super) fn open_pipe_start_editor_if_double_clicked(
 /// highlighted.
 pub(crate) fn on_preview_endpoint_over(
     trigger: On<PointerOver>,
-    mut editor_state: ResMut<EditorState>,
+    mut tabs: ResMut<EditorTabs>,
     query_endpoint: Query<&PreviewEndpointMesh>,
 ) {
+    let tab = tabs.active_mut();
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    editor_state.hovered_preview_endpoint = editor_state
+    tab.editor_state.hovered_preview_endpoint = tab
+        .editor_state
         .pipe_start
-        .or(editor_state.walking_start)
+        .or(tab.editor_state.walking_start)
         .and(endpoint.target_pos);
-    editor_state.hovered_preview_source = editor_state
+    tab.editor_state.hovered_preview_source = tab
+        .editor_state
         .hovered_preview_endpoint
         .and(endpoint.source_pos);
 }
@@ -305,16 +307,17 @@ pub(crate) fn on_preview_endpoint_over(
 /// Pointer observer: clears the hovered preview endpoint on pointer-out.
 pub(crate) fn on_preview_endpoint_out(
     trigger: On<PointerOut>,
-    mut editor_state: ResMut<EditorState>,
+    mut tabs: ResMut<EditorTabs>,
     query_endpoint: Query<&PreviewEndpointMesh>,
 ) {
+    let tab = tabs.active_mut();
     let Ok(endpoint) = query_endpoint.get(trigger.entity) else {
         return;
     };
-    if endpoint.target_pos == editor_state.hovered_preview_endpoint
-        || (editor_state.pipe_start.is_none() && editor_state.walking_start.is_none())
+    if endpoint.target_pos == tab.editor_state.hovered_preview_endpoint
+        || (tab.editor_state.pipe_start.is_none() && tab.editor_state.walking_start.is_none())
     {
-        editor_state.clear_preview_hover();
+        tab.editor_state.clear_preview_hover();
     }
 }
 
@@ -322,6 +325,7 @@ pub(crate) fn on_preview_endpoint_out(
 mod observer_tests {
     use super::*;
     use crate::components::PreviewEndpoint;
+    use crate::resources::TestApp as _;
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
@@ -330,18 +334,14 @@ mod observer_tests {
 
     fn observer_app() -> (App, Entity) {
         let mut app = App::new();
-        app.init_resource::<ImportExportState>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<UiIntentBuffer>()
             .init_resource::<Time>()
-            .init_resource::<EditorState>()
-            .init_resource::<GraphState>()
-            .init_resource::<TargetState>()
-            .init_resource::<ActionEditState>()
             .init_resource::<Notifications>()
             .init_resource::<TranslationDrag>()
             .init_resource::<ButtonInput<KeyCode>>();
-        app.world_mut()
-            .resource_mut::<GraphState>()
+        app.tab_mut()
+            .graph_state
             .graph
             .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
         let window = app.world_mut().spawn_empty().id();
@@ -400,7 +400,10 @@ mod observer_tests {
         for _ in 0..2 {
             let element = app
                 .world_mut()
-                .spawn((GraphElement::Block(IVec3::ZERO), ChildOf(root)))
+                .spawn((
+                    crate::components::RenderedGraphElement(GraphElement::Block(IVec3::ZERO)),
+                    ChildOf(root),
+                ))
                 .id();
             let mesh = app.world_mut().spawn(ChildOf(element)).id();
             app.update();
@@ -410,25 +413,30 @@ mod observer_tests {
                 hit: HitData::new(window, 0.0, None, None),
             });
             assert_eq!(
-                app.world().resource::<EditorState>().hovered_element,
+                app.tab().editor_state.hovered_element,
                 Some(GraphElement::Block(IVec3::ZERO))
             );
             // Shift selection toggles, so duplicate delivery would leave it empty.
             click(&mut app, mesh, window, PointerButton::Primary);
-            assert_eq!(app.world().resource::<EditorState>().selection_count(), 1);
+            assert_eq!(app.tab().editor_state.selection_count(), 1);
             click(&mut app, mesh, window, PointerButton::Primary);
-            assert_eq!(app.world().resource::<EditorState>().selection_count(), 0);
+            assert_eq!(app.tab().editor_state.selection_count(), 0);
             app.world_mut().trigger(PointerOut {
                 entity: mesh,
                 pointer: pointer.clone(),
                 hit: HitData::new(window, 0.0, None, None),
             });
-            assert_eq!(app.world().resource::<EditorState>().hovered_element, None);
+            assert_eq!(app.tab().editor_state.hovered_element, None);
             app.world_mut().despawn(element);
         }
-        let outside = app.world_mut().spawn(GraphElement::Block(IVec3::ZERO)).id();
+        let outside = app
+            .world_mut()
+            .spawn(crate::components::RenderedGraphElement(
+                GraphElement::Block(IVec3::ZERO),
+            ))
+            .id();
         click(&mut app, outside, window, PointerButton::Primary);
-        assert_eq!(app.world().resource::<EditorState>().selection_count(), 0);
+        assert_eq!(app.tab().editor_state.selection_count(), 0);
     }
 
     #[test]
@@ -436,15 +444,17 @@ mod observer_tests {
         for mode in [EditorMode::View, EditorMode::Edit] {
             let (mut app, window) = observer_app();
             app.add_observer(on_element_click);
-            app.world_mut().resource_mut::<EditorState>().mode = mode;
-            let element = app.world_mut().spawn(GraphElement::Block(IVec3::ZERO)).id();
-            let before = app.world().resource::<GraphState>().graph.to_blog_text();
+            app.tab_mut().editor_state.mode = mode;
+            let element = app
+                .world_mut()
+                .spawn(crate::components::RenderedGraphElement(
+                    GraphElement::Block(IVec3::ZERO),
+                ))
+                .id();
+            let before = app.tab().graph_state.graph.to_blog_text();
             click(&mut app, element, window, PointerButton::Middle);
-            assert_eq!(
-                app.world().resource::<GraphState>().graph.to_blog_text(),
-                before
-            );
-            assert_eq!(app.world().resource::<EditorState>().selection_count(), 0);
+            assert_eq!(app.tab().graph_state.graph.to_blog_text(), before);
+            assert_eq!(app.tab().editor_state.selection_count(), 0);
         }
     }
 
@@ -452,19 +462,21 @@ mod observer_tests {
     fn pending_blog_text_blocks_pointer_selection_and_deletion() {
         let (mut app, window) = observer_app();
         app.add_observer(on_element_click);
-        let element = app.world_mut().spawn(GraphElement::Block(IVec3::ZERO)).id();
+        let element = app
+            .world_mut()
+            .spawn(crate::components::RenderedGraphElement(
+                GraphElement::Block(IVec3::ZERO),
+            ))
+            .id();
         {
-            let mut text = app.world_mut().resource_mut::<ImportExportState>();
+            let text = &mut app.tab_mut().import_export;
             text.mark_synchronized(0);
             text.set_bloq_buffer("BLOG 1.0\n0:".into());
         }
         for button in [PointerButton::Primary, PointerButton::Middle] {
             click(&mut app, element, window, button);
-            assert_eq!(app.world().resource::<EditorState>().selection_count(), 0);
-            assert_eq!(
-                app.world().resource::<GraphState>().graph.blocks().count(),
-                1
-            );
+            assert_eq!(app.tab().editor_state.selection_count(), 0);
+            assert_eq!(app.tab().graph_state.graph.blocks().count(), 1);
         }
     }
 
@@ -473,26 +485,28 @@ mod observer_tests {
         for (open_window, capture_input) in [(true, false), (false, true)] {
             let (mut app, window) = observer_app();
             app.add_observer(on_element_click);
-            let element = app.world_mut().spawn(GraphElement::Block(IVec3::ZERO)).id();
+            let element = app
+                .world_mut()
+                .spawn(crate::components::RenderedGraphElement(
+                    GraphElement::Block(IVec3::ZERO),
+                ))
+                .id();
             {
-                let mut target = app.world_mut().resource_mut::<TargetState>();
+                let target = &mut app.tab_mut().target_state;
                 target.open_window = open_window;
                 target.capture_input = capture_input;
             }
-            let before = app.world().resource::<GraphState>().graph.to_blog_text();
+            let before = app.tab().graph_state.graph.to_blog_text();
             for button in [PointerButton::Primary, PointerButton::Middle] {
                 click(&mut app, element, window, button);
-                assert_eq!(app.world().resource::<EditorState>().selection_count(), 0);
-                assert_eq!(app.world().resource::<GraphState>().revision, 0);
-                assert_eq!(
-                    app.world().resource::<GraphState>().graph.to_blog_text(),
-                    before
-                );
+                assert_eq!(app.tab().editor_state.selection_count(), 0);
+                assert_eq!(app.tab().graph_state.revision, 0);
+                assert_eq!(app.tab().graph_state.graph.to_blog_text(), before);
             }
             // Prove the observer is wired and resumes once the modal releases input.
-            *app.world_mut().resource_mut::<TargetState>() = TargetState::default();
+            app.tab_mut().target_state = TargetState::default();
             click(&mut app, element, window, PointerButton::Primary);
-            assert_eq!(app.world().resource::<EditorState>().selection_count(), 1);
+            assert_eq!(app.tab().editor_state.selection_count(), 1);
         }
     }
 
@@ -502,7 +516,11 @@ mod observer_tests {
         for endpoint in [start, IVec3::X + IVec3::Y] {
             let (mut app, window) = observer_app();
             let world = app.world_mut();
-            let mut editor = world.resource_mut::<EditorState>();
+            let editor = &mut world
+                .resource_mut::<EditorTabs>()
+                .into_inner()
+                .active_mut()
+                .editor_state;
             editor.select_block_kind(
                 crate::resources::placement_block_kinds()
                     .find(BlockKind::is_planar_rotation)
@@ -523,17 +541,21 @@ mod observer_tests {
                 hit: HitData::new(window, 0.0, None, None),
             });
 
-            let mut editor = world.resource_mut::<EditorState>();
+            let editor = &mut world
+                .resource_mut::<EditorTabs>()
+                .into_inner()
+                .active_mut()
+                .editor_state;
             let mut graph = GraphState::default();
             let mut notices = Notifications::default();
             let pos = editor.moving_click_position(None).unwrap();
-            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            place_moving_block_click(pos, editor, &mut graph, &mut notices);
             assert_eq!(graph.graph.has_block_at(start), endpoint != start);
             // The next placement must work even before the pointer-out event.
             assert_eq!(editor.hovered_preview_endpoint, None);
             let next = 4 * IVec3::X;
             let pos = editor.moving_click_position(Some(next)).unwrap();
-            place_moving_block_click(pos, &mut editor, &mut graph, &mut notices);
+            place_moving_block_click(pos, editor, &mut graph, &mut notices);
             assert_eq!(editor.walking_start, Some(next));
         }
     }
@@ -544,13 +566,17 @@ mod observer_tests {
         for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
             let (mut app, window) = observer_app();
             app.add_observer(on_preview_endpoint_click);
-            *app.world_mut().resource_mut::<EditorState>() = EditorState {
+            app.tab_mut().editor_state = EditorState {
                 mode: EditorMode::Edit,
                 placement_tool: PlacementTool::Pipe,
                 hovered_element: Some(anchor),
                 ..Default::default()
             };
-            let cube = app.world_mut().spawn(anchor).observe(on_element_click).id();
+            let cube = app
+                .world_mut()
+                .spawn(RenderedGraphElement(anchor))
+                .observe(on_element_click)
+                .id();
             click(&mut app, cube, window, PointerButton::Primary);
             let preview = app
                 .world_mut()
@@ -563,23 +589,20 @@ mod observer_tests {
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(shift);
-            let before = app.world().resource::<GraphState>().graph.to_blog_text();
+            let before = app.tab().graph_state.graph.to_blog_text();
             click(&mut app, preview, window, PointerButton::Primary);
-            assert_eq!(
-                app.world().resource::<GraphState>().graph.to_blog_text(),
-                before
-            );
-            assert_eq!(app.world().resource::<GraphState>().revision, 0);
-            let editor = app.world().resource::<EditorState>();
+            assert_eq!(app.tab().graph_state.graph.to_blog_text(), before);
+            assert_eq!(app.tab().graph_state.revision, 0);
+            let editor = &app.tab().editor_state;
             assert_eq!(editor.pipe_start, Some(IVec3::ZERO));
             assert!(editor.is_selected(anchor));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .release(shift);
             click(&mut app, preview, window, PointerButton::Primary);
-            let graph = &app.world().resource::<GraphState>().graph;
+            let graph = &app.tab().graph_state.graph;
             assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::Z));
-            let editor = app.world().resource::<EditorState>();
+            let editor = &app.tab().editor_state;
             assert!(pipe_mode_selected_elements(editor, graph).is_empty());
             assert_eq!(editor.hovered_element_for_highlight(), None);
         }
@@ -590,14 +613,14 @@ mod observer_tests {
         for (open_window, capture_input) in [(true, false), (false, true)] {
             let (mut app, window) = observer_app();
             app.add_observer(on_preview_endpoint_click);
-            *app.world_mut().resource_mut::<EditorState>() = EditorState {
+            app.tab_mut().editor_state = EditorState {
                 mode: EditorMode::Edit,
                 placement_tool: PlacementTool::Pipe,
                 pipe_start: Some(IVec3::ZERO),
                 ..EditorState::default()
             };
             {
-                let mut target = app.world_mut().resource_mut::<TargetState>();
+                let target = &mut app.tab_mut().target_state;
                 target.open_window = open_window;
                 target.capture_input = capture_input;
             }
@@ -609,26 +632,20 @@ mod observer_tests {
                     target_pos: Some(IVec3::Z),
                 })
                 .id();
-            let before = app.world().resource::<GraphState>().graph.to_blog_text();
+            let before = app.tab().graph_state.graph.to_blog_text();
             click(&mut app, preview, window, PointerButton::Primary);
-            assert_eq!(
-                app.world().resource::<EditorState>().pipe_start,
-                Some(IVec3::ZERO)
-            );
-            assert_eq!(
-                app.world().resource::<GraphState>().graph.to_blog_text(),
-                before
-            );
-            assert_eq!(app.world().resource::<GraphState>().revision, 0);
-            *app.world_mut().resource_mut::<TargetState>() = TargetState::default();
+            assert_eq!(app.tab().editor_state.pipe_start, Some(IVec3::ZERO));
+            assert_eq!(app.tab().graph_state.graph.to_blog_text(), before);
+            assert_eq!(app.tab().graph_state.revision, 0);
+            app.tab_mut().target_state = TargetState::default();
             click(&mut app, preview, window, PointerButton::Primary);
             assert!(
-                app.world()
-                    .resource::<GraphState>()
+                app.tab()
+                    .graph_state
                     .graph
                     .has_pipe_between(IVec3::ZERO, IVec3::Z)
             );
-            assert_eq!(app.world().resource::<GraphState>().revision, 1);
+            assert_eq!(app.tab().graph_state.revision, 1);
         }
     }
 }

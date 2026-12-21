@@ -35,6 +35,7 @@ dependency PRs, dependency changes on `main`, and new advisories each week.
 | --- | --- |
 | Rust library | `bloq` |
 | Rust CLI package / executable | `bloq-cli` / `bloq` |
+| Headless editor library and web worker | `bloq_editor_worker` |
 | Desktop editor package / executable | `bloq_editor` |
 | Python distribution / import | `bloq-py` / `bloq` |
 
@@ -223,6 +224,7 @@ cargo publish -p bloq_ir --locked
 cargo publish -p bloq_compile --locked
 cargo publish -p bloq_stim --locked
 cargo publish -p bloq-cli --locked
+cargo publish -p bloq_editor_worker --locked
 cargo publish -p bloq_editor --locked
 cargo publish -p bloq_vm --locked
 cargo publish -p bloq --locked

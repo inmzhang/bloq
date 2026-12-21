@@ -12,7 +12,6 @@ use super::intents::{UiIntent, UiIntentBuffer};
 use super::{activated, field_owns_shortcuts};
 use crate::components::GraphElement;
 use crate::theme::{self, ThemePalette, ThemePreset};
-use bevy::prelude::Resource;
 use bevy_egui::egui;
 use bloq_graph::{
     Action, BlockGraph, BlockKind, BranchRegion, MeasureTarget, PauliBasis, parse_actions,
@@ -304,7 +303,7 @@ impl ActionDraft {
 
 /// The draft in progress, if any, plus the two bits of transient input state the
 /// popup needs.
-#[derive(Resource, Default, Clone)]
+#[derive(Default, Clone)]
 pub(crate) struct ActionEditState {
     pub(crate) draft: Option<ActionDraft>,
     /// Focuses the popup's first text field on the frame after it opens, so the

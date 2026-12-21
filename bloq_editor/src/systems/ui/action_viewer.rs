@@ -16,7 +16,6 @@ use super::{activated, tiled_window_rect};
 use crate::components::GraphElement;
 use crate::resources::{EditorTabId, GraphState};
 use crate::theme::{self, ThemePalette};
-use bevy::prelude::Resource;
 use bevy_egui::egui::{self, Color32, FontId, Rect, Sense, Stroke};
 use bloq_graph::{Action, ActionDependency, Stabilizer};
 
@@ -27,10 +26,8 @@ const CANVAS_MIN_HEIGHT: f32 = 140.0;
 /// Open/camera/selection state for the Actions window, plus the memoized DAG
 /// layout.
 ///
-/// Window furniture rather than graph state, so it stays global instead of
-/// joining [`EditorTabSnapshot`](crate::resources::EditorTabSnapshot) — the
-/// layout cache is keyed by tab so two tabs cannot read each other's placement.
-#[derive(Resource, Clone, Default)]
+/// Each tab keeps its own viewport, selection and layout.
+#[derive(Clone, Default)]
 pub(crate) struct ActionViewerState {
     pub(crate) open: bool,
     pan: egui::Vec2,

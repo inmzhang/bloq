@@ -1,7 +1,7 @@
 //! Orbitable source and 2D fully simplified ZX diagrams. Source hover
 //! cross-highlights the block graph.
 
-use super::{graph_layout, tiled_window_rect};
+use super::tiled_window_rect;
 use crate::components::{CameraSettings, GraphElement};
 use crate::resources::{EditorState, EditorTabId, GraphState};
 use crate::systems::camera::{
@@ -11,17 +11,17 @@ use crate::systems::camera::{
 use crate::systems::jobs::{EditorJobs, schedule_zx_simplification};
 use crate::theme::{ThemePalette, pauli_basis_color, with_alpha};
 use crate::utils::graph_to_world;
-use bevy::prelude::Resource;
 use bevy_egui::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2 as EguiVec2};
-use bloq_graph::verify::{LogicalVerifier, QuizxGraph};
-use bloq_graph::{
-    BlockGraph, CancellationToken, NodeKind, Pauli, PauliBasis, SelectiveKind, Stabilizer, ZXGraph,
-    ZXNode,
+use bloq_editor_worker::zx::{SimplifiedZxView, distance_to_segment};
+#[cfg(test)]
+use bloq_editor_worker::zx::{
+    decode_zx_worker_source, decode_zx_worker_view, encode_zx_worker_source, encode_zx_worker_view,
+    simplified_zx_graph,
 };
-use color_eyre::eyre::{self, ContextCompat, WrapErr};
+use bloq_graph::{NodeKind, Pauli, PauliBasis, SelectiveKind, Stabilizer, ZXGraph, ZXNode};
 use glam::{IVec3, Vec2, Vec3};
-use quizx::graph::{EType, GraphLike, V, VType};
-use std::collections::{HashMap, HashSet};
+use quizx::graph::{GraphLike, VType};
+use std::collections::HashSet;
 
 // ============================================================================
 // ZX-viewer state
@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) type ZxViewKey = (u64, bool, u64);
 
 /// ZX-viewer mode, camera, sampling seed, and rendered-graph cache.
-#[derive(Resource, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ZxViewerState {
     pub(crate) open: bool,
     pub(crate) camera: CameraSettings,
@@ -53,7 +53,7 @@ impl ZxViewerState {
         }
     }
 
-    /// Drop the derived layout when the viewer is closed or its tab is stashed.
+    /// Drop the derived layout when the viewer is closed or its tab loses focus.
     pub(crate) fn clear_cache(&mut self) {
         self.cached_key = None;
         self.cached_view = None;
@@ -147,421 +147,6 @@ enum ZxGraphView {
     Source(ZXGraph),
     Simplified(SimplifiedZxView),
     Cancelled,
-}
-
-/// Display geometry is derived once from topology, without changing the signed
-/// diagram, scalar, coordinates, or ordered tensor boundaries.
-#[derive(Clone)]
-pub(crate) struct SimplifiedZxView {
-    graph: QuizxGraph,
-    positions: HashMap<V, Pos2>,
-    edges: Vec<SimplifiedEdge>,
-    bounds: Rect,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct SimplifiedEdge {
-    vertices: [V; 2],
-    points: [Pos2; 3],
-    hadamard: bool,
-    marker: Pos2,
-}
-
-impl SimplifiedZxView {
-    pub(crate) fn new(graph: QuizxGraph) -> Self {
-        let mut vertices: Vec<_> = graph.vertices().collect();
-        vertices.sort_unstable_by(|&lhs, &rhs| {
-            let a = graph.coord(lhs);
-            let b = graph.coord(rhs);
-            a.x.total_cmp(&b.x)
-                .then_with(|| a.y.total_cmp(&b.y))
-                .then_with(|| lhs.cmp(&rhs))
-        });
-        let index: HashMap<_, _> = vertices
-            .iter()
-            .enumerate()
-            .map(|(i, &vertex)| (vertex, i as u32))
-            .collect();
-        let nodes: Vec<_> = (0..vertices.len() as u32)
-            .map(|i| (i, egui::vec2(32.0, 32.0)))
-            .collect();
-        // ZX edges are undirected. Orient only the layout copy by stable source
-        // coordinates; the original edge types and tensor boundary order stay put.
-        let edges: Vec<_> = graph
-            .edges()
-            .map(|(a, b, _)| (index[&a].min(index[&b]), index[&a].max(index[&b])))
-            .collect();
-        let layout = graph_layout::compute_relative(&nodes, &edges, 28.0);
-        let positions: HashMap<_, _> = vertices
-            .iter()
-            .map(|&vertex| {
-                let (x, y) = layout.positions[&index[&vertex]];
-                (vertex, Pos2::new(x + 16.0, y + 16.0))
-            })
-            .collect();
-        let mut graph_edges: Vec<_> = graph.edges().collect();
-        graph_edges.sort_unstable_by_key(|&(a, b, _)| (a.min(b), a.max(b)));
-        let mut edges = Vec::with_capacity(graph_edges.len());
-        let mut routes = Vec::with_capacity(graph_edges.len());
-        for (a, b, kind) in graph_edges {
-            let points = route_simplified_edge(a, b, &positions, &routes);
-            let hadamard = kind == EType::H;
-            edges.push(SimplifiedEdge {
-                vertices: [a, b],
-                points,
-                hadamard,
-                marker: quadratic_point(points, 0.5),
-            });
-            routes.push(sample_simplified_edge(points));
-        }
-        for index in 0..edges.len() {
-            let (previous, remaining) = edges.split_at_mut(index);
-            let edge = &mut remaining[0];
-            if edge.hadamard {
-                edge.marker =
-                    simplified_hadamard_position(edge.points, &positions, previous, &routes);
-            }
-        }
-        Self::from_parts(graph, positions, edges)
-    }
-
-    fn from_parts(
-        graph: QuizxGraph,
-        positions: HashMap<V, Pos2>,
-        edges: Vec<SimplifiedEdge>,
-    ) -> Self {
-        let mut bounds = Rect::NOTHING;
-        for &position in positions.values() {
-            bounds.extend_with(position);
-        }
-        for edge in &edges {
-            for &point in &edge.points {
-                bounds.extend_with(point);
-            }
-        }
-        if positions.is_empty() {
-            bounds = Rect::from_center_size(Pos2::ZERO, egui::vec2(1.0, 1.0));
-        }
-        Self {
-            graph,
-            positions,
-            edges,
-            bounds: bounds.expand(32.0),
-        }
-    }
-
-    fn scale(&self, rect: Rect, viewer: &ZxViewerState) -> f32 {
-        (rect.width() / self.bounds.width())
-            .min(rect.height() / self.bounds.height())
-            .min(2.0)
-            * viewer.simplified_zoom.exp()
-    }
-}
-
-fn route_simplified_edge(
-    a: V,
-    b: V,
-    positions: &HashMap<V, Pos2>,
-    routes: &[[Pos2; 25]],
-) -> [Pos2; 3] {
-    let start = positions[&a];
-    let end = positions[&b];
-    let middle = start.lerp(end, 0.5);
-    let delta = end - start;
-    let normal = egui::vec2(-delta.y, delta.x).normalized();
-    let mut best = [start, middle, end];
-    let mut best_clearance = f32::NEG_INFINITY;
-    let mut clear_route = None;
-    let span = positions
-        .values()
-        .map(|position| position.distance(middle))
-        .fold(delta.length(), f32::max);
-    // Coarse fixed bends miss clear lanes, even in the one-bit adder. Search
-    // both sides in small steps, with the reach set by this diagram's extent.
-    // ponytail: one quadratic per wire; use obstacle routing only if adversarial
-    // placements exhaust these lanes. Nonplanar graphs still need crossings.
-    let bends = (span * 2.0 / 16.0).ceil() as usize;
-    for index in 0..=bends * 2 {
-        let bend = index.div_ceil(2) as f32 * 16.0 * if index % 2 == 0 { -1.0 } else { 1.0 };
-        let points = [start, middle + normal * bend, end];
-        let samples = sample_simplified_edge(points);
-        let clearance = positions
-            .iter()
-            .filter(|(vertex, _)| **vertex != a && **vertex != b)
-            .map(|(_, &position)| {
-                samples
-                    .windows(2)
-                    .map(|segment| distance_to_segment(position, segment[0], segment[1]))
-                    .fold(f32::INFINITY, f32::min)
-            })
-            .fold(f32::INFINITY, f32::min);
-        // The curve lies within this distance of its sampled chords. Account
-        // for it so larger bends cannot slip through a node between samples.
-        if clearance - bend.abs() / (2.0 * 24.0_f32.powi(2)) >= 20.0 {
-            clear_route.get_or_insert(points);
-            if !simplified_routes_overlap(&samples, routes) {
-                return points;
-            }
-        }
-        if clearance > best_clearance {
-            best = points;
-            best_clearance = clearance;
-        }
-    }
-    clear_route.unwrap_or(best)
-}
-
-fn sample_simplified_edge(points: [Pos2; 3]) -> [Pos2; 25] {
-    std::array::from_fn(|index| quadratic_point(points, index as f32 / 24.0))
-}
-
-/// Crossing wires are fine; a long nearly parallel overlap hides one wire.
-fn simplified_routes_overlap(samples: &[Pos2; 25], routes: &[[Pos2; 25]]) -> bool {
-    samples.windows(2).any(|segment| {
-        let middle = segment[0].lerp(segment[1], 0.5);
-        if middle.distance(samples[0]) < 20.0 || middle.distance(samples[24]) < 20.0 {
-            return false;
-        }
-        let direction = (segment[1] - segment[0]).normalized();
-        routes.iter().any(|route| {
-            if middle.distance(route[0]) < 20.0 || middle.distance(route[24]) < 20.0 {
-                return false;
-            }
-            route.windows(2).any(|previous| {
-                direction
-                    .dot((previous[1] - previous[0]).normalized())
-                    .abs()
-                    > 0.995
-                    && distance_to_segment(middle, previous[0], previous[1]) < 3.0
-            })
-        })
-    })
-}
-
-fn simplified_hadamard_position(
-    points: [Pos2; 3],
-    positions: &HashMap<V, Pos2>,
-    edges: &[SimplifiedEdge],
-    routes: &[[Pos2; 25]],
-) -> Pos2 {
-    // PyZX also shifts Hadamard boxes along diagonal wires. Prefer positions
-    // clear of spiders and other boxes, without changing the wire's type.
-    let mut best = quadratic_point(points, 0.5);
-    let mut best_clearance = f32::NEG_INFINITY;
-    let candidates = [0.5, 0.4, 0.6]
-        .into_iter()
-        .chain((1..20).flat_map(|index| [0.5 - index as f32 * 0.02, 0.5 + index as f32 * 0.02]));
-    for t in candidates {
-        let point = quadratic_point(points, t);
-        let clearance = positions
-            .values()
-            .map(|&position| point.distance(position) - 25.0)
-            .chain(edges.iter().filter(|edge| edge.hadamard).map(|edge| {
-                (point.x - edge.marker.x)
-                    .abs()
-                    .max((point.y - edge.marker.y).abs())
-                    - 12.0
-            }))
-            .chain(
-                routes
-                    .iter()
-                    .filter(|route| route[0] != points[0] || route[24] != points[2])
-                    .flat_map(|route| {
-                        route
-                            .windows(2)
-                            .map(|segment| distance_to_segment(point, segment[0], segment[1]) - 8.0)
-                    }),
-            )
-            .fold(f32::INFINITY, f32::min);
-        if clearance >= 0.0 {
-            return point;
-        }
-        if clearance > best_clearance {
-            best = point;
-            best_clearance = clearance;
-        }
-    }
-    best
-}
-
-fn quadratic_point([a, control, b]: [Pos2; 3], t: f32) -> Pos2 {
-    a.lerp(control, t).lerp(control.lerp(b, t), t)
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-#[derive(serde::Serialize, serde::Deserialize)]
-struct ZxWorkerView {
-    graph: String,
-    vertices: Vec<([f64; 2], [f32; 2])>,
-    edges: Vec<(usize, usize, [f32; 2], [f32; 2])>,
-}
-
-/// Transfer prepared geometry rather than laying out the result on the UI thread.
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn encode_zx_worker_view(view: &SimplifiedZxView) -> eyre::Result<String> {
-    let mut graph = view.graph.clone();
-    let vertices: Vec<_> = graph.vertices().collect();
-    let indexes: HashMap<_, _> = vertices.iter().enumerate().map(|(i, &v)| (v, i)).collect();
-    let vertices = vertices
-        .into_iter()
-        .map(|vertex| {
-            let coord = graph.coord(vertex);
-            // QuiZX's JSON reader renumbers vertices. The transport copy carries
-            // identity in coordinates; decoding restores the original coordinates.
-            graph.set_coord(vertex, (indexes[&vertex] as f64, 0.0));
-            ([coord.x, coord.y], view.positions[&vertex].into())
-        })
-        .collect();
-    let edges = view
-        .edges
-        .iter()
-        .map(|edge| {
-            (
-                indexes[&edge.vertices[0]],
-                indexes[&edge.vertices[1]],
-                edge.points[1].into(),
-                edge.marker.into(),
-            )
-        })
-        .collect();
-    Ok(serde_json::to_string(&ZxWorkerView {
-        graph: quizx::json::encode_graph(&graph)?,
-        vertices,
-        edges,
-    })?)
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn decode_zx_worker_view(source: &str) -> eyre::Result<SimplifiedZxView> {
-    let source: ZxWorkerView = serde_json::from_str(source)?;
-    let mut graph: QuizxGraph = quizx::json::decode_graph(&source.graph)?;
-    eyre::ensure!(
-        graph.num_vertices() == source.vertices.len(),
-        "ZX geometry vertex count differs"
-    );
-    eyre::ensure!(
-        graph.num_edges() == source.edges.len(),
-        "ZX geometry edge count differs"
-    );
-    let mut positions = HashMap::with_capacity(source.vertices.len());
-    let mut vertices = HashMap::with_capacity(source.vertices.len());
-    for vertex in graph.vertices().collect::<Vec<_>>() {
-        let coord = graph.coord(vertex);
-        let index = coord.x as usize;
-        eyre::ensure!(
-            coord.x == index as f64 && coord.y == 0.0,
-            "ZX geometry has an invalid vertex index"
-        );
-        let &(original, position) = source
-            .vertices
-            .get(index)
-            .wrap_err("ZX geometry omits a vertex")?;
-        eyre::ensure!(
-            original.into_iter().all(f64::is_finite) && position.into_iter().all(f32::is_finite),
-            "ZX geometry has non-finite coordinates"
-        );
-        eyre::ensure!(
-            vertices.insert(index, vertex).is_none(),
-            "ZX geometry repeats a vertex"
-        );
-        graph.set_coord(vertex, (original[0], original[1]));
-        positions.insert(vertex, Pos2::from(position));
-    }
-    let mut edges = Vec::with_capacity(source.edges.len());
-    let mut seen = HashSet::with_capacity(source.edges.len());
-    for (a, b, control, marker) in source.edges {
-        eyre::ensure!(
-            control.into_iter().chain(marker).all(f32::is_finite),
-            "ZX geometry has non-finite wire coordinates"
-        );
-        let a = *vertices
-            .get(&a)
-            .wrap_err("ZX geometry has an unknown wire endpoint")?;
-        let b = *vertices
-            .get(&b)
-            .wrap_err("ZX geometry has an unknown wire endpoint")?;
-        eyre::ensure!(
-            graph.connected(a, b) && seen.insert((a.min(b), a.max(b))),
-            "ZX geometry has a missing or repeated wire"
-        );
-        edges.push(SimplifiedEdge {
-            vertices: [a, b],
-            points: [positions[&a], Pos2::from(control), positions[&b]],
-            hadamard: graph.edge_type(a, b) == EType::H,
-            marker: Pos2::from(marker),
-        });
-    }
-    let view = SimplifiedZxView::from_parts(graph, positions, edges);
-    eyre::ensure!(
-        view.bounds.min.is_finite()
-            && view.bounds.max.is_finite()
-            && view.bounds.size().is_finite(),
-        "ZX geometry bounds are non-finite"
-    );
-    Ok(view)
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn simplified_zx_graph(graph: &BlockGraph, seed: u64) -> eyre::Result<QuizxGraph> {
-    simplified_zx_graph_with_cancellation(graph, seed, &CancellationToken::new())
-}
-
-pub(crate) fn simplified_zx_graph_with_cancellation(
-    graph: &BlockGraph,
-    seed: u64,
-    cancellation: &CancellationToken,
-) -> eyre::Result<QuizxGraph> {
-    cancellation.run(|| {
-        let verifier = LogicalVerifier::new(graph).wrap_err("build logical ZX graph")?;
-        cancellation.check()?;
-        let (_, diagram) = verifier
-            .sample_with_seed(seed)
-            .wrap_err("presample logical measurements")?;
-        cancellation.check()?;
-        let mut graph = diagram.wrap_err("sampled branch was rejected; resample")?;
-        // QuiZX's complete rewrite includes a private gadget pass; retain that
-        // algorithm and check around it rather than changing the simplification.
-        quizx::simplify::full_simp(&mut graph);
-        cancellation.check()?;
-        Ok(graph)
-    })
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-#[derive(serde::Serialize, serde::Deserialize)]
-struct ZxWorkerSource {
-    blog: String,
-    inputs: Vec<String>,
-    false_arms: Vec<String>,
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn encode_zx_worker_source(graph: &BlockGraph) -> eyre::Result<String> {
-    Ok(serde_json::to_string(&ZxWorkerSource {
-        blog: graph.to_blog_body_text(),
-        inputs: graph.action_graph().inputs().map(str::to_owned).collect(),
-        false_arms: graph
-            .branch_definitions()
-            .iter()
-            .filter(|branch| !branch.shown_true())
-            .map(|branch| branch.name.clone())
-            .collect(),
-    })?)
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn decode_zx_worker_source(source: &str) -> eyre::Result<BlockGraph> {
-    let source: ZxWorkerSource = serde_json::from_str(source)?;
-    // BLOG text omits external Boolean declarations. Restore them exactly as
-    // browser sessions do, before the verifier validates the authored graph.
-    let mut graph = bloq_graph::lower_blog_ast_lenient(
-        &bloq_graph::parse_blog_to_ast(&source.blog)?,
-        source.inputs,
-    )?;
-    for name in source.false_arms {
-        graph.set_shown_branch_arm(&name, false)?;
-    }
-    Ok(graph)
 }
 
 const NODE_RADIUS: f32 = 0.16;
@@ -839,7 +424,8 @@ fn hovered_elements(
         let b = zx.nodes()[edge.n2].pos;
         let a2 = scene.project(world_pos(a, pipe_length));
         let b2 = scene.project(world_pos(b, pipe_length));
-        let distance = distance_to_segment(pointer, a2, b2);
+        let [point, start, end] = [pointer, a2, b2].map(|p| Vec2::new(p.x, p.y));
+        let distance = distance_to_segment(point, start, end);
         if distance <= 6.0 && distance < best_edge_distance {
             best_edge = source_pipe_for_zx_edge(a, b, graph_state);
             best_edge_distance = distance;
@@ -853,17 +439,6 @@ fn hovered_elements(
 fn source_pipe_for_zx_edge(a: IVec3, b: IVec3, graph_state: &GraphState) -> Option<GraphElement> {
     let pipe = graph_state.graph.get_pipe_between_blocks(a, b)?;
     Some(GraphElement::Pipe(pipe.src(), pipe.dst()).canonical())
-}
-
-fn distance_to_segment(point: Pos2, a: Pos2, b: Pos2) -> f32 {
-    let ab = b - a;
-    let len2 = ab.dot(ab);
-    if len2 <= f32::EPSILON {
-        return point.distance(a);
-    }
-    let ap = point - a;
-    let t = (ap.dot(ab) / len2).clamp(0.0, 1.0);
-    point.distance(a + ab * t)
 }
 
 fn draw_zx_graph(
@@ -929,9 +504,14 @@ fn draw_simplified_zx_graph(
     view: &SimplifiedZxView,
     palette: &ThemePalette,
 ) {
-    let scale = view.scale(rect, zx_viewer);
-    let project = |position: Pos2| {
-        rect.center() + (position - view.bounds.center()) * scale + zx_viewer.simplified_pan
+    let [min, max] = view.bounds;
+    let size = max - min;
+    let scale = (rect.width() / size.x).min(rect.height() / size.y).min(2.0)
+        * zx_viewer.simplified_zoom.exp();
+    let center = min.midpoint(max);
+    let project = |position: Vec2| {
+        let offset = (position - center) * scale;
+        rect.center() + egui::vec2(offset.x, offset.y) + zx_viewer.simplified_pan
     };
     for edge in &view.edges {
         let projected = edge.points.map(project);
@@ -1315,9 +895,8 @@ fn zx_bounds(zx: &ZXGraph, pipe_length: f32) -> (Vec3, f32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        SimplifiedZxView, distance_to_segment, quadratic_point, route_simplified_edge,
-        selective_colors, simplified_zx_graph, source_pipe_for_zx_edge, stabilizer_offset,
-        zx_bounds,
+        SimplifiedZxView, distance_to_segment, selective_colors, simplified_zx_graph,
+        source_pipe_for_zx_edge, stabilizer_offset, zx_bounds,
     };
     use crate::components::GraphElement;
     use crate::resources::GraphState;
@@ -1365,8 +944,8 @@ mod tests {
                 for step in 0..100 {
                     clearance = clearance.min(distance_to_segment(
                         position,
-                        quadratic_point(edge.points, step as f32 / 100.0),
-                        quadratic_point(edge.points, (step + 1) as f32 / 100.0),
+                        edge.point(step as f32 / 100.0),
+                        edge.point((step + 1) as f32 / 100.0),
                     ));
                 }
             }
@@ -1417,7 +996,9 @@ mod tests {
             assert_eq!(view.positions.len(), view.graph.num_vertices(), "{name}");
             if name == "coincident" {
                 assert_eq!(view.positions.len(), 6);
-                assert!(view.bounds.contains(view.positions[&isolated]));
+                let [min, max] = view.bounds;
+                assert!(view.positions[&isolated].cmpge(min).all());
+                assert!(view.positions[&isolated].cmple(max).all());
                 assert_eq!(view.graph.inputs(), &[input]);
                 assert_eq!(view.graph.outputs(), &[output]);
             }
@@ -1440,71 +1021,6 @@ mod tests {
             assert_eq!(actual, encoded, "{name}");
             assert_eq!(exact_tensor(&view.graph), tensor, "{name}");
         }
-    }
-
-    #[test]
-    fn simplified_long_edge_bends_around_unrelated_spider() {
-        use bevy_egui::egui::Pos2;
-
-        let positions = [
-            (0, Pos2::new(0.0, 0.0)),
-            (1, Pos2::new(60.0, 0.0)),
-            (2, Pos2::new(120.0, 0.0)),
-        ]
-        .into();
-        let curve = route_simplified_edge(0, 2, &positions, &[]);
-        assert_eq!(curve[0], positions[&0]);
-        assert_eq!(curve[2], positions[&2]);
-        for step in 0..100 {
-            let clearance = distance_to_segment(
-                positions[&1],
-                quadratic_point(curve, step as f32 / 100.0),
-                quadratic_point(curve, (step + 1) as f32 / 100.0),
-            );
-            assert!(clearance >= 20.0, "edge passes through unrelated spider");
-        }
-    }
-
-    #[test]
-    fn simplified_routes_separate_collinear_wires_and_hadamard_boxes() {
-        use bevy_egui::egui::Pos2;
-
-        let positions: std::collections::HashMap<usize, Pos2> = [
-            (0, Pos2::new(0.0, 0.0)),
-            (1, Pos2::new(300.0, 0.0)),
-            (2, Pos2::new(100.0, 0.0)),
-            (3, Pos2::new(200.0, 0.0)),
-        ]
-        .into();
-        let existing =
-            super::sample_simplified_edge([positions[&0], Pos2::new(150.0, 0.0), positions[&1]]);
-        let curve = route_simplified_edge(2, 3, &positions, &[existing]);
-        assert_ne!(
-            curve[1].y, 0.0,
-            "nested collinear wires must not hide each other"
-        );
-
-        let edge = super::SimplifiedEdge {
-            vertices: [2, 3],
-            points: curve,
-            hadamard: true,
-            marker: quadratic_point(curve, 0.5),
-        };
-        let marker = super::simplified_hadamard_position(
-            curve,
-            &positions,
-            std::slice::from_ref(&edge),
-            &[],
-        );
-        assert!(
-            marker.distance(edge.marker) >= 12.0,
-            "Hadamard boxes must remain distinct"
-        );
-        assert!(
-            positions
-                .values()
-                .all(|&position| marker.distance(position) >= 25.0)
-        );
     }
 
     #[test]
@@ -1659,13 +1175,28 @@ mod tests {
             assert_eq!(original_coords, decoded_coords);
             let mut damaged: serde_json::Value = serde_json::from_str(&encoded).unwrap();
             damaged["vertices"].as_array_mut().unwrap().pop();
-            assert!(super::decode_zx_worker_view(&damaged.to_string()).is_err());
+            assert!(
+                super::decode_zx_worker_view(&damaged.to_string())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("vertex count differs")
+            );
             let mut damaged: serde_json::Value = serde_json::from_str(&encoded).unwrap();
             damaged["vertices"][0][1][0] = serde_json::json!(1.0e39);
-            assert!(super::decode_zx_worker_view(&damaged.to_string()).is_err());
+            assert!(
+                super::decode_zx_worker_view(&damaged.to_string())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("non-finite coordinates")
+            );
             let mut damaged: serde_json::Value = serde_json::from_str(&encoded).unwrap();
             damaged["edges"][0][0] = serde_json::json!(usize::MAX);
-            assert!(super::decode_zx_worker_view(&damaged.to_string()).is_err());
+            assert!(
+                super::decode_zx_worker_view(&damaged.to_string())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("unknown wire endpoint")
+            );
         }
     }
 

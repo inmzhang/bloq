@@ -12,15 +12,8 @@ use glam::IVec3;
 
 use super::{UiIntent, UiIntentBuffer};
 use crate::module_authoring::{ModuleEdit, connection_seams, exposed_ports, unique_name};
-use crate::resources::{EditorTabId, EditorTabs, GraphState, ModuleViewState};
+use crate::resources::{EditorTab, EditorTabId, GraphState, ModuleViewState};
 use crate::theme::{self, ThemePalette};
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct DefinitionEdit {
-    pub(crate) parent: EditorTabId,
-    pub(crate) name: String,
-    pub(crate) original: String,
-}
 
 #[derive(Clone)]
 pub(crate) struct ModuleUiState {
@@ -106,7 +99,7 @@ pub(crate) fn draw_module_panel(
     root: &mut egui::Ui,
     state: &mut ModuleUiState,
     graph: &GraphState,
-    tabs: &EditorTabs,
+    available: &[&EditorTab],
     module_view: Option<&ModuleViewState>,
     intents: &mut UiIntentBuffer,
     palette: &ThemePalette,
@@ -225,7 +218,7 @@ pub(crate) fn draw_module_panel(
                 }
                 ui.add_space(10.0);
                 draw_library(
-                    ui, state, &program, tabs, module_view, revision, intents, palette,
+                    ui, state, &program, available, module_view, revision, intents, palette,
                 );
                 ui.add_space(10.0);
                 ui.separator();
@@ -260,7 +253,7 @@ fn draw_library(
     ui: &mut egui::Ui,
     state: &mut ModuleUiState,
     program: &BlockGraph,
-    tabs: &EditorTabs,
+    available: &[&EditorTab],
     module_view: Option<&ModuleViewState>,
     revision: u64,
     intents: &mut UiIntentBuffer,
@@ -383,11 +376,6 @@ fn draw_library(
             intents.push(UiIntent::NewModule(state.name.trim().into()));
         }
         ui.small("Or reuse an open tab, including a composed module:");
-        let available = tabs
-            .tabs
-            .iter()
-            .filter(|t| t.id != tabs.active)
-            .collect::<Vec<_>>();
         if state
             .source_tab
             .is_none_or(|id| !available.iter().any(|t| t.id == id))
@@ -399,11 +387,12 @@ fn draw_library(
             .selected_text(
                 state
                     .source_tab
-                    .and_then(|id| tabs.title(id))
+                    .and_then(|id| available.iter().find(|tab| tab.id == id))
+                    .map(|tab| tab.title.as_str())
                     .unwrap_or("No other tabs open"),
             )
             .show_ui(ui, |ui| {
-                for tab in &available {
+                for tab in available {
                     ui.selectable_value(&mut state.source_tab, Some(tab.id), &tab.title);
                 }
             });
@@ -979,7 +968,7 @@ mod tests {
                         ui,
                         state,
                         graph,
-                        &EditorTabs::default(),
+                        &[],
                         None,
                         &mut UiIntentBuffer::default(),
                         theme::palette(ThemePreset::Light),
@@ -1066,7 +1055,6 @@ mod tests {
                 let mut state = ModuleUiState::default();
                 state.select_instance("second".into());
                 let mut intents = UiIntentBuffer::default();
-                let tabs = EditorTabs::default();
                 let size = egui::vec2(width, 1500.0);
                 let mut output = None;
                 let mut panel_right = 0.0;
@@ -1084,7 +1072,7 @@ mod tests {
                             ui,
                             &mut state,
                             &graph,
-                            &tabs,
+                            &[],
                             view.as_ref(),
                             &mut intents,
                             theme::palette(preset),
@@ -1103,7 +1091,7 @@ mod tests {
                                 ui,
                                 &mut state,
                                 &graph,
-                                &tabs,
+                                &[],
                                 view.as_ref(),
                                 &mut intents,
                                 theme::palette(preset),
@@ -1159,7 +1147,7 @@ mod tests {
                                 ui,
                                 &mut state,
                                 &graph,
-                                &tabs,
+                                &[],
                                 view.as_ref(),
                                 &mut intents,
                                 theme::palette(preset),

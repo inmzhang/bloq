@@ -4,14 +4,18 @@ use crate::resources::OverlayMaterials;
 
 pub(crate) fn sync_interaction_highlight_system(
     overlays: Res<OverlayMaterials>,
-    editor_state: Res<EditorState>,
-    circuit_viewer: Res<BloqViewerState>,
-    graph_state: Res<GraphState>,
+    tabs: Res<EditorTabs>,
     render_state: Res<GraphRenderState>,
     mut previous: Local<InteractionHighlightCache>,
     children_query: Query<&Children>,
     mut material_query: Query<(&mut MeshMaterial3d<StandardMaterial>, &OriginalMaterial)>,
 ) {
+    let crate::resources::EditorTab {
+        editor_state,
+        circuit_viewer,
+        graph_state,
+        ..
+    } = tabs.active();
     let _span = info_span!("editor.sync_interaction_highlight_system").entered();
     let previous = &mut *previous;
     previous.current_hovered.clear();
@@ -30,7 +34,7 @@ pub(crate) fn sync_interaction_highlight_system(
     if let Some(element) = editor_state.hovered_element_for_highlight() {
         previous.current_hovered.insert(element);
     }
-    let current_selected = selected_elements_for_highlight(&editor_state, &graph_state.graph);
+    let current_selected = selected_elements_for_highlight(editor_state, &graph_state.graph);
     let current_candidates = &editor_state.action_candidate_elements;
     let selection_changed = previous.selected != *current_selected;
     let candidates_changed = previous.candidates != *current_candidates;
@@ -207,6 +211,7 @@ pub(super) fn element_hidden_by_layer_filter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resources::TestApp as _;
 
     #[test]
     fn borrowed_selection_keeps_virtual_pipe_anchor_without_changing_selection() {
@@ -236,10 +241,8 @@ mod tests {
     #[test]
     fn highlight_priority_and_restoration_survive_borrowed_selection_cache() {
         let mut app = App::new();
-        app.init_resource::<EditorState>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<OverlayMaterials>()
-            .init_resource::<BloqViewerState>()
-            .init_resource::<GraphState>()
             .init_resource::<GraphRenderState>()
             .add_systems(Update, sync_interaction_highlight_system);
         let mut materials = Assets::<StandardMaterial>::default();
@@ -275,8 +278,8 @@ mod tests {
             overlays.selection = selected.clone();
             overlays.highlight = hovered.clone();
             overlays.action_candidate = candidate.clone();
-            app.world_mut()
-                .resource_mut::<EditorState>()
+            app.tab_mut()
+                .editor_state
                 .action_candidate_elements
                 .insert(element);
         }
@@ -291,32 +294,21 @@ mod tests {
         };
         app.update();
         assert_material(&app, &candidate);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .hovered_element = Some(element);
+        app.tab_mut().editor_state.hovered_element = Some(element);
         app.update();
         assert_material(&app, &hovered);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .replace_selection([element]);
+        app.tab_mut().editor_state.replace_selection([element]);
         app.update();
         assert_material(&app, &selected);
         app.update();
         assert_material(&app, &selected);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .clear_selection();
+        app.tab_mut().editor_state.clear_selection();
         app.update();
         assert_material(&app, &hovered);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .hovered_element = None;
+        app.tab_mut().editor_state.hovered_element = None;
         app.update();
         assert_material(&app, &candidate);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .action_candidate_elements
-            .clear();
+        app.tab_mut().editor_state.action_candidate_elements.clear();
         app.update();
         assert_material(&app, &original);
     }
@@ -325,14 +317,12 @@ mod tests {
     #[ignore = "manual large-selection highlight benchmark"]
     fn benchmark_idle_large_selection() {
         let mut app = App::new();
-        app.init_resource::<EditorState>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<OverlayMaterials>()
-            .init_resource::<BloqViewerState>()
-            .init_resource::<GraphState>()
             .init_resource::<GraphRenderState>()
             .add_systems(Update, sync_interaction_highlight_system);
-        app.world_mut()
-            .resource_mut::<EditorState>()
+        app.tab_mut()
+            .editor_state
             .replace_selection((0..12_000).map(|x| GraphElement::Block(IVec3::new(x, 0, 0))));
         app.update();
         let start = std::time::Instant::now();
@@ -343,7 +333,7 @@ mod tests {
             "12k selected elements / 200 idle highlight frames: {:?}",
             start.elapsed()
         );
-        let selected = app.world().resource::<EditorState>().selected_element_set();
+        let selected = app.tab().editor_state.selected_element_set();
         let cached = selected.clone();
         let start = std::time::Instant::now();
         for _ in 0..200 {

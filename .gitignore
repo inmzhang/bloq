@@ -30,6 +30,7 @@ out
 /output
 *.html
 !bloq_editor/web/index.html
+/bloq_editor/web/build/
 !docs/_templates/**/*.html
 *.gltf
 

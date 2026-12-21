@@ -2252,13 +2252,12 @@ dependencies = [
  "bevy_rich_text3d",
  "bloq_circuit",
  "bloq_compile",
+ "bloq_editor_worker",
  "bloq_graph",
  "bloq_ir",
  "bloq_stim",
  "bloq_viz",
  "color-eyre",
- "getrandom 0.3.4",
- "getrandom 0.4.4",
  "glam",
  "js-sys",
  "objc2 0.6.5",
@@ -2278,6 +2277,27 @@ dependencies = [
  "web-time",
  "winit",
  "winresource",
+]
+
+[[package]]
+name = "bloq_editor_worker"
+version = "0.2.1-dev"
+dependencies = [
+ "bloq_compile",
+ "bloq_graph",
+ "bloq_ir",
+ "eyre",
+ "getrandom 0.3.4",
+ "getrandom 0.4.4",
+ "glam",
+ "js-sys",
+ "quizx",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "strum 0.28.0",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

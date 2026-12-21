@@ -82,7 +82,11 @@ def build_snapshot(root, destination, name, source, *, docs_only=False, isolated
             # Removed API items must not survive in a cached rustdoc tree.
             if (target / "doc").exists():
                 shutil.rmtree(target / "doc")
-            run(["cargo", "doc", "--workspace", "--exclude", "bloq_editor", "--exclude", "bloq_test", "--exclude", "xtask", "--exclude", "bloq_py", "--all-features", "--no-deps", "--locked"], root=root, env=rust_env)
+            run([
+                "cargo", "doc", "--workspace", "--exclude", "bloq_editor", "--exclude", "bloq_editor_worker",
+                "--exclude", "bloq_test", "--exclude", "xtask", "--exclude", "bloq_py",
+                "--all-features", "--no-deps", "--locked",
+            ], root=root, env=rust_env)
             shutil.copytree(target / "doc", staged / "api" / "rust")
             fix_rustdoc_links(root, staged / "api" / "rust")
             redirect(staged / "api" / "rust" / "index.html", "bloq/index.html", "Rust API")
@@ -148,14 +152,75 @@ def version_manifest(output, editor=None):
     return manifest
 
 
-def copy_editor(bundle, output, source, version):
-    required = ("index.html", "compile_worker.js", "build/bloq_editor.js", "build/bloq_editor_bg.wasm")
+WORKER_SCRIPTS = ("compile_worker.js", "recovery_worker.js")
+WEB_MODULES = ("build/bloq_editor_bg.wasm", "build/bloq_editor_worker.wasm")
+WASM_OPT_FLAGS = ("--strip-debug", "-Os", "--enable-bulk-memory", "--enable-nontrapping-float-to-int")
+
+
+def web_environment():
+    # Dependency panic locations otherwise disclose the build host.
+    env = os.environ.copy()
+    remap = f"--remap-path-prefix={Path.home()}=. --remap-path-prefix={ROOT}=."
+    env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} {remap}".strip()
+    return env
+
+
+def build_worker(env):
+    """Stage the headless module where Bevy copies custom web assets."""
+    # Build separately so Cargo does not enable the worker ABI on the UI.
+    target = "wasm32-unknown-unknown"
+    profile = "web-release"
+    run([
+        "cargo", "build", "--target", target, "--profile", profile,
+        "-p", "bloq_editor_worker", "--locked",
+    ], env=env)
+    metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"], env=env, capture=True))
+    target_dir = Path(metadata["target_directory"])
+    wasm = target_dir / target / profile / "bloq_editor_worker.wasm"
+    destination = ROOT / "bloq_editor" / "web" / "build"
+    destination.mkdir(parents=True, exist_ok=True)
+    # The workers pass a module-relative URL explicitly. This permits a stable
+    # public filename without editing generated JavaScript.
+    with tempfile.TemporaryDirectory(dir=destination) as temp:
+        stage = Path(temp)
+        run([
+            "wasm-bindgen", "--target", "web", "--out-dir", stage, "--no-typescript",
+            "--remove-name-section", "--omit-default-module-path", wasm,
+        ], env=env)
+        module = stage / "bloq_editor_worker_bg.wasm"
+        if optimizer := shutil.which("wasm-opt"):
+            run([optimizer, *WASM_OPT_FLAGS, module, "-o", module], env=env)
+        module.replace(destination / wasm.name)
+        (stage / "bloq_editor_worker.js").replace(destination / "bloq_editor_worker.js")
+    return target_dir
+
+
+def check_editor_assets(bundle):
+    required = (
+        "index.html", *WORKER_SCRIPTS, "recovery_storage.js",
+        "build/bloq_editor.js", "build/bloq_editor_worker.js", *WEB_MODULES,
+    )
     for filename in required:
         if not (bundle / filename).is_file():
             raise ValueError(f"Editor bundle is missing {filename}")
-    wasm = (bundle / "build" / "bloq_editor_bg.wasm").read_bytes()
-    if str(Path.home()).encode() in wasm or str(ROOT).encode() in wasm:
-        raise ValueError("Editor bundle contains build host paths; rebuild with --remap-path-prefix")
+    for filename in WEB_MODULES:
+        wasm = (bundle / filename).read_bytes()
+        if not wasm.startswith(b"\x00asm\x01\x00\x00\x00"):
+            raise ValueError(f"Invalid WebAssembly module in {filename}")
+        if str(Path.home()).encode() in wasm or str(ROOT).encode() in wasm:
+            raise ValueError(f"{filename} contains build host paths; rebuild with --remap-path-prefix")
+    # Feature unification can put the worker ABI into the generated UI bindings.
+    editor = (bundle / "build/bloq_editor.js").read_text()
+    if symbol := re.search(r"\b\w+_in_worker\b", editor):
+        raise ValueError(f"build/bloq_editor.js contains worker binding {symbol.group()}")
+    for filename in WORKER_SCRIPTS:
+        worker = (bundle / filename).read_text()
+        if '"./build/bloq_editor_worker.js"' not in worker or '"./build/bloq_editor_worker.wasm"' not in worker:
+            raise ValueError(f"{filename} must load the relative worker module and WASM")
+
+
+def copy_editor(bundle, output, source, version):
+    check_editor_assets(bundle)
     destination = output / "editor"
     if destination.exists():
         shutil.rmtree(destination)
@@ -334,13 +399,12 @@ def check(output, *, complete=True, links=True):
     if manifest["stable"] and not any(entry["name"] == manifest["stable"] for entry in manifest["versions"]):
         raise ValueError("Stable alias has no retained release snapshot")
     if complete:
-        for required in ("index.html", "version.json", "compile_worker.js", "build/bloq_editor.js", "build/bloq_editor_bg.wasm"):
-            if not (output / "editor" / required).is_file():
-                raise ValueError(f"Editor is missing {required}")
-        worker = (output / "editor" / "compile_worker.js").read_text()
-        wrapper = (output / "editor" / "index.html").read_text()
-        if '"./build/bloq_editor.js"' not in worker or '"./build/bloq_editor.js"' not in wrapper:
-            raise ValueError("Editor and worker must import the relative WASM loader")
+        editor = output / "editor"
+        check_editor_assets(editor)
+        if not (editor / "version.json").is_file():
+            raise ValueError("Editor is missing version.json")
+        if '"./build/bloq_editor.js"' not in (editor / "index.html").read_text():
+            raise ValueError("Editor must import the relative WASM loader")
     if links:
         check_links_and_privacy(output, incomplete=not complete)
     print(f"Site check passed: {len(manifest['versions'])} documentation version(s)")
@@ -348,13 +412,16 @@ def check(output, *, complete=True, links=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["build", "check"])
+    parser.add_argument("command", choices=["build", "check", "worker"])
     parser.add_argument("--output", type=Path, default=ROOT / "target" / "site")
     parser.add_argument("--tag", action="append", default=[], help="Add an immutable snapshot from an actual Git tag")
     parser.add_argument("--stable", help="Point stable to this actual release tag")
     parser.add_argument("--editor-bundle", type=Path, help="Use an already-built editor bundle from this source")
     parser.add_argument("--docs-only", action="store_true", help="Local Sphinx preview without Rust API/editor builds")
     args = parser.parse_args()
+    if args.command == "worker":
+        build_worker(web_environment())
+        return
     output = args.output.resolve()
     if output == ROOT or not output.is_relative_to(ROOT / "target"):
         parser.error("Generated output must be below this checkout's target/ directory")
@@ -380,16 +447,13 @@ def main():
     if not args.docs_only:
         bundle = args.editor_bundle
         if bundle is None:
-            env = os.environ.copy()
-            # Dependency panic locations otherwise disclose the build host.
-            remap = f"--remap-path-prefix={Path.home()}=. --remap-path-prefix={ROOT}=."
-            env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} {remap}".strip()
+            env = web_environment()
+            target_dir = build_worker(env)
             run([
                 "bevy", "build", "--locked", "--release", "--yes", "-p", "bloq_editor", "--bin", "bloq_editor",
-                "web", "--bundle", "--wasm-opt=--strip-debug", "--wasm-opt=-Os",
-                "--wasm-opt=--enable-bulk-memory", "--wasm-opt=--enable-nontrapping-float-to-int",
+                "web", "--bundle", *(f"--wasm-opt={flag}" for flag in WASM_OPT_FLAGS),
             ], env=env)
-            bundle = ROOT / "target" / "bevy_web" / "web-release" / "bloq_editor"
+            bundle = target_dir / "bevy_web" / "web-release" / "bloq_editor"
         editor = copy_editor(bundle.resolve(), output, source, version)
     manifest = version_manifest(output, editor)
     site_entrypoints(output, manifest)

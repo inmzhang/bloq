@@ -99,7 +99,7 @@ impl Plugin for VisualsPlugin {
             .add_systems(
                 Update,
                 block_graph_visual_system
-                    .run_if(|state: Res<GraphState>| state.needs_rerender)
+                    .run_if(|tabs: Res<EditorTabs>| tabs.active().graph_state.needs_rerender)
                     .in_set(EditorUpdateSet::Rendering),
             )
             .add_systems(
@@ -122,10 +122,7 @@ pub(crate) fn block_graph_visual_system(
     overlays: Res<OverlayMaterials>,
     settings: Res<GlobalUiSettings>,
     mut commands: Commands,
-    mut graph_state: ResMut<GraphState>,
-    tabs: Res<EditorTabs>,
-    editor_state: Res<EditorState>,
-    circuit_viewer: Res<BloqViewerState>,
+    mut tabs: ResMut<EditorTabs>,
     mut notifications: ResMut<Notifications>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -135,6 +132,13 @@ pub(crate) fn block_graph_visual_system(
     mut signature_context_cache: Local<RenderSignatureContextCache>,
     graph_root: Single<Entity, With<GraphRoot>>,
 ) {
+    let crate::resources::EditorTab {
+        id: tab_id,
+        graph_state,
+        editor_state,
+        circuit_viewer,
+        ..
+    } = tabs.active_mut();
     let _span = info_span!("editor.block_graph_visual_system").entered();
     graph_state.needs_rerender = false;
 
@@ -155,12 +159,12 @@ pub(crate) fn block_graph_visual_system(
     };
     let show_stabilizers = editor_state.showing_stabilizers();
     let cleanup_state = RenderSignatureContextSyncState {
-        tab_id: tabs.active,
+        tab_id: *tab_id,
         graph_revision: graph_state.revision,
         pipe_length_bits: pipe_length.to_bits(),
     };
     let mesh_sync_state = RenderMeshSyncState {
-        tab_id: tabs.active,
+        tab_id: *tab_id,
         graph_revision: graph_state.revision,
         pipe_length_bits: pipe_length.to_bits(),
         view_current_layer_only,
@@ -172,7 +176,7 @@ pub(crate) fn block_graph_visual_system(
     };
 
     let stabilizer_sync = RenderStabilizerSyncState {
-        tab_id: tabs.active,
+        tab_id: *tab_id,
         graph_revision: graph_state.revision,
         pipe_length_bits: pipe_length.to_bits(),
         view_current_layer_only,
@@ -189,8 +193,8 @@ pub(crate) fn block_graph_visual_system(
         &mut materials,
         &mut render_state,
         &mut render_cache,
-        &graph_state,
-        &editor_state,
+        graph_state,
+        editor_state,
         &mut notifications,
         *graph_root,
         pipe_length,
@@ -210,16 +214,16 @@ pub(crate) fn block_graph_visual_system(
     // the mesh-sync key matches above and we skip this, avoiding the two
     // per-frame hover/selection HashSet clones this context allocates.
     let interaction = InteractionMaterialContext::new(
-        &editor_state,
-        &circuit_viewer,
+        editor_state,
+        circuit_viewer,
         &graph_state.graph,
         &overlays,
         settings.theme_preset,
     );
     let signature_context = RenderSignatureContext::cached(
         &mut signature_context_cache,
-        &tabs,
-        &graph_state,
+        *tab_id,
+        graph_state,
         pipe_length,
     );
 
@@ -230,8 +234,8 @@ pub(crate) fn block_graph_visual_system(
         &mut render_state,
         &mut render_cache,
         &mut geometry_cache,
-        &graph_state,
-        &editor_state,
+        graph_state,
+        editor_state,
         *graph_root,
         pipe_length,
         view_current_layer_only,
@@ -249,8 +253,8 @@ pub(crate) fn block_graph_visual_system(
         &mut render_state,
         &mut render_cache,
         &mut geometry_cache,
-        &graph_state,
-        &editor_state,
+        graph_state,
+        editor_state,
         *graph_root,
         pipe_length,
         view_current_layer_only,
@@ -832,7 +836,7 @@ fn upsert_rendered<K: Eq + Hash + Copy>(
             Aabb::from_min_max(pick_proxy.min, pick_proxy.max),
             Transform::from_translation(center_world),
             Visibility::Inherited,
-            element,
+            crate::components::RenderedGraphElement(element),
             Pickable::default(),
         ))
         .id();
@@ -971,6 +975,7 @@ mod tests {
         stabilizer_view_graph, sync_render_signature_context_cache,
     };
     use crate::components::PipeKey;
+    use crate::resources::TestApp as _;
     use crate::resources::{
         EditorMode, EditorState, EditorTabId, EditorTabs, GraphState, PlacementTool,
     };
@@ -1316,17 +1321,16 @@ mod tests {
         };
 
         let mut tabs = EditorTabs::default();
-        tabs.active = EditorTabId::new(1);
         let mut cache = RenderSignatureContextCache::default();
-        let _ = RenderSignatureContext::cached(&mut cache, &tabs, &first_state, 2.0);
+        let _ = RenderSignatureContext::cached(&mut cache, tabs.active().id, &first_state, 2.0);
         let first_applied = cache.applied;
 
         first_state.needs_rerender = true;
-        let _ = RenderSignatureContext::cached(&mut cache, &tabs, &first_state, 2.0);
+        let _ = RenderSignatureContext::cached(&mut cache, tabs.active().id, &first_state, 2.0);
         assert_eq!(cache.applied, first_applied);
 
-        tabs.active = EditorTabId::new(2);
-        let _ = RenderSignatureContext::cached(&mut cache, &tabs, &second_state, 2.0);
+        tabs.open_empty();
+        let _ = RenderSignatureContext::cached(&mut cache, tabs.active().id, &second_state, 2.0);
         assert_eq!(
             cache.applied,
             Some(RenderSignatureContextSyncState {
@@ -1931,33 +1935,32 @@ mod tests {
     fn working_plane_only_resyncs_scene_when_layer_filter_is_active() {
         use super::*;
         let mut app = App::new();
-        app.insert_resource(GraphState {
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut().graph_state = GraphState {
             graph: GalleryItem::BellState.build().flatten().unwrap(),
             needs_rerender: true,
             ..default()
-        })
-        .init_resource::<EditorState>()
-        .init_resource::<EditorTabs>()
-        .init_resource::<super::OverlayMaterials>()
-        .init_resource::<super::GlobalUiSettings>()
-        .init_resource::<BloqViewerState>()
-        .init_resource::<Notifications>()
-        .init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<GraphRenderState>()
-        .init_resource::<RenderAssetCache>()
-        .add_systems(Update, block_graph_visual_system);
+        };
+        app.insert_resource(tabs)
+            .init_resource::<super::OverlayMaterials>()
+            .init_resource::<super::GlobalUiSettings>()
+            .init_resource::<Notifications>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<GraphRenderState>()
+            .init_resource::<RenderAssetCache>()
+            .add_systems(Update, block_graph_visual_system);
         app.world_mut().spawn((GraphRoot, Transform::default()));
         app.update();
         let revision = app.world().resource::<GraphRenderState>().revision;
-        app.world_mut().resource_mut::<EditorState>().plane_height = 10;
+        app.tab_mut().editor_state.plane_height = 10;
         app.update();
         assert_eq!(
             app.world().resource::<GraphRenderState>().revision,
             revision
         );
         {
-            let mut editor = app.world_mut().resource_mut::<EditorState>();
+            let editor = &mut app.tab_mut().editor_state;
             editor.mode = EditorMode::View;
             editor.view_current_layer_only = true;
         }
@@ -1977,7 +1980,7 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        app.world_mut().resource_mut::<EditorState>().plane_height = 0;
+        app.tab_mut().editor_state.plane_height = 0;
         app.update();
         let state = app.world().resource::<GraphRenderState>();
         assert!(state.revision > revision);
@@ -2011,29 +2014,30 @@ mod tests {
             }
         }
         let mut app = App::new();
-        app.insert_resource(GraphState {
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut().graph_state = GraphState {
             graph,
             needs_rerender: true,
             ..default()
-        })
-        .insert_resource(EditorState {
+        };
+        tabs.active_mut().editor_state = EditorState {
             mode: EditorMode::View,
             view_current_layer_only: true,
             ..default()
-        })
-        .init_resource::<EditorTabs>()
-        .init_resource::<super::OverlayMaterials>()
-        .init_resource::<super::GlobalUiSettings>()
-        .init_resource::<BloqViewerState>()
-        .init_resource::<Notifications>()
-        .init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<GraphRenderState>()
-        .init_resource::<RenderAssetCache>()
-        .add_systems(
-            Update,
-            block_graph_visual_system.run_if(|graph: Res<GraphState>| graph.needs_rerender),
-        );
+        };
+        app.insert_resource(tabs)
+            .init_resource::<super::OverlayMaterials>()
+            .init_resource::<super::GlobalUiSettings>()
+            .init_resource::<Notifications>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<GraphRenderState>()
+            .init_resource::<RenderAssetCache>()
+            .add_systems(
+                Update,
+                block_graph_visual_system
+                    .run_if(|tabs: Res<EditorTabs>| tabs.active().graph_state.needs_rerender),
+            );
         app.world_mut()
             .spawn((GraphRoot, Transform::default()))
             .observe(on_element_over)
@@ -2047,8 +2051,8 @@ mod tests {
         );
         let mut samples = Vec::new();
         for i in 0..21 {
-            app.world_mut().resource_mut::<EditorState>().plane_height = i % 4;
-            app.world_mut().resource_mut::<GraphState>().needs_rerender = true;
+            app.tab_mut().editor_state.plane_height = i % 4;
+            app.tab_mut().graph_state.needs_rerender = true;
             let start = std::time::Instant::now();
             app.update();
             if i > 0 {
@@ -2057,13 +2061,11 @@ mod tests {
         }
         samples.sort();
         eprintln!("layer-step CPU median {:?}", samples[samples.len() / 2]);
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .view_current_layer_only = false;
+        app.tab_mut().editor_state.view_current_layer_only = false;
         samples.clear();
         for i in 0..21 {
-            app.world_mut().resource_mut::<EditorState>().plane_height = i % 4;
-            app.world_mut().resource_mut::<GraphState>().needs_rerender = true;
+            app.tab_mut().editor_state.plane_height = i % 4;
+            app.tab_mut().graph_state.needs_rerender = true;
             let start = std::time::Instant::now();
             app.update();
             if i > 0 {
@@ -2091,12 +2093,12 @@ mod tests {
             ..Default::default()
         };
         let mut app = App::new();
-        app.insert_resource(graph_state)
-            .insert_resource(editor)
-            .init_resource::<EditorTabs>()
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut().graph_state = graph_state;
+        tabs.active_mut().editor_state = editor;
+        app.insert_resource(tabs)
             .init_resource::<super::OverlayMaterials>()
             .init_resource::<super::GlobalUiSettings>()
-            .init_resource::<BloqViewerState>()
             .init_resource::<Notifications>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
@@ -2104,7 +2106,8 @@ mod tests {
             .init_resource::<RenderAssetCache>()
             .add_systems(
                 Update,
-                block_graph_visual_system.run_if(|graph: Res<GraphState>| graph.needs_rerender),
+                block_graph_visual_system
+                    .run_if(|tabs: Res<EditorTabs>| tabs.active().graph_state.needs_rerender),
             );
         app.world_mut().spawn((GraphRoot, Transform::default()));
         app.update();
@@ -2134,17 +2137,15 @@ mod tests {
         let ordinary_alphas = alphas(app.world());
         assert!(!ordinary_alphas.is_empty());
         let revision = app.world().resource::<GraphRenderState>().revision;
-        app.world_mut().resource_mut::<GraphState>().needs_rerender = true;
+        app.tab_mut().graph_state.needs_rerender = true;
         app.update();
         assert_eq!(
             app.world().resource::<GraphRenderState>().revision,
             revision
         );
 
-        app.world_mut()
-            .resource_mut::<EditorState>()
-            .show_stabilizers = true;
-        app.world_mut().resource_mut::<GraphState>().needs_rerender = true;
+        app.tab_mut().editor_state.show_stabilizers = true;
+        app.tab_mut().graph_state.needs_rerender = true;
         app.update();
         assert_ne!(alphas(app.world()), ordinary_alphas);
         let overlay = app
@@ -2154,14 +2155,12 @@ mod tests {
             .as_ref()
             .unwrap()
             .entity;
-        app.world_mut()
-            .resource_scope(|world, mut editor: Mut<EditorState>| {
-                let mut graph = world.resource_mut::<GraphState>();
-                let pos = graph.graph.blocks().next().unwrap().pos();
-                graph.graph.set_block_tag(pos, "metadata").unwrap();
-                graph.commit_with_rerender(false);
-                editor.sync_after_graph_edit(&mut graph);
-            });
+        let tab = app.tab_mut();
+        let graph = &mut tab.graph_state;
+        let pos = graph.graph.blocks().next().unwrap().pos();
+        graph.graph.set_block_tag(pos, "metadata").unwrap();
+        graph.commit_with_rerender(false);
+        tab.editor_state.sync_after_graph_edit(graph);
         app.update();
         assert!(app.world().get_entity(overlay).is_err());
         let render = app.world().resource::<GraphRenderState>();
@@ -2217,16 +2216,15 @@ mod tests {
     fn placement_preview_app(editor: EditorState) -> (App, Entity) {
         use super::*;
         let mut app = App::new();
-        app.init_resource::<GraphState>()
-            .init_resource::<EditorTabs>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<super::OverlayMaterials>()
             .init_resource::<super::GlobalUiSettings>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<RenderAssetCache>()
-            .insert_resource(editor)
             .add_systems(Update, add_block_preview_system);
+        app.tab_mut().editor_state = editor;
         app.world_mut()
             .spawn((PreviewMesh, Transform::default(), Visibility::Hidden));
         let moving = app
@@ -2277,7 +2275,7 @@ mod tests {
             ..Default::default()
         });
         let visibility = |app: &App| *app.world().get::<Visibility>(preview).unwrap();
-        let mut graph = app.world_mut().resource_mut::<GraphState>();
+        let graph = &mut app.tab_mut().graph_state;
         graph
             .graph
             .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
@@ -2287,17 +2285,14 @@ mod tests {
         graph
             .graph
             .add_pipe(Pipe::new(IVec3::NEG_X, Direction::XPLUS).with_hadamard());
-        assert_eq!(
-            graph_pickability(app.world().resource::<EditorState>()),
-            Pickable::IGNORE
-        );
+        assert_eq!(graph_pickability(&app.tab().editor_state), Pickable::IGNORE);
         app.update();
         assert_eq!(visibility(&app), Visibility::Inherited);
         assert_eq!(
             clickable_targets(&mut app),
             [IVec3::X - IVec3::Y, IVec3::X + IVec3::Y]
         );
-        let mut graph = app.world_mut().resource_mut::<GraphState>();
+        let graph = &mut app.tab_mut().graph_state;
         graph.graph.add_block(Block::new(IVec3::X, BlockKind::Port));
         graph.commit();
         app.update();
@@ -2316,14 +2311,14 @@ mod tests {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
         graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        app.world_mut().resource_mut::<GraphState>().graph = graph.clone();
+        app.tab_mut().graph_state.graph = graph.clone();
         app.update();
         assert_eq!(clickable_targets(&mut app), [IVec3::X]);
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        app.world_mut().resource_mut::<GraphState>().graph = graph;
+        app.tab_mut().graph_state.graph = graph;
         let mut tabs = app.world_mut().resource_mut::<EditorTabs>();
         let second = tabs.add_empty_tab();
-        tabs.active = second;
+        tabs.switch_to(second);
         app.update();
         assert!(clickable_targets(&mut app).is_empty());
     }

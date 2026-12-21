@@ -88,7 +88,7 @@ impl Drag {
 /// for a different tab, graph revision, or display scale.
 pub(crate) fn restore_translation_preview_system(
     drag: Res<TranslationDrag>,
-    mut meshes: Query<&mut Transform, With<GraphElement>>,
+    mut meshes: Query<&mut Transform, With<RenderedGraphElement>>,
 ) {
     if let Some(current) = &drag.current {
         for (entity, position) in &current.poses {
@@ -264,35 +264,37 @@ fn drag_target(
 
 pub(crate) fn translation_drag_system(
     mut drag: ResMut<TranslationDrag>,
-    mut editor: ResMut<EditorState>,
-    graph: Res<GraphState>,
-    tabs: Res<EditorTabs>,
-    files: Res<ImportExportState>,
-    action_edit: Res<ActionEditState>,
+    mut tabs: ResMut<EditorTabs>,
     ui: Res<UiInputState>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     camera: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    mut meshes: Query<(Entity, &GraphElement, &mut Transform), Without<EditorCamera>>,
+    mut meshes: Query<(Entity, &RenderedGraphElement, &mut Transform), Without<EditorCamera>>,
     mut intents: ResMut<UiIntentBuffer>,
 ) {
+    let crate::resources::EditorTab {
+        id: tab_id,
+        editor_state: editor,
+        graph_state: graph,
+        import_export: files,
+        action_edit,
+        ..
+    } = tabs.active_mut();
     // Suppression belongs to the released drag, not the next click (including
     // Ctrl+click, which bypasses dragging below).
     if buttons.just_pressed(MouseButton::Left) {
         drag.suppress_click = false;
     }
     let cancelled = drag.current.as_ref().is_some_and(|current| {
-        current.tab != tabs.active
-            || current.revision != graph.revision
-            || current.mode != editor.mode
+        current.tab != *tab_id || current.revision != graph.revision || current.mode != editor.mode
     }) || keys.just_pressed(KeyCode::Escape)
         || !window.focused
         || is_alt_pressed(&keys)
         || is_ctrl_pressed(&keys)
         || buttons.pressed(MouseButton::Right)
         || buttons.pressed(MouseButton::Middle);
-    if cancelled || !translation_enabled(&editor, &graph) {
+    if cancelled || !translation_enabled(editor, graph) {
         if drag.current.take().is_some_and(|current| current.active) {
             drag.suppress_click = true;
         }
@@ -329,7 +331,7 @@ pub(crate) fn translation_drag_system(
         if axis.is_none() && (element.is_none() || editor.is_block_tool_active()) {
             return;
         }
-        let (target, elements) = match drag_target(&editor, &graph, &files, element) {
+        let (target, elements) = match drag_target(editor, graph, files, element) {
             Ok(Some(target)) => target,
             Ok(None) => return,
             Err(error) => {
@@ -367,7 +369,7 @@ pub(crate) fn translation_drag_system(
             TranslationTarget::Selection(_) => Vec::new(),
         };
         drag.current = Some(Drag {
-            tab: tabs.active,
+            tab: *tab_id,
             revision: graph.revision,
             mode: editor.mode,
             target,
@@ -416,7 +418,7 @@ pub(crate) fn translation_drag_system(
                 }
                 TranslationTarget::Selection(_) => raw.round().as_ivec3(),
             };
-            current.update_preview(&graph, delta);
+            current.update_preview(graph, delta);
         }
     }
     let active = current.active;
@@ -447,7 +449,7 @@ pub(crate) fn translation_drag_system(
     } else if active {
         let offset = graph_to_world(current.displayed.as_vec3(), editor.pipe_length);
         for (entity, element, mut transform) in &mut meshes {
-            if current.elements.contains(element) {
+            if current.elements.contains(&element.0) {
                 let position = *current.poses.entry(entity).or_insert(transform.translation);
                 transform.translation = position + offset;
             }
@@ -460,13 +462,17 @@ pub(crate) fn translation_drag_system(
 
 pub(crate) fn draw_translation_gizmo_system(
     mut contexts: EguiContexts,
-    editor: Res<EditorState>,
-    graph: Res<GraphState>,
+    tabs: Res<EditorTabs>,
     drag: Res<TranslationDrag>,
     central: Res<CentralViewport>,
     camera: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
 ) {
-    if !translation_enabled(&editor, &graph) {
+    let crate::resources::EditorTab {
+        editor_state: editor,
+        graph_state: graph,
+        ..
+    } = tabs.active();
+    if !translation_enabled(editor, graph) {
         return;
     }
     let Some(mut anchor) = selection_center(
@@ -538,6 +544,7 @@ pub(crate) fn draw_translation_gizmo_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resources::TestApp as _;
 
     #[test]
     fn ctrl_click_after_drag_can_extend_the_selection() {
@@ -548,12 +555,7 @@ mod tests {
         };
 
         let mut app = App::new();
-        app.init_resource::<EditorState>()
-            .init_resource::<GraphState>()
-            .init_resource::<EditorTabs>()
-            .init_resource::<ImportExportState>()
-            .init_resource::<ActionEditState>()
-            .init_resource::<TargetState>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<Notifications>()
             .init_resource::<UiInputState>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -565,10 +567,10 @@ mod tests {
                 suppress_click: true,
             })
             .add_systems(Update, translation_drag_system);
-        app.world_mut().resource_mut::<GraphState>().graph =
+        app.tab_mut().graph_state.graph =
             crate::module_authoring::tests::stage().flatten().unwrap();
-        app.world_mut()
-            .resource_mut::<EditorState>()
+        app.tab_mut()
+            .editor_state
             .select_element(GraphElement::Block(IVec3::ZERO), false);
         let camera = app
             .world_mut()
@@ -580,7 +582,9 @@ mod tests {
             .id();
         let cube = app
             .world_mut()
-            .spawn(GraphElement::Block(IVec3::Z))
+            .spawn(crate::components::RenderedGraphElement(
+                GraphElement::Block(IVec3::Z),
+            ))
             .observe(super::super::picking::on_element_click)
             .id();
         let click = PointerClick {
@@ -599,7 +603,7 @@ mod tests {
         };
         // Releasing the previous drag must not also select its hit element.
         app.world_mut().trigger(click.clone());
-        assert_eq!(app.world().resource::<EditorState>().selection_count(), 1);
+        assert_eq!(app.tab().editor_state.selection_count(), 1);
 
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -613,7 +617,7 @@ mod tests {
             .release(MouseButton::Left);
         app.world_mut().trigger(click);
         assert_eq!(
-            app.world().resource::<EditorState>().selection_count(),
+            app.tab().editor_state.selection_count(),
             2,
             "Ctrl+click after a drag must add the clicked block"
         );

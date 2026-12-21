@@ -27,6 +27,7 @@ changelog_include = [
   "bloq_circuit",
   "bloq_compile",
   "bloq_editor",
+  "bloq_editor_worker",
   "bloq_graph",
   "bloq_ir",
   "bloq_stim",

@@ -41,6 +41,7 @@ python:
   - 'CONTRIBUTING.md'
   - '!bloq_editor/src/**'
   - '!bloq_editor/assets/**'
+  - '!bloq_editor_worker/src/**'
   - '!bloq_test/**'
 
 site:
@@ -48,6 +49,7 @@ site:
   - 'bloq*/src/**'
   - 'bloq_graph/assets/**'
   - 'bloq_editor/**'
+  - 'bloq_editor_worker/**'
   - '!bloq_py/**'
   - '!bloq_vm/**'
   - '!bloq_cli/**'
@@ -75,4 +77,5 @@ packages:
   - 'tools/{release_build,check_installed_package}.py'
   - '.github/workflows/pypi.yml'
   - '!bloq_editor/**'
+  - '!bloq_editor_worker/**'
   - '!bloq_test/**'

@@ -117,7 +117,8 @@ just ci           # all native CI suites, including MSRV and Python docs
 ```
 
 Root Cargo commands without `-p` or `--workspace`, such as `cargo build` and
-`cargo test`, skip `bloq_editor` (Bevy), `bloq_py` (libpython), and `xtask`.
+`cargo test`, skip `bloq_editor` (Bevy), `bloq_editor_worker`, `bloq_py`
+(libpython), and `xtask`.
 Pass `-p <crate>` or `--workspace` to include them. `just check`, `just lint`,
 and `just test` without a crate name already select the whole workspace.
 

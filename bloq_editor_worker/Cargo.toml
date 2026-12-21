@@ -1,0 +1,45 @@
+[package]
+name = "bloq_editor_worker"
+version.workspace = true
+description = "Headless compilation, BLOG analysis, ZX layout and session recovery for the Bloq editor."
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The standalone web build exports the worker ABI. The editor links only the
+# Rust library, so wasm-bindgen never registers these exports in the UI binary.
+default = ["worker"]
+worker = ["dep:js-sys", "dep:serde-wasm-bindgen", "dep:wasm-bindgen", "dep:web-sys"]
+
+[dependencies]
+bloq_compile.workspace = true
+bloq_graph = { workspace = true, features = ["verify", "serde"] }
+bloq_ir.workspace = true
+eyre.workspace = true
+glam = { workspace = true, features = ["serde"] }
+quizx.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+strum.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The graph and QuiZX use different versions of getrandom.
+getrandom = { workspace = true, features = ["wasm_js"] }
+getrandom_03 = { package = "getrandom", version = "0.3.4", features = ["wasm_js"] }
+js-sys = { workspace = true, optional = true }
+serde-wasm-bindgen = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+web-sys = { workspace = true, optional = true, features = ["DedicatedWorkerGlobalScope"] }
+
+[package.metadata.cargo-machete]
+ignored = ["getrandom", "getrandom_03"]
+
+[lints]
+workspace = true

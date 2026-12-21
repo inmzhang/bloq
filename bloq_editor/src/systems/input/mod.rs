@@ -2,13 +2,14 @@
 //! pipe placement, box selection, undo/redo, whole-graph and selection
 //! transforms, and driving the hover/selection highlight overlays.
 
-use crate::components::{EditorCamera, GraphElement, OriginalMaterial, PreviewEndpointMesh};
+use crate::components::{
+    EditorCamera, GraphElement, OriginalMaterial, PreviewEndpointMesh, RenderedGraphElement,
+};
 use crate::pipe_planning::{PipePlacementRequest, can_place_pipe, validate_pipe_edit_structure};
 use crate::resources::{
-    ActionEditState, ActionViewerState, BloqViewerState, EditorMode, EditorState, EditorTabs,
-    GraphEditDelta, GraphRenderState, GraphRotationAvailability, GraphState, GraphUiSummary,
-    Notifications, PlacementTool, RenderedElement, RenderedMeshParts, TargetState, UiInputState,
-    ZxViewerState,
+    ActionEditState, EditorMode, EditorState, EditorTabs, GraphEditDelta, GraphRenderState,
+    GraphRotationAvailability, GraphState, Notifications, PlacementTool, RenderedElement,
+    RenderedMeshParts, TargetState, UiInputState,
 };
 use crate::systems::EditorUpdateSet;
 use crate::systems::jobs::EditorJobs;
@@ -37,7 +38,7 @@ use std::collections::HashSet;
 ///
 /// A drag starts `pending` on press and only becomes `active` once the pointer
 /// moves far enough, so a plain click is not treated as a box select.
-#[derive(Resource, Default, Clone)]
+#[derive(Default, Clone)]
 pub(crate) struct BoxSelectionState {
     pub(crate) active: bool,
     pub(crate) pending: bool,
@@ -132,7 +133,6 @@ pub(crate) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiInputState>()
-            .init_resource::<BoxSelectionState>()
             .init_resource::<TranslationDrag>()
             .add_systems(
                 Update,
@@ -170,29 +170,28 @@ const BOX_SELECTION_DRAG_THRESHOLD_PX: f32 = 4.0;
 const DOUBLE_CLICK_SECS: f64 = 0.4;
 
 fn view_shortcut_system(
-    editor_state: Res<EditorState>,
-    graph_state: Res<GraphState>,
-    graph_ui_summary: Res<GraphUiSummary>,
+    tabs: Res<EditorTabs>,
     #[cfg(not(target_arch = "wasm32"))] jobs: Res<EditorJobs>,
     ui_input: Res<UiInputState>,
     keys: Res<ButtonInput<KeyCode>>,
     #[cfg(not(target_arch = "wasm32"))] mut clipboard: ResMut<EguiClipboard>,
     mut intents: ResMut<UiIntentBuffer>,
 ) {
+    let tab = tabs.active();
     if ui_input.blocks_viewport_keyboard_input()
-        || editor_state.mode != EditorMode::View
+        || tab.editor_state.mode != EditorMode::View
         || shortcut_alt(&keys)
     {
         return;
     }
 
     if shortcut_command(&keys) {
-        if keys.just_pressed(KeyCode::KeyC) && !graph_state.graph.is_empty() {
+        if keys.just_pressed(KeyCode::KeyC) && !tab.graph_state.graph.is_empty() {
             intents.push(UiIntent::CopyGraphAsBlog);
         } else if keys.just_pressed(KeyCode::KeyD) {
             intents.push(duplicate_selection_intent(
-                &graph_state.graph,
-                editor_state.selected_element_set(),
+                &tab.graph_state.graph,
+                tab.editor_state.selected_element_set(),
             ));
         } else if keys.just_pressed(KeyCode::KeyV) {
             #[cfg(not(target_arch = "wasm32"))]
@@ -218,19 +217,19 @@ fn view_shortcut_system(
         return;
     }
 
-    if graph_state.graph.is_empty() {
+    if tab.graph_state.graph.is_empty() {
         return;
     }
     if let Some((axis, step)) = view_translation_shortcut(&keys) {
         intents.push(UiIntent::TranslateGraph { axis, step });
     } else if keys.just_pressed(KeyCode::KeyR) {
-        let step = match graph_ui_summary.rotation_availability {
+        let step = match tab.summary.rotation_availability {
             GraphRotationAvailability::Disabled => return,
             GraphRotationAvailability::HalfTurnsOnly => 2,
             GraphRotationAvailability::QuarterTurns => 1,
         };
         intents.push(UiIntent::RotateGraph {
-            axis: editor_state.transform_axis,
+            axis: tab.editor_state.transform_axis,
             quarter_turns: if shortcut_shift(&keys) { step } else { -step },
         });
     }
@@ -242,18 +241,19 @@ fn view_shortcut_system(
 fn web_view_paste_system(
     mut events: MessageReader<EguiInputEvent>,
     primary_context: Query<Entity, With<PrimaryEguiContext>>,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     ui_input: Res<UiInputState>,
     jobs: Res<EditorJobs>,
     mut intents: ResMut<UiIntentBuffer>,
 ) {
+    let tab = tabs.active();
     for event in events.read() {
         let bevy_egui::egui::Event::Paste(buffer) = &event.event else {
             continue;
         };
         if !primary_context.contains(event.context)
             || ui_input.blocks_viewport_keyboard_input()
-            || editor_state.mode != EditorMode::View
+            || tab.editor_state.mode != EditorMode::View
         {
             continue;
         }
@@ -315,20 +315,24 @@ fn view_translation_shortcut(keys: &ButtonInput<KeyCode>) -> Option<(UDirection,
 /// and pipe placement, box selection, and mode-specific pointer handling for
 /// the current frame.
 fn edit_system(
-    mut editor_state: ResMut<EditorState>,
-    mut graph_state: ResMut<GraphState>,
+    mut tabs: ResMut<EditorTabs>,
     mut intents: ResMut<UiIntentBuffer>,
-    mut zx_viewer: ResMut<ZxViewerState>,
-    mut action_viewer: ResMut<ActionViewerState>,
     mut notifications: ResMut<Notifications>,
-    gestures: (ResMut<BoxSelectionState>, Res<TranslationDrag>),
+    translation_drag: Res<TranslationDrag>,
     ui_input: Res<UiInputState>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     camera_query: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     window_query: Single<&Window, With<PrimaryWindow>>,
 ) {
-    let (mut box_selection, translation_drag) = gestures;
+    let crate::resources::EditorTab {
+        editor_state,
+        graph_state,
+        zx_viewer,
+        action_viewer,
+        box_selection,
+        ..
+    } = tabs.active_mut();
     if translation_drag.is_tracking() {
         box_selection.clear();
         return;
@@ -359,10 +363,10 @@ fn edit_system(
     }
 
     if plain_key && keys.just_pressed(KeyCode::KeyJ) {
-        change_plane_height(-1, &mut editor_state, &mut graph_state);
+        change_plane_height(-1, editor_state, graph_state);
     }
     if plain_key && keys.just_pressed(KeyCode::KeyK) {
-        change_plane_height(1, &mut editor_state, &mut graph_state);
+        change_plane_height(1, editor_state, graph_state);
     }
     if plain_key && keys.just_pressed(KeyCode::Space) {
         let mode = if editor_state.mode == EditorMode::View {
@@ -398,12 +402,7 @@ fn edit_system(
         intents.push(UiIntent::SelectPlacementTool(PlacementTool::Pipe));
     }
     if plain_key
-        && handle_pipe_keyboard_placement(
-            &keys,
-            &mut editor_state,
-            &mut graph_state,
-            &mut notifications,
-        )
+        && handle_pipe_keyboard_placement(&keys, editor_state, graph_state, &mut notifications)
     {
         return;
     }
@@ -416,7 +415,7 @@ fn edit_system(
         && matches!(editor_state.mode, EditorMode::View | EditorMode::Edit)
         && (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace))
     {
-        delete_selected_elements(&mut editor_state, &mut graph_state, &mut notifications);
+        delete_selected_elements(editor_state, graph_state, &mut notifications);
     }
 
     if plain_key
@@ -491,12 +490,12 @@ fn edit_system(
     editor_state.hovered_grid_pos = pick_grid_pos;
 
     if box_selection.is_tracking() {
-        advance_box_selection_drag(&mut box_selection, cursor_pos);
+        advance_box_selection_drag(box_selection, cursor_pos);
         if buttons.just_released(MouseButton::Left) {
             if box_selection.active {
                 let elements = graph_elements_in_screen_rect(
                     &graph_state.graph,
-                    &editor_state,
+                    editor_state,
                     camera,
                     camera_transform,
                     box_selection.start,
@@ -529,9 +528,9 @@ fn edit_system(
         && let Some(pos) = editor_state.moving_click_position(pick_grid_pos)
     {
         if editor_state.is_moving_block_tool_active() {
-            place_moving_block_click(pos, &mut editor_state, &mut graph_state, &mut notifications);
+            place_moving_block_click(pos, editor_state, graph_state, &mut notifications);
         } else {
-            place_single_block(pos, &mut editor_state, &mut graph_state, &mut notifications);
+            place_single_block(pos, editor_state, graph_state, &mut notifications);
         }
     }
 }
@@ -743,6 +742,8 @@ mod tests {
         walking_port_promotion_candidate, web_view_paste_system,
     };
     use crate::components::GraphElement;
+    use crate::resources::EditorTabs;
+    use crate::resources::TestApp as _;
     use crate::resources::{
         ActionEditState, BoxSelectionState, EditorMode, EditorState, GraphEditDelta, GraphState,
         GraphUiSummary, Notifications, PlacementTool, TargetState, UiInputState,
@@ -765,7 +766,7 @@ mod tests {
         let source = "BLOG 1.0\n\nmodule main {\n  0: XXZ [0, 0, 0]\n  1: ZXZ [-1, 0, 0]\n  2: XZZ [0, 1, 0]\n  3: ZXZ [1, 0, 0]\n  4: X [1, 0, 1]\n  0 -> 1\n  0 -> 2\n  0 -> 3\n  3 -> 4\n}\n";
         let mut app = App::new();
         app.add_message::<EguiInputEvent>()
-            .init_resource::<EditorState>()
+            .init_resource::<EditorTabs>()
             .init_resource::<UiInputState>()
             .init_resource::<EditorJobs>()
             .init_resource::<UiIntentBuffer>()
@@ -816,7 +817,7 @@ mod tests {
             EditorMode::Module,
             EditorMode::Bloq,
         ] {
-            app.world_mut().resource_mut::<EditorState>().mode = mode;
+            app.tab_mut().editor_state.mode = mode;
             app.world_mut()
                 .resource_mut::<UiInputState>()
                 .wants_keyboard_input = mode == EditorMode::View;
@@ -833,7 +834,7 @@ mod tests {
                 0
             );
         }
-        app.world_mut().resource_mut::<EditorState>().mode = EditorMode::View;
+        app.tab_mut().editor_state.mode = EditorMode::View;
         app.world_mut()
             .resource_mut::<UiInputState>()
             .wants_keyboard_input = false;
@@ -875,9 +876,13 @@ mod tests {
     #[test]
     fn picked_graph_element_resolves_child_mesh_to_owner_element() {
         let mut world = World::new();
-        let owner = world.spawn(GraphElement::Block(IVec3::ZERO)).id();
+        let owner = world
+            .spawn(crate::components::RenderedGraphElement(
+                GraphElement::Block(IVec3::ZERO),
+            ))
+            .id();
         let child = world.spawn(ChildOf(owner)).id();
-        let mut element_query = world.query::<&GraphElement>();
+        let mut element_query = world.query::<&crate::components::RenderedGraphElement>();
         let mut child_of_query = world.query::<&ChildOf>();
 
         assert_eq!(
@@ -1565,10 +1570,7 @@ mod tests {
     }
 
     fn intent_app() -> App {
-        use crate::components::{CameraSettings, EditorCamera};
-        use crate::resources::{
-            BloqViewerState, CompileUiState, EditorTabs, ImportExportState, ZxViewerState,
-        };
+        use crate::components::EditorCamera;
         use crate::systems::ui::{PendingTabClose, apply_ui_intents_system};
         use bevy::prelude::{ClearColor, Transform};
 
@@ -1576,28 +1578,15 @@ mod tests {
         app.init_resource::<UiIntentBuffer>()
             .init_resource::<crate::resources::GlobalUiSettings>()
             .init_resource::<crate::resources::ScreenshotState>()
-            .init_resource::<EditorState>()
-            .init_resource::<GraphState>()
-            .init_resource::<TargetState>()
             .init_resource::<Notifications>()
-            .init_resource::<ImportExportState>()
             .init_resource::<EditorTabs>()
             .init_resource::<ClearColor>()
             .init_resource::<EditorJobs>()
-            .init_resource::<CompileUiState>()
-            .init_resource::<BloqViewerState>()
-            .init_resource::<ZxViewerState>()
-            .init_resource::<BoxSelectionState>()
             .init_resource::<PendingTabClose>()
-            .init_resource::<ActionEditState>()
             .init_resource::<bevy_egui::EguiUserTextures>()
             .add_message::<bevy::app::AppExit>()
             .add_systems(Update, apply_ui_intents_system);
-        app.world_mut().spawn((
-            EditorCamera,
-            Transform::default(),
-            CameraSettings::default(),
-        ));
+        app.world_mut().spawn((EditorCamera, Transform::default()));
         app
     }
 
@@ -1605,7 +1594,7 @@ mod tests {
     fn attributes_intent_requires_single_selection_and_preserves_graph() {
         let mut app = intent_app();
         {
-            let mut state = app.world_mut().resource_mut::<GraphState>();
+            let state = &mut app.tab_mut().graph_state;
             state
                 .graph
                 .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
@@ -1616,11 +1605,11 @@ mod tests {
                 .graph
                 .add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
         }
-        let before = app.world().resource::<GraphState>().graph.to_blog_text();
-        let revision = app.world().resource::<GraphState>().revision;
+        let before = app.tab().graph_state.graph.to_blog_text();
+        let revision = app.tab().graph_state.revision;
         for count in [0, 2, 1] {
             {
-                let mut editor = app.world_mut().resource_mut::<EditorState>();
+                let editor = &mut app.tab_mut().editor_state;
                 editor.clear_selection();
                 editor.mode = EditorMode::Edit;
                 editor.block_kind = BlockKind::Cube(CubeKind::XZZ);
@@ -1636,19 +1625,16 @@ mod tests {
                 .resource_mut::<UiIntentBuffer>()
                 .push(UiIntent::EditSelection);
             app.update();
-            let target = app.world().resource::<TargetState>();
+            let target = &app.tab().target_state;
             assert_eq!(target.open_window, count == 1);
             if count == 1 {
                 assert_eq!(target.target, Some(GraphElement::Block(IVec3::ZERO)));
                 assert_eq!(target.block_kind_buffer, BlockKind::Cube(CubeKind::ZXZ));
                 assert!(target.suppress_enter_confirm_until_release);
-                assert_eq!(app.world().resource::<EditorState>().pipe_start, None);
+                assert_eq!(app.tab().editor_state.pipe_start, None);
             }
-            assert_eq!(
-                app.world().resource::<GraphState>().graph.to_blog_text(),
-                before
-            );
-            assert_eq!(app.world().resource::<GraphState>().revision, revision);
+            assert_eq!(app.tab().graph_state.graph.to_blog_text(), before);
+            assert_eq!(app.tab().graph_state.revision, revision);
         }
     }
 
@@ -2255,7 +2241,7 @@ mod tests {
                 KeyCode::Backspace,
             ] {
                 let mut app = intent_app();
-                app.init_resource::<ActionViewerState>()
+                app.init_resource::<EditorTabs>()
                     .init_resource::<TranslationDrag>()
                     .init_resource::<UiInputState>()
                     .init_resource::<ButtonInput<KeyCode>>()
@@ -2273,12 +2259,12 @@ mod tests {
                     .entity_mut(camera)
                     .insert((Camera::default(), GlobalTransform::default()));
                 app.world_mut().spawn((Window::default(), PrimaryWindow));
-                app.world_mut()
-                    .resource_mut::<GraphState>()
+                app.tab_mut()
+                    .graph_state
                     .graph
                     .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
                 {
-                    let mut editor = app.world_mut().resource_mut::<EditorState>();
+                    let editor = &mut app.tab_mut().editor_state;
                     editor.mode = mode;
                     editor.replace_selection([GraphElement::Block(IVec3::ZERO)]);
                 }
@@ -2287,16 +2273,10 @@ mod tests {
                     .press(key);
                 app.update();
                 assert_eq!(
-                    app.world()
-                        .resource::<GraphState>()
-                        .graph
-                        .has_block_at(IVec3::ZERO),
+                    app.tab().graph_state.graph.has_block_at(IVec3::ZERO),
                     !matches!(key, KeyCode::Delete | KeyCode::Backspace)
                 );
-                assert_eq!(
-                    app.world().resource::<EditorState>().mode == mode,
-                    key != KeyCode::Space
-                );
+                assert_eq!(app.tab().editor_state.mode == mode, key != KeyCode::Space);
             }
         }
     }
@@ -2415,6 +2395,7 @@ mod tests {
 #[cfg(test)]
 mod ergonomics_tests {
     use super::*;
+    use crate::resources::TestApp as _;
     use bloq_graph::{Basis, CubeKind, Direction, Pipe};
 
     #[test]
@@ -2450,9 +2431,7 @@ mod ergonomics_tests {
     #[test]
     fn batched_reload_chord_never_emits_graph_rotation() {
         let mut app = App::new();
-        app.init_resource::<EditorState>()
-            .init_resource::<GraphState>()
-            .init_resource::<GraphUiSummary>()
+        app.init_resource::<EditorTabs>()
             .init_resource::<UiInputState>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<UiIntentBuffer>()
@@ -2460,14 +2439,12 @@ mod ergonomics_tests {
         #[cfg(not(target_arch = "wasm32"))]
         app.init_resource::<EditorJobs>()
             .init_resource::<EguiClipboard>();
-        app.world_mut().resource_mut::<EditorState>().mode = EditorMode::View;
-        app.world_mut()
-            .resource_mut::<GraphState>()
+        app.tab_mut().editor_state.mode = EditorMode::View;
+        app.tab_mut()
+            .graph_state
             .graph
             .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        app.world_mut()
-            .resource_mut::<GraphUiSummary>()
-            .rotation_availability = GraphRotationAvailability::QuarterTurns;
+        app.tab_mut().summary.rotation_availability = GraphRotationAvailability::QuarterTurns;
         for modifier in COMMAND_KEYS {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.clear();
