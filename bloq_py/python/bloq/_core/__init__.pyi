@@ -2025,7 +2025,7 @@ class Bloq:
         and decoder observable under a fixed predicate assignment.
 
         Args:
-            node: The top-level classical node id to resolve.
+            node: A top-level classical node or a region with a bound result.
             output: The selected Corrected or Flip port.
             pins: One Boolean value for every predicate leaf.
             forced_observables: Observable index to assumed decoded value.
@@ -2033,15 +2033,15 @@ class Bloq:
 
         Raises:
             InvalidArgumentError: If both assignment arguments are supplied.
-            BloqError: If the node is missing, is not classical, or its
-                dataflow cannot be resolved.
+            BloqError: If the node is missing or its dataflow cannot be resolved.
         """
     def classical_value(self, node: builtins.int, *, output: ObservableOutput = ObservableOutput.Corrected, pins: typing.Optional[builtins.bool] = None, forced_observables: typing.Optional[typing.Mapping[builtins.int, builtins.bool]] = None) -> builtins.bool:
         r"""
         The Boolean value fixed by the predicate assignment.
 
         Complete observables read their assumed corrected `forced_observables`
-        values; compute nodes fold their expressions over those values. A decoder
+        values. Compute nodes fold their expressions over those values, and a
+        region reads its bound body result. A decoder
         flip cannot be inferred from a corrected-value assignment.
 
         Args:
@@ -2053,8 +2053,8 @@ class Bloq:
 
         Raises:
             InvalidArgumentError: If both assignment arguments are supplied.
-            BloqError: If the node is missing, is quantum, is a
-                repeat-until-success region, or reaches an unfixed value.
+            BloqError: If the node is missing, is quantum, has no result,
+                or reaches an unfixed value.
         """
     def set_template_repetitions(self, template: builtins.int, repetitions: builtins.int) -> None:
         r"""
@@ -2070,7 +2070,19 @@ class Bloq:
 
         Raises:
             BloqError: If the id is not in the pool, or the template does not
-                have exactly one repeat loop.
+                have exactly one repeat loop, or the resulting program would
+                be invalid. Failed edits leave the program unchanged.
+        """
+    def set_template_repetitions_batch(self, changes: typing.Sequence[tuple[builtins.int, builtins.int]]) -> None:
+        r"""
+        Retunes pooled templates together, validating all uses before applying.
+
+        Args:
+            changes: Pairs of template id and new repeat count. The last
+                count wins for a repeated id.
+
+        Raises:
+            BloqError: If any edit or the resulting program is invalid.
         """
     def insert_memory_rounds(self, from_node: builtins.int, to_node: builtins.int, rounds: builtins.int, *, path: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.str]]] = None) -> builtins.int:
         r"""
@@ -2139,7 +2151,9 @@ class Bloq:
             to_node: The target node id of that `Quantum` edge.
             padding: The padding instances to insert, each a
                 `(template_id, (offset_x, offset_y))` pair.
-            rounds: The number of syndrome-extraction rounds the padding waits.
+            rounds: Caller-supplied duration recorded as provenance. This
+                method does not infer it from the provided templates. Use
+                `insert_memory_rounds` to select padding by duration.
 
         Returns:
             The id of the newly spliced padding node.
@@ -2192,8 +2206,7 @@ class Bloq:
 
 class BloqEdge:
     r"""
-    A graph edge payload: a quantum face seam, a classical-bit dataflow
-    dependency, or a payload-free ordering constraint.
+    A quantum seam, Boolean value, structural composition, or ordering edge.
     """
     def __repr__(self) -> builtins.str: ...
     @typing.final
@@ -2478,7 +2491,7 @@ class BloqStats:
     @property
     def edge_counts(self) -> builtins.dict[builtins.str, builtins.int]:
         r"""
-        Edge counts by Quantum, Value, and Order, including zero-count types.
+        Edge counts by Quantum, Value, Compose, and Order, including zero-count types.
         """
     @property
     def is_static(self) -> builtins.bool:
@@ -3227,6 +3240,12 @@ class ExpandedMeasurementColumns:
         r"""
         Every `measurement id -> column` pair.
         """
+    def keys(self) -> builtins.list[builtins.int]:
+        r"""
+        The measurement ids in iteration order. Repeated ids map to their
+        last executed occurrence.
+        """
+    def __iter__(self) -> typing.Iterator[int]: ...
     def __len__(self) -> builtins.int: ...
     def __contains__(self, measurement: builtins.int) -> builtins.bool: ...
     def __getitem__(self, measurement: builtins.int) -> builtins.int: ...
@@ -4859,6 +4878,7 @@ class ValueRef:
     @property
     def output(self) -> ObservableOutput: ...
     def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
     def __new__(cls, node: builtins.int, output: ObservableOutput = ObservableOutput.Corrected) -> ValueRef: ...
     def __repr__(self) -> builtins.str: ...
 
@@ -5387,6 +5407,8 @@ class ObservableOutput(enum.Enum):
     Corrected = ...
     Flip = ...
 
+    def __hash__(self) -> builtins.int: ...
+
 @typing.final
 class Pauli(enum.Enum):
     r"""
@@ -5851,7 +5873,8 @@ def lower_vm(program: Bloq, *, noise: builtins.float = 0.0, gate_duration: built
 
     Args:
         program: Compiled Bloq IR.
-        noise: Uniform circuit and idle-noise probability.
+        noise: Uniform circuit and idle-noise probability in `[0, 1]`. Zero
+            disables noise and uses noiseless moment consistency checks.
         gate_duration: Duration of each nonempty physical moment; must exceed
             ``1e-9``.
         decoder_latency_rounds: Mock-decoder latency in local memory rounds.

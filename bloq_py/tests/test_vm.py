@@ -61,6 +61,7 @@ def test_lower_once_run_and_inspect(vm):
     )
     trace = shot.trace
     assert not shot.discarded
+    assert "discarded=False" in repr(shot)
     assert trace["metadata"]["seed"] == 17
     assert trace["events"] and trace["timing"]
     assert shot.finished_at >= max(span["end"] for span in trace["timing"])
@@ -138,9 +139,10 @@ def test_native_cultivation_factory_release_gap_and_retry_discard():
 
 
 def test_vm_arguments_are_checked(vm):
-    ir = bloq.compile(bloq.GalleryItem.X_MEMORY.load(), distance=3)
-    with pytest.raises(bloq.InvalidArgumentError):
-        bloq.lower_vm(ir, noise=-0.1)
+    ir = bloq.compile(bloq.GalleryItem.X_MEMORY.load(), distance=3, prepare_t_with_mpps=True)
+    for noise in (-0.1, float("nan"), float("inf"), 1.5):
+        with pytest.raises(bloq.InvalidArgumentError, match="noise must be finite and in"):
+            bloq.lower_vm(ir, noise=noise)
     with pytest.raises(bloq.InvalidArgumentError):
         bloq.lower_vm(ir, gate_duration=1e-9)
     thth = bloq.compile(bloq.GalleryItem.THTH.load(), distance=3, prepare_t_with_mpps=True)

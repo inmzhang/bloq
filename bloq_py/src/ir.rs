@@ -52,12 +52,13 @@ use bloq_ir::{
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{
     gen_stub_pyclass, gen_stub_pyclass_complex_enum, gen_stub_pyclass_enum, gen_stub_pymethods,
 };
 
 use crate::errors;
-use crate::primitives::{PyBasis, PyPauli, py_bool};
+use crate::primitives::{PyBasis, PyPauli, py_bool, py_option};
 
 // ==============================================================================
 // Leaf pieces: pipes, frames, measurements
@@ -68,7 +69,7 @@ use crate::primitives::{PyBasis, PyPauli, py_bool};
 /// pipes, and in `NodeProvenance.TemporalPipe` / `MemoryPadding` stamps.
 /// `src` and `dst` are the endpoint block positions `(x, y, z)`; `hadamard`
 /// marks a basis-swapping (H) pipe.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "TemporalPipe",
     module = "bloq._core",
@@ -96,7 +97,7 @@ impl From<&TemporalPipeRef> for PyTemporalPipe {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemporalPipe {
     fn __repr__(&self) -> String {
@@ -113,7 +114,7 @@ impl PyTemporalPipe {
 /// templates the compiler recorded for it. `padding` is `None` on a
 /// hand-built or synthetic edge, and on a pipe whose patch the compiler could
 /// not resolve; `Bloq.insert_memory_rounds` needs every pipe on a seam padded.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "PipeSeam",
     module = "bloq._core",
@@ -138,7 +139,7 @@ impl From<&bloq_ir::PipeSeam> for PyPipeSeam {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPipeSeam {
     fn __repr__(&self) -> String {
@@ -157,7 +158,7 @@ impl PyPipeSeam {
 /// Instance ids are allocation order, not emission order: an edit that splices
 /// padding into the middle of a program gives it the highest instance id, so
 /// sorting does not recover the emission sequence.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "InstanceMeasurement",
     module = "bloq._core",
@@ -185,7 +186,7 @@ impl From<InstanceMeasurement> for PyInstanceMeasurement {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyInstanceMeasurement {
     fn __str__(&self) -> String {
@@ -202,7 +203,7 @@ impl PyInstanceMeasurement {
 
 /// One terminal output's logical Pauli-frame sign bits: the `Compute` nodes
 /// carrying the X- and Z-frame corrections for the source output port.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "FramePair", module = "bloq._core", eq, frozen, get_all)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyFramePair {
@@ -214,7 +215,7 @@ pub(crate) struct PyFramePair {
     z: u32,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyFramePair {
     fn __repr__(&self) -> String {
@@ -227,7 +228,7 @@ impl PyFramePair {
 
 /// Complete terminal logical operators for one output, in layout-global
 /// coordinates.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "LogicalOutput", module = "bloq._core", eq, frozen, get_all)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyLogicalOutput {
@@ -254,7 +255,7 @@ impl From<&LogicalOutput> for PyLogicalOutput {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyLogicalOutput {
     fn __repr__(&self) -> String {
@@ -273,14 +274,14 @@ impl PyLogicalOutput {
 
 /// An XOR of measurement (and loop-state) terms — a detector or restart
 /// parity in instance-measurement space.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "NodeParity", module = "bloq._core", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyNodeParity(NodeDetectorParity);
 
 /// One XOR term of a `NodeParity`: a template-instance measurement or a
 /// loop-carried detector state.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "DetectorTerm", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyDetectorTerm {
@@ -299,7 +300,7 @@ impl From<&DetectorTerm<InstanceMeasurement>> for PyDetectorTerm {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyDetectorTerm {
     fn __repr__(&self) -> String {
@@ -315,7 +316,7 @@ impl PyDetectorTerm {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyNodeParity {
     /// Whether this parity includes the constant XOR term.
@@ -363,7 +364,7 @@ impl PyNodeParity {
 
 /// One top-level detector on a quantum node: a parity and optional decoder
 /// coordinates.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "NodeDetector", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyNodeDetector {
@@ -382,7 +383,7 @@ impl From<&NodeDetector> for PyNodeDetector {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyNodeDetector {
     fn __repr__(&self) -> String {
@@ -395,7 +396,7 @@ impl PyNodeDetector {
 }
 
 /// One shared detector row in bundle-local owner coordinates.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "BundleDetectorTerm", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyBundleDetectorTerm {
@@ -403,7 +404,7 @@ pub(crate) enum PyBundleDetectorTerm {
     LoopState { state: u32 },
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBundleDetectorTerm {
     fn __repr__(&self) -> String {
@@ -417,7 +418,7 @@ impl PyBundleDetectorTerm {
 }
 
 /// One shared detector row in bundle-local owner coordinates.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BundleDetector", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBundleDetector {
@@ -452,7 +453,7 @@ impl From<&bloq_ir::BundleDetector> for PyBundleDetector {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBundleDetector {
     fn __repr__(&self) -> String {
@@ -466,7 +467,7 @@ impl PyBundleDetector {
 }
 
 /// Detector rows shared by placed uses of a bundle.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "DetectorBundle", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyDetectorBundle {
@@ -485,7 +486,7 @@ impl From<&bloq_ir::DetectorBundle> for PyDetectorBundle {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyDetectorBundle {
     fn __repr__(&self) -> String {
@@ -498,7 +499,7 @@ impl PyDetectorBundle {
 }
 
 /// Bind a shared detector bundle to instances at a layout offset.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "DetectorBundleUse", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyDetectorBundleUse {
@@ -520,7 +521,7 @@ impl From<&bloq_ir::DetectorBundleUse> for PyDetectorBundleUse {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyDetectorBundleUse {
     fn __repr__(&self) -> String {
@@ -537,7 +538,7 @@ impl PyDetectorBundleUse {
 /// can carry it. When `parity` is odd (the failure syndrome), the enclosing
 /// repeat-until-success attempt restarts. Only meaningful on a node inside
 /// a `RepeatUntilSuccess` body.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "NodeRestart", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyNodeRestart {
@@ -553,7 +554,7 @@ impl From<&NodeRestart> for PyNodeRestart {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyNodeRestart {
     fn __repr__(&self) -> String {
@@ -561,7 +562,7 @@ impl PyNodeRestart {
     }
 }
 
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "InstanceProvenance", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyInstanceProvenance {
@@ -614,7 +615,7 @@ impl From<InstanceProvenance> for PyInstanceProvenance {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyInstanceProvenance {
     fn __repr__(&self) -> String {
@@ -637,7 +638,7 @@ impl PyInstanceProvenance {
 /// layout offset `offset`, under instance id `id`. Instance ids are
 /// program-unique — unlike node ids, they are not level-local — and
 /// instance-space references such as `InstanceMeasurement` key on them.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "TemplateInstance", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplateInstance {
@@ -662,7 +663,7 @@ impl From<&TemplateInstance> for PyTemplateInstance {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplateInstance {
     fn __repr__(&self) -> String {
@@ -679,7 +680,7 @@ impl PyTemplateInstance {
 /// program's shared pool (`Bloq.template()`), not from any per-node
 /// circuit. `detectors` and `restarts` are the node's instance-space side
 /// tables for chains that close across its instances.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "QuantumNode",
     module = "bloq._core",
@@ -740,7 +741,7 @@ impl From<&bloq_ir::QuantumNode> for PyQuantumNode {
 }
 
 /// Members and side-table entries registered when one Boolean input is true.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "QuantumGuard",
     module = "bloq._core",
@@ -766,7 +767,7 @@ pub(crate) struct PyQuantumGuard {
     restart_parities: Vec<(u32, PyNodeParity)>,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyQuantumGuard {
     fn __repr__(&self) -> String {
@@ -780,7 +781,7 @@ impl PyQuantumGuard {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyQuantumNode {
     fn __repr__(&self) -> String {
@@ -802,7 +803,7 @@ impl PyQuantumNode {
 /// expression tree walked via `kind` + `operands()`. `In(slot)` reads the
 /// producer wired into that slot. Python truth testing raises `TypeError`;
 /// use `Bloq.classical_value` to evaluate a node with explicit inputs.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "ClassicalExpr",
     module = "bloq._core",
@@ -853,7 +854,7 @@ fn render_expr(expr: &ClassicalExpr, out: &mut String) {
     .expect("writing to a String cannot fail")
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyClassicalExpr {
     /// The variant name: `"in"`, `"const"`, `"not"`, `"xor"`, `"and"`, `"or"`, `"select"`, `"parity"`.
@@ -939,7 +940,7 @@ impl PyClassicalExpr {
 /// `Input` operator reads the qubit state entering the instance, so it emits
 /// before the instance circuit; an `Output` operator reads on exit, so it emits
 /// after.
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(name = "BoundaryFace", module = "bloq._core", frozen, eq, hash)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PyBoundaryFace {
@@ -952,7 +953,7 @@ pub(crate) enum PyBoundaryFace {
 /// the operator by instance reference, never per-shot bits: `instance` is
 /// the `TemplateInstance.id`, `face` the temporal face bound, and `operator`
 /// maps instance-global `(x, y)` qubit coordinates to `Pauli` terms.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "InstanceBoundaryOperator",
     module = "bloq._core",
@@ -983,7 +984,7 @@ impl From<&InstanceBoundaryOperator> for PyInstanceBoundaryOperator {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyInstanceBoundaryOperator {
     /// The template instance id this operator binds to.
@@ -1021,7 +1022,7 @@ impl PyInstanceBoundaryOperator {
 
 /// A classical-dataflow payload. Observable fragments compose through `Compose`
 /// edges; indexed observables expose decoder-backed `Corrected` and `Flip` ports.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "ClassicalNode", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) enum PyClassicalNode {
@@ -1060,7 +1061,7 @@ impl From<&ClassicalNode> for PyClassicalNode {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyClassicalNode {
     fn __repr__(&self) -> String {
@@ -1084,18 +1085,37 @@ impl PyClassicalNode {
 }
 
 /// Selects an observable's corrected parity or its decoder flip estimate.
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "ObservableOutput",
     module = "bloq._core",
+    frozen,
     eq,
     eq_int,
     from_py_object
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PyObservableOutput {
     Corrected,
     Flip,
+}
+
+impl std::fmt::Display for PyObservableOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Corrected => "ObservableOutput.Corrected",
+            Self::Flip => "ObservableOutput.Flip",
+        })
+    }
+}
+
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
+#[pymethods]
+impl PyObservableOutput {
+    // eq_int makes these keys equal to 0 and 1. Python requires equal hashes.
+    fn __hash__(&self) -> isize {
+        *self as isize
+    }
 }
 
 impl From<ObservableOutput> for PyObservableOutput {
@@ -1117,19 +1137,26 @@ impl From<PyObservableOutput> for ObservableOutput {
 }
 
 /// A level-local Boolean source, including its selected output port.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "ValueRef",
     module = "bloq._core",
     frozen,
+    hash,
     get_all,
     eq,
     from_py_object
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PyValueRef {
     node: u32,
     output: PyObservableOutput,
+}
+
+impl std::fmt::Display for PyValueRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ValueRef(node={}, output={})", self.node, self.output)
+    }
 }
 
 impl From<ValueRef> for PyValueRef {
@@ -1141,7 +1168,7 @@ impl From<ValueRef> for PyValueRef {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyValueRef {
     #[new]
@@ -1151,7 +1178,7 @@ impl PyValueRef {
     }
 
     fn __repr__(&self) -> String {
-        format!("ValueRef(node={}, output={:?})", self.node, self.output)
+        self.to_string()
     }
 }
 
@@ -1165,7 +1192,7 @@ impl PyValueRef {
 /// `Data` is plain dataflow; `FeedbackFold` marks a `Feedback` action's
 /// condition bit folding into an observable. `ReadoutFold` folds an earlier
 /// corrected readout; dynamic decoder symptoms exclude both runtime folds.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "ValueRole", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PyValueRole {
@@ -1188,7 +1215,7 @@ impl From<&ValueRole> for PyValueRole {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyValueRole {
     fn __repr__(&self) -> String {
@@ -1202,9 +1229,8 @@ impl PyValueRole {
     }
 }
 
-/// A graph edge payload: a quantum face seam, a classical-bit dataflow
-/// dependency, or a payload-free ordering constraint.
-#[gen_stub_pyclass_complex_enum]
+/// A quantum seam, Boolean value, structural composition, or ordering edge.
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "BloqEdge", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyBloqEdge {
@@ -1247,17 +1273,21 @@ impl From<&BloqEdge> for PyBloqEdge {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBloqEdge {
     fn __repr__(&self) -> String {
         match self {
             PyBloqEdge::Quantum { pipes, guard } => {
-                format!("BloqEdge.Quantum(pipes={}, guard={guard:?})", pipes.len())
+                format!(
+                    "BloqEdge.Quantum(pipes={}, guard={})",
+                    pipes.len(),
+                    py_option(*guard)
+                )
             }
             PyBloqEdge::Value { slot, role, output } => {
                 format!(
-                    "BloqEdge.Value(slot={slot}, output={output:?}, role={})",
+                    "BloqEdge.Value(slot={slot}, output={output}, role={})",
                     role.__repr__()
                 )
             }
@@ -1274,7 +1304,7 @@ impl PyBloqEdge {
 /// their `SubGraph` twins). `source` and `target` are level-local node ids;
 /// `edge` is the `BloqEdge` payload (dispatch on its variant with
 /// `isinstance`).
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BloqEdgeRef", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBloqEdgeRef {
@@ -1296,7 +1326,7 @@ impl From<bloq_ir::BloqEdgeRef<'_>> for PyBloqEdgeRef {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBloqEdgeRef {
     /// `True` if this is a quantum face seam.
@@ -1341,7 +1371,7 @@ impl PyBloqEdgeRef {
 /// A Boolean or composition input, returned by `value_inputs()` or `data_inputs()`.
 /// The producer feeds the consumer's slot with the selected output and role;
 /// `output=None` identifies structural recipe composition.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ValueInput", module = "bloq._core", eq, frozen, get_all)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyValueInput {
@@ -1366,15 +1396,15 @@ impl From<ValueInput<'_>> for PyValueInput {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyValueInput {
     fn __repr__(&self) -> String {
         format!(
-            "ValueInput(slot={}, producer={}, output={:?}, role={})",
+            "ValueInput(slot={}, producer={}, output={}, role={})",
             self.slot,
             self.producer,
-            self.output,
+            py_option(self.output),
             self.role.__repr__()
         )
     }
@@ -1390,7 +1420,7 @@ impl PyValueInput {
 /// output frames. Provenance is never consulted for emission semantics —
 /// its consumers are `Bloq.output_frames()`, program views, and decoder
 /// runtimes. Dispatch on the variant with `isinstance`.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "NodeProvenance", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyNodeProvenance {
@@ -1456,7 +1486,7 @@ impl From<&NodeProvenance> for PyNodeProvenance {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyNodeProvenance {
     fn __repr__(&self) -> String {
@@ -1502,7 +1532,7 @@ impl PyNodeProvenance {
 /// `BloqNodeKind.Region`: a node whose body is a nested `SubGraph` over the
 /// same shared template pool. Restart predicates use incoming `Value` edges
 /// or a body-local `restart_source`. Edges never cross region boundaries.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "RegionNode", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) enum PyRegionNode {
@@ -1531,7 +1561,7 @@ impl From<&RegionNode> for PyRegionNode {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyRegionNode {
     /// Which region this is, without destructuring its payload.
@@ -1554,9 +1584,9 @@ impl PyRegionNode {
             ..
         } = self;
         format!(
-            "RegionNode.RepeatUntilSuccess(nodes={}, restart_source={:?})",
+            "RegionNode.RepeatUntilSuccess(nodes={}, restart_source={})",
             body.0.node_count(),
-            restart_source
+            py_option(*restart_source)
         )
     }
 }
@@ -1567,7 +1597,7 @@ impl PyRegionNode {
 /// variant carries its payload. The `BloqNode` predicates `is_quantum()` /
 /// `is_classical()` / `is_region()` test the variant without an
 /// `isinstance` check.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "BloqNodeKind", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyBloqNodeKind {
@@ -1576,7 +1606,7 @@ pub(crate) enum PyBloqNodeKind {
     Region { region: PyRegionNode },
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBloqNodeKind {
     fn __repr__(&self) -> String {
@@ -1607,7 +1637,7 @@ impl PyBloqNodeKind {
 ///     >>> node = program.node(0)
 ///     >>> node.is_quantum(), node.is_classical()
 ///     (True, False)
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BloqNode", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBloqNode {
@@ -1645,7 +1675,7 @@ impl From<&BloqNode> for PyBloqNode {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBloqNode {
     /// `True` if the node carries a quantum payload.
@@ -1803,7 +1833,7 @@ impl PyBloqNode {
 /// True
 /// >>> program.node(nested.top_level_ancestor()).is_region()
 /// True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "WalkNode", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyWalkNode {
@@ -1827,7 +1857,7 @@ impl From<NodeCx<'_>> for PyWalkNode {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyWalkNode {
     /// The top-level ancestor node id: the outermost enclosing region's id for
@@ -1980,7 +2010,7 @@ fn level_path_into(path: &LevelPath) -> Vec<(u32, String)> {
 /// `Edge(from_node, to_node, path=None)` splits a quantum edge.
 /// `After(node, path=...)` appends after a region body's terminal quantum node.
 /// Paths use `(region_node_id, "body")` hops, as returned by `walk()`.
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "MemoryRoundTarget", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) enum PyMemoryRoundTarget {
@@ -2027,7 +2057,7 @@ impl PyMemoryRoundTarget {
 ///     >>> program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
 ///     >>> len(program.regions_of(bloq.ir.RegionKind.RepeatUntilSuccess)) >= 1
 ///     True
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "RegionKind",
     module = "bloq._core",
@@ -2057,7 +2087,7 @@ impl From<RegionKind> for PyRegionKind {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyRegionKind {
     fn __str__(&self) -> &'static str {
@@ -2072,7 +2102,7 @@ impl PyRegionKind {
 ///
 /// `path` is in the same `(owner_node_id, body_selector)` shape as
 /// `WalkNode.path`, so it can be passed straight back to any `path=` argument.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "RegionRef", module = "bloq._core", frozen, eq, hash, get_all)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct PyRegionRef {
@@ -2091,7 +2121,7 @@ impl From<&RegionRef> for PyRegionRef {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyRegionRef {
     /// The region node this reference names, read out of `program`.
@@ -2155,7 +2185,7 @@ impl PyRegionRef {
 ///     >>> proxy = bloq.compile_clifford_proxy(graph, [], distance=3).stable_key_map()
 ///     >>> set(keys) & set(proxy) != set()
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "NodeKey", module = "bloq._core", frozen, eq, ord, hash, str)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PyNodeKey(NodeKey);
@@ -2172,7 +2202,7 @@ impl From<NodeKey> for PyNodeKey {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyNodeKey {
     /// Tie-break index among nodes that would otherwise share a key, assigned
@@ -2198,7 +2228,7 @@ impl PyNodeKey {
 /// `InstanceMeasurement` records: a resolution exists to be looked up in
 /// `EmissionPlan.measurements` and `PlanStim.measurement_columns`, which are
 /// keyed that way, so the recipe indexes the column maps with no conversion.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "ClassicalResolution",
     module = "bloq._core",
@@ -2231,7 +2261,7 @@ impl From<ClassicalResolution> for PyClassicalResolution {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyClassicalResolution {
     fn __repr__(&self) -> String {
@@ -2279,12 +2309,12 @@ impl PredicateAssignment {
 /// A nested region body: a graph level with the same read accessors as the
 /// top level. Snapshot semantics — this is an owned copy, detached from the
 /// program it was read from.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "SubGraph", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) struct PySubGraph(pub(crate) SubGraph);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PySubGraph {
     /// Every `(id, node)` at this level, in ascending id order.
@@ -2468,12 +2498,12 @@ impl PySubGraph {
 
 /// Structural counts over every level of stored Bloq IR, returned by ``Bloq.stats``.
 /// Physical circuit payloads and runtime executions are not counted.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BloqStats", module = "bloq._core", frozen, from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBloqStats(BloqStats);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBloqStats {
     /// Nodes at every graph level, including region containers.
@@ -2500,7 +2530,7 @@ impl PyBloqStats {
             .map(|(&kind, &count)| (kind.to_owned(), count))
             .collect()
     }
-    /// Edge counts by Quantum, Value, and Order, including zero-count types.
+    /// Edge counts by Quantum, Value, Compose, and Order, including zero-count types.
     #[getter]
     fn edge_counts(&self) -> BTreeMap<String, usize> {
         self.0
@@ -2522,7 +2552,13 @@ impl PyBloqStats {
         self.0.to_string()
     }
     fn __repr__(&self) -> String {
-        format!("{:?}", self.0)
+        format!(
+            "<BloqStats nodes={} edges={} templates={} is_static={}>",
+            self.0.node_count,
+            self.0.edge_count,
+            self.0.template_count,
+            py_bool(self.0.is_static)
+        )
     }
 }
 
@@ -2553,7 +2589,7 @@ impl PyBloqStats {
 ///     True
 ///     >>> bloq.Bloq.from_binary(program.to_binary()).to_binary() == program.to_binary()
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Bloq", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBloq(pub(crate) bloq_ir::Bloq);
@@ -2573,7 +2609,7 @@ impl PyBloq {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", cfg_eval::cfg_eval, gen_stub_pymethods)]
 #[pymethods]
 impl PyBloq {
     // ---- codecs --------------------------------------------------------------
@@ -2716,7 +2752,10 @@ impl PyBloq {
     }
 
     /// Namespaced producer metadata. Values are Python `int` or `str` scalars.
-    #[gen_stub(override_return_type(type_repr = "dict[str, int | str]"))]
+    #[cfg_attr(
+        feature = "stub-gen",
+        gen_stub(override_return_type(type_repr = "dict[str, int | str]"))
+    )]
     #[getter]
     fn metadata(&self, py: Python<'_>) -> PyResult<HashMap<String, Py<PyAny>>> {
         self.0
@@ -2894,7 +2933,7 @@ impl PyBloq {
         path: Option<Vec<(u32, String)>>,
         noise: Option<f64>,
     ) -> PyResult<crate::circuit::PyEmissionPlan> {
-        let noise = noise.map(crate::compile::uniform_noise).transpose()?;
+        let noise = crate::compile::optional_uniform_noise(noise)?;
         let level = resolve_level(&self.0, path.as_deref().unwrap_or(&[]))?;
         let node = level.node(BloqNodeId(node)).ok_or_else(|| {
             errors::InvalidArgumentError::new_err(format!("no node {node} at the given level"))
@@ -3338,7 +3377,7 @@ impl PyBloq {
     /// and decoder observable under a fixed predicate assignment.
     ///
     /// Args:
-    ///     node: The top-level classical node id to resolve.
+    ///     node: A top-level classical node or a region with a bound result.
     ///     output: The selected Corrected or Flip port.
     ///     pins: One Boolean value for every predicate leaf.
     ///     forced_observables: Observable index to assumed decoded value.
@@ -3346,8 +3385,7 @@ impl PyBloq {
     ///
     /// Raises:
     ///     InvalidArgumentError: If both assignment arguments are supplied.
-    ///     BloqError: If the node is missing, is not classical, or its
-    ///         dataflow cannot be resolved.
+    ///     BloqError: If the node is missing or its dataflow cannot be resolved.
     #[pyo3(signature = (node, *, output=PyObservableOutput::Corrected, pins=None, forced_observables=None))]
     fn resolve_classical(
         &self,
@@ -3372,7 +3410,8 @@ impl PyBloq {
     /// The Boolean value fixed by the predicate assignment.
     ///
     /// Complete observables read their assumed corrected `forced_observables`
-    /// values; compute nodes fold their expressions over those values. A decoder
+    /// values. Compute nodes fold their expressions over those values, and a
+    /// region reads its bound body result. A decoder
     /// flip cannot be inferred from a corrected-value assignment.
     ///
     /// Args:
@@ -3384,8 +3423,8 @@ impl PyBloq {
     ///
     /// Raises:
     ///     InvalidArgumentError: If both assignment arguments are supplied.
-    ///     BloqError: If the node is missing, is quantum, is a
-    ///         repeat-until-success region, or reaches an unfixed value.
+    ///     BloqError: If the node is missing, is quantum, has no result,
+    ///         or reaches an unfixed value.
     #[pyo3(signature = (node, *, output=PyObservableOutput::Corrected, pins=None, forced_observables=None))]
     fn classical_value(
         &self,
@@ -3420,10 +3459,38 @@ impl PyBloq {
     ///
     /// Raises:
     ///     BloqError: If the id is not in the pool, or the template does not
-    ///         have exactly one repeat loop.
-    fn set_template_repetitions(&mut self, template: u32, repetitions: u32) -> PyResult<()> {
-        self.0
-            .set_template_repetitions(TemplateId(template), repetitions)
+    ///         have exactly one repeat loop, or the resulting program would
+    ///         be invalid. Failed edits leave the program unchanged.
+    fn set_template_repetitions(
+        &mut self,
+        py: Python<'_>,
+        template: u32,
+        repetitions: u32,
+    ) -> PyResult<()> {
+        let program = &mut self.0;
+        py.detach(move || program.set_template_repetitions(TemplateId(template), repetitions))
+            .map_err(|e| errors::BloqError::new_err(e.to_string()))
+    }
+
+    /// Retunes pooled templates together, validating all uses before applying.
+    ///
+    /// Args:
+    ///     changes: Pairs of template id and new repeat count. The last
+    ///         count wins for a repeated id.
+    ///
+    /// Raises:
+    ///     BloqError: If any edit or the resulting program is invalid.
+    fn set_template_repetitions_batch(
+        &mut self,
+        py: Python<'_>,
+        changes: Vec<(u32, u32)>,
+    ) -> PyResult<()> {
+        let changes = changes
+            .into_iter()
+            .map(|(id, n)| (TemplateId(id), n))
+            .collect::<Vec<_>>();
+        let program = &mut self.0;
+        py.detach(move || program.set_template_repetitions_batch(&changes))
             .map_err(|e| errors::BloqError::new_err(e.to_string()))
     }
 
@@ -3549,7 +3616,9 @@ impl PyBloq {
     ///     to_node: The target node id of that `Quantum` edge.
     ///     padding: The padding instances to insert, each a
     ///         `(template_id, (offset_x, offset_y))` pair.
-    ///     rounds: The number of syndrome-extraction rounds the padding waits.
+    ///     rounds: Caller-supplied duration recorded as provenance. This
+    ///         method does not infer it from the provided templates. Use
+    ///         `insert_memory_rounds` to select padding by duration.
     ///
     /// Returns:
     ///     The id of the newly spliced padding node.
@@ -3612,7 +3681,11 @@ impl PyBloq {
     /// they serialize the same.
     fn __eq__(
         &self,
-        #[gen_stub(override_type(type_repr = "builtins.object"))] other: &Self,
+        #[cfg_attr(
+            feature = "stub-gen",
+            gen_stub(override_type(type_repr = "builtins.object"))
+        )]
+        other: &Self,
     ) -> bool {
         self.0.to_binary() == other.0.to_binary()
     }
@@ -3679,9 +3752,13 @@ fn codec_for(path: &std::path::Path) -> PyResult<Codec> {
 // Registration
 // ==============================================================================
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "BLOQ_TEXT_EXTENSION", String);
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "BLOQ_BINARY_EXTENSION", String);
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "BLOQ_TEXT_VERSION", u32);
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "BLOQ_BINARY_VERSION", u8);
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

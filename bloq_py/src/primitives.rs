@@ -4,9 +4,9 @@
 //!
 //! - Wrapper types named `Py<Name>` with `#[pyclass(name = "<Name>",
 //!   module = "bloq._core", ...)]` and `From` conversions both ways.
-//! - `#[gen_stub_pyclass]` / `#[gen_stub_pyclass_enum]` /
-//!   `#[gen_stub_pymethods]` stacked *above* the pyo3 macro so
-//!   `just py-stub` picks the item up for `.pyi` generation.
+//! - Gate stub macros above the PyO3 macro with `#[cfg_attr(feature = "stub-gen", ...)]`
+//!   for `just py-stub`. Put `cfg_eval::cfg_eval` first when nested methods or
+//!   arguments have conditional stub overrides.
 //! - `glam::IVec3`/`IVec2` never cross the boundary as classes — positions
 //!   are plain `(int, int, int)` / `(int, int)` tuples.
 //! - Fallible upstream calls raise the exceptions in [`crate::errors`]; invalid
@@ -18,6 +18,7 @@ use std::str::FromStr;
 
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyclass_enum, gen_stub_pymethods};
 
 use crate::errors;
@@ -50,7 +51,7 @@ pub(crate) fn py_option<T: std::fmt::Display>(value: Option<T>) -> String {
 ///     'X'
 ///     >>> str(Basis.X.flip())
 ///     'Z'
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "Basis",
     module = "bloq._core",
@@ -83,7 +84,7 @@ impl From<PyBasis> for bloq_utils::Basis {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBasis {
     /// Returns the complementary basis (`X` <-> `Z`).
@@ -110,7 +111,7 @@ impl PyBasis {
 ///     False
 ///     >>> str(Pauli.X.flip())
 ///     'Z'
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "Pauli",
     module = "bloq._core",
@@ -149,7 +150,7 @@ impl From<PyPauli> for bloq_utils::Pauli {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPauli {
     /// Swaps `X` and `Z`; leaves `I` and `Y` unchanged.
@@ -176,7 +177,7 @@ impl PyPauli {
 /// where an axis must be definite: measurement bases in actions, feedback
 /// targets (`FeedbackTarget.pauli`), and compiled-circuit operations. APIs
 /// taking one usually also accept its `"X"` / `"Y"` / `"Z"` letter.
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "PauliBasis",
     module = "bloq._core",
@@ -212,7 +213,7 @@ impl From<PyPauliBasis> for bloq_utils::PauliBasis {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPauliBasis {
     fn __str__(&self) -> String {
@@ -237,7 +238,7 @@ impl PyPauliBasis {
 ///     '-X'
 ///     >>> Direction.X_PLUS.vector()
 ///     (1, 0, 0)
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "Direction",
     module = "bloq._core",
@@ -300,6 +301,7 @@ pub(crate) enum DirectionLike {
 
 // Union types used as arguments need a manual stub mapping so the generated
 // `.pyi` shows `Direction | str` instead of failing to compile.
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(DirectionLike = PyDirection | String);
 
 impl TryFrom<DirectionLike> for bloq_utils::Direction {
@@ -320,7 +322,7 @@ pub(crate) fn parse_direction(s: &str) -> PyResult<bloq_utils::Direction> {
     bloq_utils::Direction::from_str(&s.to_uppercase()).map_err(errors::invalid_argument)
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyDirection {
     /// Parses a BLOG direction spelling like `"+X"` or `"-Z"`.
@@ -362,7 +364,7 @@ impl PyDirection {
 /// Use it where only the axis matters, such as the rotation axis of
 /// `BlockGraph.rotate_about_origin`. APIs taking one usually also accept its
 /// `"X"` / `"Y"` / `"Z"` letter.
-#[gen_stub_pyclass_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_enum)]
 #[pyclass(
     name = "UDirection",
     module = "bloq._core",
@@ -398,7 +400,7 @@ impl From<PyUDirection> for bloq_utils::UDirection {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyUDirection {
     fn __str__(&self) -> String {
@@ -419,6 +421,7 @@ enum PauliStringInit {
     Text(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(PauliStringInit = usize | String);
 
 /// A dense Pauli operator over a fixed number of qubits.
@@ -435,7 +438,7 @@ pyo3_stub_gen::impl_stub_type!(PauliStringInit = usize | String);
 ///     'X'
 ///     >>> str(PauliString(4))
 ///     '____'
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "PauliString", module = "bloq._core", eq, from_py_object)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyPauliString(pub(crate) bloq_utils::PauliString);
@@ -461,7 +464,7 @@ impl PyPauliString {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPauliString {
     /// `PauliString(4)` builds the identity over 4 qubits;

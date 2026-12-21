@@ -9,11 +9,13 @@ use bloq_vm::{
 };
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
 
-use crate::compile::{probability, uniform_noise};
+use crate::compile::{optional_uniform_noise, probability};
 use crate::errors::{self, invalid_argument};
 use crate::ir::PyBloq;
+use crate::primitives::py_bool;
 
 fn noiseless_payload(
     program: &bloq_ir::Bloq,
@@ -120,9 +122,12 @@ fn noiseless_payload(
 ///     InvalidArgumentError: For zero shots, an invalid input state, or a
 ///         requested signature with more than six outputs.
 ///     RuntimeError: If physical execution or logical readout fails.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-#[gen_stub(override_return_type(type_repr = "dict[str, object]"))]
+#[cfg_attr(
+    feature = "stub-gen",
+    gen_stub(override_return_type(type_repr = "dict[str, object]"))
+)]
 #[pyo3(signature = (program, *, shots=1, seed=0, input_state="plus", include_signature=false))]
 fn run_noiseless(
     py: Python<'_>,
@@ -180,14 +185,14 @@ fn source_role(role: SourceRole) -> &'static str {
 }
 
 /// A Bloq IR program lowered once to the dynamic VM instruction stream.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "VmProgram", module = "bloq._core", frozen)]
 pub(crate) struct PyVmProgram {
     program: Program,
     runtime_defaults: RuntimeConfig,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", cfg_eval::cfg_eval, gen_stub_pymethods)]
 #[pymethods]
 impl PyVmProgram {
     /// Number of simulator qubits.
@@ -215,7 +220,10 @@ impl PyVmProgram {
     }
 
     /// Independently released source tasks in dense task order.
-    #[gen_stub(override_return_type(type_repr = "list[dict[str, int | float | str]]"))]
+    #[cfg_attr(
+        feature = "stub-gen",
+        gen_stub(override_return_type(type_repr = "list[dict[str, int | float | str]]"))
+    )]
     #[getter]
     fn sources(&self, py: Python<'_>) -> PyResult<Vec<BTreeMap<String, Py<PyAny>>>> {
         self.program
@@ -349,18 +357,21 @@ impl PyVmProgram {
 }
 
 /// One dynamic shot: a JSON-ready trace and terminal logical Bloch vectors.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "VmRunResult", module = "bloq._core", frozen)]
 pub(crate) struct PyVmRunResult {
     artifact: ExecutionArtifact,
     bloch: Vec<Result<(f64, f64, f64), String>>,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", cfg_eval::cfg_eval, gen_stub_pymethods)]
 #[pymethods]
 impl PyVmRunResult {
     /// Full execution trace as nested Python dictionaries and lists.
-    #[gen_stub(override_return_type(type_repr = "dict[str, object]"))]
+    #[cfg_attr(
+        feature = "stub-gen",
+        gen_stub(override_return_type(type_repr = "dict[str, object]"))
+    )]
     #[getter]
     fn trace(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let json = self
@@ -438,7 +449,7 @@ impl PyVmRunResult {
     fn __repr__(&self) -> String {
         format!(
             "<VmRunResult discarded={} finished_at={} outputs={}>",
-            self.artifact.discarded,
+            py_bool(self.artifact.discarded),
             self.artifact.finished_at,
             self.bloch.len()
         )
@@ -449,7 +460,8 @@ impl PyVmRunResult {
 ///
 /// Args:
 ///     program: Compiled Bloq IR.
-///     noise: Uniform circuit and idle-noise probability.
+///     noise: Uniform circuit and idle-noise probability in `[0, 1]`. Zero
+///         disables noise and uses noiseless moment consistency checks.
 ///     gate_duration: Duration of each nonempty physical moment; must exceed
 ///         ``1e-9``.
 ///     decoder_latency_rounds: Mock-decoder latency in local memory rounds.
@@ -474,7 +486,7 @@ impl PyVmRunResult {
 ///     >>> vm = bloq.lower_vm(ir)
 ///     >>> vm.task_count > 0
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (program, *, noise=0.0, gate_duration=1.0, decoder_latency_rounds=DEFAULT_DECODER_LATENCY_ROUNDS, source_release_time=0.0, input_release_time=None, factory_release_time=0.0, max_quantum_variants=None))]
 #[expect(clippy::too_many_arguments, reason = "flat Python keyword API")]
@@ -489,7 +501,7 @@ fn lower_vm(
     factory_release_time: f64,
     max_quantum_variants: Option<usize>,
 ) -> PyResult<PyVmProgram> {
-    let noise = uniform_noise(noise)?;
+    let noise = optional_uniform_noise(Some(noise))?;
     if !gate_duration.is_finite() || gate_duration <= MIN_GATE_DURATION {
         return Err(invalid_argument(
             "gate_duration must be finite and greater than 1e-9",
@@ -509,7 +521,7 @@ fn lower_vm(
     let config = LoweringConfig {
         gate_duration,
         decoder_latency_rounds,
-        noise: Some(&noise),
+        noise: noise.as_ref(),
         source_timing: SourceTiming {
             factory: factory_release_time,
             input: input_release_time,
@@ -539,6 +551,28 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_noise_matches_noiseless_rust_lowering() {
+        let ir = PyBloq(
+            bloq_ir::Bloq::from_text(include_str!("../tests/ideal_port_readout.bloqir")).unwrap(),
+        );
+        let expected = lower(&ir.0, &LoweringConfig::default()).unwrap();
+        Python::initialize();
+        Python::attach(|py| {
+            let source = Py::new(py, ir).unwrap();
+            let function = wrap_pyfunction!(lower_vm, py).unwrap();
+            for noise in [None, Some(0.0), Some(-0.0)] {
+                let kwargs = pyo3::types::PyDict::new(py);
+                if let Some(value) = noise {
+                    kwargs.set_item("noise", value).unwrap();
+                }
+                let result = function.call((&source,), Some(&kwargs)).unwrap();
+                let lowered = result.extract::<PyRef<'_, PyVmProgram>>().unwrap();
+                assert_eq!(lowered.program, expected, "noise={noise:?}");
+            }
+        });
+    }
 
     #[test]
     fn omitted_python_options_use_rust_vm_defaults() {

@@ -50,14 +50,17 @@ macro_rules! bloq_exceptions {
     (@one $name:ident, $base:ty, $doc:expr) => {
         pyo3::create_exception!(bloq._core, $name, $base, $doc);
 
+        #[cfg(feature = "stub-gen")]
         impl pyo3_stub_gen::PyStubType for $name {
             fn type_output() -> pyo3_stub_gen::TypeInfo {
                 pyo3_stub_gen::TypeInfo::unqualified(stringify!($name))
             }
         }
 
+        #[cfg(feature = "stub-gen")]
         pyo3_stub_gen::impl_py_runtime_type!($name);
 
+        #[cfg(feature = "stub-gen")]
         pyo3_stub_gen::inventory::submit! {
             pyo3_stub_gen::type_info::PyClassInfo {
                 pyclass_name: stringify!($name),

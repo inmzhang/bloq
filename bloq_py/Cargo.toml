@@ -18,6 +18,14 @@ crate-type = ["cdylib", "rlib"]
 # blank doc line, keep `>>>` examples unindented to avoid Rust doctest collection.
 doctest = false
 
+[[bin]]
+name = "stub_gen"
+path = "src/bin/stub_gen.rs"
+required-features = ["stub-gen"]
+
+[features]
+stub-gen = ["dep:cfg_eval", "dep:pyo3-stub-gen"]
+
 [lints]
 workspace = true
 
@@ -35,7 +43,9 @@ bloq_vm.workspace = true
 # Maturin enables extension-module; standalone stub_gen must link libpython.
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 # Bound types need none of the optional NumPy/either/ordered-float features.
-pyo3-stub-gen = { version = "0.23.2", default-features = false, features = ["infer_signature"] }
+pyo3-stub-gen = { version = "0.23.2", optional = true, default-features = false, features = ["infer_signature"] }
+# Expand conditional overrides on methods and arguments before collecting stubs.
+cfg_eval = { version = "0.1.2", optional = true, features = ["items"] }
 rand.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true

@@ -73,6 +73,11 @@ graph {
         assert len(observable.operators) == 2
         assert any(edge.is_compose() for edge in restored.edges())
         assert restored.data_inputs(2)[0].output is None
+        assert "output=None" in repr(restored.data_inputs(2)[0])
+        flip = next(value for value in restored.value_inputs(3) if value.slot == 0)
+        assert "output=ObservableOutput.Flip" in repr(flip)
+        edge = next(edge.edge for edge in restored.edges() if edge.is_value() and edge.edge.slot == 0)
+        assert "output=ObservableOutput.Flip" in repr(edge)
         outputs = {0: bloq.ir.ObservableOutput.Flip, 1: bloq.ir.ObservableOutput.Corrected}
         assert {value.slot: value.output for value in restored.value_inputs(3)} == outputs
         assert {edge.edge.slot: edge.edge.output for edge in restored.edges() if edge.is_value()} == outputs
@@ -80,6 +85,18 @@ graph {
         assert restored.resolve_classical(1).decoder_observables == [7]
         assert restored.resolve_classical(1, output=bloq.ir.ObservableOutput.Flip).decoder_observables == [7]
         assert restored.resolve_classical(2).decoder_observables == [8]
+
+
+def test_observable_outputs_and_value_refs_are_stable_python_keys():
+    output = bloq.ir.ObservableOutput
+    refs = {bloq.ir.ValueRef(1): "decoded", bloq.ir.ValueRef(1, output.Flip): "flip"}
+    assert refs[bloq.ir.ValueRef(1, output.Corrected)] == "decoded"
+    assert refs[bloq.ir.ValueRef(1, output.Flip)] == "flip"
+    assert {output.Corrected: "decoded", output.Flip: "flip"} == {0: "decoded", 1: "flip"}
+    guard = bloq.ir.ValueRef(1, output.Flip)
+    assert repr(guard) == "ValueRef(node=1, output=ObservableOutput.Flip)"
+    assert f"guard={guard!r}" in repr(bloq.ir.BloqEdge.Quantum([], guard))
+    assert repr(bloq.ir.BloqEdge.Quantum([], None)) == "BloqEdge.Quantum(pipes=0, guard=None)"
 
 
 def test_classical_expression_operand_lists_and_selection_are_public():
@@ -149,7 +166,8 @@ graph {
 }
 """)
     program.validate()
-    assert program.emission_plan(0).normalized_template(0) is None
+    for noise in (None, 0.0, -0.0):
+        assert program.emission_plan(0, noise=noise).normalized_template(0) is None
     plan = program.emission_plan(0, noise=0.01)
     normalized = plan.normalized_template(0)
     assert normalized is not None
@@ -410,6 +428,11 @@ def test_region_kind_selects_a_variant_without_isinstance(t_gate):
         node.region.kind for _, node in t_gate.nodes() if node.is_region()
     )
     assert by_kind[bloq.ir.RegionKind.RepeatUntilSuccess] == 1
+    region = next(node.region for _, node in t_gate.nodes() if node.is_region())
+    assert repr(region) == (
+        f"RegionNode.RepeatUntilSuccess(nodes={region.body.node_count}, "
+        f"restart_source={region.restart_source!r})"
+    )
     assert by_kind[bloq.ir.RegionKind.RepeatUntilSuccess] == sum(
         isinstance(node.kind, bloq.ir.BloqNodeKind.Region)
         and isinstance(node.kind.region, bloq.ir.RegionNode.RepeatUntilSuccess)
@@ -850,6 +873,50 @@ def test_set_template_repetitions_retunes_the_loop(y_memory):
 
     with pytest.raises(bloq.BloqError, match="unknown template"):
         program.set_template_repetitions(program.template_count, 2)
+
+
+def test_set_template_repetitions_batch_retunes_merged_peers_atomically():
+    program = bloq.Bloq.from_text("""BLOQIR 1
+template t0 {
+  circuit {
+    REPEAT 3 b1
+  }
+  body b1 {
+    H (0,0)
+  }
+}
+template t1 {
+  circuit {
+    REPEAT 3 b1
+  }
+  body b1 {
+    Z (0,0)
+  }
+}
+graph {
+  n0 quantum {
+    instance i0 t0 @ (0,0)
+    instance i1 t1 @ (1,0)
+  }
+}
+""")
+    program.validate()
+    before = program.to_binary()
+    program.set_template_repetitions_batch([])
+    assert program.to_binary() == before
+    with pytest.raises(bloq.BloqError, match="unknown template"):
+        program.set_template_repetitions_batch([(0, 4), (program.template_count, 4)])
+    assert program.to_binary() == before
+    with pytest.raises(bloq.BloqError, match="invalid template repetition edit"):
+        program.set_template_repetitions_batch([(0, 4), (1, 5)])
+    assert program.to_binary() == before
+
+    # Only the final counts must agree, including the last edit of a repeated id.
+    program.set_template_repetitions_batch([(0, 4), (1, 5), (0, 5)])
+    program.validate()
+    for template in (0, 1):
+        (repeat,) = program.template(template).circuit.ops()
+        assert repeat.repetitions == 5
 
 
 def test_continuing_membership_snapshots_and_pins():

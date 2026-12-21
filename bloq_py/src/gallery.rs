@@ -11,6 +11,7 @@ use std::str::FromStr;
 
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::gen_stub_pyfunction;
 
 use crate::errors;
@@ -39,7 +40,7 @@ fn lookup(id: &str) -> PyResult<bloq_graph::GalleryItem> {
 ///
 /// Raises:
 ///     InvalidArgumentError: On an unknown id.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn gallery_load(id: &str) -> PyResult<PyBlockGraph> {
     Ok(lookup(id)?.build().into())
@@ -53,7 +54,7 @@ fn gallery_load(id: &str) -> PyResult<PyBlockGraph> {
 ///
 /// Raises:
 ///     InvalidArgumentError: On an unknown id.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn gallery_source(id: &str) -> PyResult<String> {
     Ok(lookup(id)?.entry().blog().to_owned())
@@ -65,7 +66,7 @@ fn gallery_source(id: &str) -> PyResult<String> {
 /// Returns:
 ///     list[dict]: One dict per entry, each with `id` (str), `description`
 ///         (str), and `categories` (list[str]) keys.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn gallery_entries(py: Python<'_>) -> PyResult<Vec<HashMap<String, Py<PyAny>>>> {
     bloq_graph::GalleryItem::iter()

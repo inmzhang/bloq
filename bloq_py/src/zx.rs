@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
 
 use crate::errors;
@@ -33,7 +34,7 @@ fn zx_err(e: impl std::fmt::Display) -> PyErr {
 /// `"Port"` (an open boundary left by a port block), `"T"` (a magic-state
 /// boundary), and `"Selective(...)"` (a boundary whose basis is resolved at
 /// runtime). `is_boundary` is true for all three boundary kinds.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ZXNode", module = "bloq._core", frozen)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PyZXNode(pub(crate) bloq_graph::ZXNode);
@@ -44,7 +45,7 @@ impl From<bloq_graph::ZXNode> for PyZXNode {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyZXNode {
     /// The node id; also its index into `ZXGraph.nodes()`.
@@ -100,7 +101,7 @@ impl PyZXNode {
 /// connects the two nodes `n1` / `n2` (by node id) and may carry a Hadamard.
 /// Edge ids live in the same id space as node ids, following them (the space
 /// that `ZXGraph.total_ids` sizes and stabilizer Pauli strings index into).
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ZXEdge", module = "bloq._core", frozen)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PyZXEdge(pub(crate) bloq_graph::ZXEdge);
@@ -111,7 +112,7 @@ impl From<bloq_graph::ZXEdge> for PyZXEdge {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyZXEdge {
     /// The id of one endpoint node.
@@ -168,7 +169,7 @@ impl PyZXEdge {
 ///     True
 ///     >>> zx.is_clifford_computation
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ZXGraph", module = "bloq._core", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyZXGraph(pub(crate) bloq_graph::ZXGraph);
@@ -179,7 +180,7 @@ impl From<bloq_graph::ZXGraph> for PyZXGraph {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyZXGraph {
     /// All nodes, indexable by node id.
@@ -311,7 +312,7 @@ impl PyZXGraph {
             "<ZXGraph nodes={} edges={} open={}>",
             self.0.nodes().len(),
             self.0.edges().len(),
-            self.0.is_open()
+            py_bool(self.0.is_open())
         )
     }
 }
@@ -339,7 +340,7 @@ impl PyZXGraph {
 ///     True
 ///     >>> zx.is_clifford_computation
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 pub(crate) fn to_zx_graph(graph: PyRef<'_, PyBlockGraph>) -> PyResult<PyZXGraph> {
     graph.0.to_zx_graph().map(Into::into).map_err(zx_err)

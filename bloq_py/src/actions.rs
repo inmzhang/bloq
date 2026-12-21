@@ -15,6 +15,7 @@ use bloq_graph::{Action, ActionDag, Expr, FeedbackTarget, MeasureTarget};
 use bloq_utils::PauliBasis;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pymethods};
 
 use crate::errors;
@@ -33,6 +34,7 @@ pub(crate) enum ExprLike {
     Var(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(ExprLike = PyExpr | String);
 
 impl From<ExprLike> for Expr {
@@ -51,6 +53,7 @@ pub(crate) enum MeasureTargetLike {
     Node(PosTuple),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(MeasureTargetLike = PyMeasureTarget | PosTuple);
 
 impl From<MeasureTargetLike> for MeasureTarget {
@@ -69,6 +72,7 @@ pub(crate) enum PauliBasisLike {
     Text(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(PauliBasisLike = PyPauliBasis | String);
 
 impl TryFrom<PauliBasisLike> for PauliBasis {
@@ -91,6 +95,7 @@ pub(crate) enum FeedbackTargetLike {
     Pair((PauliBasisLike, PosTuple)),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(FeedbackTargetLike = PyFeedbackTarget | (PauliBasisLike, PosTuple));
 
 impl TryFrom<FeedbackTargetLike> for FeedbackTarget {
@@ -127,7 +132,7 @@ impl TryFrom<FeedbackTargetLike> for FeedbackTarget {
 ///     ('binary', 'xor')
 ///     >>> [str(o) for o in e.operands()]
 ///     ['m1', 'm2']
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Expr", module = "bloq._core", eq, frozen, from_py_object)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyExpr(pub(crate) Expr);
@@ -138,7 +143,7 @@ impl PyExpr {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyExpr {
     /// A named variable reference (a measurement outcome or `let` name).
@@ -253,7 +258,7 @@ impl PyExpr {
 ///     >>> edge = MeasureTarget.edge((0, 0, 0), "+Z")
 ///     >>> edge.is_edge, str(edge.direction)
 ///     (True, '+Z')
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "MeasureTarget",
     module = "bloq._core",
@@ -265,7 +270,7 @@ impl PyExpr {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PyMeasureTarget(pub(crate) MeasureTarget);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyMeasureTarget {
     /// Measurement of the block at `pos`.
@@ -339,7 +344,7 @@ impl PyMeasureTarget {
 ///     >>> ft = FeedbackTarget("X", (0, 0, 0))
 ///     >>> str(ft.pauli), ft.pos
 ///     ('X', (0, 0, 0))
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "FeedbackTarget",
     module = "bloq._core",
@@ -351,7 +356,7 @@ impl PyMeasureTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PyFeedbackTarget(pub(crate) FeedbackTarget);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyFeedbackTarget {
     /// Selects a correction site in the local Pauli frame.
@@ -426,12 +431,12 @@ impl PyFeedbackTarget {
 ///     >>> let = Action.let("q", Expr.var("m1") ^ Expr.var("m2"))
 ///     >>> str(let)
 ///     'q = m1 ^ m2'
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Action", module = "bloq._core", eq, frozen, from_py_object)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyAction(pub(crate) Action);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyAction {
     /// `let <name> = <expr>` — define a named boolean variable.
@@ -647,12 +652,12 @@ impl PyAction {
 /// Returned by `BlockGraph.analyze_action_graph()`, or by
 /// `BlockGraph.action_graph()` to inspect cached dependencies. Node ids are
 /// DAG ordinals indexing `actions()`. Rendering alone does not analyze the graph.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ActionDag", module = "bloq._core", frozen, from_py_object)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyActionDag(pub(crate) ActionDag);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyActionDag {
     /// Whether correlation support dependencies have been analyzed.

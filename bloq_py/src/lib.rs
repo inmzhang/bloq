@@ -38,6 +38,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::define_stub_info_gatherer!(stub_info);
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "__version__", String);
