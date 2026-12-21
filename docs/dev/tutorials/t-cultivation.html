@@ -2657,7 +2657,7 @@ q = \frac12\left(1-
 \frac{\langle\overline X\rangle+\langle\overline Y\rangle}{\sqrt2}\right).
 \]</div>
 <p>Use Python 3.12 or newer and install Clifft and the GAP-enabled PyMatching build:</p>
-<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"bloq-py==0.1.1"</span><span class="w"> </span>clifft<span class="w"> </span><span class="s2">"pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"</span>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"bloq-py==0.1.1"</span><span class="w"> </span><span class="s2">"clifft==0.14.0"</span><span class="w"> </span><span class="s2">"pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"</span>
 </code></pre></div>
 </div>
 <p>The full script samples in batches and reports acceptance and infidelity for
@@ -2789,10 +2789,10 @@ each GAP threshold:</p>
     <span class="n">totals</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">thresholds</span><span class="p">))</span>
     <span class="n">squares</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">thresholds</span><span class="p">))</span>
     <span class="n">attempts</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="n">clifft</span><span class="o">.</span><span class="n">set_num_threads</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">shots</span><span class="p">,</span> <span class="mi">1024</span><span class="p">):</span>
         <span class="n">sample</span> <span class="o">=</span> <span class="n">clifft</span><span class="o">.</span><span class="n">sample_survivors</span><span class="p">(</span>
             <span class="n">simulator</span><span class="p">,</span> <span class="n">shots</span><span class="o">=</span><span class="nb">min</span><span class="p">(</span><span class="mi">1024</span><span class="p">,</span> <span class="n">shots</span> <span class="o">-</span> <span class="n">start</span><span class="p">),</span> <span class="n">seed</span><span class="o">=</span><span class="mi">7</span> <span class="o">+</span> <span class="n">start</span><span class="p">,</span> <span class="n">keep_records</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">threads</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">attempts</span> <span class="o">+=</span> <span class="n">sample</span><span class="o">.</span><span class="n">total_shots</span>
         <span class="k">if</span> <span class="n">sample</span><span class="o">.</span><span class="n">passed_shots</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
@@ -2946,7 +2946,7 @@ source’s acceptance and full error model. Infidelity alone is insufficient.</p
   
     Created using
     <a href="https://www.sphinx-doc.org/" target="_blank" rel="noopener">Sphinx</a>
-    8.2.3.
+    9.1.1.
      and
     <a href="https://github.com/jbms/sphinx-immaterial/" target="_blank" rel="noopener">Sphinx-Immaterial</a>
   
@@ -2966,7 +2966,7 @@ source’s acceptance and full error model. Infidelity alone is insufficient.</p
     <script id="__config" type="application/json">{"base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.highlight", "content.tabs.link", "content.code.copy"], "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
     
       
-        <script src="../_static/sphinx_immaterial_theme.32136f45f91ae6956.min.js?v=a7a9472a"></script>
+        <script src="../_static/sphinx_immaterial_theme.ce3f826234c1e494c.min.js?v=6917d573"></script>
         <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
         <script id="MathJax-script" src="../_static/mathjax/tex-mml-chtml.js"></script>
         <script src="../_static/versions.js?v=2f43aabb"></script>
