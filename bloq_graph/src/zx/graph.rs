@@ -8,9 +8,7 @@ use crate::{
     MeasurementObservable, SelectiveKind,
 };
 use bloq_utils::{Pauli, PauliBasis, PauliString};
-use glam::IVec3;
-#[cfg(feature = "gltf")]
-use glam::Vec3;
+use glam::{IVec3, Vec3};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -659,7 +657,6 @@ impl ZXGraph {
         )
     }
 
-    #[cfg(feature = "gltf")]
     pub(crate) fn sink_position(&self, sink: usize) -> Option<Vec3> {
         if sink < self.nodes.len() {
             return Some(self.nodes[sink].pos.as_vec3());
@@ -1068,8 +1065,8 @@ impl ZXGraph {
         }
     }
 
-    #[cfg(feature = "gltf")]
-    pub(crate) fn measurement_outcome_position(&self, name: &str) -> Option<Vec3> {
+    #[doc(hidden)]
+    pub fn measurement_outcome_position(&self, name: &str) -> Option<Vec3> {
         self.action_graph.ordered_nodes().find_map(|node| {
             let Action::Measure {
                 name: candidate,
@@ -1221,7 +1218,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "gltf")]
     #[test]
     fn sink_position_widens_boundary_edge_endpoints_before_averaging() {
         let mut graph =

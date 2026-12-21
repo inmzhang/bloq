@@ -1,0 +1,21 @@
+[package]
+name = "bloq_viz"
+version.workspace = true
+description = "glTF scenes, HTML viewers and action DAG diagrams for Bloq block graphs."
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+base64.workspace = true
+bloq_graph.workspace = true
+bloq_utils.workspace = true
+glam.workspace = true
+gltf-json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

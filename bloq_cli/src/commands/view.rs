@@ -1,6 +1,6 @@
 use color_eyre::eyre::{self, WrapErr};
 
-use bloq_graph::GltfFaceSelector;
+use bloq_viz::{BlockGraphVizExt, GltfFaceSelector};
 
 use super::atomic_write_with;
 use super::compile::CompileSource;

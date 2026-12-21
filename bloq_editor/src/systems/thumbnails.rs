@@ -23,10 +23,8 @@ use bevy::render::{
     view::Tonemapping,
 };
 use bevy_egui::{EguiTextureHandle, EguiUserTextures, egui};
-use bloq_graph::{
-    Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, GltfData, Pipe,
-    block_as_gltf_data, block_graph_as_gltf_data, pipe_as_gltf_data,
-};
+use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, Pipe};
+use bloq_viz::{GltfData, block_as_gltf_data, block_graph_as_gltf_data, pipe_as_gltf_data};
 
 /// Off-screen thumbnail preloading, with visible UI cards taking priority.
 pub(crate) struct ThumbnailsPlugin;

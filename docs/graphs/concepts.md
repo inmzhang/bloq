@@ -196,7 +196,11 @@ validated block graph.
 glTF exports logical blocks, pipes, colors, and supported surface overlays for visualization.
 The HTML viewer embeds the model and loads its renderer from a CDN, so displaying it requires network access.
 These files do not encode executable control dependencies or a physical quantum program.
-Exporting through the Rust graph API requires `gltf`; the CLI includes it.
+For Rust exports, enable the [`viz` feature](../guide.md#render-a-graph) and import
+`bloq::prelude::*`. On a flat graph, call
+`graph.write_to_gltf_file(2.0, "graph.gltf", None, &[])?` or
+`graph.write_to_gltf_html_viewer(2.0, "graph.html", None, &[])?`.
+The CLI and Python package include both exporters.
 
 Next, [Actions](actions.md) introduces logical measurements and classical
 control to extend a block graph beyond its geometry.

@@ -9,23 +9,42 @@ API; enabling one does not make compilation run extra verification automatically
 
 | Feature | Capability and scope |
 | --- | --- |
-| `gltf` | Export source geometry as glTF or an HTML viewer through `bloq::graph` |
+| `viz` | Export glTF scenes, HTML viewers and action DAG SVGs through `bloq::viz` |
 | `graph-verify` | Verify source logical maps using QuiZX, without native Stim bindings |
 | `verify` | Verify physical Clifford flows through `bloq::stim`; adds the native Stim dependency |
 | `vm` | Lower and execute physical IR through `bloq::vm`, including adaptive control and non-Clifford verification |
 
-For example, add the physical verification simulator to a Cargo project:
+To export the three-bit adder's action DAG as SVG, run the example from the
+root of a Bloq checkout.
 
 ```sh
-cargo add bloq@=0.1.1 --features vm
+cargo run --locked -p bloq --features viz --example action_dag
 ```
 
-Combine features with a comma-separated list, such as `--features gltf,vm`.
+To enable both rendering and VM execution, use `--features viz,vm`.
 Features are additive: enabling `vm` does not select it as a default backend,
 and `verify` is not required to emit Stim text. Use `bloq::prelude::*` for common
 graph and compilation types, and explicit modules such as `bloq::vm` for
 specialized workflows. The [Rust API](api/rust.md) describes the entry points
 and links to generated item documentation.
+
+## Render a graph
+
+With `viz`, `bloq::prelude::*` imports `BlockGraphVizExt` and `ActionDagVizExt`.
+For a standalone renderer, depend on `bloq_graph` and `bloq_viz` and import
+`bloq_viz::prelude::*`. Free functions such as `bloq_viz::to_svg(&dag)` accept
+the same graph types. Rendering errors have type `VizError`.
+
+```rust
+use bloq::prelude::*;
+
+fn main() -> Result {
+    let source = GalleryItem::T.build();
+    let dag = source.analyze_action_graph()?;
+    println!("{}", dag.to_svg()?);
+    Ok(())
+}
+```
 
 ## Select the verification layer
 

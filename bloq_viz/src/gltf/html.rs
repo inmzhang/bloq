@@ -1,12 +1,10 @@
 //! Embed the glTF scene and its interactive controls into a standalone page.
 
-use std::sync::Arc;
-
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use gltf_json::Root;
 
 use super::{GltfData, ModuleFaceRanges, ModuleMaterial};
-use crate::BlockGraphError;
+use crate::VizError;
 
 /// Viewport background for the standalone HTML viewer.
 const VIEWER_BACKGROUND: &str = "#D8E0E6";
@@ -21,12 +19,12 @@ impl GltfData {
     ///
     /// # Errors
     ///
-    /// Returns [`BlockGraphError::GltfSerialize`] if glTF serialization fails.
-    pub fn to_html_str(&self) -> Result<String, BlockGraphError> {
+    /// Returns [`VizError::GltfSerialize`] if glTF serialization fails.
+    pub fn to_html_str(&self) -> Result<String, VizError> {
         self.to_html_str_with_legend("")
     }
 
-    pub(crate) fn to_html_str_with_legend(&self, legend: &str) -> Result<String, BlockGraphError> {
+    pub(crate) fn to_html_str_with_legend(&self, legend: &str) -> Result<String, VizError> {
         Self::model_html(&self.to_model(), legend, &[])
     }
 
@@ -34,7 +32,7 @@ impl GltfData {
         &self,
         legend: &str,
         ranges: &ModuleFaceRanges,
-    ) -> Result<String, BlockGraphError> {
+    ) -> Result<String, VizError> {
         let (model, toggles) = self.module_model(ranges);
         Self::model_html(&model, legend, &toggles)
     }
@@ -43,11 +41,9 @@ impl GltfData {
         model: &Root,
         legend: &str,
         toggles: &[ModuleMaterial],
-    ) -> Result<String, BlockGraphError> {
-        let bytes = gltf_json::serialize::to_vec(model)
-            .map_err(|error| BlockGraphError::GltfSerialize(Arc::new(error)))?;
-        let toggles = gltf_json::serialize::to_string(toggles)
-            .map_err(|error| BlockGraphError::GltfSerialize(Arc::new(error)))?;
+    ) -> Result<String, VizError> {
+        let bytes = gltf_json::serialize::to_vec(model)?;
+        let toggles = gltf_json::serialize::to_string(toggles)?;
         let model_data_uri = format!(
             "data:model/gltf+json;base64,{}",
             BASE64_STANDARD.encode(&bytes)

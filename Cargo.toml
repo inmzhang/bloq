@@ -11,6 +11,7 @@ members = [
   "bloq_compile",
   "bloq_vm",
   "bloq_stim",
+  "bloq_viz",
   "bloq_test",
   "bloq_py",
   "xtask",
@@ -27,6 +28,7 @@ default-members = [
   "bloq_compile",
   "bloq_vm",
   "bloq_stim",
+  "bloq_viz",
   "bloq_test",
 ]
 
@@ -58,6 +60,7 @@ bloq_compile = { path = "bloq_compile", version = "=0.2.1-dev" }
 bloq_graph = { path = "bloq_graph", version = "=0.2.1-dev" }
 bloq_ir = { path = "bloq_ir", version = "=0.2.1-dev" }
 bloq_stim = { path = "bloq_stim", version = "=0.2.1-dev" }
+bloq_viz = { path = "bloq_viz", version = "=0.2.1-dev" }
 bloq_vm = { path = "bloq_vm", version = "=0.2.1-dev" }
 # Deliberately version-less: bloq_test is dev-only and unpublished; cargo
 # strips path-only dev-deps from published manifests, keeping it private.

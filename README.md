@@ -54,6 +54,8 @@ Start with the [documentation](https://bloqec.com/docs/dev/) or
 - **An Editable Physical IR** Rust and Python APIs expose physical operations,
   control dependencies, and provenance. Use the IR for backend
   emission, causal timing and synchronization, and memory-round padding.
+- **Visualization** Export graphs as glTF scenes or HTML viewers and action
+  DAGs as SVG. In Rust, enable `viz` and import `bloq::prelude::*`.
 
 ## Relationship with TQEC
 

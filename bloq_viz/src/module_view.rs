@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bloq_utils::RGBA;
 use glam::IVec3;
 
-use crate::{BlockGraph, ModuleOrientation};
+use bloq_graph::{BlockGraph, ModuleOrientation};
 
 /// One visible definition in a module view.
 #[derive(Debug, Clone)]
@@ -225,7 +225,7 @@ pub fn module_color(index: usize) -> RGBA {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::GalleryItem;
+    use bloq_graph::GalleryItem;
     use std::collections::HashSet;
 
     #[test]

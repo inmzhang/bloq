@@ -211,8 +211,5 @@ module main {
                 .instance_path,
             ""
         );
-        let svg = dag.to_svg().unwrap();
-        assert!(svg.contains("data-definition=\"Wire\" data-instance=\"wire\""));
-        assert!(svg.contains("data-dependency=\"FeedbackAnticommutation\""));
     }
 }

@@ -31,6 +31,7 @@ changelog_include = [
   "bloq_ir",
   "bloq_stim",
   "bloq_utils",
+  "bloq_viz",
   "bloq_vm",
 ]
 git_tag_enable = true

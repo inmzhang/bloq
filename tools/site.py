@@ -205,7 +205,7 @@ def fix_rustdoc_links(root, rustdoc):
         destination = relative.as_posix()
         qualified.setdefault(symbol, set()).add(destination)
         for anchor in HtmlReferences(path.read_text()).ids:
-            if anchor.startswith(("method.", "variant.")):
+            if anchor.startswith(("method.", "tymethod.", "variant.")):
                 member = f"{symbol}::{anchor.split('.', 1)[1]}"
                 qualified.setdefault(member, set()).add(f"{destination}#{anchor}")
     for path in rustdoc.rglob("*.html"):

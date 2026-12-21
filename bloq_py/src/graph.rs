@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use bloq_viz::{BlockGraphVizExt, GltfFaceSelector, VizError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyIterator, PyList};
 #[cfg(feature = "stub-gen")]
@@ -103,19 +104,19 @@ fn gltf_face_selectors(
     directions: Option<Vec<DirectionLike>>,
     blocks: Option<Vec<(PosTuple, DirectionLike)>>,
     pipes: Option<Vec<(PosTuple, PosTuple, DirectionLike)>>,
-) -> PyResult<Vec<bloq_graph::GltfFaceSelector>> {
+) -> PyResult<Vec<GltfFaceSelector>> {
     let mut selectors = Vec::new();
     for direction in directions.unwrap_or_default() {
-        selectors.push(bloq_graph::GltfFaceSelector::All(direction.try_into()?));
+        selectors.push(GltfFaceSelector::All(direction.try_into()?));
     }
     for (position, face) in blocks.unwrap_or_default() {
-        selectors.push(bloq_graph::GltfFaceSelector::Block {
+        selectors.push(GltfFaceSelector::Block {
             position: position.into(),
             face: face.try_into()?,
         });
     }
     for (u, v, face) in pipes.unwrap_or_default() {
-        selectors.push(bloq_graph::GltfFaceSelector::Pipe {
+        selectors.push(GltfFaceSelector::Pipe {
             u: u.into(),
             v: v.into(),
             face: face.try_into()?,
@@ -146,6 +147,14 @@ fn gltf_stabilizer(
 fn graph_err(e: bloq_graph::BlockGraphError) -> PyErr {
     match e {
         bloq_graph::BlockGraphError::Io { path, source } => errors::io_error(path, &source),
+        other => errors::BlockGraphError::new_err(other.to_string()),
+    }
+}
+
+pub(crate) fn viz_err(error: VizError) -> PyErr {
+    match error {
+        VizError::Io { path, source } => errors::io_error(path, &source),
+        VizError::Graph(error) => graph_err(error),
         other => errors::BlockGraphError::new_err(other.to_string()),
     }
 }
@@ -2252,7 +2261,7 @@ impl PyBlockGraph {
                 self.0
                     .write_to_gltf_file(pipe_length, path, stabilizer.as_ref(), &popped_faces)
             }
-            .map_err(graph_err)
+            .map_err(viz_err)
         })
     }
 
@@ -2310,7 +2319,7 @@ impl PyBlockGraph {
                     &popped_faces,
                 )
             }
-            .map_err(graph_err)
+            .map_err(viz_err)
         })
     }
 

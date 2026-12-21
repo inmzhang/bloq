@@ -36,9 +36,9 @@ use bevy::picking::{Pickable, mesh_picking::ray_cast::SimplifiedMesh};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Face, PrimitiveTopology};
 use bevy_rich_text3d::{Text3d, Text3dStyling, TextAtlas};
-use bloq_graph::{
-    Basis, Block, BlockGraph, BlockGraphError, BlockKind, GltfData, Pipe, RGBA,
-    block_as_gltf_data_with_pipe_length, pipe_between_positions_as_gltf_data,
+use bloq_graph::{Basis, Block, BlockGraph, BlockGraphError, BlockKind, Pipe, RGBA};
+use bloq_viz::{
+    GltfData, block_as_gltf_data_with_pipe_length, pipe_between_positions_as_gltf_data,
     stabilizer_as_gltf_data,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -981,8 +981,8 @@ mod tests {
     use bevy::render::render_resource::PrimitiveTopology;
     use bloq_graph::{
         Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, Pipe, SelectiveKind,
-        block_as_gltf_data_with_pipe_length, stabilizer_as_gltf_data,
     };
+    use bloq_viz::{block_as_gltf_data_with_pipe_length, stabilizer_as_gltf_data};
     use glam::{IVec3, Vec3};
 
     fn with_render_signature_context<T>(
