@@ -111,9 +111,10 @@ profile-all stage="compile" distance="11" duration="5":
         just profile-case "$slug" {{ stage }} {{ distance }} {{ duration }}
     done
 
+# Fuzzy-match case names and aliases across the full corpus, including analysis-only cases.
 [group('development')]
 test-case-list filter="":
-    cargo run -q -p xtask -- list-cases {{ if filter != "" { "--filter " + filter } else { "" } }}
+    cargo run -q -p xtask -- list-cases {{ if filter != "" { "--filter " + quote(filter) } else { "" } }}
 
 [group('development')]
 docs crate="":

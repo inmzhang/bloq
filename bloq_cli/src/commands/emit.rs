@@ -16,6 +16,12 @@ pub(crate) fn run(options: EmitCmd, quiet: bool) -> eyre::Result<()> {
         eyre::bail!("--align-moments requires --backend stim");
     }
     let input = &options.input;
+    let path = options
+        .output
+        .unwrap_or_else(|| input.with_extension(options.backend.file_extension()));
+    if !options.print {
+        super::reject_input_output_alias(input, &path)?;
+    }
     let program = super::load_bloq_ir(input)?;
     let trust = if options.validate {
         bloq_stim::InputTrust::Checked
@@ -41,10 +47,6 @@ pub(crate) fn run(options: EmitCmd, quiet: bool) -> eyre::Result<()> {
         return emitted.write_stdout();
     }
 
-    let path = options
-        .output
-        .unwrap_or_else(|| input.with_extension(options.backend.file_extension()));
-    super::reject_input_output_alias(input, &path)?;
     atomic_write(&path, emitted.bytes())
         .wrap_err_with(|| format!("write output file {}", path.display()))?;
     if !quiet {
@@ -60,6 +62,49 @@ pub(crate) fn run(options: EmitCmd, quiet: bool) -> eyre::Result<()> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn emit_rejects_an_input_alias_before_decoding() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("broken.bloqir");
+        std::fs::write(&input, "not IR").unwrap();
+        let error = run(
+            EmitCmd {
+                input: input.clone(),
+                backend: BuiltInBackend::IrText,
+                output: None,
+                print: false,
+                validate: true,
+                align_moments: false,
+            },
+            true,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("aliases the input file"));
+        assert_eq!(std::fs::read_to_string(input).unwrap(), "not IR");
+    }
+
+    #[test]
+    fn emit_reports_missing_input_even_when_output_exists() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("missing.bloqir");
+        let output = dir.path().join("existing.stim");
+        std::fs::write(&output, "TICK\n").unwrap();
+        let error = run(
+            EmitCmd {
+                input: input.clone(),
+                backend: BuiltInBackend::Stim,
+                output: Some(output.clone()),
+                print: false,
+                validate: true,
+                align_moments: false,
+            },
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), format!("read {}", input.display()));
+        assert_eq!(std::fs::read_to_string(output).unwrap(), "TICK\n");
+    }
 
     #[test]
     fn align_moments_rejects_ir_backend_before_loading() {

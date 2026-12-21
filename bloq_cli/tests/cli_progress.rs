@@ -15,6 +15,20 @@ fn assert_finished_once(stderr: &str) {
 }
 
 #[test]
+fn piped_gallery_is_plain_text_with_a_single_final_newline() {
+    let output = Command::new(env!("CARGO_BIN_EXE_bloq"))
+        .arg("gallery")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let table = String::from_utf8(output.stdout).unwrap();
+    assert!(!table.contains('\x1b'));
+    assert!(table.ends_with("┘\n"));
+}
+
+#[test]
 fn view_renders_saved_ir_codecs_with_classical_flag_and_protects_input() {
     let directory = tempfile::tempdir().unwrap();
     let program = bloq_compile::compile(&bloq_graph::GalleryItem::T.build(), 3).unwrap();

@@ -408,7 +408,7 @@ fn compile_requested_variants(
             .iter()
             .map(move |&distance| CompileTarget { variant, distance })
     });
-    reject_input_output_aliases(ctx, targets.clone())?;
+    check_output_paths(ctx, targets.clone())?;
     let targets: Vec<_> = targets.collect();
     let single_output = targets.len() == 1;
 
@@ -645,20 +645,26 @@ fn resolve_output_path(ctx: &CompileRunContext, descriptor: OutputDescriptor) ->
     }
 }
 
-fn reject_input_output_aliases<'a>(
+fn check_output_paths<'a>(
     ctx: &CompileRunContext,
     targets: impl Iterator<Item = CompileTarget<'a>>,
 ) -> eyre::Result<()> {
-    let CompileSource::InputFile(input) = ctx.source else {
-        return Ok(());
-    };
     if ctx.options.print {
         return Ok(());
     }
 
+    let mut outputs = std::collections::HashSet::new();
     for target in targets {
         let output = resolve_output_path(ctx, target.output());
-        super::reject_input_output_alias(input, &output)?;
+        if let CompileSource::InputFile(input) = ctx.source {
+            super::reject_input_output_alias(input, &output)?;
+        }
+        if !outputs.insert(output.clone()) {
+            eyre::bail!(
+                "duplicate output path {} for multiple compile targets",
+                output.display()
+            );
+        }
     }
     Ok(())
 }
@@ -1140,6 +1146,22 @@ mod tests {
             std::fs::read(input).expect("read preserved input"),
             original
         );
+    }
+
+    #[test]
+    fn duplicate_output_paths_fail_before_any_write_for_files_and_gallery() {
+        let dir = tempdir().unwrap();
+        let input = write_single_cube_blog(dir.path());
+        for source in [
+            CompileSource::InputFile(input),
+            CompileSource::GalleryEntry(GalleryItem::CNOT),
+        ] {
+            let output = dir.path().join("batch.stim");
+            let error = run(source, Some(output), options(vec![5, 3, 3])).unwrap_err();
+            assert!(error.to_string().contains("duplicate output path"));
+            assert!(!dir.path().join("batch-d5.stim").exists());
+            assert!(!dir.path().join("batch-d3.stim").exists());
+        }
     }
 
     #[test]

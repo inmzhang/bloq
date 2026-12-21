@@ -153,7 +153,7 @@ struct CompileArgs {
 
     /// Instead of compiling the graph as-authored, close its open ports into
     /// every memory-experiment variant and compile each. Clifford graphs only.
-    #[arg(long, help_heading = "Compile")]
+    #[arg(long, conflicts_with = "fill", help_heading = "Compile")]
     auto_fill: bool,
 
     /// Like --auto-fill, but compile only the given closed variant
@@ -556,6 +556,19 @@ mod tests {
         let err = parse(&["bloq", "foo.blog", "--gallery", "cnot", "-d", "3"])
             .expect_err("root compile should reject multiple sources");
         assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn auto_fill_and_fill_conflict_for_both_compile_forms() {
+        for args in [
+            &["bloq", "compile", "foo.blog", "--auto-fill", "--fill", "0"][..],
+            &["bloq", "foo.blog", "--fill", "0", "--auto-fill"][..],
+        ] {
+            assert_eq!(
+                parse(args).unwrap_err().kind(),
+                clap::error::ErrorKind::ArgumentConflict
+            );
+        }
     }
 
     #[test]
