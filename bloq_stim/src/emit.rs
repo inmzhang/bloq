@@ -7,15 +7,16 @@ use rustc_hash::FxHashMap;
 
 use bloq_circuit::{
     BodyId, CircuitError, ConditionalCorrection, CoordCircuit, DetectorParity, DetectorTerm,
-    GateType, LoopCarriedDetectorState, LoopStateId, Op, PauliBasis, PauliMap,
-    measurement_gate_name,
+    GateType, LoopCarriedDetectorState, LoopStateId, MeasurementFrameError, Op, PauliBasis,
+    PauliMap, measurement_gate_name,
 };
 use bloq_ir::lowering::{InstanceMeasurement, TemplateInstanceId};
 use thiserror::Error;
 
+use crate::dialect::HONEST_T_TAG;
 use crate::layout::QubitLayout;
 use crate::measurement_frame::MeasurementFrame;
-use crate::text_utils::{push_int, push_number_prefer_int};
+use crate::text_utils::{push_int, push_number_prefer_int, write_stim_tag};
 
 /// Reason the static Stim backend could not emit a program.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -144,18 +145,34 @@ pub(crate) enum StimAnnotationScope {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct StimEmitOptions {
-    pub enable_clifford_proxy: bool,
-    pub allow_non_clifford: bool,
+pub(crate) enum GateEmitPolicy {
+    Clifford,
+    CliffordProxy,
+    Literal,
+    TaggedT,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StimEmitOptions<'a> {
+    pub gates: GateEmitPolicy,
+    pub tag: Option<&'a str>,
+    pub unroll_repeats: bool,
+    pub decompose_conditional_y: bool,
+    pub sort_mpp_by_qubit: bool,
+    pub skip_empty_mpp: bool,
     pub emit_postselection_tags: bool,
     pub qubit_offset: IVec2,
 }
 
-impl Default for StimEmitOptions {
+impl Default for StimEmitOptions<'_> {
     fn default() -> Self {
         Self {
-            enable_clifford_proxy: false,
-            allow_non_clifford: false,
+            gates: GateEmitPolicy::Clifford,
+            tag: None,
+            unroll_repeats: false,
+            decompose_conditional_y: false,
+            sort_mpp_by_qubit: true,
+            skip_empty_mpp: false,
             emit_postselection_tags: true,
             qubit_offset: IVec2::ZERO,
         }
@@ -189,7 +206,6 @@ fn push_lookback(output: &mut String, lookback: i32) {
 /// carry global IDs, including when emitting a single instance's local circuit.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum MeasurementIds<'a> {
-    #[cfg(any(test, feature = "verify"))]
     Standalone,
     Global {
         count: u32,
@@ -222,7 +238,6 @@ impl MeasurementIds<'_> {
 
     fn map_annotation(self, measurement: u32) -> Result<u32, CircuitError> {
         let count = match self {
-            #[cfg(any(test, feature = "verify"))]
             Self::Standalone => return Ok(measurement),
             Self::Global { count } | Self::Instance { count, .. } => count,
         };
@@ -269,7 +284,11 @@ pub(crate) fn emit_standalone_stim(
         &mut ctx,
         MeasurementIds::Standalone,
         StimEmitOptions {
-            enable_clifford_proxy,
+            gates: if enable_clifford_proxy {
+                GateEmitPolicy::CliffordProxy
+            } else {
+                GateEmitPolicy::Clifford
+            },
             ..StimEmitOptions::default()
         },
     )?;
@@ -278,7 +297,7 @@ pub(crate) fn emit_standalone_stim(
 
 /// Check the body DAG before recursive rendering or plan unrolling.
 /// Shared bodies are legal, but cycles and excessive nesting are not.
-pub(crate) fn check_repeat_depth(circuit: &CoordCircuit) -> Result<(), StimEmissionError> {
+fn check_repeat_depth(circuit: &CoordCircuit) -> Result<(), StimEmissionError> {
     const MAX_REPEAT_DEPTH: usize = 64;
     if circuit.has_repeats() {
         let depth = circuit.repeat_depth()?;
@@ -297,7 +316,7 @@ pub(crate) fn emit_stim_circuit(
     annotations: Option<&StimCircuitAnnotations>,
     ctx: &mut StimEmitContext<'_>,
     measurement_ids: MeasurementIds<'_>,
-    options: StimEmitOptions,
+    options: StimEmitOptions<'_>,
 ) -> Result<bool, StimEmissionError> {
     check_repeat_depth(circuit)?;
     let base_indent = ctx.indent;
@@ -307,6 +326,7 @@ pub(crate) fn emit_stim_circuit(
         ctx,
         measurement_ids,
         options,
+        qubit_targets: Vec::new(),
         detector_state_stack: Vec::new(),
         base_indent,
         needs_node_boundary_tick: false,
@@ -321,7 +341,9 @@ struct StimTextEmitter<'circuit, 'ctx, 'data, 'measurements> {
     annotations: Option<&'circuit StimCircuitAnnotations>,
     ctx: &'ctx mut StimEmitContext<'data>,
     measurement_ids: MeasurementIds<'measurements>,
-    options: StimEmitOptions,
+    options: StimEmitOptions<'circuit>,
+    /// Reuse resolved targets so a failed lookup cannot publish a partial line.
+    qubit_targets: Vec<u32>,
     detector_state_stack: Vec<LoopStateFrame>,
     /// The indent level [`emit_stim_circuit`] started at.
     base_indent: usize,
@@ -341,9 +363,9 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         }
     }
 
-    fn emit_body(&mut self, body: BodyId) -> Result<(), CircuitError> {
+    fn emit_body(&mut self, body: BodyId) -> Result<(), StimEmissionError> {
         let Some(source) = self.source.body(body) else {
-            return Err(CircuitError::InvalidCircuitBody(body));
+            return Err(CircuitError::InvalidCircuitBody(body).into());
         };
         for op in source.ops() {
             self.emit_op(op)?;
@@ -363,9 +385,9 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn emit_op(&mut self, op: &Op) -> Result<(), CircuitError> {
+    fn emit_op(&mut self, op: &Op) -> Result<(), StimEmissionError> {
         match op {
-            Op::Gate { gate, qubits } => self.emit_gate(*gate, qubits),
+            Op::Gate { gate, qubits } => return self.emit_gate(*gate, qubits),
             Op::Measure {
                 basis,
                 qubits,
@@ -376,8 +398,9 @@ impl StimTextEmitter<'_, '_, '_, '_> {
                 self.emit_measure(*basis, qubits, &records, *flip_probability)
             }
             Op::Tick => {
+                self.write_instruction_prefix("TICK", self.options.tag, None);
+                self.ctx.output.push('\n');
                 self.note_instruction(false);
-                self.write_line("TICK");
                 Ok(())
             }
             Op::MPP {
@@ -387,7 +410,7 @@ impl StimTextEmitter<'_, '_, '_, '_> {
                 let records = self.map_measurements(measurements)?;
                 self.emit_mpp(products, &records)
             }
-            Op::Repeat { body, repetitions } => self.emit_repeat(*body, *repetitions),
+            Op::Repeat { body, repetitions } => return self.emit_repeat(*body, *repetitions),
             Op::ConditionalPauli(corrections) => self.emit_conditional_paulis(corrections),
             Op::Depolarize1 {
                 probability,
@@ -403,6 +426,7 @@ impl StimTextEmitter<'_, '_, '_, '_> {
                 qubits,
             } => self.emit_noise(pauli_error_gate_name(*pauli), *probability, qubits),
         }
+        .map_err(Into::into)
     }
 
     fn emit_conditional_paulis(
@@ -412,18 +436,29 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         for correction in corrections {
             let measurement = self.measurement_ids.map_operation(correction.control)?;
             let lookback = self.ctx.frame.resolve_measurement(measurement)?;
-            let coord = correction.target + self.options.qubit_offset;
-            let Some(qubit) = self.ctx.layout.get(coord) else {
-                return Err(CircuitError::QubitNotFoundInLayout(coord));
-            };
+            let qubit = self.qubit_index(correction.target)?;
 
-            self.write_instruction_prefix(conditional_pauli_gate_name(correction.pauli), None);
-            push_lookback(self.ctx.output, lookback);
-            self.ctx.output.push(' ');
-            self.ctx.output.push_str(self.ctx.layout.label(qubit));
-            self.ctx.output.push('\n');
+            let gates = match correction.pauli {
+                PauliBasis::Y if self.options.decompose_conditional_y => &["CX", "CZ"][..],
+                basis => &[conditional_pauli_gate_name(basis)][..],
+            };
+            for gate in gates {
+                self.write_instruction_prefix(gate, self.options.tag, None);
+                push_lookback(self.ctx.output, lookback);
+                self.ctx.output.push(' ');
+                self.ctx.output.push_str(self.ctx.layout.label(qubit));
+                self.ctx.output.push('\n');
+            }
         }
         Ok(())
+    }
+
+    fn qubit_index(&self, coord: IVec2) -> Result<u32, CircuitError> {
+        let coord = coord + self.options.qubit_offset;
+        self.ctx
+            .layout
+            .get(coord)
+            .ok_or(CircuitError::QubitNotFoundInLayout(coord))
     }
 
     /// Map a body op's raw measurement ids to their backend ids, in order.
@@ -438,40 +473,60 @@ impl StimTextEmitter<'_, '_, '_, '_> {
     /// are joined by `*` combiners, products separated by a space. Each product
     /// produced one measurement record, recorded into the frame like a measurement.
     fn emit_mpp(&mut self, products: &[PauliMap], records: &[u32]) -> Result<(), CircuitError> {
-        self.write_instruction_prefix("MPP", None);
+        // Keep the product boundaries while resolving the entire instruction
+        // before advancing the frame. PauliMap stores only non-identity terms.
+        let mut terms = Vec::with_capacity(products.iter().map(PauliMap::len).sum());
         for product in products {
-            let mut first = true;
-            for (coord, pauli) in product
-                .iter()
-                .filter(|&(_, &pauli)| pauli != Pauli::I)
-                .sorted_by_key(|(coord, _)| {
-                    let coord = **coord + self.options.qubit_offset;
-                    self.ctx.layout.get(coord).unwrap_or(0)
-                })
-            {
-                let coord = *coord + self.options.qubit_offset;
-                let Some(qubit) = self.ctx.layout.get(coord) else {
-                    return Err(CircuitError::QubitNotFoundInLayout(coord));
-                };
-                self.ctx.output.push(if first { ' ' } else { '*' });
-                first = false;
+            let start = terms.len();
+            for (&coord, &pauli) in product {
+                terms.push((self.qubit_index(coord)?, pauli));
+            }
+            if self.options.sort_mpp_by_qubit {
+                terms[start..].sort_by_key(|&(qubit, _)| qubit);
+            }
+        }
+        self.record_measurements(records)?;
+        if self.options.skip_empty_mpp && terms.is_empty() {
+            return Ok(());
+        }
+        self.write_instruction_prefix("MPP", self.options.tag, None);
+        let mut terms = terms.into_iter();
+        for product in products {
+            for (i, (qubit, pauli)) in terms.by_ref().take(product.len()).enumerate() {
+                self.ctx.output.push(if i == 0 { ' ' } else { '*' });
                 self.ctx.output.push(match pauli {
                     Pauli::X => 'X',
                     Pauli::Y => 'Y',
                     Pauli::Z => 'Z',
-                    Pauli::I => unreachable!("identity Paulis are filtered out above"),
+                    Pauli::I => unreachable!("PauliMap excludes identity terms"),
                 });
                 self.ctx.output.push_str(self.ctx.layout.label(qubit));
             }
         }
         self.ctx.output.push('\n');
+        Ok(())
+    }
+
+    fn record_measurements(&mut self, records: &[u32]) -> Result<(), CircuitError> {
+        let additional = u32::try_from(records.len()).map_err(|_| {
+            MeasurementFrameError::MeasurementCountOutOfRange {
+                measurements: records.len(),
+            }
+        })?;
+        let emitted_count = self.ctx.frame.emitted_count();
+        emitted_count.checked_add(additional).ok_or(
+            MeasurementFrameError::EmittedMeasurementCountOverflow {
+                emitted_count,
+                additional,
+            },
+        )?;
         for &record in records {
             self.ctx.frame.record_emitted(record)?;
         }
         Ok(())
     }
 
-    fn emit_repeat(&mut self, body: BodyId, repetitions: u32) -> Result<(), CircuitError> {
+    fn emit_repeat(&mut self, body: BodyId, repetitions: u32) -> Result<(), StimEmissionError> {
         if repetitions == 0 {
             return Ok(());
         }
@@ -485,7 +540,8 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         // A non-jumpable loop (see `can_jump_loop_detector_states`) never
         // probes for a stable body, so it unrolls all `repetitions` iterations
         // — required for correctness, not a missed optimization.
-        let can_jump = can_jump_loop_detector_states(detector_states);
+        let can_jump =
+            !self.options.unroll_repeats && can_jump_loop_detector_states(detector_states);
         let mut stable_body = None;
         let mut remaining = repetitions;
         while remaining > 1 {
@@ -525,7 +581,7 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         &mut self,
         body: BodyId,
         detector_states: &[LoopCarriedDetectorState],
-    ) -> Result<Option<String>, CircuitError> {
+    ) -> Result<Option<String>, StimEmissionError> {
         let checkpoint = self.ctx.frame.checkpoint();
         // Render the body twice from the same starting state; the loop is
         // stable once two consecutive iterations produce identical text. The
@@ -593,7 +649,7 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         frame: &mut MeasurementFrame,
         detector_state_stack: &mut Vec<LoopStateFrame>,
         output: &mut String,
-    ) -> Result<(), CircuitError> {
+    ) -> Result<(), StimEmissionError> {
         debug_assert!(!detector_state_stack.is_empty());
         output.clear();
         let mut ctx = StimEmitContext {
@@ -612,6 +668,7 @@ impl StimTextEmitter<'_, '_, '_, '_> {
             ctx: &mut ctx,
             measurement_ids: self.measurement_ids,
             options: self.options,
+            qubit_targets: Vec::new(),
             detector_state_stack: std::mem::take(detector_state_stack),
             base_indent: self.base_indent,
             needs_node_boundary_tick: false,
@@ -625,24 +682,24 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         &mut self,
         body: BodyId,
         detector_states: &[LoopCarriedDetectorState],
-    ) -> Result<(), CircuitError> {
+    ) -> Result<(), StimEmissionError> {
         self.emit_body(body)?;
         self.emit_side_table_annotations(body)?;
-        self.update_loop_detector_states(detector_states)
+        Ok(self.update_loop_detector_states(detector_states)?)
     }
 
     fn emit_detector_annotation(&mut self, detector: &StimDetector) -> Result<(), CircuitError> {
         let lookbacks = self.resolve_detector_lookbacks(&detector.parity)?;
-        let targets: Vec<StimTarget> = lookbacks.into_iter().map(StimTarget::Rec).collect();
-        self.write_targets_line(
-            if detector.postselection && self.options.emit_postselection_tags {
-                "DETECTOR[POST-SELECTION]"
-            } else {
-                "DETECTOR"
-            },
-            detector.coords.as_deref(),
-            &targets,
-        );
+        let tag = if detector.postselection && self.options.emit_postselection_tags {
+            Some("POST-SELECTION")
+        } else {
+            self.options.tag
+        };
+        self.write_instruction_prefix("DETECTOR", tag, detector.coords.as_deref());
+        for lookback in lookbacks {
+            push_lookback(self.ctx.output, lookback);
+        }
+        self.ctx.output.push('\n');
         Ok(())
     }
 
@@ -662,17 +719,17 @@ impl StimTextEmitter<'_, '_, '_, '_> {
             .collect()
     }
 
-    fn emit_gate(&mut self, gate: GateType, qubits: &[IVec2]) -> Result<(), CircuitError> {
-        let gate = if self.options.enable_clifford_proxy {
-            gate.clifford_proxy()
-        } else {
-            gate
+    fn emit_gate(&mut self, gate: GateType, qubits: &[IVec2]) -> Result<(), StimEmissionError> {
+        use GateEmitPolicy::*;
+        let (gate, tag) = match (self.options.gates, gate) {
+            (CliffordProxy, _) => (gate.clifford_proxy(), self.options.tag),
+            (TaggedT, GateType::T | GateType::T_DAG) => (gate.clifford_proxy(), Some(HONEST_T_TAG)),
+            (TaggedT | Clifford, _) if gate.is_non_clifford() => {
+                return Err(StimEmissionError::UnsupportedGate(gate));
+            }
+            _ => (gate, self.options.tag),
         };
-        debug_assert!(
-            self.options.allow_non_clifford || !gate.is_non_clifford(),
-            "unsupported Stim gate should be preflighted"
-        );
-        self.write_qubit_instruction_line(gate.into(), None, qubits)?;
+        self.write_qubit_instruction_line(gate.into(), tag, None, qubits, &[])?;
         Ok(())
     }
 
@@ -684,11 +741,13 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         flip_probability: f64,
     ) -> Result<(), CircuitError> {
         let args = (flip_probability != 0.0).then_some(std::slice::from_ref(&flip_probability));
-        self.write_qubit_instruction_line(measurement_gate_name(basis), args, qubits)?;
-        for &record in records {
-            self.ctx.frame.record_emitted(record)?;
-        }
-        Ok(())
+        self.write_qubit_instruction_line(
+            measurement_gate_name(basis),
+            self.options.tag,
+            args,
+            qubits,
+            records,
+        )
     }
 
     fn emit_noise(
@@ -697,8 +756,13 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         probability: f64,
         qubits: &[IVec2],
     ) -> Result<(), CircuitError> {
-        self.write_qubit_instruction_line(name, Some(std::slice::from_ref(&probability)), qubits)?;
-        Ok(())
+        self.write_qubit_instruction_line(
+            name,
+            self.options.tag,
+            Some(std::slice::from_ref(&probability)),
+            qubits,
+            &[],
+        )
     }
 
     fn resolve_initial_detector_states(
@@ -876,15 +940,19 @@ impl StimTextEmitter<'_, '_, '_, '_> {
     fn write_qubit_instruction_line(
         &mut self,
         gate: &str,
+        tag: Option<&str>,
         args: Option<&[f64]>,
         qubits: &[IVec2],
+        records: &[u32],
     ) -> Result<(), CircuitError> {
-        self.write_instruction_prefix(gate, args);
+        self.qubit_targets.clear();
+        self.qubit_targets.reserve(qubits.len());
         for &coord in qubits {
-            let coord = coord + self.options.qubit_offset;
-            let Some(qubit) = self.ctx.layout.get(coord) else {
-                return Err(CircuitError::QubitNotFoundInLayout(coord));
-            };
+            self.qubit_targets.push(self.qubit_index(coord)?);
+        }
+        self.record_measurements(records)?;
+        self.write_instruction_prefix(gate, tag, args);
+        for &qubit in &self.qubit_targets {
             self.ctx.output.push(' ');
             self.ctx.output.push_str(self.ctx.layout.label(qubit));
         }
@@ -892,18 +960,13 @@ impl StimTextEmitter<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn write_targets_line(&mut self, gate: &str, args: Option<&[f64]>, targets: &[StimTarget]) {
-        self.write_instruction_prefix(gate, args);
-        for target in targets {
-            target.write_to(self.ctx.output);
-        }
-        self.ctx.output.push('\n');
-    }
-
-    fn write_instruction_prefix(&mut self, gate: &str, args: Option<&[f64]>) {
+    fn write_instruction_prefix(&mut self, gate: &str, tag: Option<&str>, args: Option<&[f64]>) {
         self.note_instruction(true);
         self.ctx.output.push_str(indent_prefix(self.ctx.indent));
         self.ctx.output.push_str(gate);
+        if let Some(tag) = tag {
+            write_stim_tag(self.ctx.output, tag);
+        }
         if let Some(args) = args
             && !args.is_empty()
         {
@@ -930,8 +993,7 @@ impl StimTarget {
                     Pauli::X => 'X',
                     Pauli::Y => 'Y',
                     Pauli::Z => 'Z',
-                    // Identity is filtered before a `StimTarget::Pauli` is built
-                    // (`append_pauli_map_stim_targets`), matching `emit_mpp`.
+                    // Identity is filtered before a `StimTarget::Pauli` is built.
                     Pauli::I => {
                         unreachable!("identity Paulis are filtered before StimTarget::Pauli")
                     }
@@ -942,7 +1004,7 @@ impl StimTarget {
     }
 }
 
-pub(crate) fn conditional_pauli_gate_name(pauli: PauliBasis) -> &'static str {
+fn conditional_pauli_gate_name(pauli: PauliBasis) -> &'static str {
     match pauli {
         PauliBasis::X => "CX",
         PauliBasis::Y => "CY",
@@ -950,7 +1012,7 @@ pub(crate) fn conditional_pauli_gate_name(pauli: PauliBasis) -> &'static str {
     }
 }
 
-pub(crate) fn pauli_error_gate_name(pauli: PauliBasis) -> &'static str {
+fn pauli_error_gate_name(pauli: PauliBasis) -> &'static str {
     match pauli {
         PauliBasis::X => "X_ERROR",
         PauliBasis::Y => "Y_ERROR",
@@ -1338,6 +1400,136 @@ mod tests {
         assert!(text.contains("DEPOLARIZE2(0.2) 0 1"));
         assert!(text.contains("Z_ERROR(0.3) 1"));
         assert!(text.contains("MX(0.4) 0"));
+    }
+
+    #[test]
+    fn missing_qubit_leaves_the_instruction_and_measurement_frame_untouched() {
+        let offset = ivec2(2, 3);
+        let layout = QubitLayout::new(FxHashMap::from_iter([(offset, 0)])).unwrap();
+        let mut measure = CoordCircuit::new();
+        measure.measure(PauliBasis::Z, [IVec2::ZERO, IVec2::X]);
+        let mut mpp = CoordCircuit::new();
+        mpp.measure_pauli_products([
+            PauliMap::from_unique_entries([(IVec2::ZERO, Pauli::Z)]),
+            PauliMap::from_unique_entries([(IVec2::X, Pauli::X)]),
+        ])
+        .unwrap();
+        let mut gate = CoordCircuit::new();
+        gate.do_gate(GateType::H, [IVec2::ZERO, IVec2::X]).unwrap();
+
+        for circuit in [&measure, &mpp, &gate] {
+            for count in [1, u32::MAX] {
+                let mut frame = MeasurementFrame::default();
+                frame
+                    .record_repeated_measurements(1, count, [(0, 0)])
+                    .unwrap();
+                let mut output = String::from("M 0\n");
+                let result = emit_stim_circuit(
+                    circuit,
+                    None,
+                    &mut StimEmitContext {
+                        layout: &layout,
+                        frame: &mut frame,
+                        resolved_loop_detector_states: &mut ResolvedLoopStates::default(),
+                        output: &mut output,
+                        indent: 0,
+                    },
+                    MeasurementIds::Standalone,
+                    StimEmitOptions {
+                        qubit_offset: offset,
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(
+                    result,
+                    Err(CircuitError::QubitNotFoundInLayout(offset + IVec2::X).into())
+                );
+                assert_eq!(output, "M 0\n");
+                assert_eq!(frame.emitted_count(), count);
+                assert_eq!(frame.resolve_measurement(0), Ok(-1));
+                assert_eq!(
+                    frame.resolve_measurement(1),
+                    Err(CircuitError::InvalidMeasurementId(1))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn measurement_overflow_leaves_the_whole_instruction_unemitted() {
+        let mut circuit = CoordCircuit::new();
+        circuit.measure(PauliBasis::Z, [IVec2::ZERO, IVec2::X]);
+        let mut frame = MeasurementFrame::default();
+        let count = u32::MAX - 1;
+        frame
+            .record_repeated_measurements(1, count, [(0, 0)])
+            .unwrap();
+        let mut output = String::new();
+        let result = emit_stim_circuit(
+            &circuit,
+            None,
+            &mut StimEmitContext {
+                layout: &QubitLayout::new(circuit.build_coord_to_index()).unwrap(),
+                frame: &mut frame,
+                resolved_loop_detector_states: &mut ResolvedLoopStates::default(),
+                output: &mut output,
+                indent: 0,
+            },
+            MeasurementIds::Standalone,
+            StimEmitOptions::default(),
+        );
+        assert_eq!(
+            result,
+            Err(CircuitError::MeasurementFrame(
+                MeasurementFrameError::EmittedMeasurementCountOverflow {
+                    emitted_count: count,
+                    additional: 2,
+                },
+            )
+            .into())
+        );
+        assert!(output.is_empty());
+        assert_eq!(frame.emitted_count(), count);
+        assert_eq!(frame.resolve_absolute_measurement(0), Ok(count - 1));
+    }
+
+    #[test]
+    fn postselection_overrides_the_instruction_tag() {
+        let mut circuit = CoordCircuit::new();
+        let records = circuit.measure(PauliBasis::Z, [IVec2::ZERO]);
+        let annotations = StimCircuitAnnotations {
+            detectors: [true, false]
+                .map(|postselection| StimDetector {
+                    scope: StimAnnotationScope::TopLevel,
+                    parity: DetectorParity::from_measurements(records.iter().copied()),
+                    coords: None,
+                    postselection,
+                })
+                .into(),
+            ..Default::default()
+        };
+        let mut output = String::new();
+        emit_stim_circuit(
+            &circuit,
+            Some(&annotations),
+            &mut StimEmitContext {
+                layout: &QubitLayout::new(circuit.build_coord_to_index()).unwrap(),
+                frame: &mut MeasurementFrame::default(),
+                resolved_loop_detector_states: &mut ResolvedLoopStates::default(),
+                output: &mut output,
+                indent: 0,
+            },
+            MeasurementIds::Standalone,
+            StimEmitOptions {
+                tag: Some("node"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            output,
+            "M[node] 0\nDETECTOR[POST-SELECTION] rec[-1]\nDETECTOR[node] rec[-1]\n"
+        );
     }
 
     #[test]

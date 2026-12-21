@@ -68,6 +68,7 @@ mod backend;
 mod circuit;
 mod closure;
 pub mod decoder;
+mod evaluation;
 mod gate_table;
 pub mod instruction;
 mod lower;

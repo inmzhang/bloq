@@ -6,9 +6,7 @@ mod readouts;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bloq_ir::circuit::{
-    DetectorParity, DetectorTerm, GateType, NoiseModel, Op, PauliBasis, PauliMap,
-};
+use bloq_ir::circuit::{DetectorParity, GateType, NoiseModel, Op, PauliBasis, PauliMap};
 use bloq_ir::lowering::{
     InstanceMeasurement, InstantiationOptions, NodeEmissionPlan, NodeTemplateInstanceMergeError,
     TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
@@ -561,13 +559,8 @@ pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerE
             })
         })
         .collect();
-    let layout = bloq.sorted_layout_coords()?;
-    let qubit_count = u32::try_from(layout.len()).map_err(|_| LowerError::IdOverflow("qubit"))?;
-    let coords = layout
-        .iter()
-        .enumerate()
-        .map(|(index, &coord)| (coord, index as QubitId))
-        .collect();
+    let (coords, qubit_count) = crate::evaluation::index_layout(bloq.sorted_layout_coords()?)
+        .map_err(|_| LowerError::IdOverflow("qubit"))?;
     let mut cx = LowerCx {
         authored,
         bloq: &bloq,
@@ -814,14 +807,16 @@ impl LowerCx<'_, '_> {
             return Ok(());
         }
         let aligned = bloq_ir::align_moment_lanes(level, lanes)?;
-        let mut positions = FxHashMap::<BloqNodeId, FxHashMap<usize, (i64, usize)>>::default();
+        // Alignment preserves the dense moment order within each lane.
+        let mut positions = FxHashMap::<BloqNodeId, Vec<(i64, usize)>>::default();
         for layer in aligned {
             for (slot, aligned) in layer.slots.into_iter().enumerate() {
                 for entry in aligned.entries {
-                    positions
-                        .entry(entry.node)
-                        .or_default()
-                        .insert(entry.moment, (layer.layer, slot));
+                    let lane = positions.entry(entry.node).or_default();
+                    if entry.moment != lane.len() {
+                        return Err(LowerError::Unflattened("aligned moment index"));
+                    }
+                    lane.push((layer.layer, slot));
                 }
             }
         }
@@ -850,15 +845,11 @@ impl LowerCx<'_, '_> {
                     *dependency != nodes[&node].entry && lane_tasks.contains(dependency)
                 });
             if causally_started || !incoming_quantum {
-                let mut first = FxHashMap::<i64, usize>::default();
-                for &(layer, slot) in positions.values() {
-                    first
-                        .entry(layer)
-                        .and_modify(|current| *current = (*current).min(slot))
-                        .or_insert(slot);
-                }
-                for (layer, slot) in positions.values_mut() {
-                    *slot -= first[layer];
+                for layer in positions.chunk_by_mut(|a, b| a.0 == b.0) {
+                    let first = layer[0].1;
+                    for (_, slot) in layer {
+                        *slot -= first;
+                    }
                 }
             }
             let instances = &level[node].expect_quantum().instances;
@@ -2242,15 +2233,11 @@ impl LowerCx<'_, '_> {
                 )
             })
         {
-            let authored = bloq_ir::aligned_moment_segments(ops)?
-                .into_iter()
-                .filter_map(|segment| segment.map(|segment| segment.kind))
-                .collect::<Vec<_>>();
+            let authored = bloq_ir::lowering::aligned_moment_kinds(ops)?;
             let lowered = moments
                 .iter()
-                .filter_map(|moment| moment.kind.map(ir_moment_kind))
-                .collect::<Vec<_>>();
-            if authored != lowered {
+                .filter_map(|moment| moment.kind.map(ir_moment_kind));
+            if authored.ne(lowered) {
                 return Err(LowerError::Unflattened("moment segmentation drift"));
             }
         }
@@ -2499,32 +2486,30 @@ impl LowerCx<'_, '_> {
         instance: TemplateInstanceId,
         parity: &DetectorParity,
     ) -> Result<RecordParity, LowerError> {
-        let mut measurements = Vec::new();
-        for term in parity.terms() {
-            match *term {
-                DetectorTerm::Measurement(measurement) => measurements.push(InstanceMeasurement {
-                    instance,
-                    measurement,
-                }),
-                DetectorTerm::LoopState(_) => {
-                    return Err(LowerError::Unflattened("loop-carried detector state"));
-                }
-            }
-        }
-        self.instance_parity(measurements, parity.sign())
+        self.detector_parity(parity, |measurement| InstanceMeasurement {
+            instance,
+            measurement,
+        })
     }
 
     fn node_parity(&self, parity: &NodeDetectorParity) -> Result<RecordParity, LowerError> {
-        let mut measurements = Vec::new();
-        for term in parity.terms() {
-            match *term {
-                DetectorTerm::Measurement(measurement) => measurements.push(measurement),
-                DetectorTerm::LoopState(_) => {
-                    return Err(LowerError::Unflattened("loop-carried detector state"));
-                }
-            }
-        }
-        self.instance_parity(measurements, parity.sign())
+        self.detector_parity(parity, |measurement| measurement)
+    }
+
+    fn detector_parity<M: Copy + Ord>(
+        &self,
+        parity: &DetectorParity<M>,
+        owner: impl Fn(M) -> InstanceMeasurement,
+    ) -> Result<RecordParity, LowerError> {
+        let records = crate::evaluation::resolve_records(
+            parity,
+            |m| self.lookup_record(owner(m)),
+            |_| LowerError::Unflattened("loop-carried detector state"),
+        )?;
+        Ok(RecordParity {
+            records: records.into(),
+            constant: parity.sign(),
+        })
     }
 
     fn qubit(&self, coordinate: IVec2, offset: IVec2) -> Result<QubitId, LowerError> {
@@ -2632,7 +2617,7 @@ fn instruction_stream(instruction: &Instruction) -> Option<&QuantumStream> {
 
 fn rewrite_instruction_streams(
     instruction: &mut Instruction,
-    positions: &FxHashMap<usize, (i64, usize)>,
+    positions: &[(i64, usize)],
     duration: f64,
     idle_qubits: &[QubitId],
     idle_probability: f64,
@@ -2669,7 +2654,7 @@ fn rewrite_instruction_streams(
                 continue;
             }
             let &(layer, slot) = positions
-                .get(&index)
+                .get(index)
                 .ok_or(LowerError::Unflattened("aligned moment index"))?;
             let start = match previous {
                 Some((previous_layer, previous_slot)) if layer == previous_layer => {
@@ -2855,18 +2840,12 @@ fn pauli_map_basis(basis: bloq_ir::circuit::Pauli) -> Pauli {
 }
 
 fn vm_moment_kind(op: &Op) -> Option<MomentKind> {
-    match op {
-        Op::Gate { gate, .. } if gate.is_reset() => Some(MomentKind::Reset),
-        Op::Gate { gate, .. } if gate.is_two_qubit_gate() => Some(MomentKind::Interaction),
-        Op::Gate { .. } => Some(MomentKind::Rotation),
-        Op::Measure { .. } | Op::MPP { .. } => Some(MomentKind::Measurement),
-        Op::Tick
-        | Op::Repeat { .. }
-        | Op::ConditionalPauli(_)
-        | Op::Depolarize1 { .. }
-        | Op::Depolarize2 { .. }
-        | Op::PauliError { .. } => None,
-    }
+    Some(match bloq_ir::lowering::op_moment_kind(op)? {
+        bloq_ir::MomentKind::Reset => MomentKind::Reset,
+        bloq_ir::MomentKind::Rotation => MomentKind::Rotation,
+        bloq_ir::MomentKind::Interaction => MomentKind::Interaction,
+        bloq_ir::MomentKind::Measurement => MomentKind::Measurement,
+    })
 }
 
 fn gate1(gate: GateType, qubit: QubitId) -> Option<QuantumOp> {
@@ -3741,9 +3720,7 @@ graph {
                 let task = program.tasks.iter_mut().find(|task|
                     matches!(&task.instruction, Instruction::Quantum(q) if q.alternatives.len() > 1)
                 ).unwrap();
-                let positions = (0..2)
-                    .map(|i| (i, (0, i + usize::from(i >= before))))
-                    .collect();
+                let positions = [0, 1].map(|i| (0, i + usize::from(i >= before)));
                 rewrite_instruction_streams(
                     &mut task.instruction,
                     &positions,

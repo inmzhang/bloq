@@ -1,4 +1,5 @@
 use bloq_circuit::{CircuitError, MeasurementFrameError};
+use rustc_hash::FxHashMap;
 
 /// Sentinel for "measurement not yet emitted".
 const NO_OCCURRENCE: u32 = u32::MAX;
@@ -6,6 +7,35 @@ pub(crate) const MAX_STIM_RECORD_LOOKBACK: u32 = 16_777_215;
 
 pub(crate) fn stim_record_lookback(lookback: u32) -> Option<i32> {
     (lookback != 0 && lookback <= MAX_STIM_RECORD_LOOKBACK).then(|| -(lookback as i32))
+}
+
+/// Programs allocate dense ids. A caller-owned plan may use a single
+/// measurement numbered u32::MAX, so its storage is keyed by actual ids.
+#[derive(Debug, Clone)]
+enum RecordFrame {
+    Dense(Vec<u32>),
+    Sparse(FxHashMap<u32, u32>),
+}
+
+impl Default for RecordFrame {
+    fn default() -> Self {
+        Self::Dense(Vec::new())
+    }
+}
+
+impl RecordFrame {
+    fn slot(&mut self, id: u32) -> &mut u32 {
+        match self {
+            Self::Dense(columns) => {
+                let index = id as usize;
+                if columns.len() <= index {
+                    columns.resize(index + 1, NO_OCCURRENCE);
+                }
+                &mut columns[index]
+            }
+            Self::Sparse(columns) => columns.entry(id).or_insert(NO_OCCURRENCE),
+        }
+    }
 }
 
 /// Tracks the absolute output position of each emitted measurement.
@@ -18,7 +48,7 @@ pub(crate) fn stim_record_lookback(lookback: u32) -> Option<i32> {
 pub(crate) struct MeasurementFrame {
     emitted_count: u32,
     /// Latest absolute occurrence per measurement id (`NO_OCCURRENCE` = none).
-    last_occurrence: Vec<u32>,
+    last_occurrence: RecordFrame,
     /// `(measurement, previous occurrence)` pairs recorded while a
     /// checkpoint is active, replayed in reverse on rollback.
     undo_log: Vec<(u32, u32)>,
@@ -32,14 +62,23 @@ pub(crate) struct MeasurementFrameCheckpoint {
 }
 
 impl MeasurementFrame {
+    pub(crate) fn sparse() -> Self {
+        Self {
+            last_occurrence: RecordFrame::Sparse(FxHashMap::default()),
+            ..Self::default()
+        }
+    }
+
     /// Pre-size the per-measurement occurrence table for ids `0..count`.
     ///
     /// Recording grows the table on demand; pre-sizing it once avoids
     /// repeated reallocation when the maximum measurement id is known up
     /// front.
     pub(crate) fn reserve_measurement_ids(&mut self, count: usize) {
-        if self.last_occurrence.len() < count {
-            self.last_occurrence.resize(count, NO_OCCURRENCE);
+        if let RecordFrame::Dense(columns) = &mut self.last_occurrence
+            && columns.len() < count
+        {
+            columns.resize(count, NO_OCCURRENCE);
         }
     }
 
@@ -64,7 +103,7 @@ impl MeasurementFrame {
                 .undo_log
                 .pop()
                 .expect("the loop guard ensures the undo log is non-empty");
-            self.last_occurrence[measurement as usize] = previous;
+            *self.last_occurrence.slot(measurement) = previous;
         }
         self.checkpoint_depth -= 1;
         self.emitted_count = checkpoint.emitted_count;
@@ -133,7 +172,11 @@ impl MeasurementFrame {
         &self,
         measurement: u32,
     ) -> Result<u32, CircuitError> {
-        match self.last_occurrence.get(measurement as usize) {
+        let column = match &self.last_occurrence {
+            RecordFrame::Dense(columns) => columns.get(measurement as usize),
+            RecordFrame::Sparse(columns) => columns.get(&measurement),
+        };
+        match column {
             Some(&abs) if abs != NO_OCCURRENCE => Ok(abs),
             _ => Err(CircuitError::InvalidMeasurementId(measurement)),
         }
@@ -155,15 +198,10 @@ impl MeasurementFrame {
     }
 
     fn set_last_occurrence(&mut self, measurement: u32, abs: u32) {
-        let index = measurement as usize;
-        if self.last_occurrence.len() <= index {
-            self.last_occurrence.resize(index + 1, NO_OCCURRENCE);
-        }
+        let previous = std::mem::replace(self.last_occurrence.slot(measurement), abs);
         if self.checkpoint_depth > 0 {
-            self.undo_log
-                .push((measurement, self.last_occurrence[index]));
+            self.undo_log.push((measurement, previous));
         }
-        self.last_occurrence[index] = abs;
     }
 }
 
@@ -205,6 +243,23 @@ mod tests {
         assert_eq!(frame.resolve_absolute_measurement(0).unwrap(), 0);
         frame.resolve_absolute_measurement(1).unwrap_err();
         frame.resolve_absolute_measurement(3).unwrap_err();
+    }
+
+    #[test]
+    fn sparse_rollback_restores_reused_ids_and_removes_new_ones() {
+        let mut frame = MeasurementFrame::sparse();
+        frame.record_emitted(u32::MAX).unwrap();
+        let checkpoint = frame.checkpoint();
+        frame.record_emitted(u32::MAX).unwrap();
+        frame.record_emitted(7).unwrap();
+        frame.rollback_to(checkpoint);
+
+        assert_eq!(frame.emitted_count(), 1);
+        assert_eq!(frame.resolve_measurement(u32::MAX), Ok(-1));
+        assert_eq!(
+            frame.resolve_measurement(7),
+            Err(CircuitError::InvalidMeasurementId(7))
+        );
     }
 
     #[test]

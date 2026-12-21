@@ -153,6 +153,35 @@ pub(super) fn resolve_observable_insertions(
     .map(|(insertions, _)| insertions)
 }
 
+/// Include edge-only support so local flow reconstruction sees each
+/// junction. Pinned output frames also include ports with no expansion.
+pub(super) fn stabilizer_support_positions(
+    surface: &bloq_graph::Stabilizer,
+    include_port: impl Fn(&IVec3) -> bool,
+) -> Vec<IVec3> {
+    let mut positions = surface
+        .interior_nodes
+        .iter()
+        .chain(
+            surface
+                .port_stabilizer
+                .iter()
+                .filter(|(pos, _)| include_port(pos)),
+        )
+        .filter_map(|(&pos, &pauli)| (pauli != Pauli::I).then_some(pos))
+        .chain(
+            surface
+                .interior_edges
+                .iter()
+                .filter(|(_, pauli)| **pauli != Pauli::I)
+                .flat_map(|(&(left, right), _)| [left, right]),
+        )
+        .collect::<Vec<_>>();
+    positions.sort_unstable_by_key(IVec3::to_array);
+    positions.dedup();
+    positions
+}
+
 fn resolve_observable_insertions_with_ports(
     graph: &BlockGraph,
     generators: &[StabilizerGenerator],
@@ -164,34 +193,8 @@ fn resolve_observable_insertions_with_ports(
     let mut insertions = Vec::new();
     let mut inverted_rows = Vec::new();
     for (obs_index, stabilizer) in generators.iter().enumerate() {
-        // Resolve every block touched by either node or edge support through one
-        // gateway path. Edge-only algebraic support is not a different physical
-        // category: `build_local_flow_key` reconstructs its junction Pauli.
-        let mut support_positions: Vec<IVec3> = stabilizer
-            .stabilizer
-            .interior_nodes
-            .iter()
-            .filter_map(|(&pos, &pauli)| (pauli != Pauli::I).then_some(pos))
-            .chain(
-                stabilizer
-                    .stabilizer
-                    .interior_edges
-                    .iter()
-                    .filter(|(_, pauli)| **pauli != Pauli::I)
-                    .flat_map(|(&(a, b), _)| [a, b]),
-            )
-            .chain(
-                stabilizer
-                    .stabilizer
-                    .port_stabilizer
-                    .iter()
-                    .filter_map(|(&pos, &pauli)| {
-                        (pauli != Pauli::I && ports.contains_key(&pos)).then_some(pos)
-                    }),
-            )
-            .collect();
-        support_positions.sort_unstable_by_key(|pos| (pos.x, pos.y, pos.z));
-        support_positions.dedup();
+        let support_positions =
+            stabilizer_support_positions(&stabilizer.stabilizer, |pos| ports.contains_key(pos));
         let (blocks, invert) = resolve_observable_insertions_at_positions_with_ports(
             graph,
             &stabilizer.stabilizer,
@@ -1756,7 +1759,7 @@ mod tests {
         use crate::block::ObservableGateway;
         use crate::block::gateway::ChunkMeasurements;
         use crate::lower::{
-            BoundDynamicAnchor, LocalSurfaceContext, ResolvedSurface, TSourceGateway,
+            BoundDynamicAnchor, LocalSurfaceContext, TSourceGateway, gateway::ResolvedSurface,
         };
 
         let center = IVec3::ZERO;

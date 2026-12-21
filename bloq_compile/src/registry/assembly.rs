@@ -19,7 +19,7 @@ use super::flow_families::{FamilyCompiler, FlowMember, PlannedBundleUse};
 use super::flows::{BoundaryFlow, GuardedCheck, GuardedFlowEngine};
 use super::physical::PhysicalProjection;
 use super::{InstanceKey, Stage, assembly, merge_provenance, remap_edge, remap_node};
-use crate::lower::ChunkSiteSource;
+use crate::lower::{ChunkSiteSource, PhysicalPlacements};
 use crate::{CompileError, FxMap as HashMap, add_resource, check_resource};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -284,7 +284,9 @@ impl Assembly {
                     region
                 } else {
                     let mut members = Vec::new();
-                    collect_members(&candidate, &mut members);
+                    PhysicalPlacements::visit_instances(&candidate, &mut |instance| {
+                        members.push(instance.0 as usize)
+                    });
                     let region = self.regions.len();
                     self.regions.push(Region {
                         position,
@@ -523,7 +525,6 @@ impl Assembly {
                 .expect_quantum_mut()
                 .instances
                 .push(member.instance);
-            self.owners.insert(member.instance.id, node);
         }
         for stage in self.stages.values() {
             let Some(&id) = self.quantum_nodes.get(&self.groups.find(stage.member)) else {
@@ -562,10 +563,8 @@ impl Assembly {
             let id = self.bloq.add_node(region.node.clone());
             self.region_nodes.insert(region.position, id);
             self.region_by_node.insert(id, index);
-            for &member in &region.members {
-                self.owners.insert(self.members[member].instance.id, id);
-            }
         }
+        self.owners = PhysicalPlacements::instance_owners(self.bloq.top());
         let mut boolean = BooleanProgram::new(topology, &mut self.bloq);
         for member in &self.members {
             if member.nested || member.guard == ZERO || member.guard == ONE {
@@ -1119,24 +1118,6 @@ fn order_same_layer(
     }
     nodes.copy_from_slice(&ordered);
     Ok(())
-}
-
-fn collect_members(node: &BloqNode, out: &mut Vec<usize>) {
-    if let Some(quantum) = node.try_quantum() {
-        out.extend(
-            quantum
-                .instances
-                .iter()
-                .map(|instance| instance.id.0 as usize),
-        );
-    }
-    if let Some(region) = node.try_region() {
-        for (_, body) in region.bodies() {
-            for (_, node) in body.nodes() {
-                collect_members(node, out);
-            }
-        }
-    }
 }
 
 fn incident_positions(

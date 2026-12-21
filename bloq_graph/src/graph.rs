@@ -1,7 +1,9 @@
 //! The editable block graph and its topology-preserving operations.
 
 mod snapshot;
-pub use snapshot::{BranchSnapshot, DefinitionSnapshot, SnapshotError, SourceSnapshot};
+pub use snapshot::{
+    BranchSnapshot, DefinitionSnapshot, SOURCE_SNAPSHOT_VERSION, SnapshotError, SourceSnapshot,
+};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;

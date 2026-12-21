@@ -1,9 +1,11 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::backend::{Instruction as BackendInstruction, PauliString, Simulator};
 use crate::decoder::{DecodeKey, MockStreamingDecoder};
+use crate::evaluation::{multiply_boundary, readout, signed_parity};
 use crate::instruction::{
     BitId, BoolOp, BoundaryBinding, DecodeRequest, DecodeTiming, Instruction, LogicalInput,
     MemoryCycle, Moment, Pauli, Program, QuantumAlternative, QuantumOp, QuantumStream, RecordId,
@@ -229,14 +231,6 @@ enum BoundValues {
     Recipe(Box<[Arc<BoundValues>]>),
 }
 
-fn multiply_boundary(product: &mut Option<PauliString>, factor: &PauliString) {
-    // Some(identity) still records a real Output product: its phase can be -1.
-    *product = Some(match product.take() {
-        Some(current) => &current * factor,
-        None => factor.clone(),
-    });
-}
-
 fn binding_product(
     root: &Arc<BoundValues>,
     width: usize,
@@ -263,17 +257,21 @@ fn binding_product(
         match binding.as_ref() {
             BoundValues::Owned(values) => {
                 for value in values.iter().filter(|value| !value.input) {
-                    multiply_boundary(&mut product, &engine_pauli_product(&value.operator, width)?);
+                    multiply_boundary(
+                        &mut product,
+                        Cow::Owned(engine_pauli_product(&value.operator, width)?),
+                    );
                 }
             }
             BoundValues::Recipe(children) => {
                 for child in children {
                     if let Some(factor) = &products[&(Arc::as_ptr(child) as usize)] {
-                        multiply_boundary(&mut product, factor);
+                        multiply_boundary(&mut product, Cow::Borrowed(factor));
                     }
                 }
             }
         }
+        let product = product.map(Cow::into_owned);
         products.insert(key, product);
         active.remove(&key);
     }
@@ -792,9 +790,7 @@ impl<'a> Machine<'a> {
                 self.complete_task(task, epoch, start, start);
             }
             Instruction::Accumulate(parity) => {
-                let result = self
-                    .available_parity(&parity)
-                    .ok_or_else(|| first_missing_record(&parity, &self.records))?;
+                let result = self.parity(&parity)?;
                 let measured = self.parity_time(&parity)?;
                 if let Some(output) = value.output {
                     self.write_bit(output, Some(result), measured)?;
@@ -822,22 +818,20 @@ impl<'a> Machine<'a> {
                 bindings,
             } => {
                 let (raw, measured) = self.readout_parity(bits);
-                let mut boundary = None;
+                let children = self.binding_sources(&bindings)?;
                 let mut products = HashMap::new();
-                for &binding_task in &bindings {
-                    let root = self
-                        .bindings
-                        .get(&binding_task)
-                        .ok_or(RuntimeError::MissingTask(binding_task))?;
+                for root in &children {
                     binding_product(root, self.program.qubit_count as usize, &mut products)?;
+                }
+                let mut boundary = None;
+                for root in &children {
                     if let Some(product) = &products[&(Arc::as_ptr(root) as usize)] {
-                        multiply_boundary(&mut boundary, product);
+                        multiply_boundary(&mut boundary, Cow::Borrowed(product));
                     }
                 }
                 if let Some(output) = value.output {
                     self.write_bit(output, raw, measured)?;
                 }
-                let children = self.binding_sources(&bindings)?;
                 self.bindings
                     .insert(task, Arc::new(BoundValues::Recipe(children)));
                 let report = if let Some(boundary) = boundary {
@@ -1586,7 +1580,7 @@ impl<'a> Machine<'a> {
                 if check.evaluated {
                     continue;
                 }
-                let Some(value) = self.available_parity(&check.parity) else {
+                let Ok(value) = self.parity(&check.parity) else {
                     continue;
                 };
                 if let Some(run) = self.rus.get_mut(&task) {
@@ -2234,8 +2228,8 @@ impl<'a> Machine<'a> {
                 continue;
             }
             let current = self
-                .available_parity(&flow.parity)
-                .ok_or(RuntimeError::MissingRecord(record))?;
+                .parity(&flow.parity)
+                .map_err(|_| RuntimeError::MissingRecord(record))?;
             self.artifact.detectors.push(DetectorResult {
                 sequence: u32::try_from(self.artifact.detectors.len())
                     .map_err(|_| RuntimeError::IdOverflow("detector"))?,
@@ -2303,8 +2297,8 @@ impl<'a> Machine<'a> {
                 continue;
             }
             let value = self
-                .available_parity(&initializer.parity)
-                .ok_or(RuntimeError::MissingRecord(initializer.record))?;
+                .parity(&initializer.parity)
+                .map_err(|_| RuntimeError::MissingRecord(initializer.record))?;
             self.records[initializer.record as usize] = Some(value);
             self.record_times[initializer.record as usize] =
                 self.parity_time(&initializer.parity)?;
@@ -2595,9 +2589,7 @@ impl<'a> Machine<'a> {
     ) -> Result<(), RuntimeError> {
         let epoch = self.states[task as usize].epoch().unwrap_or(0);
         for detector in detectors {
-            let value = self
-                .available_parity(detector)
-                .ok_or_else(|| first_missing_record(detector, &self.records))?;
+            let value = self.parity(detector)?;
             self.artifact.detectors.push(DetectorResult {
                 sequence: u32::try_from(self.artifact.detectors.len())
                     .map_err(|_| RuntimeError::IdOverflow("detector"))?,
@@ -2611,13 +2603,10 @@ impl<'a> Machine<'a> {
         Ok(())
     }
 
-    fn available_parity(&self, parity: &RecordParity) -> Option<bool> {
-        let mut value = parity.constant;
-        for &record in parity.records.iter() {
-            let bit = self.records.get(record as usize).copied().flatten()?;
-            value ^= bit;
-        }
-        Some(value)
+    fn parity(&self, parity: &RecordParity) -> Result<bool, RuntimeError> {
+        signed_parity(parity.constant, parity.records.iter().copied(), |id| {
+            self.record(id)
+        })
     }
 
     fn parity_time(&self, parity: &RecordParity) -> Result<Option<f64>, RuntimeError> {
@@ -2632,15 +2621,14 @@ impl<'a> Machine<'a> {
     }
 
     fn readout_parity(&self, bits: Box<[BitId]>) -> (Option<bool>, Option<f64>) {
-        let mut parity = Some(false);
         let mut measured = None;
-        for bit in bits {
-            parity = match (parity, self.bits[bit as usize]) {
-                (Some(left), Some(right)) => Some(left ^ right),
-                _ => None,
-            };
-            measured = max_time(measured, self.bit_times[bit as usize]);
-        }
+        let parity = readout(
+            false,
+            bits.into_iter().map(|bit| {
+                measured = max_time(measured, self.bit_times[bit as usize]);
+                self.bits[bit as usize]
+            }),
+        );
         (parity, measured)
     }
 
@@ -2999,16 +2987,6 @@ fn attempt_epoch(task: TaskId, attempt: u32) -> u64 {
 fn actor_seed(seed: u64, actor: TaskId, epoch: u64) -> u64 {
     seed ^ u64::from(actor).wrapping_mul(0x9e37_79b9_7f4a_7c15)
         ^ epoch.wrapping_mul(0xbf58_476d_1ce4_e5b9)
-}
-
-fn first_missing_record(parity: &RecordParity, records: &[Option<bool>]) -> RuntimeError {
-    let record = parity
-        .records
-        .iter()
-        .copied()
-        .find(|record| records.get(*record as usize).is_none_or(Option::is_none))
-        .expect("an unavailable parity has an unavailable record");
-    RuntimeError::MissingRecord(record)
 }
 
 #[cfg(test)]

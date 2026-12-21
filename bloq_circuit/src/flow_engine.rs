@@ -1,5 +1,13 @@
 //! Flow matching across chunk boundaries.
 
+mod algebra;
+mod concrete;
+#[doc(hidden)]
+pub mod guarded;
+
+use algebra::{FlowAlgebra, Update};
+use concrete::Concrete;
+
 use std::collections::hash_map::Entry;
 use std::fmt;
 use std::vec::Drain;
@@ -88,11 +96,7 @@ pub struct ResidualFlow<M> {
 
 #[derive(Clone)]
 struct OpenFlow<M> {
-    measurements: FlowEngineMeasurements<M>,
-    sign: bool,
-    center: Option<IVec2>,
-    /// Fused [`FlowMarker`] over every flow spliced into this chain so far.
-    marker: FlowMarker,
+    payload: CompletedFlow<M>,
     /// The chain's origin boundary key, threaded through fusion so the residual
     /// can report where the chain began. Absent for an internally-created chain
     /// (one that opened with an empty `start`); the entering key for a chain that
@@ -100,6 +104,85 @@ struct OpenFlow<M> {
     /// [`UnmatchedInputMode::KeepAsResidual`]. Always absent under the `Error`
     /// and `Skip` modes, which never admit a boundary-entering chain.
     origin_start: Option<Box<PauliMap>>,
+}
+
+impl<M> OpenFlow<M> {
+    fn from_flow(
+        flow: &Flow,
+        offset: IVec2,
+        map: impl FnMut(&u32) -> M,
+    ) -> Result<Self, FlowError> {
+        let center = flow
+            .center
+            .map(|c| checked_translate_coordinate(c, offset))
+            .transpose()?;
+        let mut measurements = FlowEngineMeasurements::with_capacity(flow.measurements.len());
+        measurements.extend(flow.measurements.iter().map(map));
+        Ok(Self {
+            payload: CompletedFlow {
+                measurements,
+                center,
+                marker: flow.marker,
+                sign: flow.sign,
+            },
+            origin_start: None,
+        })
+    }
+
+    fn into_residual(self, end: PauliMap) -> ResidualFlow<M> {
+        ResidualFlow {
+            start: self
+                .origin_start
+                .map_or_else(PauliMap::empty, |start| *start),
+            end,
+            measurements: self.payload.measurements,
+            sign: self.payload.sign,
+            center: self.payload.center,
+            marker: self.payload.marker,
+        }
+    }
+}
+
+impl<M> CompletedFlow<M> {
+    /// Keep an empty discard chain so it can still suppress a seam detector.
+    fn contributes(&self) -> bool {
+        !self.measurements.is_empty() || self.sign || self.marker == FlowMarker::Discard
+    }
+
+    fn fuse_labels(&mut self, other: &Self, conflict: &'static str) -> Result<(), FlowError> {
+        use bloq_utils::boolean::BooleanOp;
+        let labels = |row: &Self| {
+            [
+                row.sign,
+                row.marker == FlowMarker::Discard,
+                row.marker == FlowMarker::Restart,
+            ]
+        };
+        let ([sign, discard, restart], use_center) = algebra::fuse_labels(
+            labels(self),
+            labels(other),
+            self.center.is_some(),
+            true,
+            |op, a, b| {
+                Ok::<_, FlowError>(match op {
+                    BooleanOp::And => a && b,
+                    BooleanOp::Or => a || b,
+                    BooleanOp::Xor => a ^ b,
+                })
+            },
+        )?;
+        self.marker = match (discard, restart) {
+            (true, true) => return Err(FlowError::Composition(conflict.into())),
+            (true, false) => FlowMarker::Discard,
+            (false, true) => FlowMarker::Restart,
+            _ => FlowMarker::Detector,
+        };
+        self.sign = sign;
+        if use_center {
+            self.center = other.center;
+        }
+        Ok(())
+    }
 }
 
 /// A chunk's flows plus their absolute XY placement offset.
@@ -494,16 +577,7 @@ impl<'c, M> FlowEngine<'c, M> {
                 .into_iter()
                 .map(|(key, open)| (key.translated(), open))
                 .chain(self.latent_flows)
-                .map(|(end, open)| ResidualFlow {
-                    start: open
-                        .origin_start
-                        .map_or_else(PauliMap::empty, |start| *start),
-                    end,
-                    measurements: open.measurements,
-                    sign: open.sign,
-                    center: open.center,
-                    marker: open.marker,
-                }),
+                .map(|(end, open)| open.into_residual(end)),
         );
         flows
     }
@@ -524,25 +598,9 @@ impl<'c, M> FlowEngine<'c, M> {
             for (coord, _) in flow.start.iter().chain(flow.end.iter()) {
                 checked_translate_coordinate(*coord, offset)?;
             }
-            if let Some(center) = flow.center {
-                checked_translate_coordinate(center, offset)?;
-            }
         }
 
-        let mut measurements: FlowEngineMeasurements<M> =
-            SmallVec::with_capacity(flow.measurements.len());
-        for measurement in &flow.measurements {
-            measurements.push(meas_mapper(part_index, measurement));
-        }
-
-        let mut center = flow.center.map(|center| center + offset);
-        let mut sign = flow.sign;
-        let mut marker = flow.marker;
-        // The chain's origin boundary, carried so a residual composition can
-        // report where each open chain began. Empty unless this flow enters at
-        // an unmatched boundary `start` (see `KeepAsResidual` below) or inherits
-        // a non-empty origin from the chain it consumes.
-        let mut origin_start = None;
+        let mut open = OpenFlow::from_flow(flow, offset, |m| meas_mapper(part_index, m))?;
 
         if !flow.start.is_empty() {
             // Inputs were removed before any output of this group was published.
@@ -550,26 +608,19 @@ impl<'c, M> FlowEngine<'c, M> {
                 Some(prev) => {
                     // The chunk's own measurements come first, then the
                     // carried history.
-                    measurements.extend(prev.measurements);
-                    sign ^= prev.sign;
-                    center = center.or(prev.center);
-                    origin_start = prev.origin_start;
-                    // Two flows fusing into one chain can mix discard and
-                    // restart; downstream routing checks `Discard` first, so a
-                    // fall-through would silently drop the restart parity. This
-                    // is a topology-dependent conflict, so reject rather than panic.
-                    marker = marker.fuse(prev.marker).ok_or_else(|| {
-                        FlowError::Composition(
-                            "fused chain mixes discard and restart components".into(),
-                        )
-                    })?;
+                    open.payload.fuse_labels(
+                        &prev.payload,
+                        "fused chain mixes discard and restart components",
+                    )?;
+                    open.payload.measurements.extend(prev.payload.measurements);
+                    open.origin_start = prev.origin_start;
                 }
                 None => match unmatched_input_mode {
                     UnmatchedInputMode::Skip => return Ok(()),
                     // A boundary input: keep the chain open, recording where it
                     // entered so the residual can close it against a neighbor.
                     UnmatchedInputMode::KeepAsResidual => {
-                        origin_start = Some(Box::new(flow.start.translated(offset)));
+                        open.origin_start = Some(Box::new(flow.start.translated(offset)));
                     }
                     UnmatchedInputMode::Error => {
                         return Err(FlowError::Composition(format!(
@@ -589,45 +640,16 @@ impl<'c, M> FlowEngine<'c, M> {
                     "multiple flows create boundary {end_key}"
                 )));
             };
-            entry.insert(OpenFlow {
-                measurements,
-                sign,
-                center,
-                origin_start,
-                marker,
-            });
-        } else if !measurements.is_empty() || sign || marker == FlowMarker::Discard {
-            // A chain reached an empty end. If it began at a boundary input
-            // (non-empty origin) it is a residual flow that closes against a
-            // neighbor; otherwise it closed entirely within this composition (an
-            // internal detector). Non-residual modes never set a non-empty
-            // origin, so they always take the `completed` branch.
-            //
-            // A measurement-free chain is normally dropped (it can never carry a
-            // detector parity). A *discarding* one is kept: it exists precisely to
-            // consume an incoming seam stabilizer with no reconstruction of its
-            // own (a selective block's opposite-basis stabilizer), so it must
-            // survive onto the residual to match that seam and suppress its
-            // detector. `discard` is always false in the non-selective paths.
-            if let Some(origin_start) = origin_start {
-                self.residual_completed.push(ResidualFlow {
-                    start: *origin_start,
-                    end: PauliMap::empty(),
-                    measurements,
-                    sign,
-                    center,
-                    marker,
-                });
+            entry.insert(open);
+        } else if open.payload.contributes() {
+            // Only KeepAsResidual admits a chain that started at a boundary.
+            if open.origin_start.is_some() {
+                self.residual_completed
+                    .push(open.into_residual(PauliMap::empty()));
             } else {
-                self.completed.push(CompletedFlow {
-                    measurements,
-                    sign,
-                    center,
-                    marker,
-                });
+                self.completed.push(open.payload);
             }
         }
-
         Ok(())
     }
 
@@ -647,385 +669,46 @@ impl<'c, M> FlowEngine<'c, M> {
                         "stabilizer-span transitions require boundary consumer flows".into(),
                     ));
                 }
-                let mut payload = empty_open_flow();
-                payload.measurements.extend(
-                    flow.measurements
-                        .iter()
-                        .map(|measurement| meas_mapper(part_index, measurement)),
-                );
-                payload.sign = flow.sign;
-                payload.center = flow
-                    .center
-                    .map(|center| checked_translate_coordinate(center, part.offset))
-                    .transpose()?;
-                payload.marker = flow.marker;
-                incoming.push((flow.start.translated(part.offset), payload));
+                let row = OpenFlow::from_flow(flow, part.offset, |m| meas_mapper(part_index, m))?;
+                incoming.push((flow.start.translated(part.offset), row));
             }
         }
 
-        // A kernel basis for the union can consist entirely of mixed
-        // relations even when the measured generators are dependent.
-        // Build the measured basis separately and reuse it below.
-        let mut basis = FxHashMap::default();
-        for (measured, flow) in &incoming {
-            let mut measured = measured.clone();
-            let mut flow = flow.clone();
-            reduce_pauli_flow(&mut measured, &mut flow, &basis)?;
-            let pivot = pauli_pivot(&measured).ok_or_else(|| {
-                FlowError::Composition(
-                    "incoming flow boundaries are not independent generators".into(),
-                )
-            })?;
-            basis.insert(pivot, (measured, flow));
-        }
         let mut old: Vec<_> = self
             .open_flows
             .iter()
             .map(|(key, flow)| (key.translated(), flow.clone()))
             .chain(self.latent_flows.iter().cloned())
             .collect();
-        old.sort_by(|(a, _), (b, _)| pauli_map_cmp(a, b));
-        let old_len = old.len();
-        // Borrow the boundaries: reduction clones each one as it consumes it.
-        let generators: Vec<&PauliMap> = old
-            .iter()
-            .map(|(map, _)| map)
-            .chain(incoming.iter().map(|(start, _)| start))
-            .collect();
-        let dependencies = pauli_dependencies(&generators);
-        // Old generators are the prefix of the elimination order. A pivot
-        // failure in that prefix depends only on the old basis.
-        if dependencies.iter().any(|(index, _)| *index < old_len) {
-            return Err(FlowError::Composition(
-                "open flow boundaries are not independent generators".into(),
-            ));
-        }
+        old.sort_by(|(a, _), (b, _)| concrete::pauli_map_cmp(a, b));
+        let transition = Concrete::new().transition(old, incoming)?;
         self.open_flows.clear();
-        self.latent_flows.clear();
-        for (_, mask) in dependencies {
-            let mut completed = empty_open_flow();
-            let mut product = PauliMap::empty();
-            for (index, (map, flow)) in incoming.iter().enumerate() {
-                if mask[(index + old_len) / 64] & (1 << ((index + old_len) % 64)) != 0 {
-                    multiply_pauli_flow(&mut product, &mut completed, map, flow)?;
+        let creators = parts.iter().enumerate().flat_map(|(index, part)| {
+            part.flows
+                .iter()
+                .filter(|flow| flow.start.is_empty())
+                .map(move |flow| (index, part.offset, flow))
+        });
+        for update in transition.updates(creators) {
+            match update {
+                Update::Check((_, row)) => {
+                    if row.payload.contributes() {
+                        self.completed.push(row.payload);
+                    }
                 }
-            }
-            for (index, (map, flow)) in old.iter().enumerate() {
-                if mask[index / 64] & (1 << (index % 64)) != 0 {
-                    multiply_pauli_flow(&mut product, &mut completed, map, flow)?;
-                }
-            }
-            if !completed.measurements.is_empty()
-                || completed.sign
-                || completed.marker == FlowMarker::Discard
-            {
-                self.completed.push(CompletedFlow {
-                    measurements: completed.measurements,
-                    sign: completed.sign,
-                    center: completed.center,
-                    marker: completed.marker,
-                });
-            }
-        }
-
-        // Measuring a new stabilizer destroys one anticommuting old generator;
-        // products of the remaining anticommuting generators with that pivot
-        // survive. This is the usual stabilizer-tableau measurement update.
-        let mut commutations = pauli_commutation_columns(
-            old.iter().map(|(map, _)| map),
-            incoming.iter().map(|(map, _)| map),
-        );
-        for measured in 0..incoming.len() {
-            let mut targets = std::mem::take(&mut commutations[measured]);
-            let Some(pivot) = first_set_bit(&targets) else {
-                continue;
-            };
-            let last = old.len() - 1;
-            let (pivot_map, pivot_flow) = old.swap_remove(pivot);
-            swap_remove_bit(&mut targets, pivot, last);
-            for (word, &bits) in targets.iter().enumerate() {
-                let mut bits = bits;
-                while bits != 0 {
-                    let target = word * 64 + bits.trailing_zeros() as usize;
-                    let (known, flow) = &mut old[target];
-                    multiply_pauli_flow(known, flow, &pivot_map, &pivot_flow)?;
-                    bits &= bits - 1;
-                }
-            }
-            // Commutation is bilinear: multiplying by the pivot toggles exactly
-            // its anticommuting columns. Keep the original swap-remove order.
-            for column in &mut commutations[measured + 1..] {
-                let anticommutes = column[pivot / 64] & (1 << (pivot % 64)) != 0;
-                swap_remove_bit(column, pivot, last);
-                if anticommutes {
-                    xor_words(column, &targets);
-                }
-            }
-        }
-
-        // Keep only surviving old stabilizers outside the newly measured span.
-        // Exact active checks are represented by the creator flows below.
-        for (mut known, mut flow) in old {
-            reduce_pauli_flow(&mut known, &mut flow, &basis)?;
-            let Some(pivot) = pauli_pivot(&known) else {
-                continue;
-            };
-            basis.insert(pivot, (known.clone(), flow.clone()));
-            self.latent_flows.push((known, flow));
-        }
-
-        // The incoming consumers have now either contributed to an intersection
-        // detector or initialized a new-only gauge check. In both cases they do
-        // not remain open. The group's creator flows establish the new boundary
-        // basis for the next node.
-        for (part_index, part) in parts.iter().enumerate() {
-            for flow in part.flows.iter().filter(|flow| flow.start.is_empty()) {
-                self.process_flow(
+                Update::Latent(rows) => self.latent_flows = rows,
+                Update::Creator((index, offset, flow)) => self.process_flow(
                     flow,
-                    part.offset,
-                    part_index,
+                    offset,
+                    index,
                     meas_mapper,
                     UnmatchedInputMode::Error,
                     None,
-                )?;
+                )?,
             }
         }
         Ok(())
     }
-}
-
-type PauliPivot = (i32, i32, u8);
-
-fn pauli_pivot(map: &PauliMap) -> Option<PauliPivot> {
-    map.iter().next_back().map(|(coord, pauli)| {
-        let component = if *pauli & crate::Pauli::Z { 2 } else { 1 };
-        (coord.x, coord.y, component)
-    })
-}
-
-// Row XOR can only introduce bits below its pivot. Retained higher bits
-// never need revisiting, so walk present bits instead of scanning every basis row.
-fn pauli_pivot_before(map: &PauliMap, before: PauliPivot) -> Option<PauliPivot> {
-    let maximum = pauli_pivot(map)?;
-    if maximum < before {
-        return Some(maximum);
-    }
-    let (x, y, component) = before;
-    let coord = IVec2::new(x, y);
-    if component == 2
-        && map
-            .get(&coord)
-            .is_some_and(|pauli| *pauli & crate::Pauli::X)
-    {
-        return Some((x, y, 1));
-    }
-    map.entry_before(coord).map(|(coord, pauli)| {
-        (
-            coord.x,
-            coord.y,
-            if pauli & crate::Pauli::Z { 2 } else { 1 },
-        )
-    })
-}
-
-#[cfg(test)]
-fn has_pauli_pivot(map: &PauliMap, pivot: PauliPivot) -> bool {
-    let (x, y, component) = pivot;
-    map.get(&IVec2::new(x, y)).is_some_and(|pauli| {
-        *pauli
-            & if component == 2 {
-                crate::Pauli::Z
-            } else {
-                crate::Pauli::X
-            }
-    })
-}
-
-/// Columns name incoming measurements; each bit names an old generator.
-/// Construct only shared-coordinate pairs instead of testing every row pair.
-fn pauli_commutation_columns<'a>(
-    known: impl ExactSizeIterator<Item = &'a PauliMap>,
-    measured: impl Iterator<Item = &'a PauliMap>,
-) -> Vec<Vec<u64>> {
-    let words = known.len().div_ceil(64);
-    let mut sites: FxHashMap<IVec2, SmallVec<[(usize, crate::Pauli); 4]>> = FxHashMap::default();
-    for (index, map) in known.enumerate() {
-        for (&coord, &pauli) in map {
-            sites.entry(coord).or_default().push((index, pauli));
-        }
-    }
-    measured
-        .map(|map| {
-            let mut column = vec![0; words];
-            for (coord, &pauli) in map {
-                for &(index, other) in sites.get(coord).into_iter().flatten() {
-                    if pauli.anticommutes(other) {
-                        column[index / 64] ^= 1 << (index % 64);
-                    }
-                }
-            }
-            column
-        })
-        .collect()
-}
-
-fn swap_remove_bit(words: &mut [u64], index: usize, last: usize) {
-    let value = (words[last / 64] >> (last % 64)) & 1;
-    words[index / 64] = (words[index / 64] & !(1 << (index % 64))) | (value << (index % 64));
-    words[last / 64] &= !(1 << (last % 64));
-}
-
-fn reduce_pauli_flow<M: Copy>(
-    value: &mut PauliMap,
-    flow: &mut OpenFlow<M>,
-    basis: &FxHashMap<PauliPivot, (PauliMap, OpenFlow<M>)>,
-) -> Result<(), FlowError> {
-    let mut pivot = pauli_pivot(value);
-    while let Some(current) = pivot {
-        if let Some((row, row_flow)) = basis.get(&current) {
-            multiply_pauli_flow(value, flow, row, row_flow)?;
-        }
-        pivot = pauli_pivot_before(value, current);
-    }
-    Ok(())
-}
-
-fn multiply_pauli_flow<M: Copy>(
-    target: &mut PauliMap,
-    flow: &mut OpenFlow<M>,
-    source: &PauliMap,
-    source_flow: &OpenFlow<M>,
-) -> Result<(), FlowError> {
-    let phase = target.product_phase(source);
-    if !phase.is_multiple_of(2) {
-        return Err(FlowError::Composition(
-            "stabilizer-span products require commuting boundaries".into(),
-        ));
-    }
-    flow.sign ^= phase == 2;
-    *target = &*target ^ source;
-    xor_open_flow(flow, source_flow)
-}
-
-fn first_set_bit(words: &[u64]) -> Option<usize> {
-    words
-        .iter()
-        .enumerate()
-        .find_map(|(word, &bits)| (bits != 0).then(|| word * 64 + bits.trailing_zeros() as usize))
-}
-
-fn xor_words(target: &mut [u64], source: &[u64]) {
-    for (target, source) in target.iter_mut().zip(source) {
-        *target ^= source;
-    }
-}
-
-#[cfg(test)]
-fn xor_bits(target: &mut [bool], source: &[bool]) {
-    for (target, source) in target.iter_mut().zip(source) {
-        *target ^= source;
-    }
-}
-
-fn pauli_dependencies(generators: &[&PauliMap]) -> Vec<(usize, Vec<u64>)> {
-    let mut basis: FxHashMap<PauliPivot, (PauliMap, Vec<u64>)> = FxHashMap::default();
-    let mut dependencies = Vec::new();
-    for (index, generator) in generators.iter().enumerate() {
-        let mut value = (*generator).clone();
-        let mut mask = vec![0; generators.len().div_ceil(64)];
-        mask[index / 64] = 1 << (index % 64);
-        let mut pivot = pauli_pivot(&value);
-        while let Some(current) = pivot {
-            if let Some((row, row_mask)) = basis.get(&current) {
-                value = &value ^ row;
-                xor_words(&mut mask, row_mask);
-            }
-            pivot = pauli_pivot_before(&value, current);
-        }
-        if let Some(pivot) = pauli_pivot(&value) {
-            basis.insert(pivot, (value, mask));
-        } else {
-            dependencies.push((index, mask));
-        }
-    }
-    dependencies
-}
-
-#[cfg(test)]
-fn eager_pauli_dependencies(generators: &[&PauliMap]) -> Vec<(usize, Vec<bool>)> {
-    let mut basis: Vec<(PauliPivot, PauliMap, Vec<bool>)> = Vec::new();
-    let mut dependencies = Vec::new();
-    for (index, generator) in generators.iter().enumerate() {
-        let mut value = (*generator).clone();
-        let mut mask = vec![false; generators.len()];
-        mask[index] = true;
-        let start = pauli_pivot(&value).map_or(basis.len(), |maximum| {
-            basis.partition_point(|(pivot, _, _)| *pivot > maximum)
-        });
-        for (pivot, row, row_mask) in &basis[start..] {
-            if has_pauli_pivot(&value, *pivot) {
-                value = &value ^ row;
-                xor_bits(&mut mask, row_mask);
-                if value.is_empty() {
-                    break;
-                }
-            }
-        }
-        if let Some(pivot) = pauli_pivot(&value) {
-            let index = basis.partition_point(|(existing, _, _)| *existing > pivot);
-            basis.insert(index, (pivot, value, mask));
-        } else {
-            dependencies.push((index, mask));
-        }
-    }
-    dependencies
-}
-
-fn empty_open_flow<M>() -> OpenFlow<M> {
-    OpenFlow {
-        measurements: SmallVec::new(),
-        sign: false,
-        center: None,
-        marker: FlowMarker::Detector,
-        origin_start: None,
-    }
-}
-
-fn xor_open_flow<M: Copy>(target: &mut OpenFlow<M>, source: &OpenFlow<M>) -> Result<(), FlowError> {
-    target.measurements.extend_from_slice(&source.measurements);
-    target.sign ^= source.sign;
-    target.center = target.center.or(source.center);
-    target.marker = target.marker.fuse(source.marker).ok_or_else(|| {
-        FlowError::Composition(
-            "stabilizer-span transition mixes discard and restart components".into(),
-        )
-    })?;
-    if let Some(source_origin) = source.origin_start.as_deref() {
-        target.origin_start = match target.origin_start.take() {
-            Some(mut target_origin) => {
-                let phase = target_origin.product_phase(source_origin);
-                if !phase.is_multiple_of(2) {
-                    return Err(FlowError::Composition(
-                        "stabilizer-span products require commuting origin boundaries".into(),
-                    ));
-                }
-                target.sign ^= phase == 2;
-                *target_origin = &*target_origin ^ source_origin;
-                (!target_origin.is_empty()).then_some(target_origin)
-            }
-            None => Some(Box::new(source_origin.clone())),
-        };
-    }
-    Ok(())
-}
-
-fn pauli_map_cmp(a: &PauliMap, b: &PauliMap) -> std::cmp::Ordering {
-    a.iter()
-        .map(|(coord, pauli)| (coord.x, coord.y, *pauli as u8))
-        .cmp(
-            b.iter()
-                .map(|(coord, pauli)| (coord.x, coord.y, *pauli as u8)),
-        )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1116,10 +799,10 @@ impl<'c, M: Copy + Ord> FlowEngine<'c, DetectorTerm<M>> {
                     .checked_add(1)
                     .expect("loop state range was preflighted");
                 let initial = DetectorParity::from_term_buf(std::mem::replace(
-                    &mut open.measurements,
+                    &mut open.payload.measurements,
                     smallvec::smallvec![DetectorTerm::LoopState(state)],
                 ))
-                .with_sign(std::mem::take(&mut open.sign));
+                .with_sign(std::mem::take(&mut open.payload.sign));
                 loop_states.push((
                     key,
                     LoopCarriedDetectorState {
@@ -1196,8 +879,8 @@ impl<'c, M: Copy + Ord> FlowEngine<'c, DetectorTerm<M>> {
             .map(|(key, mut detector_state)| {
                 if let Some(open) = self.open_flows.get(&key) {
                     detector_state.next =
-                        DetectorParity::from_terms(open.measurements.iter().copied())
-                            .with_sign(open.sign);
+                        DetectorParity::from_terms(open.payload.measurements.iter().copied())
+                            .with_sign(open.payload.sign);
                 }
                 detector_state
             })
@@ -1211,6 +894,7 @@ fn loop_state_upper_bound(lengths: impl IntoIterator<Item = usize>) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use super::concrete::*;
     use super::*;
     use crate::Pauli;
 
@@ -1881,12 +1565,14 @@ mod tests {
             FlowError::Composition("loop detector state id space exhausted".into())
         );
         assert_eq!(next_loop_state, u32::MAX - 1);
-        assert!(engine.open_flows.values().all(|flow| {
-            matches!(
-                flow.measurements.as_slice(),
-                [DetectorTerm::Measurement(7 | 8)]
-            )
-        }));
+        let remaining = engine.into_residual_flows();
+        assert_eq!(remaining.len(), 2);
+        for (boundary, id) in boundaries.iter().zip([7, 8]) {
+            assert!(remaining.iter().any(|flow| {
+                &flow.end == boundary
+                    && flow.measurements.as_slice() == [DetectorTerm::Measurement(id)]
+            }));
+        }
     }
 
     #[test]
@@ -1917,13 +1603,7 @@ mod tests {
         );
         assert_eq!(next_loop_state, 0);
         assert!(matches!(
-            engine
-                .open_flows
-                .values()
-                .next()
-                .unwrap()
-                .measurements
-                .as_slice(),
+            engine.into_residual_flows()[0].measurements.as_slice(),
             [DetectorTerm::Measurement(7)]
         ));
     }

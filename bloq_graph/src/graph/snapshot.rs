@@ -2,6 +2,12 @@
 
 use super::*;
 
+#[cfg(feature = "serde")]
+mod transport;
+
+/// Current wire version of a serialized [`SourceSnapshot`].
+pub const SOURCE_SNAPSHOT_VERSION: u32 = 1;
+
 /// An owned, source-level graph snapshot for process/worker transport.
 ///
 /// This is not a compilation certificate. Restoring checks representation,
@@ -9,7 +15,11 @@ use super::*;
 /// not repeat module geometry certification or physical/stabilizer analysis.
 /// Call the ordinary validation/compilation APIs before executing the graph.
 /// Derived caches and internal graph indices are never transported.
-#[derive(Debug, Clone)]
+///
+/// With the `serde` feature, deserialization checks [`SOURCE_SNAPSHOT_VERSION`]
+/// and produces source data only. Restore it with [`BlockGraph::from_source_snapshot`]
+/// or [`BlockGraph::from_source_snapshot_lenient`] to rebuild a checked graph.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceSnapshot {
     /// Executable root (named `main`), including an ordinary flat graph.
     pub root: DefinitionSnapshot,
@@ -18,7 +28,9 @@ pub struct SourceSnapshot {
 }
 
 /// Source fields of a single local definition.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DefinitionSnapshot {
     /// Definition name.
     pub name: String,
@@ -45,7 +57,9 @@ pub struct DefinitionSnapshot {
 }
 
 /// Branch source data. Cuts are rebuilt and checked, never blindly installed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct BranchSnapshot {
     /// Public branch name.
     pub name: String,
@@ -61,6 +75,7 @@ pub struct BranchSnapshot {
 
 /// A source snapshot could not be safely restored.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SnapshotError {
     /// Malformed transport metadata or an exceeded representation limit.
     #[error("invalid graph snapshot: {0}")]
@@ -292,6 +307,164 @@ module main {
 "#),
         )
         .unwrap()
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serialized_snapshot_requires_supported_version_and_checked_restore() {
+        let snapshot = hierarchy().source_snapshot();
+        let mut wire = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(wire["version"], SOURCE_SNAPSHOT_VERSION);
+        let decoded: SourceSnapshot = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(decoded, snapshot);
+        assert_eq!(
+            BlockGraph::from_source_snapshot(decoded)
+                .unwrap()
+                .source_snapshot(),
+            snapshot,
+        );
+        wire["definitions"] = serde_json::json!([]);
+        let unresolved: SourceSnapshot = serde_json::from_value(wire.clone()).unwrap();
+        BlockGraph::from_source_snapshot(unresolved.clone()).unwrap_err();
+        BlockGraph::from_source_snapshot_lenient(unresolved).unwrap_err();
+
+        wire["version"] = serde_json::json!(SOURCE_SNAPSHOT_VERSION + 1);
+        let err = serde_json::from_value::<SourceSnapshot>(wire.clone()).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("unsupported source snapshot version")
+        );
+        wire.as_object_mut().unwrap().remove("version");
+        serde_json::from_value::<SourceSnapshot>(wire).unwrap_err();
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn positional_snapshot_checks_version_before_reading_payload() {
+        let snapshot = hierarchy().source_snapshot();
+        let bytes = postcard::to_stdvec(&snapshot).unwrap();
+        assert_eq!(
+            postcard::from_bytes::<SourceSnapshot>(&bytes).unwrap(),
+            snapshot
+        );
+        // No payload follows. Trying to decode it would report unexpected EOF.
+        assert_eq!(
+            postcard::from_bytes::<SourceSnapshot>(&[99]),
+            Err(postcard::Error::SerdeDeCustom)
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn unsupported_version_takes_precedence_over_payload_errors() {
+        for result in [
+            serde_json::from_value::<SourceSnapshot>(
+                serde_json::json!({"version": 99, "root": null}),
+            ),
+            serde_json::from_str(r#"{"root":null,"version":99}"#),
+            serde_json::from_str(r#"{"version":99,"root":null}"#),
+            serde_json::from_str(r#"{"extra":{},"definitions":false,"version":99}"#),
+            serde_json::from_str("[99,null]"),
+        ] {
+            let err = result.unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("unsupported source snapshot version 99"),
+                "{err}"
+            );
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn version_one_rejects_unknown_and_duplicate_fields() {
+        let mut snapshot = hierarchy().source_snapshot();
+        snapshot.root.branches.push(BranchSnapshot {
+            name: "branch".into(),
+            target: IVec3::ZERO,
+            on_false: Default::default(),
+            on_true: Default::default(),
+            shown_true: false,
+        });
+        for path in [
+            "",
+            "/root",
+            "/root/blocks/0",
+            "/root/branches/0",
+            "/root/branches/0/on_false",
+            "/root/instances/0/rotation",
+            "/definitions/0/pipes/0",
+        ] {
+            let mut wire = serde_json::to_value(&snapshot).unwrap();
+            wire.pointer_mut(path).unwrap()["extra"] = serde_json::json!(true);
+            let err = serde_json::from_value::<SourceSnapshot>(wire).unwrap_err();
+            assert!(err.to_string().contains("unknown field"), "{path}: {err}");
+        }
+        for wire in [
+            r#"{"version":1,"extra":0}"#,
+            r#"{"extra":0,"version":1}"#,
+            r#"{"version":1,"version":1}"#,
+            r#"{"definitions":[],"version":1,"definitions":[]}"#,
+            r#"{"definitions":[],"definitions":[],"version":1}"#,
+        ] {
+            let err = serde_json::from_str::<SourceSnapshot>(wire).unwrap_err();
+            assert!(
+                err.to_string().contains("unknown field")
+                    || err.to_string().contains("duplicate field"),
+                "{err}"
+            );
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serialized_block_rejects_overflowing_footprint() {
+        let block = Block::new(
+            IVec3::splat(i32::MAX),
+            BlockKind::Walking(Default::default()),
+        );
+        serde_json::from_value::<Block>(serde_json::to_value(block).unwrap()).unwrap_err();
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serialized_arm_checks_pipe_endpoints_before_sorting() {
+        let wire = serde_json::json!({
+            "blocks": [],
+            "pipes": [
+                Pipe::new(IVec3::ZERO, Direction::YPLUS),
+                Pipe::new(IVec3::new(i32::MAX, 0, 0), Direction::XPLUS)
+            ],
+        });
+        serde_json::from_value::<crate::BranchArm>(wire).unwrap_err();
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serialized_snapshot_cannot_bypass_checked_constructors() {
+        let mut snapshot = hierarchy().source_snapshot();
+        snapshot.root.blocks[0] =
+            Block::new(IVec3::ZERO, crate::BlockKind::Cube(crate::CubeKind::ZXZ));
+        let wire = serde_json::to_value(snapshot).unwrap();
+        for (path, invalid) in [
+            (
+                "/root/instances/0/rotation/quarter_turns",
+                serde_json::json!(4),
+            ),
+            ("/root/blocks/0/height", serde_json::json!([1, 0, 0])),
+            ("/root/blocks/0/tag", serde_json::json!("invalid\ntag")),
+            (
+                "/root/blocks/0/kind",
+                serde_json::json!({"Walking":{"boundary":"ZXZ","movement":[0,0]}}),
+            ),
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(path).unwrap() = invalid;
+            assert!(
+                serde_json::from_value::<SourceSnapshot>(bad).is_err(),
+                "{path}"
+            );
+        }
     }
 
     #[test]

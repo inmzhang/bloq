@@ -45,9 +45,10 @@
 //! are not folded. Because output faces are read from the terminal simulator
 //! state, preparation rejects a later quantum node that consumes one.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 
-use bloq_ir::circuit::{DetectorParity, DetectorTerm, PauliMap};
+use bloq_ir::circuit::{DetectorParity, PauliMap};
 #[cfg(test)]
 use bloq_ir::lowering::TemplateDetectorScope;
 use bloq_ir::lowering::{
@@ -64,6 +65,7 @@ use super::circuit::ShotRecord;
 use super::prepared::PreparedProgramCore;
 use super::{ExecError, count_boundary_binding_work};
 use crate::backend::{Pauli, PauliString, Simulator};
+use crate::evaluation::{multiply_boundary, readout, resolve_records, signed_parity};
 use crate::verify::{FramePairReport, ObservableReport, VerifyReport, detector_report};
 
 // ============================================================
@@ -95,9 +97,6 @@ struct Program {
     /// Consumed logical outputs to swap onto private ancillas at their cuts.
     /// Empty unless the caller requested captured outputs.
     early_output_captures: Vec<EarlyOutputCapture>,
-    /// Reused dense workspace for observables that fold multiple dynamic
-    /// boundary bindings. Whole-program shots execute sequentially.
-    boundary_scratch: RefCell<PauliString>,
 }
 
 struct EarlyOutputCapture {
@@ -802,7 +801,6 @@ impl Program {
         let early_reads = super::closure::plan_early_output_reads(&core.bloq, &schedule)?;
         let output_cuts = super::closure::logical_output_cuts(&core.bloq, &schedule)?;
         let mut program = Self {
-            boundary_scratch: RefCell::new(PauliString::new(core.coord_index.len())),
             core,
             inputs: Vec::new(),
             rus_restarts,
@@ -1321,19 +1319,15 @@ impl Program {
             // Recipes XOR records and data inputs. Output boundary operators
             // fold at report time ([`Self::observable_value`]); an unavailable
             // data input keeps the recipe unavailable.
-            ClassicalNode::Observable { .. } => {
-                let mut value = record_value;
-                for input in level.data_inputs(id) {
-                    match zero_decoder_output(
+            ClassicalNode::Observable { .. } => Ok(readout(
+                record_value,
+                level.data_inputs(id).map(|input| {
+                    zero_decoder_output(
                         values.get(&input.producer.0).copied().flatten(),
                         input.output,
-                    ) {
-                        Some(bit) => value ^= bit,
-                        None => return Ok(None),
-                    }
-                }
-                Ok(Some(value))
-            }
+                    )
+                }),
+            )),
             ClassicalNode::Discard { .. } => Ok(None),
         }
     }
@@ -1390,9 +1384,7 @@ impl Program {
         let Some(mut value) = top_values.get(&obs.0).copied().flatten() else {
             return Ok(None);
         };
-        let mut terminal_operator: Option<&PauliString> = None;
-        let mut combined = false;
-        let mut boundary_scratch = self.boundary_scratch.borrow_mut();
+        let mut terminal_operator = None;
         let mut output_operators = self.core.bloq.top()[obs]
             .try_classical()
             .expect("observable is classical")
@@ -1435,21 +1427,11 @@ impl Program {
                 .any(|binding| std::ptr::eq(binding.operator(&self.core.bloq), operator))
             {
                 let prepared = self.core.boundary_operator(&operator.operator)?;
-                if let Some(first) = terminal_operator {
-                    if !combined {
-                        boundary_scratch.clone_from(first);
-                        combined = true;
-                    }
-                    // Keep the exact phase: XX * ZZ = -YY.
-                    *boundary_scratch = &*boundary_scratch * prepared;
-                } else {
-                    terminal_operator = Some(prepared);
-                }
+                multiply_boundary(&mut terminal_operator, Cow::Borrowed(prepared));
             }
         }
-        if let Some(first) = terminal_operator {
-            let pauli = if combined { &boundary_scratch } else { first };
-            value ^= Self::measure_boundary_pauli(pauli, &mut state.sim)?;
+        if let Some(pauli) = terminal_operator {
+            value ^= Self::measure_boundary_pauli(&pauli, &mut state.sim)?;
         }
         Ok(Some(value))
     }
@@ -2121,19 +2103,17 @@ fn resolve_parity<T: Copy + Ord>(
     owner: impl Fn(T) -> InstanceMeasurement,
     unknown: &'static str,
 ) -> Result<ResolvedDetector, ExecError> {
-    let mut ids = Vec::with_capacity(parity.terms().len());
-    for term in parity.terms() {
-        match term {
-            DetectorTerm::Measurement(m) => {
-                let key = owner(*m);
-                let global = *global_meas
-                    .get(&key)
-                    .ok_or(ExecError::MalformedGraph(unknown))?;
-                ids.push((key.instance, global));
-            }
-            DetectorTerm::LoopState(state) => return Err(ExecError::UnresolvedLoopState(state.0)),
-        }
-    }
+    let ids = resolve_records(
+        parity,
+        |measurement| {
+            let key = owner(measurement);
+            let global = *global_meas
+                .get(&key)
+                .ok_or(ExecError::MalformedGraph(unknown))?;
+            Ok((key.instance, global))
+        },
+        ExecError::UnresolvedLoopState,
+    )?;
     Ok(ResolvedDetector {
         sign: parity.sign(),
         terms: ids,
@@ -2226,25 +2206,19 @@ fn xor_records(
     scope: &LevelPath,
     state: &Shot,
 ) -> Result<bool, ExecError> {
-    let mut value = parity.sign;
-    for &(instance, id) in &parity.terms {
-        if state.excluded_instances.contains(&instance) {
-            continue;
-        }
-        value ^= state.record.require(id)?;
-    }
+    let evaluate = |row: &ResolvedDetector| {
+        let records = row.terms.iter().filter_map(|&(instance, id)| {
+            (!state.excluded_instances.contains(&instance)).then_some(id)
+        });
+        signed_parity(row.sign, records, |id| state.record.require(id))
+    };
+    let mut value = evaluate(parity)?;
     for (node, input, contribution) in &parity.conditioned {
-        if !state
+        if state
             .active_membership_inputs
             .contains(&(scope.clone(), *node, *input))
         {
-            continue;
-        }
-        value ^= contribution.sign;
-        for &(instance, id) in &contribution.terms {
-            if !state.excluded_instances.contains(&instance) {
-                value ^= state.record.require(id)?;
-            }
+            value ^= evaluate(contribution)?;
         }
     }
     Ok(value)

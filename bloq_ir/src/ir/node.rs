@@ -356,28 +356,36 @@ impl ClassicalExpr {
     /// unevaluable in the caller's context) propagates. The reference
     /// evaluator every consumer shares.
     pub fn eval(&self, input: &mut impl FnMut(u32) -> Option<bool>) -> Option<bool> {
+        self.try_eval(&mut |slot| input(slot).ok_or(())).ok()
+    }
+
+    /// Strict evaluation, preserving the first input error in expression order.
+    pub(crate) fn try_eval<E>(
+        &self,
+        input: &mut impl FnMut(u32) -> Result<bool, E>,
+    ) -> Result<bool, E> {
         match self {
             Self::In(slot) => input(*slot),
-            Self::Const(bit) => Some(*bit),
+            Self::Const(bit) => Ok(*bit),
             Self::Parity { inputs, constant } => inputs
                 .iter()
-                .try_fold(*constant, |value, &slot| Some(value ^ input(slot)?)),
-            Self::Not(inner) => inner.eval(input).map(|bit| !bit),
+                .try_fold(*constant, |value, &slot| Ok(value ^ input(slot)?)),
+            Self::Not(inner) => inner.try_eval(input).map(|bit| !bit),
             Self::Xor(operands) => operands
                 .iter()
-                .try_fold(false, |value, expr| Some(value ^ expr.eval(input)?)),
+                .try_fold(false, |value, expr| Ok(value ^ expr.try_eval(input)?)),
             Self::And(operands) => operands
                 .iter()
-                .try_fold(true, |value, expr| Some(value & expr.eval(input)?)),
+                .try_fold(true, |value, expr| Ok(value & expr.try_eval(input)?)),
             Self::Or(operands) => operands
                 .iter()
-                .try_fold(false, |value, expr| Some(value | expr.eval(input)?)),
+                .try_fold(false, |value, expr| Ok(value | expr.try_eval(input)?)),
             Self::Select(operands) => {
                 let [condition, when_false, when_true] = operands.as_ref();
-                let condition = condition.eval(input)?;
-                let when_false = when_false.eval(input)?;
-                let when_true = when_true.eval(input)?;
-                Some(if condition { when_true } else { when_false })
+                let condition = condition.try_eval(input)?;
+                let when_false = when_false.try_eval(input)?;
+                let when_true = when_true.try_eval(input)?;
+                Ok(if condition { when_true } else { when_false })
             }
         }
     }

@@ -9,6 +9,7 @@ use bloq_circuit::Op;
 use glam::IVec2;
 use thiserror::Error;
 
+use crate::detslice::op_moment_kind;
 use crate::{
     BloqEdge, BloqNodeId, CycleDetected, FxMap, FxSet, MomentKind, MomentSegment, NodeProvenance,
     QuantumTimeline, SubGraph,
@@ -23,6 +24,60 @@ pub struct MomentLane {
     pub moments: Vec<Option<MomentKind>>,
     /// Physical qubits occupied by the lane.
     pub qubits: Vec<IVec2>,
+}
+
+fn aligned_intervals(ops: &[Op]) -> Result<impl Iterator<Item = &[Op]>, MomentAlignmentError> {
+    let (mut visible, mut correction) = (false, false);
+    for op in ops {
+        let unsupported = match op {
+            Op::Measure {
+                flip_probability, ..
+            } if *flip_probability != 0.0 => Some("measurement flip probability"),
+            Op::Gate { .. } | Op::Measure { .. } | Op::MPP { .. } => {
+                visible = true;
+                None
+            }
+            Op::ConditionalPauli(ops) => {
+                correction |= !ops.is_empty();
+                None
+            }
+            Op::Depolarize1 { .. } => Some("DEPOLARIZE1"),
+            Op::Depolarize2 { .. } => Some("DEPOLARIZE2"),
+            Op::PauliError { .. } => Some("Pauli error"),
+            Op::Repeat { .. } => Some("REPEAT"),
+            Op::Tick => None,
+        };
+        if let Some(operation) = unsupported {
+            return Err(MomentAlignmentError::UnsupportedCircuitOperation { operation });
+        }
+    }
+    if correction && !visible {
+        return Err(MomentAlignmentError::UnsupportedCircuitOperation {
+            operation: "conditional Pauli without a visible operation",
+        });
+    }
+    // A tick closes exactly one interval and never opens a trailing idle.
+    Ok(ops
+        .split_inclusive(|op| matches!(op, Op::Tick))
+        .map(|interval| interval.strip_suffix(&[Op::Tick]).unwrap_or(interval)))
+}
+
+/// Check the same alignment constraints as [`aligned_moment_segments`] and
+/// visit the visible runs without copying gate, measurement or MPP operands.
+///
+/// # Errors
+///
+/// Returns [`MomentAlignmentError::UnsupportedCircuitOperation`] for unsupported operations.
+pub fn aligned_moment_kinds(
+    ops: &[Op],
+) -> Result<impl Iterator<Item = MomentKind>, MomentAlignmentError> {
+    Ok(aligned_intervals(ops)?.flat_map(|interval| {
+        let mut last = None;
+        interval
+            .iter()
+            .filter_map(op_moment_kind)
+            .filter(move |&kind| last.replace(kind) != Some(kind))
+    }))
 }
 
 /// Split a straight-line circuit into alignable kind buckets and idle gaps.
@@ -44,57 +99,17 @@ pub fn aligned_moment_segments(
     ops: &[Op],
 ) -> Result<Vec<Option<MomentSegment>>, MomentAlignmentError> {
     let mut slots = Vec::new();
-    let mut start = 0;
     let mut segmenter = crate::MomentSegmenter::default();
-
-    let mut append_interval = |interval: &[Op],
-                               slots: &mut Vec<Option<MomentSegment>>|
-     -> Result<(), MomentAlignmentError> {
-        for op in interval {
-            let unsupported = match op {
-                Op::Measure {
-                    flip_probability, ..
-                } if *flip_probability != 0.0 => Some("measurement flip probability"),
-                Op::Gate { .. } | Op::Measure { .. } | Op::MPP { .. } | Op::ConditionalPauli(_) => {
-                    None
-                }
-                Op::Depolarize1 { .. } => Some("DEPOLARIZE1"),
-                Op::Depolarize2 { .. } => Some("DEPOLARIZE2"),
-                Op::PauliError { .. } => Some("Pauli error"),
-                Op::Repeat { .. } => Some("REPEAT"),
-                Op::Tick => Some("TICK"),
-            };
-            if let Some(operation) = unsupported {
-                return Err(MomentAlignmentError::UnsupportedCircuitOperation { operation });
-            }
-        }
+    for interval in aligned_intervals(ops)? {
         let segments = segmenter.extend(interval);
         if segments.is_empty() {
             slots.push(None);
         } else {
             slots.extend(segments.into_iter().map(Some));
         }
-        Ok(())
-    };
-
-    for (index, op) in ops.iter().enumerate() {
-        if matches!(op, Op::Tick) {
-            append_interval(&ops[start..index], &mut slots)?;
-            start = index + 1;
-        }
-    }
-    if start < ops.len() {
-        append_interval(&ops[start..], &mut slots)?;
     }
     if let Some(last) = slots.iter_mut().rev().find_map(Option::as_mut) {
         segmenter.finish(std::slice::from_mut(last));
-    } else if ops
-        .iter()
-        .any(|op| matches!(op, Op::ConditionalPauli(corrections) if !corrections.is_empty()))
-    {
-        return Err(MomentAlignmentError::UnsupportedCircuitOperation {
-            operation: "conditional Pauli without a visible operation",
-        });
     }
     Ok(slots)
 }
@@ -765,11 +780,25 @@ mod tests {
                 Op::Tick,
                 reset,
             ],
+            vec![
+                Op::Tick,
+                measure.clone(),
+                correction.clone(),
+                measure.clone(),
+                Op::Tick,
+                Op::Tick,
+                measure.clone(),
+            ],
             vec![measure, Op::Tick, correction.clone(), Op::Tick],
         ] {
             let aligned = aligned_moment_segments(&ops).unwrap();
             let visible: Vec<_> = aligned.into_iter().flatten().collect();
             assert_eq!(visible, crate::moment_segments(&ops));
+            assert!(
+                aligned_moment_kinds(&ops)
+                    .unwrap()
+                    .eq(visible.iter().map(|segment| segment.kind))
+            );
             assert_eq!(
                 visible
                     .into_iter()
@@ -780,6 +809,10 @@ mod tests {
                     .collect::<Vec<_>>(),
             );
         }
+        assert_eq!(
+            aligned_moment_kinds(std::slice::from_ref(&correction)).err(),
+            aligned_moment_segments(std::slice::from_ref(&correction)).err(),
+        );
         assert_eq!(
             aligned_moment_segments(&[correction]),
             Err(MomentAlignmentError::UnsupportedCircuitOperation {

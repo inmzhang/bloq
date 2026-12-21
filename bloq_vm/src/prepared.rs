@@ -121,16 +121,8 @@ impl PreparedProgramCore {
             .map(|(index, stream)| ((stream.scope.clone(), stream.node), index))
             .collect();
 
-        let coord_index: FxHashMap<IVec2, u32> = bloq
-            .sorted_layout_coords()?
-            .iter()
-            .enumerate()
-            .map(|(index, &coord)| {
-                u32::try_from(index)
-                    .map(|index| (coord, index))
-                    .map_err(|_| ExecError::IdOverflow("qubit"))
-            })
-            .collect::<Result<_, _>>()?;
+        let (coord_index, _) = crate::evaluation::index_layout(bloq.sorted_layout_coords()?)
+            .map_err(|_| ExecError::IdOverflow("qubit"))?;
 
         // Instance offsets were already applied at lowering, so the whole
         // program shares one un-shifted layout — the same one every shot runs

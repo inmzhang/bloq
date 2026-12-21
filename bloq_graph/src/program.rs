@@ -18,6 +18,7 @@ use crate::{
 
 /// Direction of a quantum module port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PortDirection {
     /// Quantum data enters the module.
     Input,
@@ -39,6 +40,7 @@ impl PortDirection {
 /// BLOG writes `rotate <axis> <degrees>`; validation accepts only multiples of
 /// 90 degrees and block kinds that support the resulting orientation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct ModuleRotation {
     axis: UDirection,
     quarter_turns: u8,
@@ -251,6 +253,7 @@ impl Default for ModuleOrientation {
 
 /// One named quantum boundary of a module.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct QuantumPort {
     /// Public port name.
     pub name: String,
@@ -264,6 +267,7 @@ pub struct QuantumPort {
 
 /// One exported Boolean expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BitOutput {
     /// Public output name.
     pub name: String,
@@ -273,6 +277,7 @@ pub struct BitOutput {
 
 /// Public quantum and classical interface of a module.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModuleInterface {
     /// Quantum ports in declaration order.
     pub quantum_ports: Vec<QuantumPort>,
@@ -284,6 +289,7 @@ pub struct ModuleInterface {
 
 /// One rotated, then translated, use of another module definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModuleInstance {
     /// Parent-local instance name.
     pub name: String,
@@ -314,6 +320,7 @@ impl ModuleInstance {
 
 /// A named port on one child instance.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct InstancePort {
     /// Parent-local child instance name.
     pub instance: String,
@@ -323,6 +330,7 @@ pub struct InstancePort {
 
 /// Explicit quantum composition authored by the parent module.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum QuantumConnection {
     /// Connects a parent block to a child quantum input.
     Input {
@@ -356,6 +364,7 @@ pub enum QuantumConnection {
 
 /// A Boolean value in the parent or exported by a child.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BitRef {
     /// Child instance qualifier, or `None` for a parent-local value.
     pub instance: Option<String>,
@@ -365,6 +374,7 @@ pub struct BitRef {
 
 /// One explicit binding to a child Boolean input.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BitBinding {
     /// Parent-local or child-exported source value.
     pub source: BitRef,

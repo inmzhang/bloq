@@ -1,7 +1,7 @@
 use crate::emit::{
-    MeasurementIds, ResolvedLoopStates, StimAnnotationScope, StimCircuitAnnotations, StimDetector,
-    StimEmissionError, StimEmitContext, StimEmitOptions, StimRepeatState, emit_stim_circuit,
-    first_unsupported_gate,
+    GateEmitPolicy, MeasurementIds, ResolvedLoopStates, StimAnnotationScope,
+    StimCircuitAnnotations, StimDetector, StimEmissionError, StimEmitContext, StimEmitOptions,
+    StimRepeatState, emit_stim_circuit, first_unsupported_gate,
 };
 use crate::layout::{QubitLayout, coordinate_index, detector_index};
 use crate::measurement_frame::{MeasurementFrame, stim_record_lookback};
@@ -2203,13 +2203,14 @@ impl<'a> BloqStimEmitter<'a> {
             })
             .transpose()?;
         let circuit = noisy_circuit.as_ref().unwrap_or(&template.circuit);
-        let enable_clifford_proxy = self
-            .attempt
-            .is_some_and(AttemptRender::enables_clifford_proxy);
-        let allow_non_clifford = matches!(
-            self.attempt.map(|attempt| attempt.mode),
-            Some(AttemptMode::HonestT)
-        );
+        let gates = match self.attempt {
+            Some(attempt) if attempt.enables_clifford_proxy() => GateEmitPolicy::CliffordProxy,
+            Some(AttemptRender {
+                mode: AttemptMode::HonestT,
+                ..
+            }) => GateEmitPolicy::Literal,
+            _ => GateEmitPolicy::Clifford,
+        };
         let emit_postselection_tags = self
             .attempt
             .is_none_or(AttemptRender::emits_postselection_tags);
@@ -2230,10 +2231,10 @@ impl<'a> BloqStimEmitter<'a> {
                 count: self.num_measurements,
             },
             StimEmitOptions {
-                enable_clifford_proxy,
-                allow_non_clifford,
+                gates,
                 emit_postselection_tags,
                 qubit_offset: instance.offset,
+                ..StimEmitOptions::default()
             },
         )?;
         self.collect_detector_metadata()?;

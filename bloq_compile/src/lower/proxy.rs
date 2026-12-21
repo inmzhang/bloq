@@ -1,14 +1,13 @@
 //! Pinned Clifford oracle: preserve the supplied public rows and omit actions.
 
-use bloq_graph::{Pauli, RuntimeStabilizerBasis, StabilizerGenerators, StabilizerRowKind};
-use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalExpr, ClassicalNode, NodeProvenance};
+use bloq_graph::{RuntimeStabilizerBasis, StabilizerGenerators, StabilizerRowKind};
+use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalNode, NodeProvenance};
 
-use super::leaves::ExprLeaves;
-use super::observable::{materialize_observable_nodes, resolve_observables};
-use super::{
-    ChunkSiteSource, LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram,
-    PlacedPlan,
+use super::FrameExprBuilder;
+use super::observable::{
+    materialize_observable_nodes, resolve_observables, stabilizer_support_positions,
 };
+use super::{LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram, PlacedPlan};
 use crate::{CompileError, check_resource};
 
 pub(crate) fn lower_clifford_proxy(
@@ -88,39 +87,10 @@ fn emit_frames(
         selectives: &placements.selectives,
         layout: input.layout,
     };
-    let mut owners = bloq
-        .nodes()
-        .flat_map(|(id, node)| {
-            node.try_quantum().into_iter().flat_map(move |quantum| {
-                quantum
-                    .instances
-                    .iter()
-                    .map(move |instance| (instance.id, id))
-            })
-        })
-        .collect::<crate::FxMap<_, _>>();
-    for (site, node) in &placements.regions {
-        if let Some(instance) = placements.instances.get(&ChunkSiteSource::Block(*site)) {
-            owners.insert(*instance, *node);
-        }
-    }
+    let owners = PhysicalPlacements::instance_owners(bloq.top());
     let mut terms = Vec::with_capacity(rows.len());
     for (index, (row, surface)) in rows.iter().zip(surfaces).enumerate() {
-        let mut positions = surface
-            .interior_nodes
-            .iter()
-            .chain(&surface.port_stabilizer)
-            .filter_map(|(&pos, &pauli)| (pauli != Pauli::I).then_some(pos))
-            .chain(
-                surface
-                    .interior_edges
-                    .iter()
-                    .filter(|(_, pauli)| **pauli != Pauli::I)
-                    .flat_map(|(&(left, right), _)| [left, right]),
-            )
-            .collect::<Vec<_>>();
-        positions.sort_unstable_by_key(glam::IVec3::to_array);
-        positions.dedup();
+        let positions = stabilizer_support_positions(&surface, |_| true);
         let resolved = context.resolve(
             &positions,
             &surface,
@@ -129,11 +99,8 @@ fn emit_frames(
             index as u32,
             None,
         )?;
+        let sign = resolved.effective_sign(false);
         let records = resolved.measurements;
-        // As in native lowering, a terminal frame uses the gateway polarity
-        // of the whole pivot. H/Y transport normalizes closed logical values
-        // only and is not additive across the constituent generators.
-        let sign = resolved.invert;
         let predecessors = records
             .iter()
             .map(|record| owners[&record.instance])
@@ -152,27 +119,12 @@ fn emit_frames(
     }
     for pair in correction.frames() {
         for (basis, rows) in [(Basis::X, &pair.x), (Basis::Z, &pair.z)] {
-            let mut leaves = ExprLeaves::default();
-            let mut sign = false;
-            let mut operands = Vec::new();
+            let mut frame = FrameExprBuilder::new(bloq, pair.output, basis);
             for &row in rows {
-                let (input, offset) = &terms[row];
-                sign ^= offset;
-                operands.push(leaves.input(*input));
+                let (input, sign) = terms[row];
+                frame.add(bloq, input, sign);
             }
-            let mut expr = ClassicalExpr::xor(operands);
-            if sign {
-                expr = ClassicalExpr::Not(Box::new(expr));
-            }
-            let frame = bloq.add_node(
-                BloqNode::classical(ClassicalNode::Compute { expr }).with_provenance(
-                    NodeProvenance::OutputFrame {
-                        port: pair.output,
-                        basis,
-                    },
-                ),
-            );
-            leaves.wire(bloq, frame);
+            frame.finish(bloq, None);
         }
     }
     Ok(())

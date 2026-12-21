@@ -429,12 +429,19 @@ impl<'a> Resolver<'a> {
         let Some(slot) = activation else {
             return Ok(true);
         };
-        let guard = level
-            .value_inputs(node)
-            .find(|input| input.slot == slot)
-            .map(|input| input.value_ref().expect("runtime input"))
+        self.condition_input(level, node, slot)
+    }
+
+    fn condition_input(
+        &mut self,
+        level: &SubGraph,
+        node: BloqNodeId,
+        slot: u32,
+    ) -> Result<bool, ResolveError> {
+        let producer = level
+            .value_input(node, slot)
             .ok_or(ResolveError::UnwiredSlot { node, slot })?;
-        self.condition_producer(level, guard)
+        self.condition_producer(level, producer)
     }
 
     fn measurement_value(&self, measurements: &[InstanceMeasurement]) -> Value {
@@ -566,39 +573,7 @@ impl<'a> Resolver<'a> {
         node: BloqNodeId,
         expr: &ClassicalExpr,
     ) -> Result<bool, ResolveError> {
-        match expr {
-            ClassicalExpr::Const(bit) => Ok(*bit),
-            ClassicalExpr::Parity { inputs, constant } => {
-                inputs.iter().try_fold(*constant, |value, &slot| {
-                    Ok(value ^ self.condition(level, node, &ClassicalExpr::In(slot))?)
-                })
-            }
-            ClassicalExpr::In(slot) => {
-                let producer = level
-                    .value_inputs(node)
-                    .find(|input| input.slot == *slot)
-                    .map(|input| input.value_ref().expect("runtime input"))
-                    .ok_or(ResolveError::UnwiredSlot { node, slot: *slot })?;
-                self.condition_producer(level, producer)
-            }
-            ClassicalExpr::Not(inner) => Ok(!self.condition(level, node, inner)?),
-            ClassicalExpr::Xor(operands) => operands.iter().try_fold(false, |value, operand| {
-                Ok(value ^ self.condition(level, node, operand)?)
-            }),
-            ClassicalExpr::And(operands) => operands.iter().try_fold(true, |value, operand| {
-                Ok(value & self.condition(level, node, operand)?)
-            }),
-            ClassicalExpr::Or(operands) => operands.iter().try_fold(false, |value, operand| {
-                Ok(value | self.condition(level, node, operand)?)
-            }),
-            ClassicalExpr::Select(operands) => {
-                let [condition, when_false, when_true] = operands.as_ref();
-                let condition = self.condition(level, node, condition)?;
-                let when_false = self.condition(level, node, when_false)?;
-                let when_true = self.condition(level, node, when_true)?;
-                Ok(if condition { when_true } else { when_false })
-            }
-        }
+        expr.try_eval(&mut |slot| self.condition_input(level, node, slot))
     }
 
     /// A Boolean cofactor needed to turn a nonlinear expression into an exact
@@ -650,17 +625,10 @@ impl<'a> Resolver<'a> {
     ) -> Result<bool, ResolveError> {
         let node = value.node;
         check_output(level, node, Some(value.output))?;
-        let payload = level.node(node).ok_or(ResolveError::MissingNode { node })?;
-        if let Some(slot) = payload.activation {
-            let guard = level
-                .value_inputs(node)
-                .find(|input| input.slot == slot)
-                .ok_or(ResolveError::UnwiredSlot { node, slot })?;
-            let guard = guard.value_ref().expect("runtime input");
-            if !self.condition_producer(level, guard)? {
-                return Ok(false);
-            }
+        if !self.node_active(level, node)? {
+            return Ok(false);
         }
+        let payload = &level[node];
         if let Some(RegionNode::RepeatUntilSuccess { body, .. }) = payload.try_region() {
             // A missing export (including an explicit `result false`) has
             // no producer to resolve. The restart predicate only controls

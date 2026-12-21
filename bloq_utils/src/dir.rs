@@ -16,7 +16,20 @@ pub enum DirectionParseError {
 /// One of the six signed axis directions in 3D.
 ///
 /// Parses from and displays as `+X`, `-X`, `+Y`, `-Y`, `+Z`, `-Z`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Display, Default, EnumIter, EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Display,
+    Default,
+    EnumIter,
+    EnumString,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 #[strum(
     parse_err_ty = DirectionParseError,
     parse_err_fn = direction_parse_error
@@ -126,7 +139,20 @@ fn direction_parse_error(value: &str) -> DirectionParseError {
 }
 
 /// An unsigned axis (`X`, `Y`, or `Z`): a [`Direction`] with its sign dropped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Display, Default, EnumIter, EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Display,
+    Default,
+    EnumIter,
+    EnumString,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum UDirection {
     /// X axis.
     #[default]
