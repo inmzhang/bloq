@@ -14,7 +14,6 @@ mod readouts;
 use crate::FxMap as HashMap;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use bloq_graph::{
     BlockGraph, GuardedSurfaceSpace, GuardedTopology, MaterializedModuleSite,
@@ -35,42 +34,6 @@ fn assembly(reason: impl Into<String>) -> CompileError {
     }
 }
 
-fn hierarchy_needs_local_variants(program: &BlockGraph) -> bool {
-    let mut pending = vec![program.root()];
-    let mut seen = BTreeSet::new();
-    while let Some(module) = pending.pop() {
-        if !seen.insert(&module.name) {
-            continue;
-        }
-        if module.local_body().has_continuing_branches() {
-            return true;
-        }
-        pending.extend(module.instances.iter().map(|instance| {
-            program
-                .module(&instance.definition)
-                .expect("validated definition")
-        }));
-    }
-    false
-}
-
-#[cfg(test)]
-pub(super) fn compile_hierarchy_without_inventory(
-    context: &CompileContext,
-    program: &BlockGraph,
-) -> Result<CompileArtifacts, CompileError> {
-    let summary = context.prepare_relations(program, bloq_graph::default_module_jobs())?;
-    let linked = summary.linked();
-    compile_native(
-        context,
-        &linked.graph,
-        &linked.sites,
-        &[],
-        Some(&summary),
-        bloq_graph::default_module_jobs(),
-    )
-}
-
 pub(super) fn compile_graph(
     context: &CompileContext,
     graph: &BlockGraph,
@@ -79,7 +42,6 @@ pub(super) fn compile_graph(
         context,
         graph,
         &Default::default(),
-        &[],
         None,
         bloq_graph::default_module_jobs(),
     )
@@ -91,27 +53,15 @@ pub(super) fn compile_hierarchy(
     jobs: NonZeroUsize,
 ) -> Result<CompileArtifacts, CompileError> {
     let summary = context.prepare_relations(program, jobs)?;
-    let definitions = if hierarchy_needs_local_variants(program) {
-        Vec::new()
-    } else {
-        context.prepare_module_definitions(program, &summary, jobs)?
-    };
+    context.certify_rotations(program, &summary, jobs)?;
     let linked = summary.linked();
-    compile_native(
-        context,
-        &linked.graph,
-        &linked.sites,
-        &definitions,
-        Some(&summary),
-        jobs,
-    )
+    compile_native(context, &linked.graph, &linked.sites, Some(&summary), jobs)
 }
 
 fn compile_native(
     context: &CompileContext,
     source: &BlockGraph,
     source_sites: &std::collections::HashMap<IVec3, MaterializedModuleSite>,
-    definitions: &[Arc<super::PreparedDefinitionObject>],
     summary: Option<&PreparedModuleRelations>,
     jobs: NonZeroUsize,
 ) -> Result<CompileArtifacts, CompileError> {
@@ -152,14 +102,11 @@ fn compile_native(
         // row composition above ran once; no complete semantic projections are built.
         context.report_progress(super::CompileStage::Templates)?;
         for batch in family.cases.chunks(jobs.get()) {
+            // Split the existing worker budget between projections and
+            // signature misses within each projection.
+            let per_case = NonZeroUsize::new(jobs.get() / batch.len()).expect("bounded batch");
             for result in bloq_graph::map_jobs(batch, jobs, |scheduled| {
-                physical::PhysicalProjection::new(
-                    context,
-                    scheduled,
-                    &family.t_sides,
-                    definitions,
-                    &sites,
-                )
+                physical::PhysicalProjection::new(context, scheduled, &family.t_sides, per_case)
             }) {
                 let (physical, program) = result?;
                 imported.push(assembly.import(physical, program)?);
@@ -271,7 +218,12 @@ fn finish_native(
     context.report_progress(super::CompileStage::Optimization)?;
     let limits = context.config.certification_limits();
     let distance = context.config.code_distance();
-    crate::lower::finish_program(&mut bloq, interface, limits.boolean_limits())?;
+    crate::lower::finish_program(
+        &mut bloq,
+        bloq_ir::lowering::ReadoutWiring::optimize_assembled,
+        interface,
+        limits.boolean_limits(),
+    )?;
     bloq.insert_metadata(super::CODE_DISTANCE_METADATA_KEY, distance);
     bloq.insert_metadata(super::CONVENTION_METADATA_KEY, "fixed-bulk".to_owned());
     crate::lower::validate_bloq_qubit_layout_with_limits(&bloq, graph, limits.boolean_limits())?;

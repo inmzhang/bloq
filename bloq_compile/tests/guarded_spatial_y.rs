@@ -16,6 +16,35 @@ fn check_pinned(program: &bloq_ir::Bloq) -> String {
 }
 
 #[test]
+fn repeated_middle_host_keeps_the_moving_cap_clock() {
+    let row = BlockGraph::from_blog_text(
+        "BLOG 1.0
+0: Y [0,0,0]
+1: XZX [1,0,0]
+2: XZX [2,0,0]
+3: XZX [3,0,0]
+4: Y [4,0,0]
+0 -> 1
+1 -> 2
+2 -> 3
+3 -> 4",
+    )
+    .unwrap();
+    // The middle host has identical bulk rounds. Its peers have moving
+    // checks, so a standalone REPEAT here would break the merged stream.
+    let program = bloq_compile::compile(&row, 7).unwrap();
+    program.validate().unwrap();
+    let text = check_pinned(&program);
+    assert_eq!(text.lines().filter(|line| *line == "TICK").count(), 7 * 7);
+    let noise = bloq_circuit::NoiseModel::uniform_depolarizing(0.001);
+    let opts = bloq_stim::BloqStimOptions::new().with_noise(&noise);
+    let noisy = bloq_stim::emit_bloq_stim_with(&program, &opts).unwrap();
+    let mut flat = program;
+    flat.flatten().unwrap();
+    assert_eq!(bloq_stim::emit_bloq_stim_with(&flat, &opts).unwrap(), noisy);
+}
+
+#[test]
 fn preparation_does_not_wait_for_the_next_layers_selector() {
     let graph = BlockGraph::from_blog_text(
         "BLOG 1.0

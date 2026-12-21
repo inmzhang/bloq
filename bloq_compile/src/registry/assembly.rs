@@ -1162,6 +1162,7 @@ pub(super) struct BooleanProgram {
     pub(super) values: HashMap<DecisionId, BloqNodeId>,
     variables: Vec<Option<BloqNodeId>>,
     definitions: crate::FxSet<Arc<ClassicalNode>>,
+    parities: HashMap<(BloqNodeId, BloqNodeId), BloqNodeId>,
 }
 
 impl BooleanProgram {
@@ -1185,6 +1186,7 @@ impl BooleanProgram {
             values: HashMap::default(),
             variables,
             definitions: crate::FxSet::default(),
+            parities: HashMap::default(),
         };
         for (index, variable) in topology.variables.iter().enumerate() {
             if let GuardedVariable::Branch { condition, .. } = variable {
@@ -1228,7 +1230,7 @@ impl BooleanProgram {
         if let Some(&node) = self.values.get(&value) {
             return node;
         }
-        let mut pending = vec![(value, false)];
+        let mut pending = vec![(value, None)];
         while let Some((value, finish)) = pending.pop() {
             if self.values.contains_key(&value) {
                 continue;
@@ -1244,20 +1246,44 @@ impl BooleanProgram {
                 bloq.add_edge(producer, node, BloqEdge::value(0));
                 node
             } else if let Some(decision) = decision {
-                // Preserve the original allocation order: the variable first,
-                // then the low subtree, high subtree, and this selection.
-                let variable = *self.variables[decision.variable].get_or_insert_with(|| {
-                    bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-                        expr: ClassicalExpr::Const(false),
-                    }))
-                });
+                // Swapping the same two successors on both branches tests
+                // the parity of the two variables. Share prefixes of long
+                // parity controls even when their final cofactors differ.
+                let (variable, decision) = if let Some(done) = finish {
+                    done
+                } else {
+                    let mut variable = self.variable(decision.variable, bloq);
+                    let mut decision = decision;
+                    while let (Some(low), Some(high)) =
+                        (diagram.node(decision.low), diagram.node(decision.high))
+                    {
+                        if low.variable != high.variable
+                            || low.low != high.high
+                            || low.high != high.low
+                        {
+                            break;
+                        }
+                        let next = self.variable(low.variable, bloq);
+                        variable = if let Some(&node) = self.parities.get(&(variable, next)) {
+                            node
+                        } else {
+                            let node = self.emit_compute(ClassicalExpr::parity(0..2, false), bloq);
+                            bloq.add_edge(variable, node, BloqEdge::value(0));
+                            bloq.add_edge(next, node, BloqEdge::value(1));
+                            self.parities.insert((variable, next), node);
+                            node
+                        };
+                        decision = low;
+                    }
+                    (variable, decision)
+                };
                 if decision.low == ZERO && decision.high == ONE {
                     variable
-                } else if !finish {
-                    pending.push((value, true));
+                } else if finish.is_none() {
+                    pending.push((value, Some((variable, decision))));
                     for child in [decision.high, decision.low] {
                         if child != ZERO && child != ONE && !self.values.contains_key(&child) {
-                            pending.push((child, false));
+                            pending.push((child, None));
                         }
                     }
                     continue;
@@ -1290,6 +1316,14 @@ impl BooleanProgram {
             self.values.insert(value, node);
         }
         self.values[&value]
+    }
+
+    fn variable(&mut self, index: usize, bloq: &mut Bloq) -> BloqNodeId {
+        *self.variables[index].get_or_insert_with(|| {
+            bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
+                expr: ClassicalExpr::Const(false),
+            }))
+        })
     }
 
     fn emit_compute(&mut self, expr: ClassicalExpr, bloq: &mut Bloq) -> BloqNodeId {
@@ -1356,6 +1390,7 @@ mod tests {
                     values: HashMap::default(),
                     variables: vec![None; DEPTH + 2],
                     definitions: crate::FxSet::default(),
+                    parities: HashMap::default(),
                 };
                 let mut bloq = Bloq::new();
                 let emitted = boolean.emit(root, &diagram, &mut bloq);
@@ -1402,6 +1437,49 @@ mod tests {
     }
 
     #[test]
+    fn parity_prefixes_with_distinct_cofactors_share_one_chain() {
+        use bloq_ir::ClassicalAssignment;
+        use std::collections::BTreeMap;
+        let mut bloq = Bloq::new();
+        let mut d = BooleanDecisionDiagram::default();
+        let mut boolean = BooleanProgram {
+            values: HashMap::default(),
+            variables: (0..16)
+                .map(|i| Some(bloq.add_node(BloqNode::classical(ClassicalNode::observable(i)))))
+                .collect(),
+            definitions: crate::FxSet::default(),
+            parities: HashMap::default(),
+        };
+        let mut prefix = ZERO;
+        let mut emitted = Vec::new();
+        for i in 0..8 {
+            let bit = d.make_node(i, ZERO, ONE).unwrap();
+            prefix = d.apply(BooleanOp::Xor, prefix, bit).unwrap();
+            let tail = d.make_node(i + 8, ZERO, ONE).unwrap();
+            let decision = d.apply(BooleanOp::And, prefix, tail).unwrap();
+            emitted.push((decision, boolean.emit(decision, &d, &mut bloq)));
+        }
+        // Eight final selectors need only seven intermediate XORs.
+        assert_eq!(bloq.top().node_count(), 16 + 8 + 7);
+        for mask in [0_u32, 0xffff, 0x55aa, 0xfc39, 0xfa99] {
+            let forced_observables = (0..16)
+                .map(|i| (i, mask & (1 << i) != 0))
+                .collect::<BTreeMap<_, _>>();
+            for &(root, id) in &emitted {
+                let value = bloq
+                    .classical_value(
+                        id,
+                        ClassicalAssignment::Pinned {
+                            forced_observables: &forced_observables,
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(value, d.evaluate(root, |i| mask & (1 << i) != 0));
+            }
+        }
+    }
+
+    #[test]
     fn cached_complement_emits_exact_strict_not() {
         let mut diagram = BooleanDecisionDiagram::default();
         let a = diagram.make_node(0, ZERO, ONE).unwrap();
@@ -1414,6 +1492,7 @@ mod tests {
             values: HashMap::default(),
             variables: vec![None; 2],
             definitions: crate::FxSet::default(),
+            parities: HashMap::default(),
         };
         let mut bloq = Bloq::new();
         let producer = boolean.emit(value, &diagram, &mut bloq);
@@ -1444,6 +1523,7 @@ mod tests {
             values: HashMap::default(),
             variables: vec![None],
             definitions: crate::FxSet::default(),
+            parities: HashMap::default(),
         };
         let mut bloq = Bloq::new();
         boolean.emit(negative, &diagram, &mut bloq);

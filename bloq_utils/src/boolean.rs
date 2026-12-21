@@ -1,4 +1,5 @@
 //! Reduced ordered Boolean decision diagrams shared by graph and IR guards.
+use hashbrown::HashTable;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::hash::{Hash, Hasher};
@@ -17,6 +18,36 @@ pub enum BooleanOp {
 /// Stable handle to a function in a [`BooleanDecisionDiagram`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DecisionId(pub usize);
+
+impl DecisionId {
+    /// Handle of the regular edge to an entry of [`BooleanDecisionDiagram::nodes`].
+    ///
+    /// # Panics
+    /// Panics if the index cannot be encoded with its polarity bit.
+    pub const fn from_node_index(index: usize) -> Self {
+        assert!(index < usize::MAX / 2, "decision node index overflow");
+        Self((index + 1) * 2)
+    }
+
+    // One entry per regular edge suffices for both polarities. A zero
+    // entry denotes a reclaimed node, except for the terminal pair.
+    fn remap(self, mapping: &[DecisionId]) -> Self {
+        Self(mapping[self.0 >> 1].0 | (self.0 & 1))
+    }
+
+    fn index(self) -> Option<usize> {
+        (self.0 >> 1).checked_sub(1)
+    }
+}
+
+impl std::ops::Not for DecisionId {
+    type Output = Self;
+
+    fn not(self) -> Self {
+        Self(self.0 ^ 1)
+    }
+}
+
 /// The constant-false decision.
 pub const DECISION_FALSE: DecisionId = DecisionId(0);
 /// The constant-true decision.
@@ -31,6 +62,14 @@ pub struct DecisionNode {
     pub low: DecisionId,
     /// Function selected when the variable is true.
     pub high: DecisionId,
+}
+
+impl DecisionNode {
+    fn fingerprint(self) -> u64 {
+        let mut hasher = rustc_hash::FxHasher::default();
+        self.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// Bounds on live decision nodes and cumulative Boolean/row work.
@@ -112,6 +151,21 @@ impl std::fmt::Debug for ComputedTable {
 }
 
 impl ComputedTable {
+    // XOR is affine in both input signs. OR shares its complement's AND
+    // entry by De Morgan. Arguments here are distinct nonterminal nodes,
+    // so removing or toggling their signs preserves their index order.
+    #[inline]
+    fn canonical((op, a, b): ComputedKey) -> (ComputedKey, usize) {
+        match op {
+            BooleanOp::Xor => (
+                (op, DecisionId(a.0 & !1), DecisionId(b.0 & !1)),
+                (a.0 ^ b.0) & 1,
+            ),
+            BooleanOp::Or => ((BooleanOp::And, !a, !b), 1),
+            BooleanOp::And => ((op, a, b), 0),
+        }
+    }
+
     fn slot((operator, left, right): ComputedKey, mask: usize) -> usize {
         let mut hash = rustc_hash::FxHasher::default();
         (operator as u8, left.0, right.0).hash(&mut hash);
@@ -120,8 +174,9 @@ impl ComputedTable {
 
     fn get(&self, key: ComputedKey) -> Option<DecisionId> {
         let mask = self.entries.len().checked_sub(1)?;
+        let (key, sign) = Self::canonical(key);
         let entry = self.entries[Self::slot(key, mask)];
-        (entry.key() == key).then_some(entry.result)
+        (entry.key() == key).then_some(DecisionId(entry.result.0 ^ sign))
     }
 
     fn store(&mut self, entry: ComputedEntry) {
@@ -142,18 +197,19 @@ impl ComputedTable {
                 }
             }
         }
+        let (key, sign) = Self::canonical(key);
         self.store(ComputedEntry {
             operator: key.0,
             left: key.1,
             right: key.2,
-            result,
+            result: DecisionId(result.0 ^ sign),
         });
     }
 
     fn remap(&mut self, mapping: &[DecisionId]) {
         let capacity = self.entries.len();
         let old = std::mem::replace(&mut self.entries, vec![ComputedEntry::EMPTY; capacity]);
-        let survives = |id: DecisionId| id.0 < 2 || mapping[id.0] != DECISION_FALSE;
+        let survives = |id: DecisionId| id.0 < 2 || mapping[id.0 >> 1] != DECISION_FALSE;
         for entry in old {
             if entry.left != ComputedEntry::EMPTY.left
                 && [entry.left, entry.right, entry.result]
@@ -162,9 +218,9 @@ impl ComputedTable {
             {
                 self.store(ComputedEntry {
                     operator: entry.operator,
-                    left: mapping[entry.left.0],
-                    right: mapping[entry.right.0],
-                    result: mapping[entry.result.0],
+                    left: entry.left.remap(mapping),
+                    right: entry.right.remap(mapping),
+                    result: entry.result.remap(mapping),
                 });
             }
         }
@@ -181,12 +237,13 @@ enum ApplyTask {
 #[derive(Debug, Clone, Default)]
 pub struct BooleanDecisionDiagram {
     nodes: Vec<DecisionNode>,
-    unique: FxHashMap<DecisionNode, DecisionId>,
+    // Keep one copy of each node. The table stores only indices and checks
+    // full node equality in the arena, including on fingerprint collisions.
+    unique: HashTable<usize>,
     apply_cache: ComputedTable,
     apply_tasks: Vec<ApplyTask>,
     apply_results: Vec<DecisionId>,
-    negate_tasks: Vec<(DecisionId, bool)>,
-    not_cache: Vec<DecisionId>,
+    merge_buffer: Vec<(usize, DecisionId)>,
     limits: BooleanLimits,
     steps: usize,
     generation: u64,
@@ -255,74 +312,61 @@ impl BooleanDecisionDiagram {
         if let Some(tape) = &mut self.row_witnesses {
             roots.extend(tape.decisions_mut());
         }
-        let mut live = vec![false; self.nodes.len()];
+        // The mark array becomes the forwarding table. Both polarities
+        // reach the same physical node, with children allocated before it.
+        let mut mapping = vec![DECISION_FALSE; self.nodes.len() + 1];
         let mut pending = Vec::new();
+        let mut retained = 0;
         for root in &roots {
             pending.push(**root);
             while let Some(root) = pending.pop() {
-                let Some(index) = root.0.checked_sub(2) else {
-                    continue;
-                };
-                if !std::mem::replace(&mut live[index], true) {
+                if let Some(index) = root.index()
+                    && mapping[index + 1] == DECISION_FALSE
+                {
+                    mapping[index + 1] = DECISION_TRUE;
+                    retained += 1;
                     let node = self.nodes[index];
                     pending.extend([node.low, node.high]);
                 }
             }
         }
-        let retained = live.iter().filter(|&&live| live).count();
         let removed = self.nodes.len() - retained;
         if removed == 0 {
             return 0;
         }
-        let mut mapping = vec![DECISION_FALSE; self.nodes.len() + 2];
-        mapping[1] = DECISION_TRUE;
-        let mut compact = Self {
-            nodes: Vec::with_capacity(retained),
-            unique: FxHashMap::with_capacity_and_hasher(retained, Default::default()),
-            not_cache: vec![DECISION_FALSE; retained],
-            limits: self.limits,
-            steps: self.steps,
-            generation: self.generation,
-            ..Self::default()
-        };
-        // A node is allocated after its children. Retaining this order also
-        // preserves the relative order of live ids used by deterministic passes.
-        for (index, node) in self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| live[*index])
-        {
-            let node = DecisionNode {
-                variable: node.variable,
-                low: mapping[node.low.0],
-                high: mapping[node.high.0],
-            };
-            let id = DecisionId(compact.nodes.len() + 2);
-            mapping[index + 2] = id;
-            compact.nodes.push(node);
-            compact.unique.insert(node, id);
+        // Compact towards the front in allocation order. No replacement
+        // arena is needed and the relative order of live ids is preserved.
+        if self.unique.capacity() > retained.saturating_mul(4) {
+            self.unique = HashTable::with_capacity(retained);
+        } else {
+            self.unique.clear();
         }
-        // A cached negation is usable only when both functions survived.
-        // The cache does not keep either endpoint alive on its own.
-        for (index, &negated) in self.not_cache.iter().enumerate() {
-            if live[index]
-                && let Some(other) = negated.0.checked_sub(2)
-                && live[other]
-            {
-                compact.not_cache[mapping[index + 2].0 - 2] = mapping[negated.0];
+        let mut next = 0;
+        for old in 0..self.nodes.len() {
+            if mapping[old + 1] == DECISION_FALSE {
+                continue;
             }
+            let node = self.nodes[old];
+            self.nodes[next] = DecisionNode {
+                variable: node.variable,
+                low: node.low.remap(&mapping),
+                high: node.high.remap(&mapping),
+            };
+            mapping[old + 1] = DecisionId::from_node_index(next);
+            self.unique
+                .insert_unique(self.nodes[next].fingerprint(), next, |&i| {
+                    self.nodes[i].fingerprint()
+                });
+            next += 1;
+        }
+        self.nodes.truncate(retained);
+        if self.nodes.capacity() > retained.saturating_mul(4) {
+            self.nodes.shrink_to_fit();
         }
         for root in roots {
-            *root = mapping[root.0];
+            *root = root.remap(&mapping);
         }
-        compact.row_witnesses = self.row_witnesses.take();
-        compact.apply_cache = std::mem::take(&mut self.apply_cache);
-        compact.apply_cache.remap(&mapping);
-        compact.apply_tasks = std::mem::take(&mut self.apply_tasks);
-        compact.apply_results = std::mem::take(&mut self.apply_results);
-        compact.negate_tasks = std::mem::take(&mut self.negate_tasks);
-        *self = compact;
+        self.apply_cache.remap(&mapping);
         removed
     }
 
@@ -373,9 +417,21 @@ impl BooleanDecisionDiagram {
         let mut cached_terms = 0;
         while let Some(task) = pending.pop() {
             match task {
-                Task::Visit(roots) => {
+                Task::Visit(mut roots) => {
                     self.charge(roots.len().max(1))?;
-                    if roots.contains(&DECISION_FALSE) || dead.contains(&roots) {
+                    if roots.contains(&DECISION_FALSE) {
+                        continue;
+                    }
+                    roots.retain(|&root| root != DECISION_TRUE);
+                    if roots.len() > 1 {
+                        self.charge(roots.len().saturating_mul(roots.len().ilog2() as usize))?;
+                        roots.sort_unstable();
+                        roots.dedup();
+                        if roots.windows(2).any(|pair| pair[0] == !pair[1]) {
+                            continue;
+                        }
+                    }
+                    if dead.contains(&roots) {
                         continue;
                     }
                     let Some(variable) = roots
@@ -614,7 +670,9 @@ impl BooleanDecisionDiagram {
         }
     }
 
-    /// Returns the nonterminal nodes in decision-id order.
+    /// Returns the stored nonterminals in decision-id order. Entry `i`
+    /// represents both [`DecisionId::from_node_index`]`(i)` and its complement.
+    /// Use [`Self::node`] to read the children of a signed edge.
     pub fn nodes(&self) -> &[DecisionNode] {
         &self.nodes
     }
@@ -632,13 +690,13 @@ impl BooleanDecisionDiagram {
         high: DecisionId,
     ) -> Result<DecisionId, BooleanResourceError> {
         for child in [low, high] {
-            let Some(index) = child.0.checked_sub(2) else {
+            let Some(index) = child.index() else {
                 continue;
             };
             let node = self.nodes.get(index).ok_or(BooleanResourceError {
                 resource: "Boolean child id",
                 observed: child.0,
-                limit: self.nodes.len() + 1,
+                limit: self.nodes.len() * 2 + 1,
             })?;
             if node.variable <= variable {
                 return Err(BooleanResourceError {
@@ -648,16 +706,31 @@ impl BooleanDecisionDiagram {
                 });
             }
         }
+        self.intern_node(variable, low, high)
+    }
+
+    // The Shannon product always descends to larger variable indices.
+    // Its children are already checked handles in this arena.
+    fn intern_node(
+        &mut self,
+        variable: usize,
+        low: DecisionId,
+        high: DecisionId,
+    ) -> Result<DecisionId, BooleanResourceError> {
         if low == high {
             return Ok(low);
         }
+        // A function and its complement share the node whose low edge is
+        // regular. Push the low polarity onto the incoming edge instead.
+        let sign = low.0 & 1;
         let node = DecisionNode {
             variable,
-            low,
-            high,
+            low: DecisionId(low.0 ^ sign),
+            high: DecisionId(high.0 ^ sign),
         };
-        if let Some(&id) = self.unique.get(&node) {
-            return Ok(id);
+        let hash = node.fingerprint();
+        if let Some(&index) = self.unique.find(hash, |&i| self.nodes[i] == node) {
+            return Ok(DecisionId(DecisionId::from_node_index(index).0 ^ sign));
         }
         if self.nodes.len() >= self.limits.max_nodes {
             return Err(BooleanResourceError {
@@ -667,11 +740,15 @@ impl BooleanDecisionDiagram {
             });
         }
         self.charge(1)?;
-        let id = DecisionId(self.nodes.len() + 2);
+        let id = DecisionId::from_node_index(self.nodes.len());
+        self.append_unique(node, hash);
+        Ok(DecisionId(id.0 ^ sign))
+    }
+
+    fn append_unique(&mut self, node: DecisionNode, hash: u64) {
+        self.unique
+            .insert_unique(hash, self.nodes.len(), |&i| self.nodes[i].fingerprint());
         self.nodes.push(node);
-        self.not_cache.push(DECISION_FALSE);
-        self.unique.insert(node, id);
-        Ok(id)
     }
 
     /// Returns the nonterminal node named by `id`, or `None` for a terminal.
@@ -680,70 +757,26 @@ impl BooleanDecisionDiagram {
     ///
     /// Panics if `id` names a nonterminal outside this diagram.
     pub fn node(&self, id: DecisionId) -> Option<DecisionNode> {
-        id.0.checked_sub(2).map(|index| self.nodes[index])
+        let mut node = self.nodes[id.index()?];
+        let sign = id.0 & 1;
+        node.low.0 ^= sign;
+        node.high.0 ^= sign;
+        Some(node)
     }
 
-    /// Returns an already known exact complement without constructing nodes.
-    /// Constants always have known complements.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `root` does not belong to this diagram.
+    /// Both polarities of each live decision are always available.
     pub fn cached_complement(&self, root: DecisionId) -> Option<DecisionId> {
-        match root {
-            DECISION_FALSE => Some(DECISION_TRUE),
-            DECISION_TRUE => Some(DECISION_FALSE),
-            _ => {
-                let result = self.not_cache[root.0 - 2];
-                (result != DECISION_FALSE).then_some(result)
-            }
-        }
+        Some(!root)
     }
 
-    /// Returns the logical negation of `root`.
+    /// Negation flips a complemented edge without allocating or spending work.
     ///
     /// # Errors
     ///
-    /// Returns [`BooleanResourceError`] if construction exceeds configured limits.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `root` does not belong to this diagram.
+    /// Retains the fallible API for callers using bounded Boolean operations.
+    /// Negation alone cannot exceed either budget.
     pub fn negate(&mut self, root: DecisionId) -> Result<DecisionId, BooleanResourceError> {
-        if let Some(result) = self.cached_complement(root) {
-            return Ok(result);
-        }
-        self.charge(1)?;
-        let mut pending = std::mem::take(&mut self.negate_tasks);
-        pending.push((root, false));
-        let result = (|| {
-            while let Some((root, finish)) = pending.pop() {
-                if self.cached_complement(root).is_some() {
-                    continue;
-                }
-                let node = self.node(root).expect("nonterminal decision has a node");
-                if finish {
-                    let low = self
-                        .cached_complement(node.low)
-                        .expect("visited child is negated");
-                    let high = self
-                        .cached_complement(node.high)
-                        .expect("visited child is negated");
-                    let negated = self.make_node(node.variable, low, high)?;
-                    self.not_cache[root.0 - 2] = negated;
-                    self.not_cache[negated.0 - 2] = root;
-                } else {
-                    self.charge(1)?;
-                    pending.push((root, true));
-                    pending.push((node.high, false));
-                    pending.push((node.low, false));
-                }
-            }
-            Ok(self.cached_complement(root).expect("root is negated"))
-        })();
-        pending.clear();
-        self.negate_tasks = pending;
-        result
+        Ok(!root)
     }
 
     /// Fold constants before visiting decision pairs. All operators commute.
@@ -776,6 +809,8 @@ impl BooleanDecisionDiagram {
     ) -> Result<Option<DecisionId>, BooleanResourceError> {
         use BooleanOp::{And, Or, Xor};
         Ok(match operator {
+            And if left == !right => Some(DECISION_FALSE),
+            Or | Xor if left == !right => Some(DECISION_TRUE),
             Xor if left == DECISION_FALSE => Some(right),
             Xor if left == right => Some(DECISION_FALSE),
             Xor if left == DECISION_TRUE => Some(self.negate(right)?),
@@ -829,7 +864,7 @@ impl BooleanDecisionDiagram {
                     ApplyTask::Finish(key, variable) => {
                         let high = results.pop().expect("visited child has a result");
                         let low = results.pop().expect("visited child has a result");
-                        let result = self.make_node(variable, low, high)?;
+                        let result = self.intern_node(variable, low, high)?;
                         self.apply_cache.insert(key, result, self.nodes.len());
                         results.push(result);
                     }
@@ -1375,10 +1410,11 @@ impl RowWitnessTape {
 
 impl BooleanDecisionDiagram {
     /// Start an owned tape for passive row coefficients. Every deferred row
-    /// shares this explicit-column partition; keep every row-space constraint
+    /// shares this explicit-column partition. Keep every row-space constraint
     /// column explicit until all rows are expanded. Passive coordinates can be
-    /// read with [`BooleanRow::probe_coefficients`]. Operation bounds include
-    /// dead history, and construction/reconstruction spend the same work meter.
+    /// read with [`BooleanRow::probe_coefficients`]. [`Self::compact_witnesses`]
+    /// frees space under `max_operations` by removing unreachable operations.
+    /// Construction, compaction and reconstruction share a cumulative work limit.
     ///
     /// # Errors
     ///
@@ -1510,6 +1546,99 @@ impl BooleanDecisionDiagram {
             }
         }
         Ok(())
+    }
+
+    /// Drop unreachable row operations before collecting the decision arena.
+    /// As with [`Self::collect_garbage`], supply every retained row (including
+    /// clones), either in a space or as a loose row. Handles are renumbered.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanResourceError`] if the scan exceeds the work budget.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a deferred row references an operation outside this tape.
+    pub fn compact_witnesses<'a>(
+        &mut self,
+        spaces: &mut [&mut BooleanRowSpace],
+        rows: impl IntoIterator<Item = &'a mut BooleanRow>,
+    ) -> Result<(), BooleanResourceError> {
+        let Some(tape) = &self.row_witnesses else {
+            return Ok(());
+        };
+        let count = tape.ops.len();
+        self.charge(count.saturating_mul(2))?;
+        let mut roots = Vec::new();
+        for space in spaces {
+            self.charge(space.indexed_slot_count())?;
+            for row in space.rows.iter_mut().flatten() {
+                if let RowWitness::Deferred(Some(id)) = &mut row.witness {
+                    roots.push(id);
+                }
+            }
+        }
+        for row in rows {
+            self.charge(1)?;
+            if let RowWitness::Deferred(Some(id)) = &mut row.witness {
+                roots.push(id);
+            }
+        }
+        let tape = self.row_witnesses.as_mut().expect("active witness tape");
+        let mut map = vec![usize::MAX; count];
+        for root in &roots {
+            map[**root] = 0;
+        }
+        // Newer operations only consume earlier operations. Mark in reverse
+        // and compact in construction order without a recursion stack.
+        for (id, node) in tape.ops.iter().enumerate().rev() {
+            if map[id] != usize::MAX
+                && let RowWitnessOp::Xor { left, right, .. } = node.op
+            {
+                map[right] = 0;
+                if let Some(left) = left {
+                    map[left] = 0;
+                }
+            }
+        }
+        let mut next = 0;
+        let mut id = 0;
+        tape.roots = 0;
+        tape.ops.retain_mut(|node| {
+            let old = id;
+            id += 1;
+            if map[old] == usize::MAX {
+                return false;
+            }
+            map[old] = next;
+            next += 1;
+            tape.roots += match &mut node.op {
+                RowWitnessOp::Leaf(terms) => terms.len(),
+                RowWitnessOp::Xor { left, right, .. } => {
+                    if let Some(left) = left {
+                        *left = map[*left];
+                    }
+                    *right = map[*right];
+                    1
+                }
+            };
+            true
+        });
+        for root in roots {
+            *root = map[*root];
+        }
+        if count != next {
+            tape.expansion = WitnessExpansionScratch::default();
+        }
+        Ok(())
+    }
+
+    /// Whether witness operations occupy at least three quarters of the tape.
+    /// Check independently of decision arena pressure at safe collection points.
+    pub fn witness_compaction_due(&self) -> bool {
+        self.row_witnesses.as_ref().is_some_and(|tape| {
+            !tape.ops.is_empty() && tape.ops.len() >= tape.limit - tape.limit / 4
+        })
     }
 
     /// Additional owned tape nodes and decision handles walked by collection.
@@ -1939,7 +2068,8 @@ impl BooleanRow {
         let start = self.bits.partition_point(|&(column, _)| column < first);
         let end = self.bits.partition_point(|&(column, _)| column <= last);
         diagram.charge(other.bits.len().saturating_add(end - start))?;
-        let mut merged = Vec::with_capacity((end - start).max(other.bits.len()));
+        let mut merged = std::mem::take(&mut diagram.merge_buffer);
+        merged.reserve((end - start).max(other.bits.len()));
         let mut left = self.bits[start..end].iter().peekable();
         for &(column, value) in &other.bits {
             while left.peek().is_some_and(|&&(current, _)| current < column) {
@@ -1963,7 +2093,23 @@ impl BooleanRow {
                 diagram.charge(self.bits.len())?;
             }
         }
-        drop(self.bits.splice(start..end, merged));
+        if start == 0 && end == self.bits.len() {
+            // Keep oversized scratch storage available for the next large merge.
+            if self.bits.capacity() < merged.len()
+                && merged.capacity() <= merged.len().saturating_mul(4).max(16)
+            {
+                std::mem::swap(&mut self.bits, &mut merged);
+            } else {
+                self.bits.clear();
+                self.bits.extend_from_slice(&merged);
+            }
+        } else if merged.len() == end - start {
+            self.bits[start..end].copy_from_slice(&merged);
+        } else {
+            drop(self.bits.splice(start..end, merged.iter().copied()));
+        }
+        merged.clear();
+        diagram.merge_buffer = merged;
         self.witness = witness;
         Ok(())
     }
@@ -2404,6 +2550,16 @@ impl BooleanRowSpace {
         diagram: &mut BooleanDecisionDiagram,
     ) -> Result<BooleanRow, BooleanResourceError> {
         diagram.charge(terms.len())?;
+        if let &[(column, weight)] = terms {
+            if weight == DECISION_FALSE {
+                return Ok(BooleanRow::new(DECISION_FALSE));
+            }
+            let candidates = self.candidates(column, None, diagram)?;
+            return self.eliminate_candidates(candidates, diagram, |row, diagram| {
+                diagram.charge(1)?;
+                diagram.apply(BooleanOp::And, weight, row.get(column))
+            });
+        }
         let mut candidates = BTreeSet::new();
         for &(column, weight) in terms {
             if weight != DECISION_FALSE
@@ -2676,6 +2832,12 @@ mod tests {
     use super::*;
 
     #[test]
+    #[should_panic(expected = "decision node index overflow")]
+    fn node_index_cannot_wrap_to_a_terminal() {
+        DecisionId::from_node_index(usize::MAX / 2);
+    }
+
+    #[test]
     fn make_node_rejects_invalid_children_before_reduction() {
         let mut diagram = BooleanDecisionDiagram::default();
         let x = diagram.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
@@ -2715,6 +2877,105 @@ mod tests {
             assert_eq!(row.get(1), guard);
             assert_eq!(row.get(2), DECISION_TRUE);
         }
+    }
+
+    #[test]
+    fn signed_edges_negate_without_nodes_or_work_and_validate_both_children() {
+        let mut d = BooleanDecisionDiagram::with_limits(BooleanLimits {
+            max_nodes: 2,
+            max_steps: 2,
+        });
+        let y = d.make_node(1, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let both = d.make_node(0, DECISION_FALSE, y).unwrap();
+        let inverse = d.negate(both).unwrap();
+        assert_eq!(d.make_node(0, DECISION_TRUE, !y).unwrap(), inverse);
+        assert_eq!(d.node(inverse).unwrap().high, !y);
+        d.make_node(2, !y, !y).unwrap_err();
+        d.make_node(0, !DecisionId::from_node_index(2), y)
+            .unwrap_err();
+        assert_eq!(d.negate(inverse).unwrap(), both);
+        assert_eq!(d.nodes().len(), 2);
+        assert_eq!(d.steps(), 2);
+    }
+
+    #[test]
+    fn complemented_operands_reuse_cached_shannon_products() {
+        let mut d = BooleanDecisionDiagram::default();
+        let x = d.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let y = d.make_node(1, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let parity = d.apply(BooleanOp::Xor, x, y).unwrap();
+        let steps = d.steps();
+        assert_eq!(d.apply(BooleanOp::Xor, !x, y).unwrap(), !parity);
+        assert_eq!(d.apply(BooleanOp::Xor, !y, !x).unwrap(), parity);
+        assert_eq!(d.steps(), steps);
+        let both = d.apply(BooleanOp::And, x, y).unwrap();
+        let steps = d.steps();
+        assert_eq!(d.apply(BooleanOp::Or, !y, !x).unwrap(), !both);
+        assert_eq!(d.steps(), steps);
+    }
+
+    #[test]
+    fn conjunction_deduplicates_repeated_signed_roots_before_search() {
+        let mut d = BooleanDecisionDiagram::with_limits(BooleanLimits {
+            max_nodes: 128,
+            max_steps: 3500,
+        });
+        let mut all = DECISION_TRUE;
+        for variable in (0..128).rev() {
+            all = d.make_node(variable, DECISION_FALSE, all).unwrap();
+        }
+        // A contradictory pair can be recognized even at full arena
+        // capacity. The satisfiable query only walks its 128 nodes once.
+        assert_eq!(
+            d.conjunction_witness(&[all, DECISION_TRUE, !all, all])
+                .unwrap(),
+            None
+        );
+        let witness = d.conjunction_witness(&[all; 128]).unwrap().unwrap();
+        assert_eq!(witness.len(), 128);
+        assert!(witness.values().all(|&value| value));
+    }
+
+    #[test]
+    fn witness_compaction_reclaims_dead_ops_and_preserves_shared_roots() {
+        let mut d = BooleanDecisionDiagram::default();
+        let unused = d.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let mut y = d.make_node(1, DECISION_FALSE, DECISION_TRUE).unwrap();
+        d.start_witness_tape([0], 4).unwrap();
+        let leaf = |bit, column, diagram: &mut BooleanDecisionDiagram| {
+            let mut row =
+                BooleanRow::from_terms(DECISION_TRUE, [(0, DECISION_TRUE), (column, bit)]);
+            row.defer_coefficients(diagram).unwrap();
+            row
+        };
+        drop(leaf(unused, 1, &mut d));
+        let a = leaf(y, 2, &mut d);
+        let mut b = leaf(!y, 3, &mut d);
+        b.xor_scaled(&a, y, &mut d).unwrap();
+        let mut space = BooleanRowSpace::new(vec![a], &mut d).unwrap();
+        let mut copy = b.clone();
+        d.compact_witnesses(&mut [&mut space], [&mut b, &mut copy])
+            .unwrap();
+        assert_eq!(
+            d.collect_garbage(
+                space
+                    .decisions_mut()
+                    .chain(b.decisions_mut())
+                    .chain(copy.decisions_mut())
+                    .chain([&mut y])
+            ),
+            1
+        );
+        let mut extra = leaf(!y, 4, &mut d);
+        let mut a = space.into_rows(&mut d).unwrap().pop().unwrap();
+        for row in [&mut a, &mut b, &mut copy, &mut extra] {
+            row.expand_coefficients(&mut d).unwrap();
+        }
+        assert_eq!(a.get(2), y);
+        assert_eq!(b.get(2), y);
+        assert_eq!(b.get(3), !y);
+        assert_eq!(copy.terms(), b.terms());
+        assert_eq!(extra.get(4), !y);
     }
 
     #[test]
@@ -2885,11 +3146,10 @@ mod tests {
         tape_diagram.finish_witness_tape();
         let mut remap = vec![DECISION_FALSE, DECISION_TRUE];
         for node in tape_diagram.nodes() {
-            remap.push(
-                expanded_diagram
-                    .make_node(node.variable, remap[node.low.0], remap[node.high.0])
-                    .unwrap(),
-            );
+            let imported = expanded_diagram
+                .make_node(node.variable, remap[node.low.0], remap[node.high.0])
+                .unwrap();
+            remap.extend([imported, !imported]);
         }
         assert_eq!(actual.len(), expected.len());
         for (actual, expected) in actual.iter().zip(expected) {
@@ -3298,7 +3558,7 @@ mod tests {
         diagram.apply(BooleanOp::And, a, b).unwrap_err();
         assert_eq!(diagram.steps(), 4);
         assert_eq!(diagram.nodes().len(), 2);
-        diagram.negate(a).unwrap_err();
+        assert_eq!(diagram.negate(a).unwrap(), !a);
         diagram.constrain(a, b).unwrap_err();
         assert_eq!(
             diagram.select(a, b, DECISION_FALSE).unwrap_err().resource,
@@ -3308,7 +3568,7 @@ mod tests {
     }
 
     #[test]
-    fn collection_keeps_only_live_cached_complements() {
+    fn collection_preserves_both_polarities_of_each_live_node() {
         let mut diagram = BooleanDecisionDiagram::default();
         let _garbage = diagram.make_node(8, DECISION_FALSE, DECISION_TRUE).unwrap();
         let mut value = diagram.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
@@ -3328,8 +3588,8 @@ mod tests {
         assert_eq!(diagram.collect_garbage([&mut value, &mut complement]), 0);
         assert_eq!(diagram.cached_complement(value), Some(complement));
 
-        assert_eq!(diagram.collect_garbage([&mut value]), 1);
-        assert_eq!(diagram.cached_complement(value), None);
+        assert_eq!(diagram.collect_garbage([&mut value]), 0);
+        assert_eq!(diagram.cached_complement(value), Some(complement));
         assert_eq!(diagram.collect_garbage(std::iter::empty()), 1);
         assert_eq!(
             diagram.cached_complement(DECISION_FALSE),
@@ -3530,7 +3790,7 @@ mod tests {
                     let mut pending = vec![result];
                     while let Some(root) = pending.pop() {
                         if let Some(node) = diagram.node(root)
-                            && !std::mem::replace(&mut live[root.0 - 2], true)
+                            && !std::mem::replace(&mut live[root.index().unwrap()], true)
                         {
                             pending.extend([node.low, node.high]);
                         }
@@ -3612,7 +3872,7 @@ mod tests {
             ];
             diagram.limits.max_steps = diagram.steps() + 2;
             let error = if negate {
-                diagram.negate(roots[0])
+                diagram.apply(BooleanOp::And, !roots[0], roots[1])
             } else {
                 diagram.apply(BooleanOp::And, roots[0], roots[1])
             }
@@ -3621,7 +3881,7 @@ mod tests {
             diagram.collect_garbage(&mut roots);
             diagram.limits.max_steps = usize::MAX;
             let result = if negate {
-                diagram.negate(roots[0])
+                diagram.apply(BooleanOp::And, !roots[0], roots[1])
             } else {
                 diagram.apply(BooleanOp::And, roots[0], roots[1])
             }
@@ -3631,11 +3891,7 @@ mod tests {
                 let left = value(0) && value(2);
                 assert_eq!(
                     diagram.evaluate(result, value),
-                    if negate {
-                        !left
-                    } else {
-                        left && (value(1) || value(3))
-                    },
+                    (negate ^ left) && (value(1) || value(3)),
                 );
             }
         }

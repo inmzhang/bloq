@@ -265,7 +265,7 @@ pub fn align_moment_lanes(
         .map(|(rank, node)| (node, rank))
         .collect();
     let mut seen = FxSet::default();
-    let mut by_layer = BTreeMap::<i64, Vec<LaneSlice>>::new();
+    let mut slices: Vec<Vec<(i64, LaneSlice)>> = (0..order.len()).map(|_| Vec::new()).collect();
     let hadamard_source_layers: FxSet<_> = graph
         .nodes()
         .filter_map(|(_, node)| match node.provenance {
@@ -322,78 +322,44 @@ pub fn align_moment_lanes(
                     let offset = i64::try_from(index)
                         .expect("validated timeline span fits the source z range");
                     let layer = base_layer + 2 * offset;
-                    by_layer.entry(layer).or_default().push(LaneSlice {
-                        node: lane.node,
-                        moments: Arc::clone(&moments),
-                        range,
-                        qubits: Arc::clone(&qubits),
-                        anchor,
-                        rank,
-                    });
+                    slices[rank].push((
+                        layer,
+                        LaneSlice {
+                            node: lane.node,
+                            moments: Arc::clone(&moments),
+                            range,
+                            qubits: Arc::clone(&qubits),
+                            anchor,
+                            rank,
+                        },
+                    ));
                 }
             }
             None => {
                 let moment_count = moments.len();
-                by_layer.entry(base_layer).or_default().push(LaneSlice {
-                    node: lane.node,
-                    moments,
-                    range: 0..moment_count,
-                    qubits,
-                    anchor: if incoming { Anchor::Start } else { Anchor::End },
-                    rank,
-                });
+                slices[rank].push((
+                    base_layer,
+                    LaneSlice {
+                        node: lane.node,
+                        moments,
+                        range: 0..moment_count,
+                        qubits,
+                        anchor: if incoming { Anchor::Start } else { Anchor::End },
+                        rank,
+                    },
+                ));
             }
         }
     }
 
-    let mut layer_bounds = FxMap::<_, (i64, i64)>::default();
-    for (&layer, slices) in &by_layer {
-        for slice in slices.iter().filter(|slice| !slice.range.is_empty()) {
-            layer_bounds
-                .entry(slice.node)
-                .and_modify(|bounds| {
-                    bounds.0 = bounds.0.min(layer);
-                    bounds.1 = bounds.1.max(layer);
-                })
-                .or_insert((layer, layer));
-        }
-    }
-
-    // Layer-major output is only valid when each source lane fully precedes
-    // every dependent lane. Same-layer paths are serialized below.
-    let mut scratch = graph.path_scratch();
-    for (source_index, &source) in order.iter().enumerate() {
-        let Some(&(_, source_layer)) = layer_bounds.get(&source) else {
-            continue;
-        };
-        for &target in &order[source_index + 1..] {
-            let Some(&(target_layer, _)) = layer_bounds.get(&target) else {
-                continue;
-            };
-            if source_layer > target_layer
-                && graph.has_path_with_scratch(source, target, &mut scratch)
-            {
-                return Err(MomentAlignmentError::LayerOrderConflict {
-                    predecessor: source,
-                    dependent: target,
-                    predecessor_layer: source_layer,
-                    dependent_layer: target_layer,
-                });
-            }
-        }
-    }
-
-    by_layer
+    let layers = partition_batches(graph, &order, &ranks, slices)?;
+    layers
         .into_iter()
-        .map(|(layer, mut slices)| {
-            slices.sort_unstable_by_key(|slice| slice.rank);
-            let slots = partition_batches(graph, slices, &mut scratch)
-                .into_iter()
-                .map(align_batch)
-                .collect::<Result<Vec<_>, _>>()?
-                .into_iter()
-                .flatten()
-                .collect();
+        .map(|(layer, batches)| {
+            let mut slots = Vec::new();
+            for batch in batches.lanes {
+                slots.extend(align_batch(batch)?);
+            }
             Ok(AlignedLayer { layer, slots })
         })
         .collect()
@@ -434,42 +400,106 @@ fn timeline_ranges(
     Ok(ranges)
 }
 
-fn partition_batches(
-    graph: &SubGraph,
-    slices: Vec<LaneSlice>,
-    scratch: &mut crate::PathScratch,
-) -> Vec<Vec<LaneSlice>> {
-    // ponytail: O(lanes²) reachability probes suit small physical layers;
-    // cache a transitive closure only if profiling shows large layers here.
-    let mut batches: Vec<Vec<LaneSlice>> = Vec::new();
-    for slice in slices {
-        let minimum = batches
-            .iter()
-            .enumerate()
-            .filter(|(_, batch)| {
-                batch
-                    .iter()
-                    .any(|other| slices_conflict(graph, other, &slice, scratch))
-            })
-            .map(|(index, _)| index + 1)
-            .max()
-            .unwrap_or(0);
-        if minimum == batches.len() {
-            batches.push(Vec::new());
-        }
-        batches[minimum].push(slice);
-    }
-    batches
+#[derive(Default)]
+struct LayerBatches {
+    lanes: Vec<Vec<LaneSlice>>,
+    next_qubit_batch: FxMap<IVec2, usize>,
 }
 
-fn slices_conflict(
+fn partition_batches(
     graph: &SubGraph,
-    left: &LaneSlice,
-    right: &LaneSlice,
-    scratch: &mut crate::PathScratch,
-) -> bool {
-    left.qubits.iter().any(|qubit| right.qubits.contains(qubit))
-        || graph.has_path_with_scratch(left.node, right.node, scratch)
+    order: &[BloqNodeId],
+    ranks: &FxMap<BloqNodeId, usize>,
+    slices: Vec<Vec<(i64, LaneSlice)>>,
+) -> Result<BTreeMap<i64, LayerBatches>, MomentAlignmentError> {
+    // A node must finish no later than its earliest reachable reader. Empty
+    // slices participate in batching, but never extend the causal interval.
+    let mut earliest = vec![i64::MAX; order.len()];
+    let mut active = vec![i64::MAX; order.len()];
+    let mut conflict = None;
+    for (rank, &node) in order.iter().enumerate().rev() {
+        for edge in graph.outgoing(node) {
+            let to = ranks[&edge.target];
+            earliest[rank] = earliest[rank].min(earliest[to]);
+            active[rank] = active[rank].min(active[to]);
+        }
+        if let Some((layer, _)) = slices[rank].first() {
+            earliest[rank] = earliest[rank].min(*layer);
+        }
+        let mut visible = slices[rank]
+            .iter()
+            .filter(|(_, slice)| !slice.range.is_empty());
+        if let Some(&(first, _)) = visible.next() {
+            let last = visible.next_back().map_or(first, |&(layer, _)| layer);
+            if last > active[rank] {
+                conflict = Some((rank, last));
+            }
+            active[rank] = active[rank].min(first);
+        }
+    }
+    // Recover the original diagnostic in topological source/target order
+    // only on failure. The earliest layer need not be the first target.
+    if let Some((source, predecessor_layer)) = conflict {
+        let mut reached = FxSet::from_iter([order[source]]);
+        for (rank, &dependent) in order.iter().enumerate().skip(source + 1) {
+            if graph
+                .incoming(dependent)
+                .any(|edge| reached.contains(&edge.source))
+            {
+                if let Some(&(dependent_layer, _)) = slices[rank]
+                    .iter()
+                    .find(|(_, slice)| !slice.range.is_empty())
+                    && dependent_layer < predecessor_layer
+                {
+                    return Err(MomentAlignmentError::LayerOrderConflict {
+                        predecessor: order[source],
+                        dependent,
+                        predecessor_layer,
+                        dependent_layer,
+                    });
+                }
+                reached.insert(dependent);
+            }
+        }
+        unreachable!("the minimum layer has a reachable witness");
+    }
+    drop(active);
+
+    // Carry only layer frontiers that a descendant can still use. For
+    // nonempty lanes only their last layer can overlap a successor. Keeping
+    // the sparse exceptions handles zero-round slices without a V × layers table.
+    let mut layers = BTreeMap::<i64, LayerBatches>::new();
+    let mut pending = vec![FxMap::<i64, usize>::default(); order.len()];
+    for (rank, lanes) in slices.into_iter().enumerate() {
+        let mut next = std::mem::take(&mut pending[rank]);
+        for (layer, lane) in lanes {
+            let batches = layers.entry(layer).or_default();
+            let minimum = next.entry(layer).or_default();
+            for qubit in lane.qubits.iter() {
+                if let Some(&batch) = batches.next_qubit_batch.get(qubit) {
+                    *minimum = (*minimum).max(batch);
+                }
+            }
+            if *minimum == batches.lanes.len() {
+                batches.lanes.push(Vec::new());
+            }
+            for &qubit in lane.qubits.iter() {
+                batches.next_qubit_batch.insert(qubit, *minimum + 1);
+            }
+            batches.lanes[*minimum].push(lane);
+            *minimum += 1;
+        }
+        for edge in graph.outgoing(order[rank]) {
+            let to = ranks[&edge.target];
+            for (&layer, &batch) in &next {
+                if layer >= earliest[to] {
+                    let required = pending[to].entry(layer).or_default();
+                    *required = (*required).max(batch);
+                }
+            }
+        }
+    }
+    Ok(layers)
 }
 
 fn align_batch(mut slices: Vec<LaneSlice>) -> Result<Vec<AlignedSlot>, MomentAlignmentError> {
@@ -482,10 +512,10 @@ fn align_batch(mut slices: Vec<LaneSlice>) -> Result<Vec<AlignedSlot>, MomentAli
         if slice.anchor == Anchor::End {
             slots.reverse();
             lane.reverse();
-            slots = align_from_start(&slots, &lane)?;
+            slots = align_from_start(slots, lane)?;
             slots.reverse();
         } else {
-            slots = align_from_start(&slots, &lane)?;
+            slots = align_from_start(slots, lane)?;
         }
     }
     for slot in &mut slots {
@@ -496,8 +526,8 @@ fn align_batch(mut slices: Vec<LaneSlice>) -> Result<Vec<AlignedSlot>, MomentAli
 }
 
 fn align_from_start(
-    left: &[AlignedSlot],
-    right: &[AlignedSlot],
+    mut left: Vec<AlignedSlot>,
+    right: Vec<AlignedSlot>,
 ) -> Result<Vec<AlignedSlot>, MomentAlignmentError> {
     const MAX_ALIGNMENT_CELLS: usize = 4 * 1024 * 1024;
     let width = right
@@ -516,6 +546,20 @@ fn align_from_start(
             left_moments: left.len(),
             right_moments: right.len(),
         })?;
+    // Equally shaped lanes match at every position. Append directly so a
+    // wide parallel layer does not repeatedly copy all earlier entries.
+    if left.len() == right.len()
+        && left
+            .iter()
+            .zip(&right)
+            .all(|(a, b)| compatible(a.kind, b.kind))
+    {
+        for (slot, other) in left.iter_mut().zip(right) {
+            slot.kind = slot.kind.or(other.kind);
+            slot.entries.extend(other.entries);
+        }
+        return Ok(left);
+    }
     // ponytail: pairwise O(n²) DP is bounded to 4M cells; use linear-memory
     // reconstruction only if real compiled lanes hit this ceiling.
     let mut costs = vec![0usize; cells];
@@ -538,38 +582,35 @@ fn align_from_start(
 
     let mut out = Vec::with_capacity(costs[0]);
     let (mut i, mut j) = (0, 0);
-    while i < left.len() && j < right.len() {
+    let mut left = left.into_iter().peekable();
+    let mut right = right.into_iter().peekable();
+    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
         let best = costs[at(i, j)];
-        if compatible(left[i].kind, right[j].kind) && costs[at(i + 1, j + 1)] + 1 == best {
-            out.push(merge_slots(&left[i], &right[j]));
+        if compatible(a.kind, b.kind) && costs[at(i + 1, j + 1)] + 1 == best {
+            let mut slot = left.next().expect("peeked slot");
+            let other = right.next().expect("peeked slot");
+            slot.kind = slot.kind.or(other.kind);
+            slot.entries.extend(other.entries);
+            out.push(slot);
             i += 1;
             j += 1;
         } else if costs[at(i, j + 1)] <= costs[at(i + 1, j)] {
             // On an equal-cost choice, place the new lane first: Start lanes
             // take the earliest optimal match. End lanes run this in reverse.
-            out.push(right[j].clone());
+            out.push(right.next().expect("peeked slot"));
             j += 1;
         } else {
-            out.push(left[i].clone());
+            out.push(left.next().expect("peeked slot"));
             i += 1;
         }
     }
-    out.extend_from_slice(&left[i..]);
-    out.extend_from_slice(&right[j..]);
+    out.extend(left);
+    out.extend(right);
     Ok(out)
 }
 
 fn compatible(left: Option<MomentKind>, right: Option<MomentKind>) -> bool {
     left.is_none() || right.is_none() || left == right
-}
-
-fn merge_slots(left: &AlignedSlot, right: &AlignedSlot) -> AlignedSlot {
-    let mut entries = left.entries.clone();
-    entries.extend_from_slice(&right.entries);
-    AlignedSlot {
-        kind: left.kind.or(right.kind),
-        entries,
-    }
 }
 
 #[cfg(test)]
@@ -752,7 +793,7 @@ mod tests {
         let lane = vec![AlignedSlot::default(); 2048];
 
         assert_eq!(
-            align_from_start(&lane, &lane),
+            align_from_start(lane.clone(), lane),
             Err(MomentAlignmentError::AlignmentTooLarge {
                 left_moments: 2048,
                 right_moments: 2048,
@@ -945,6 +986,61 @@ mod tests {
         assert_eq!(slots.len(), 2);
         assert_eq!(nodes(&slots[0]), BTreeSet::from([overlap_a, causal_a]));
         assert_eq!(nodes(&slots[1]), BTreeSet::from([overlap_b, causal_b]));
+    }
+
+    #[test]
+    fn sparse_batches_match_pairwise_reachability_across_hidden_nodes() {
+        // Equal one-moment lanes expose batch membership directly. Include
+        // paths through nodes with no lane and independently shared qubits.
+        let mut seed = 1_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as usize
+        };
+        for _ in 0..64 {
+            let mut graph = SubGraph::new();
+            let mut predecessors = Vec::new();
+            let mut lanes = Vec::new();
+            let mut expected = Vec::<Vec<MomentLane>>::new();
+            for x in 0..24 {
+                let node = add_node(&mut graph, x, 0);
+                for &src in &predecessors {
+                    if random() % 8 == 0 {
+                        graph.add_edge(src, node, BloqEdge::Order);
+                    }
+                }
+                predecessors.push(node);
+                if random() % 3 == 0 {
+                    continue;
+                }
+                let current = lane(node, vec![Some(MomentKind::Reset)], (random() % 9) as i32);
+                let batch = expected
+                    .iter()
+                    .rposition(|prior| {
+                        prior.iter().any(|other| {
+                            current.qubits == other.qubits || graph.has_path(other.node, node)
+                        })
+                    })
+                    .map_or(0, |i| i + 1);
+                if batch == expected.len() {
+                    expected.push(Vec::new());
+                }
+                expected[batch].push(current.clone());
+                lanes.push(current);
+            }
+            lanes.reverse();
+            let aligned = align_moment_lanes(&graph, lanes).unwrap();
+            let actual = aligned
+                .iter()
+                .flat_map(|layer| layer.slots.iter())
+                .map(nodes)
+                .collect::<Vec<_>>();
+            let expected = expected
+                .iter()
+                .map(|batch| batch.iter().map(|lane| lane.node).collect::<BTreeSet<_>>())
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected);
+        }
     }
 
     #[test]

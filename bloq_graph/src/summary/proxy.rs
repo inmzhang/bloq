@@ -28,7 +28,7 @@ impl ModuleSummary {
                 source,
             },
         };
-        let linked = &self.prepared.linked;
+        let linked = self.prepared.linked();
         let (min_z, max_z) = linked
             .graph
             .spans()

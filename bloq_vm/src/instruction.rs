@@ -252,7 +252,9 @@ pub enum Instruction {
     Eval(BoolOp),
     Accumulate(RecordParity),
     Bind(Box<[BoundaryBinding]>),
-    /// Shared bit parity and boundary bindings; only a complete Observable reads them.
+    /// Shared bit parity and boundary bindings for a complete observable.
+    /// A bit-only recipe can refer forward to shared record packets. Those
+    /// packets settle together before the next classical scheduling pass.
     ReadoutRecipe {
         bits: Box<[BitId]>,
         bindings: Box<[TaskId]>,
@@ -347,10 +349,55 @@ pub struct RecordParity {
     pub constant: bool,
 }
 
-/// A conditional quantum stage is lowered to its finite executable choices.
+/// Executable choices for a conditional quantum stage.
+///
+/// Consecutive groups of two or more rows with the same ordered selector bits
+/// form parallel tables when their domains are nonempty and pairwise disjoint.
+/// One row executes from each table on the common clock, emitting one
+/// `ExecutionEvent::QuantumAlternative` per table. All other layouts use
+/// first-match selection over the entire list.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct QuantumTask {
+    /// One choice table, or consecutive tables on disjoint nonempty selector
+    /// sets. Within a table all rows name the same bits in the same order.
+    /// One row per table executes on the common clock, in table order.
     pub alternatives: Box<[QuantumAlternative]>,
+}
+
+impl QuantumTask {
+    /// Split consecutive multi-row groups on disjoint nonempty domains into
+    /// parallel tables, each producing one `ExecutionEvent::QuantumAlternative`.
+    /// A singleton, wildcard or overlapping domain keeps one first-match table.
+    pub(crate) fn tables(&self) -> Vec<&[QuantumAlternative]> {
+        let rows = &*self.alternatives;
+        let same = |a: &QuantumAlternative, b: &QuantumAlternative| {
+            a.when
+                .iter()
+                .map(|(bit, _)| bit)
+                .eq(b.when.iter().map(|(bit, _)| bit))
+        };
+        if rows
+            .first()
+            .zip(rows.last())
+            .is_none_or(|(a, b)| same(a, b))
+        {
+            return vec![rows];
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut tables = Vec::new();
+        for table in rows.chunk_by(same) {
+            let domain = &table[0].when;
+            if table.len() == 1
+                || domain.is_empty()
+                || domain.iter().any(|(bit, _)| seen.contains(bit))
+            {
+                return vec![rows];
+            }
+            seen.extend(domain.iter().map(|(bit, _)| *bit));
+            tables.push(table);
+        }
+        tables
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -371,11 +418,55 @@ pub struct QuantumStream {
     pub moments: Box<[Moment]>,
 }
 
+impl QuantumStream {
+    /// Attach noise-only segments to the neighboring physical moment without
+    /// introducing a clock step. Shared by ordinary and factored SEM-MERGE.
+    pub(crate) fn compact_noise(moments: Vec<Moment>) -> Vec<Moment> {
+        let mut compact: Vec<Moment> = Vec::with_capacity(moments.len());
+        let mut leading_noise = Vec::new();
+        for mut moment in moments {
+            if moment.is_untimed_noise() {
+                if let Some(previous) = compact.last_mut() {
+                    previous.operations = std::mem::take(&mut previous.operations)
+                        .into_vec()
+                        .into_iter()
+                        .chain(moment.operations.into_vec())
+                        .collect();
+                } else {
+                    leading_noise.extend(moment.operations.into_vec());
+                }
+                continue;
+            }
+            if !leading_noise.is_empty() {
+                moment.operations = std::mem::take(&mut leading_noise)
+                    .into_iter()
+                    .chain(moment.operations.into_vec())
+                    .collect();
+            }
+            compact.push(moment);
+        }
+        if !leading_noise.is_empty() {
+            compact.push(Moment {
+                kind: None,
+                duration: 0.0,
+                operations: leading_noise.into_boxed_slice(),
+            });
+        }
+        compact
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Moment {
     pub kind: Option<MomentKind>,
     pub duration: f64,
     pub operations: Box<[QuantumOp]>,
+}
+
+impl Moment {
+    pub(crate) fn is_untimed_noise(&self) -> bool {
+        self.kind.is_none() && self.duration == 0.0
+    }
 }
 
 /// Physical moment class used by deterministic lane alignment.

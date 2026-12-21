@@ -135,6 +135,61 @@ struct FragmentBinding {
     invert: DecisionId,
 }
 
+fn merge_fragment(
+    pending: &mut PendingPackets,
+    operators: &mut HashMap<InstanceBoundaryOperator, DecisionId>,
+    fragment: &FragmentBinding,
+    diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+) -> Result<(), CompileError> {
+    for groups in fragment.packets.values() {
+        for (packet, &guard) in groups {
+            accumulate_packet(pending, packet, guard, diagram)?;
+        }
+    }
+    for (operator, &guard) in &fragment.operators {
+        diagram.charge(operator.operator.len())?;
+        let previous = operators.entry(operator.clone()).or_insert(ZERO);
+        *previous = diagram.apply(BooleanOp::Xor, *previous, guard)?;
+    }
+    Ok(())
+}
+
+/// A fixed source fragment is reusable as a unit only when its measurement
+/// records never mix with another packet from the same instance, and when
+/// its boundary operators form a contiguous range in the original product.
+fn order_independent_fragments(
+    fixed: &mut [(usize, Arc<FragmentBinding>)],
+    visited: &mut [usize],
+    query: usize,
+    diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+) -> Result<bool, CompileError> {
+    if fixed.len() < 2 {
+        return Ok(false);
+    }
+    diagram.charge(fixed.len().saturating_mul(fixed.len().ilog2() as usize + 2))?;
+    for (_, fragment) in fixed.iter() {
+        diagram.charge(fragment.packets.len() + fragment.operators.len())?;
+        for instance in fragment.packets.keys() {
+            if std::mem::replace(&mut visited[instance.0 as usize], query) == query {
+                return Ok(false);
+            }
+        }
+    }
+    fixed.sort_by_cached_key(|(_, fragment)| fragment.operators.keys().map(|op| op.instance).min());
+    let mut last = None;
+    for (_, fragment) in fixed {
+        if fragment
+            .operators
+            .keys()
+            .any(|op| Some(op.instance) <= last)
+        {
+            return Ok(false);
+        }
+        last = fragment.operators.keys().map(|op| op.instance).max();
+    }
+    Ok(true)
+}
+
 struct LocalBinding {
     packets: Vec<ParityPacket>,
     boundaries: Vec<InstanceBoundaryOperator>,
@@ -190,6 +245,7 @@ thread_local! {
     static KEEP_QUERY_COEFFICIENTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static COLLECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FORCE_UNCACHED_BINDINGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FORCE_INLINE_RECORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FRAGMENT_CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static BINDING_CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -258,6 +314,8 @@ pub(super) fn lower(
         releases[consumer].push(surface);
     }
     let mut next_collection = next_readout_collection(0, witness_limit);
+    let mut fixed_recipes = HashMap::<usize, (Option<Input>, Vec<(Input, ValueRole)>)>::default();
+    let mut visited = vec![usize::MAX; assembly.members.len()];
     for (index, finished_queries) in releases.into_iter().enumerate() {
         // Named values and terminal frames compare the same source instrument.
         // Removing H/Y transport here would change that instrument's branch.
@@ -274,6 +332,7 @@ pub(super) fn lower(
                 StabilizerRowKind::Logical
             }
         };
+        let mut fixed = Vec::new();
         let mut packets = PendingPackets::new();
         let mut operators = HashMap::<InstanceBoundaryOperator, DecisionId>::default();
         let mut reference_offset = ZERO;
@@ -544,18 +603,15 @@ pub(super) fn lower(
                 }
                 fragment
             };
-            for groups in fragment.packets.values() {
-                for (packet, &guard) in groups {
-                    accumulate_packet(&mut packets, packet, guard, &mut plan.topology.diagram)?;
-                }
-            }
-            for (operator, &guard) in &fragment.operators {
-                plan.topology.diagram.charge(operator.operator.len())?;
-                let previous = operators.entry(operator.clone()).or_insert(ZERO);
-                *previous = plan
-                    .topology
-                    .diagram
-                    .apply(BooleanOp::Xor, *previous, guard)?;
+            if let Some(id) = id.filter(|_| plan.topology.variables.is_empty()) {
+                fixed.push((id, Arc::clone(&fragment)));
+            } else {
+                merge_fragment(
+                    &mut packets,
+                    &mut operators,
+                    &fragment,
+                    &mut plan.topology.diagram,
+                )?;
             }
             if normalize_transport {
                 reference_offset = plan.topology.diagram.apply(
@@ -598,58 +654,82 @@ pub(super) fn lower(
             )?;
             next_collection = next_readout_collection(retained, witness_limit);
         }
-        let mut values = emit_accumulates(
-            packets,
-            &mut accumulates,
-            &mut plan.topology,
-            assembly,
-            boolean,
-            &mut emission,
+        let mut values = Vec::new();
+        let share = order_independent_fragments(
+            &mut fixed,
+            &mut visited,
+            index,
+            &mut plan.topology.diagram,
         )?;
-        let mut operators = operators.into_iter().collect::<Vec<_>>();
-        operators.sort_by_cached_key(|(operator, guard)| {
-            (
-                operator.instance.0,
-                format!("{:?}", operator.face),
-                format!("{}", operator.operator),
-                guard.0,
-            )
-        });
-        for (operator, guard) in operators {
-            let guard = plan
-                .topology
-                .diagram
-                .constrain(guard, plan.topology.domain)?;
-            if guard == ZERO {
-                continue;
-            }
-            let predicate = emitted_predicate(boolean, guard);
-            let mut key = (operator, predicate.flatten());
-            let node = if predicate.is_some()
-                && let Some(&node) = includes.get(&key)
-            {
-                node
-            } else {
-                let node = emit_guarded_value(
-                    assembly,
-                    boolean,
-                    &plan.topology,
-                    guard,
-                    ClassicalNode::observable_fragment(vec![], vec![key.0.clone()]),
-                );
-                key.1 = emitted_predicate(boolean, guard).expect("guard was emitted");
-                let operator = &key.0;
-                if operator.face == bloq_ir::BoundaryFace::Output {
-                    assembly.bloq.add_edge(
-                        assembly.owners[&operator.instance],
-                        node,
-                        BloqEdge::Order,
-                    );
+        if share {
+            let mut boundaries = Vec::new();
+            for (id, fragment) in fixed {
+                if let Some((input, ops)) = fixed_recipes.get(&id) {
+                    if let Some(input) = input {
+                        values.push((*input, ValueRole::Data));
+                    }
+                    boundaries.extend_from_slice(ops);
+                } else {
+                    let inputs = emit_accumulates(
+                        fragment.packets.clone(),
+                        &mut accumulates,
+                        &mut plan.topology,
+                        assembly,
+                        boolean,
+                        &mut emission,
+                    )?;
+                    let mut ops = Vec::new();
+                    emit_operators(
+                        fragment.operators.clone(),
+                        &mut ops,
+                        &mut includes,
+                        &mut plan.topology,
+                        assembly,
+                        boolean,
+                    )?;
+                    if last_fragment_use[&id] == index {
+                        values.extend(inputs);
+                        boundaries.extend(ops);
+                        continue;
+                    }
+                    let input = match inputs.as_slice() {
+                        [] => None,
+                        [(input, _)] => Some(*input),
+                        _ => Some(emission.fragment(assembly, None, inputs)?),
+                    };
+                    if let Some(input) = input {
+                        values.push((input, ValueRole::Data));
+                    }
+                    boundaries.extend_from_slice(&ops);
+                    fixed_recipes.insert(id, (input, ops));
                 }
-                includes.insert(key, node);
-                node
-            };
-            values.push((node.into(), ValueRole::Data));
+            }
+            values.extend(boundaries);
+        } else {
+            for (_, fragment) in fixed {
+                merge_fragment(
+                    &mut packets,
+                    &mut operators,
+                    &fragment,
+                    &mut plan.topology.diagram,
+                )?;
+            }
+            values = emit_accumulates(
+                packets,
+                &mut accumulates,
+                &mut plan.topology,
+                assembly,
+                boolean,
+                &mut emission,
+            )?;
+            emit_operators(
+                operators,
+                &mut values,
+                &mut includes,
+                &mut plan.topology,
+                assembly,
+                boolean,
+            )?;
         }
         let kind = plan.surfaces[index].kind.clone();
         let feedbacks = plan.surfaces[index].feedbacks.clone();
@@ -782,6 +862,9 @@ pub(super) fn lower(
             .kind =
             bloq_ir::BloqNodeKind::Classical(ClassicalNode::Compute { expr: expression }.into());
     }
+    // Shared packets must precede the VM's implicit discard barrier.
+    context.check_cancellation()?;
+    emission.finish(&mut assembly.bloq)?;
     for action in &actions {
         if let Action::DiscardIf(expr) = action {
             let value = boolean.emit(
@@ -797,8 +880,6 @@ pub(super) fn lower(
             assembly.bloq.add_edge(value, discard, BloqEdge::value(0));
         }
     }
-    context.check_cancellation()?;
-    emission.finish(&mut assembly.bloq)?;
     boolean.bind(&plan.topology, &readouts, &mut assembly.bloq)?;
     Ok(())
 }
@@ -904,6 +985,57 @@ fn normalize_packets(
     Ok(groups)
 }
 
+fn emit_operators(
+    operators: HashMap<InstanceBoundaryOperator, DecisionId>,
+    values: &mut Vec<(Input, ValueRole)>,
+    includes: &mut BoundaryCache,
+    topology: &mut bloq_graph::GuardedTopology,
+    assembly: &mut Assembly,
+    boolean: &mut BooleanProgram,
+) -> Result<(), CompileError> {
+    let mut operators = operators.into_iter().collect::<Vec<_>>();
+    operators.sort_by_cached_key(|(operator, guard)| {
+        (
+            operator.instance.0,
+            format!("{:?}", operator.face),
+            format!("{}", operator.operator),
+            guard.0,
+        )
+    });
+    for (operator, guard) in operators {
+        let guard = topology.diagram.constrain(guard, topology.domain)?;
+        if guard == ZERO {
+            continue;
+        }
+        let predicate = emitted_predicate(boolean, guard);
+        let mut key = (operator, predicate.flatten());
+        let node = if predicate.is_some()
+            && let Some(&node) = includes.get(&key)
+        {
+            node
+        } else {
+            let node = emit_guarded_value(
+                assembly,
+                boolean,
+                topology,
+                guard,
+                ClassicalNode::observable_fragment(vec![], vec![key.0.clone()]),
+            );
+            key.1 = emitted_predicate(boolean, guard).expect("guard was emitted");
+            let operator = &key.0;
+            if operator.face == bloq_ir::BoundaryFace::Output {
+                assembly
+                    .bloq
+                    .add_edge(assembly.owners[&operator.instance], node, BloqEdge::Order);
+            }
+            includes.insert(key, node);
+            node
+        };
+        values.push((node.into(), ValueRole::Data));
+    }
+    Ok(())
+}
+
 // Share each instance's exact, fully cancelled physical parity across readouts.
 fn emit_accumulates(
     packets: PendingPackets,
@@ -914,7 +1046,25 @@ fn emit_accumulates(
     emission: &mut ReadoutEmission,
 ) -> Result<Vec<(Input, ValueRole)>, CompileError> {
     let mut values = Vec::new();
+    let mut groups = Vec::<(BloqNodeId, Vec<(Input, ValueRole)>)>::new();
+    let mut by_guard = HashMap::default();
     for (packet, guard) in normalize_packets(packets, topology)? {
+        // Retain the native selector on the physical leaf. The remaining
+        // condition can then gate a whole shared parity at the consumer.
+        let owner = assembly
+            .members
+            .get(packet.instance().0 as usize)
+            .map_or(guard, |member| member.guard);
+        let (guard, outer) = if guard == ONE || guard == owner {
+            (guard, ONE)
+        } else {
+            let remaining = topology.diagram.constrain(guard, owner)?;
+            if topology.diagram.apply(BooleanOp::And, owner, remaining)? == guard {
+                (owner, remaining)
+            } else {
+                (guard, ONE)
+            }
+        };
         let predicate = emitted_predicate(boolean, guard);
         let mut key = (packet, predicate.flatten());
         // An unseen guard cannot hit. Charge the payload and request its guard
@@ -931,7 +1081,23 @@ fn emit_accumulates(
             accumulates.insert(key, node);
             node
         };
-        values.push((node, ValueRole::Data));
+        if outer == ONE {
+            values.push((node, ValueRole::Data));
+        } else {
+            let id = *by_guard.entry(outer).or_insert_with(|| {
+                let index = groups.len();
+                let predicate = boolean.emit(outer, &topology.diagram, &mut assembly.bloq);
+                groups.push((predicate, Vec::new()));
+                index
+            });
+            groups[id].1.push((node, ValueRole::Data));
+        }
+    }
+    for (predicate, inputs) in groups {
+        values.push((
+            emission.fragment(assembly, Some(predicate), inputs)?,
+            ValueRole::Data,
+        ));
     }
     Ok(values)
 }
@@ -1193,6 +1359,186 @@ mod tests {
             );
         }
         assert_eq!(boundary_bases, ["X", "Y"].into_iter().collect());
+    }
+
+    #[test]
+    fn fixed_yoke_sharing_preserves_flat_instructions_through_both_codecs() {
+        let graph = bloq_test::benchmark::yoked_memory(32);
+        FORCE_UNCACHED_BINDINGS.set(true);
+        let reference = crate::compile(&graph, 3);
+        FORCE_UNCACHED_BINDINGS.set(false);
+        let reference = reference.unwrap();
+        let shared = crate::compile(&graph, 3).unwrap();
+        let instructions = |ir: &bloq_ir::Bloq| {
+            bloq_stim::emit_bloq_stim(ir)
+                .unwrap()
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let expected = instructions(&reference);
+        let expanded = shared
+            .nodes()
+            .filter(|(_, node)| {
+                matches!(
+                    node.try_classical(),
+                    Some(ClassicalNode::Observable { index: Some(_), .. })
+                )
+            })
+            .map(|(id, _)| {
+                shared
+                    .resolve_classical(id, bloq_ir::ClassicalAssignment::Uniform(false))
+                    .unwrap()
+                    .measurements
+                    .len()
+            })
+            .sum::<usize>();
+        let stored = shared
+            .nodes()
+            .filter_map(|(_, node)| node.try_classical())
+            .map(|node| node.measurements().len())
+            .sum::<usize>();
+        assert!(
+            stored * 5 < expanded,
+            "{stored} stored terms, {expanded} expanded"
+        );
+        for ir in [
+            bloq_ir::Bloq::from_binary(&shared.to_binary()).unwrap(),
+            bloq_ir::Bloq::from_text(&shared.to_text()).unwrap(),
+            shared,
+        ] {
+            ir.validate().unwrap();
+            assert!(
+                instructions(&ir) == expected,
+                "factored readout changed Stim instructions"
+            );
+        }
+    }
+
+    #[test]
+    fn shared_packets_before_discard_preserve_unrelated_readouts() {
+        use bloq_graph::{Block, BlockKind, CubeKind, MeasureTarget};
+        // Open outputs add VM terminal holds. Neither those holds nor the
+        // shared measurement packets may move the readouts past the discard.
+        for closed in [true, false] {
+            let mut graph = bloq_graph::GalleryItem::GHZ.build().flatten().unwrap();
+            if closed {
+                for port in [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y] {
+                    graph
+                        .set_block_kind(
+                            port + IVec3::Z,
+                            BlockKind::Cube(if port.x == 0 {
+                                CubeKind::XZZ
+                            } else {
+                                CubeKind::ZXZ
+                            }),
+                        )
+                        .unwrap();
+                }
+            }
+            let site = glam::ivec3(3, 0, 0);
+            graph.add_block(Block::new(site, BlockKind::Cube(CubeKind::ZXZ)));
+            graph
+                .add_action(Action::Measure {
+                    target: MeasureTarget::Node(site),
+                    name: "flag".into(),
+                })
+                .unwrap();
+            graph
+                .add_action(Action::DiscardIf(Expr::Not(Box::new(Expr::Var(
+                    "flag".into(),
+                )))))
+                .unwrap();
+            let config = crate::CompileConfig::new(3).with_prepare_t_with_mpps(true);
+            let compile = || crate::CompileContext::new(config).compile(&graph);
+            FORCE_INLINE_RECORDS.set(true);
+            let flat = compile();
+            FORCE_INLINE_RECORDS.set(false);
+            let flat = flat.unwrap().bloq;
+            let shared = compile().unwrap().bloq;
+            let discard = shared
+                .nodes()
+                .find(|(_, n)| matches!(n.try_classical(), Some(ClassicalNode::Discard { .. })))
+                .unwrap()
+                .0;
+            let has_shared_packet = shared.nodes().any(|(id, n)| {
+                n.activation.is_none()
+                    && matches!(n.try_classical(),
+                        Some(ClassicalNode::Observable { index: None, measurements, .. })
+                            if !measurements.is_empty())
+                    && shared.outgoing(id).count() > 1
+                    && !shared.has_path(id, discard)
+            });
+            assert!(has_shared_packet);
+            let run = |ir: &bloq_ir::Bloq| {
+                let options = bloq_vm::LoweringConfig::default();
+                let program = bloq_vm::lower(ir, &options).unwrap();
+                let artifact = program.run(options.runtime_config(42)).unwrap().artifact;
+                assert_eq!(
+                    artifact.stop_reason,
+                    Some(bloq_vm::runtime::StopReason::Discard)
+                );
+                let mut readouts = artifact
+                    .observables
+                    .iter()
+                    .map(|o| (o.index, o.raw, o.value, o.time, o.committed))
+                    .collect::<Vec<_>>();
+                readouts.sort_by_key(|o| o.0);
+                assert!(readouts.len() > 1);
+                (readouts, artifact.finished_at)
+            };
+            assert_eq!(run(&shared), run(&flat));
+        }
+    }
+
+    #[test]
+    fn shared_packets_preserve_seeded_vm_measurements_and_boundary_order() {
+        let graph = bloq_test::benchmark::yoked_memory(16);
+        let config = crate::CompileConfig::new(3).with_prepare_t_with_mpps(true);
+        let compile = || crate::CompileContext::new(config).compile(&graph);
+        FORCE_UNCACHED_BINDINGS.set(true);
+        FORCE_INLINE_RECORDS.set(true);
+        let flat = compile();
+        FORCE_UNCACHED_BINDINGS.set(false);
+        FORCE_INLINE_RECORDS.set(false);
+        let flat = flat.unwrap().bloq;
+        let shared = compile().unwrap().bloq;
+        let noise = bloq_circuit::NoiseModel::uniform_depolarizing(0.001);
+        let options = bloq_vm::LoweringConfig {
+            noise: Some(&noise),
+            ..Default::default()
+        };
+        let run = |ir: &bloq_ir::Bloq| {
+            let program = bloq_vm::lower(ir, &options).unwrap();
+            let result = program.run(options.runtime_config(42)).unwrap();
+            assert_eq!(result.artifact.stop_reason, None);
+            let outputs = program
+                .outputs
+                .iter()
+                .map(|op| result.logical_bloch(op).unwrap())
+                .collect::<Vec<_>>();
+            (result.artifact, outputs)
+        };
+        let (expected, outputs) = run(&flat);
+        for ir in [
+            bloq_ir::Bloq::from_binary(&shared.to_binary()).unwrap(),
+            bloq_ir::Bloq::from_text(&shared.to_text()).unwrap(),
+            shared,
+        ] {
+            let (actual, observed) = run(&ir);
+            assert!(
+                actual.measurements == expected.measurements,
+                "actor RNG streams changed"
+            );
+            assert!(
+                actual.detectors == expected.detectors,
+                "seam evidence changed"
+            );
+            assert_eq!(actual.observables, expected.observables);
+            assert_eq!(observed, outputs);
+            assert_eq!(actual.finished_at, expected.finished_at);
+        }
     }
 
     #[test]

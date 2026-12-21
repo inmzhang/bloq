@@ -923,7 +923,7 @@ impl GuardedTopology {
                 .chain(last_dependency[node.low.0])
                 .chain(last_dependency[node.high.0])
                 .max();
-            last_dependency.push(last);
+            last_dependency.extend([last, last]);
         }
         let mut after = vec![Vec::new(); outcomes.len() + 1];
         for (branch, (_, _, condition)) in branch_sources.iter().enumerate() {
@@ -948,11 +948,12 @@ impl GuardedTopology {
         }
         let mut remap = vec![DECISION_FALSE, DECISION_TRUE];
         for node in decisions.diagram.nodes() {
-            remap.push(diagram.make_node(
+            let value = diagram.make_node(
                 outcome_indices[node.variable],
                 remap[node.low.0],
                 remap[node.high.0],
-            )?);
+            )?;
+            remap.extend([value, !value]);
         }
         for variable in &mut variables {
             if let GuardedVariable::Branch { condition, .. } = variable {

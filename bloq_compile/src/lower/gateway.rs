@@ -182,7 +182,7 @@ impl LocalSurfaceContext<'_> {
         let sign = matches!(kind, StabilizerRowKind::Logical)
             && (wall_sign
                 ^ pipe_sign
-                ^ super::observable::port_transpose_sign(surface, self.ports, Some(positions)));
+                ^ super::observable::port_transpose_sign(surface, self.ports, positions));
         Ok(ResolvedSurface {
             measurements: crate::xor_toggled_sorted(records),
             boundaries: includes,

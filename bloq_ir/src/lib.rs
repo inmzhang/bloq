@@ -130,6 +130,7 @@ pub mod lowering {
         TemplateRepeatState, TemplateRestart,
     };
     pub use crate::membership::{PredicateAnalysis, QuantumGuardIndex};
+    pub use crate::optimize::ReadoutWiring;
 }
 
 /// Circuit vocabulary embedded by Bloq IR templates and annotations.

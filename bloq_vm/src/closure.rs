@@ -26,8 +26,8 @@
 //!   legitimately consume the accepted RUS output after the GAP cut.
 //!
 //! Both share the schedule and footprint model below: [`execution_schedule`]
-//! flattens the program into one absolute emit order with per-node coordinate
-//! footprints, and [`later_touchers`] finds nodes after a cut that act on a
+//! indexes each qubit's users in absolute emit order. [`later_touchers`]
+//! finds nodes after a cut that act on a
 //! face's support on paths that can coexist with it.
 //!
 //! Neither pass mutates the program; both only read the graph.
@@ -53,86 +53,96 @@ use super::{ExecError, count_boundary_binding_work};
 // ============================================================
 
 /// One node in recursive execution order, preserving its region scope.
-pub(super) struct ScheduledNode {
-    pub(super) id: BloqNodeId,
-    pub(super) scope: LevelPath,
-    pub(super) order: usize,
-    pub(super) instances: Vec<TemplateInstanceId>,
-    pub(super) footprint: FxHashSet<IVec2>,
-    members: Vec<(Option<ValueRef>, FxHashSet<IVec2>)>,
+struct ScheduledNode {
+    id: BloqNodeId,
+    scope: LevelPath,
+    order: usize,
+    guards: Vec<Option<ValueRef>>,
 }
 
-pub(super) fn execution_schedule(
-    bloq: &Bloq,
-    level: &SubGraph,
-) -> Result<Vec<ScheduledNode>, ExecError> {
+#[derive(Default)]
+pub(super) struct ExecutionSchedule {
+    nodes: Vec<ScheduledNode>,
+    owners: FxHashMap<TemplateInstanceId, usize>,
+    // (scheduled node, member) in execution order. Membership can differ
+    // between placements of the same qubit, even within a single node.
+    touches: FxHashMap<IVec2, Vec<(usize, usize)>>,
+}
+
+impl ExecutionSchedule {
+    fn after<'a>(
+        &'a self,
+        cut: usize,
+        support: impl Iterator<Item = &'a IVec2>,
+    ) -> Vec<(usize, usize)> {
+        let mut candidates = Vec::new();
+        for qubit in support {
+            if let Some(users) = self.touches.get(qubit) {
+                let start = users.partition_point(|&(order, _)| order <= cut);
+                candidates.extend_from_slice(&users[start..]);
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+        candidates
+    }
+}
+
+pub(super) fn execution_schedule(bloq: &Bloq) -> Result<ExecutionSchedule, ExecError> {
     fn visit(
         bloq: &Bloq,
         level: &SubGraph,
         scope: &LevelPath,
-        next: &mut usize,
-        out: &mut Vec<ScheduledNode>,
+        out: &mut ExecutionSchedule,
     ) -> Result<(), ExecError> {
         for id in level.deterministic_emit_order()? {
             let node = &level[id];
-            let order = *next;
-            *next += 1;
-            let mut instances = Vec::new();
-            let mut footprint = FxHashSet::default();
-            let mut members = Vec::new();
+            let order = out.nodes.len();
+            let mut guards = Vec::new();
             if let Some(quantum) = node.try_quantum() {
-                instances.extend(quantum.instances.iter().map(|instance| instance.id));
-                footprint = bloq.node_qubits(node)?;
-                for instance in &quantum.instances {
-                    let guard = quantum
-                        .guards
-                        .iter()
-                        .find(|guard| guard.instances.contains(&instance.id))
-                        .map(|guard| {
-                            level
-                                .value_inputs(id)
-                                .find(|input| input.slot == guard.input)
-                                .ok_or(ExecError::MalformedGraph(
-                                    "quantum guard has no value input",
-                                ))
-                                .map(|input| ValueRef {
-                                    node: input.producer,
-                                    output: input.output.expect("value port"),
-                                })
+                let index = bloq_ir::lowering::QuantumGuardIndex::new(quantum);
+                let inputs = level
+                    .value_inputs(id)
+                    .filter_map(|input| Some((input.slot, input.value_ref()?)))
+                    .collect::<FxHashMap<_, _>>();
+                for (member, instance) in quantum.instances.iter().enumerate() {
+                    out.owners.insert(instance.id, order);
+                    let guard = index
+                        .instance(instance.id)
+                        .map(|slot| {
+                            inputs.get(&slot).copied().ok_or(ExecError::MalformedGraph(
+                                "quantum guard has no value input",
+                            ))
                         })
                         .transpose()?;
-                    let qubits = bloq
-                        .templates()
-                        .get(instance.template_id)
-                        .ok_or(ExecError::MalformedGraph(
-                            "quantum instance has no template",
-                        ))?
-                        .qubits()
-                        .iter()
-                        .map(|&qubit| qubit + instance.offset)
-                        .collect();
-                    members.push((guard, qubits));
+                    guards.push(guard);
+                    let template = bloq.templates().get(instance.template_id).ok_or(
+                        ExecError::MalformedGraph("quantum instance has no template"),
+                    )?;
+                    for &qubit in template.qubits() {
+                        let placed =
+                            bloq_ir::circuit::checked_translate_coordinate(qubit, instance.offset)?;
+                        out.touches.entry(placed).or_default().push((order, member));
+                    }
                 }
             }
-            out.push(ScheduledNode {
+            out.nodes.push(ScheduledNode {
                 id,
                 scope: scope.clone(),
                 order,
-                instances,
-                footprint,
-                members,
+                guards,
             });
             if let Some(region) = node.try_region() {
                 for (selector, body) in region.bodies() {
-                    visit(bloq, body, &scope.child(id, selector), next, out)?;
+                    visit(bloq, body, &scope.child(id, selector), out)?;
                 }
             }
         }
         Ok(())
     }
 
-    let mut schedule = Vec::new();
-    visit(bloq, level, &LevelPath::default(), &mut 0, &mut schedule)?;
+    let mut schedule = ExecutionSchedule::default();
+    visit(bloq, bloq.top(), &LevelPath::default(), &mut schedule)?;
     Ok(schedule)
 }
 
@@ -402,7 +412,7 @@ fn folded_output_faces<'a>(
 /// the parent continuation runs after the attempt is accepted.
 fn later_touchers<'a>(
     bloq: &'a Bloq,
-    schedule: &'a [ScheduledNode],
+    schedule: &'a ExecutionSchedule,
     cut: usize,
     binding: &'a OutputBinding,
     operator: &'a InstanceBoundaryOperator,
@@ -410,47 +420,42 @@ fn later_touchers<'a>(
     limit: usize,
 ) -> Result<Vec<&'a ScheduledNode>, ExecError> {
     let mut touchers = Vec::new();
-    for scheduled in schedule {
-        if scheduled.order <= cut
+    let support = operator.operator.iter().map(|(coord, _)| coord);
+    for (order, member) in schedule.after(cut, support) {
+        let scheduled = &schedule.nodes[order];
+        if touchers
+            .last()
+            .is_some_and(|node: &&ScheduledNode| node.order == order)
             || confine
                 .is_some_and(|scope| !scheduled.scope.segments().starts_with(scope.segments()))
         {
             continue;
         }
-        for (guard, qubits) in &scheduled.members {
-            if !operator
-                .operator
-                .iter()
-                .any(|(coord, _)| qubits.contains(coord))
+        let guard = &scheduled.guards[member];
+        let mut predicates = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for (scope, predicate) in &binding.guards {
+            predicates.entry(scope).or_default().push(*predicate);
+        }
+        if let Some(guard) = guard {
+            predicates.entry(&scheduled.scope).or_default().push(*guard);
+        }
+        let mut coexist = true;
+        for (scope, roots) in predicates {
+            let level = bloq.level_at(scope).ok_or(ExecError::MalformedGraph(
+                "scheduled predicate scope is missing",
+            ))?;
+            if !level
+                .predicates_can_coexist_values(&roots)
+                .map_err(ExecError::InvalidCircuit)?
             {
-                continue;
-            }
-            let mut predicates = std::collections::BTreeMap::<_, Vec<_>>::new();
-            for (scope, predicate) in &binding.guards {
-                predicates.entry(scope).or_default().push(*predicate);
-            }
-            if let Some(guard) = guard {
-                predicates.entry(&scheduled.scope).or_default().push(*guard);
-            }
-            let mut coexist = true;
-            for (scope, roots) in predicates {
-                let level = bloq.level_at(scope).ok_or(ExecError::MalformedGraph(
-                    "scheduled predicate scope is missing",
-                ))?;
-                if !level
-                    .predicates_can_coexist_values(&roots)
-                    .map_err(ExecError::InvalidCircuit)?
-                {
-                    coexist = false;
-                    break;
-                }
-            }
-            if coexist {
-                touchers.push(scheduled);
-                if touchers.len() == limit {
-                    return Ok(touchers);
-                }
+                coexist = false;
                 break;
+            }
+        }
+        if coexist {
+            touchers.push(scheduled);
+            if touchers.len() == limit {
+                return Ok(touchers);
             }
         }
     }
@@ -482,15 +487,12 @@ pub(super) struct EarlyOutputRead {
 /// support destroys it; the plan moves the read to the earliest required cut
 /// on each possible path. Faces nothing touches are absent and keep the
 /// terminal read. See the [module docs](self).
-pub(super) fn plan_early_output_reads(bloq: &Bloq) -> Result<Vec<EarlyOutputRead>, ExecError> {
-    let schedule = execution_schedule(bloq, bloq.top())?;
+pub(super) fn plan_early_output_reads(
+    bloq: &Bloq,
+    schedule: &ExecutionSchedule,
+) -> Result<Vec<EarlyOutputRead>, ExecError> {
     let mut reachable = FxHashMap::default();
-    let mut instance_position: FxHashMap<TemplateInstanceId, usize> = FxHashMap::default();
-    for scheduled in &schedule {
-        for &instance in &scheduled.instances {
-            instance_position.insert(instance, scheduled.order);
-        }
-    }
+    let instance_position = &schedule.owners;
 
     let mut candidates = Vec::new();
     for (obs_id, node) in bloq.top().nodes() {
@@ -505,8 +507,7 @@ pub(super) fn plan_early_output_reads(bloq: &Bloq) -> Result<Vec<EarlyOutputRead
             let Some(&owner) = instance_position.get(&operator.instance) else {
                 continue;
             };
-            for later in
-                later_touchers(bloq, &schedule, owner, binding, operator, None, usize::MAX)?
+            for later in later_touchers(bloq, schedule, owner, binding, operator, None, usize::MAX)?
             {
                 // Keep a jointly available observable together. Its factors may
                 // anticommute with another observable's factors even when the
@@ -566,28 +567,30 @@ pub(super) fn plan_early_output_reads(bloq: &Bloq) -> Result<Vec<EarlyOutputRead
 /// different first consumer on each arm; execution captures only once.
 pub(super) fn logical_output_cuts(
     bloq: &Bloq,
+    schedule: &ExecutionSchedule,
 ) -> Result<Vec<Vec<(LevelPath, BloqNodeId)>>, ExecError> {
-    let schedule = execution_schedule(bloq, bloq.top())?;
     bloq.logical_outputs()
         .iter()
         .map(|output| {
             let owner = schedule
-                .iter()
-                .find(|node| node.instances.contains(&output.instance))
+                .owners
+                .get(&output.instance)
                 .ok_or(ExecError::MalformedGraph(
                     "logical output has no scheduled owner",
                 ))?;
-            Ok(schedule
+            let support = output
+                .x
                 .iter()
-                .filter(|node| {
-                    node.order > owner.order
-                        && output
-                            .x
-                            .iter()
-                            .chain(output.z.iter())
-                            .any(|(coord, _)| node.footprint.contains(coord))
+                .chain(output.z.iter())
+                .map(|(coord, _)| coord);
+            let mut users = schedule.after(*owner, support);
+            users.dedup_by_key(|user| user.0);
+            Ok(users
+                .into_iter()
+                .map(|(order, _)| {
+                    let node = &schedule.nodes[order];
+                    (node.scope.clone(), node.id)
                 })
-                .map(|node| (node.scope.clone(), node.id))
                 .collect())
         })
         .collect()
@@ -639,10 +642,13 @@ pub(crate) fn implicit_correction_demands(
 /// # Errors
 /// [`ExecError::DecodeObservableNotClosed`] naming the offending decode, its
 /// observable, the boundary operator's instance, and the reopening node.
-pub(super) fn guard_decode_observable_closure(bloq: &Bloq) -> Result<(), ExecError> {
-    let schedule = execution_schedule(bloq, bloq.top())?;
+pub(super) fn guard_decode_observable_closure(
+    bloq: &Bloq,
+    schedule: &ExecutionSchedule,
+) -> Result<(), ExecError> {
     let mut reachable = FxHashMap::default();
     let positions = schedule
+        .nodes
         .iter()
         .map(|scheduled| ((scheduled.scope.clone(), scheduled.id), scheduled.order))
         .collect();
@@ -652,7 +658,7 @@ pub(super) fn guard_decode_observable_closure(bloq: &Bloq) -> Result<(), ExecErr
         &LevelPath::default(),
         None,
         None,
-        &schedule,
+        schedule,
         &positions,
         &mut reachable,
     )
@@ -671,7 +677,7 @@ fn check_level(
     scope: &LevelPath,
     active_rus_scope: Option<&LevelPath>,
     restart_source: Option<ValueRef>,
-    schedule: &[ScheduledNode],
+    schedule: &ExecutionSchedule,
     positions: &FxHashMap<(LevelPath, BloqNodeId), usize>,
     reachable: &mut FxHashMap<(LevelPath, BloqNodeId), bool>,
 ) -> Result<(), ExecError> {
@@ -800,8 +806,12 @@ mod tests {
             .is_empty()
         );
         assert_eq!(reachable.len(), 27); // 2^24 Input paths, 27 composed producers.
-        assert!(plan_early_output_reads(&bloq).unwrap().is_empty());
-        guard_decode_observable_closure(&bloq).unwrap();
+        assert!(
+            plan_early_output_reads(&bloq, &execution_schedule(&bloq).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap()).unwrap();
         assert_eq!(
             run_bloq(&bloq, 1, 7).unwrap().observables[0].per_shot,
             [true]
@@ -900,7 +910,7 @@ mod tests {
         let template = one_qubit_template(&mut bloq, GateType::H);
         bloq.add_node(guarded_node(support_node(template, 0), 0));
         assert!(matches!(
-            execution_schedule(&bloq, bloq.top()),
+            execution_schedule(&bloq),
             Err(ExecError::MalformedGraph(
                 "quantum guard has no value input"
             ))
@@ -912,7 +922,7 @@ mod tests {
     #[test]
     fn later_node_reopening_decoded_output_face_errors() {
         let (bloq, observable, decode, toucher) = scaffold(true);
-        let err = guard_decode_observable_closure(&bloq)
+        let err = guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap())
             .expect_err("a later node reopens the decoded face");
         assert!(
             matches!(
@@ -951,7 +961,7 @@ mod tests {
         assert_eq!(faces.len(), 1);
         assert_eq!(faces[0].0.operator(&bloq), &output_operator());
         assert!(matches!(
-            guard_decode_observable_closure(&bloq),
+            guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap()),
             Err(ExecError::DecodeObservableNotClosed {
                 decode,
                 observable: observed,
@@ -981,7 +991,7 @@ mod tests {
             restart_source: Some(observable.into()),
         }));
         assert!(matches!(
-            guard_decode_observable_closure(&bloq),
+            guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap()),
             Err(ExecError::DecodeObservableNotClosed {
                 observable: checked,
                 later: touched,
@@ -1025,7 +1035,7 @@ mod tests {
         let demands = implicit_correction_demands(bloq.top(), None);
         assert!(needs_correction(bloq.top(), observable, &demands));
         assert!(matches!(
-            guard_decode_observable_closure(&bloq),
+            guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap()),
             Err(ExecError::DecodeObservableNotClosed {
                 observable: checked,
                 later: touched,
@@ -1040,7 +1050,8 @@ mod tests {
     #[test]
     fn node_touching_face_before_decode_is_closed() {
         let (bloq, ..) = scaffold(false);
-        guard_decode_observable_closure(&bloq).expect("face closed before the cut");
+        guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap())
+            .expect("face closed before the cut");
     }
 
     #[test]
@@ -1061,7 +1072,7 @@ mod tests {
         bloq.add_edge(owner, region, BloqEdge::Order);
 
         assert!(matches!(
-            guard_decode_observable_closure(&bloq),
+            guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap()),
             Err(ExecError::DecodeObservableNotClosed {
                 instance: 0,
                 later: id,
@@ -1090,7 +1101,7 @@ mod tests {
         let later = bloq.add_node(support_node(template, 1));
         bloq.add_edge(region, later, BloqEdge::Order);
 
-        guard_decode_observable_closure(&bloq)
+        guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap())
             .expect("the parent continuation starts after the accepted RUS attempt");
     }
 
@@ -1116,7 +1127,8 @@ mod tests {
                 ))),
             "native T must contain observables"
         );
-        guard_decode_observable_closure(&bloq).expect("native T closes every decoded face");
+        guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap())
+            .expect("native T closes every decoded face");
     }
 
     // ---- terminal read: guard_consumed_output_faces ----
@@ -1154,7 +1166,7 @@ mod tests {
     fn constant_untaken_bindings_plan_no_early_reads() {
         let bloq = constant_untaken_include_program();
         assert_eq!(
-            execution_schedule(&bloq, bloq.top()).unwrap().len(),
+            execution_schedule(&bloq).unwrap().nodes.len(),
             5,
             "scheduling retains the inactive recipe"
         );
@@ -1201,7 +1213,11 @@ mod tests {
         bloq.add_edge(include, toucher, BloqEdge::Order);
         bloq.add_edge(include, observable, BloqEdge::compose(0));
         bloq.add_edge(toucher, observable, BloqEdge::Order);
-        assert!(plan_early_output_reads(&bloq).unwrap().is_empty());
+        assert!(
+            plan_early_output_reads(&bloq, &execution_schedule(&bloq).unwrap())
+                .unwrap()
+                .is_empty()
+        );
         let report =
             run_bloq(&bloq, 32, 0).expect("mutually exclusive binding and toucher execute");
         assert_eq!(report.observables[0].per_shot, [false; 32]);
@@ -1237,7 +1253,8 @@ mod tests {
         let observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(0)));
         bloq.add_edge(region, observable, BloqEdge::compose(0));
 
-        let plan = plan_early_output_reads(&bloq).expect("the program schedules");
+        let plan = plan_early_output_reads(&bloq, &execution_schedule(&bloq).unwrap())
+            .expect("the program schedules");
         assert_eq!(plan.len(), 1, "the exported face is consumed once");
         assert_eq!(plan[0].before, (region_scope(region), later));
         assert_eq!(

@@ -206,13 +206,13 @@ pub(crate) fn resolved_port_role(graph: &BlockGraph, position: IVec3) -> PortRol
 
 pub(crate) fn finish_program(
     bloq: &mut Bloq,
+    optimize: fn(&mut Bloq) -> Result<(), bloq_ir::CycleDetected>,
     interface: LogicalInterface,
     limits: bloq_utils::boolean::BooleanLimits,
 ) -> Result<(), CompileError> {
     // Port-adapter outcomes already enter readouts and frames through their gateways.
     schedule::induce_occupancy_order_edges(bloq, limits)?;
-    bloq.optimize()
-        .map_err(|_| BloqValidationError::CyclicGraph)?;
+    optimize(bloq).map_err(|_| BloqValidationError::CyclicGraph)?;
     let inputs = logical_boundaries(
         bloq,
         interface.inputs,

@@ -20,11 +20,10 @@ use glam::IVec3;
 fn import(source: &BooleanDecisionDiagram, target: &mut BooleanDecisionDiagram) -> Vec<DecisionId> {
     let mut ids = vec![DECISION_FALSE, DECISION_TRUE];
     for node in source.nodes() {
-        ids.push(
-            target
-                .make_node(node.variable, ids[node.low.0], ids[node.high.0])
-                .expect("diagnostic decision import is unbounded"),
-        );
+        let imported = target
+            .make_node(node.variable, ids[node.low.0], ids[node.high.0])
+            .expect("diagnostic decision import is unbounded");
+        ids.extend([imported, !imported]);
     }
     ids
 }

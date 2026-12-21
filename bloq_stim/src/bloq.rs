@@ -13,17 +13,18 @@ use bloq_circuit::{
 use bloq_ir::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, BloqNodeKind, BodySelector, ClassicalAssignment,
     ClassicalNode, LevelPath, MemoryRoundTarget, MomentLane, NodeProvenance, RegionNode, SubGraph,
-    TemplateId, ValidatedPlans, align_moment_lanes, aligned_moment_segments,
+    TemplateId, align_moment_lanes, aligned_moment_segments,
     lowering::{
-        InstanceMeasurement, InstantiationOptions, NodeEmissionPlan, TemplateDetectorScope,
-        TemplateInstanceId,
+        InstanceBoundaryOperator, InstanceMeasurement, InstantiationOptions, NodeEmissionPlan,
+        TemplateDetectorScope, TemplateInstanceId,
     },
 };
 use glam::IVec2;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
+    rc::Rc,
 };
 
 /// One output-frame correction recipe for an isolated T attempt.
@@ -203,12 +204,11 @@ pub fn emit_bloq_stim_with(
         let mut flat = program.clone();
         pad_temporal_hadamard_layers(&mut flat)?;
         flat.flatten()?;
-        let plans = flat.emission_plans(&InstantiationOptions::default())?;
         let order = flat.deterministic_emit_order()?;
-        return BloqStimEmitter::new(&flat, options.noise, &plans).emit_order_aligned(&order);
+        return BloqStimEmitter::new(&flat, options.noise).emit_order_aligned(&order);
     }
-    let (plans, order) = prepare_untransformed(program, options)?;
-    BloqStimEmitter::new(program, options.noise, &plans).emit_order_untransformed(&order)
+    let order = prepare_untransformed(program, options)?;
+    BloqStimEmitter::new(program, options.noise).emit_order_untransformed(&order)
 }
 
 fn pad_temporal_hadamard_layers(program: &mut Bloq) -> Result<(), StimEmissionError> {
@@ -255,7 +255,7 @@ fn pad_temporal_hadamard_layers(program: &mut Bloq) -> Result<(), StimEmissionEr
     Ok(())
 }
 
-/// Shared plans and order for whole-text and segmented emission.
+/// Shared preflight and order for whole-text and segmented emission.
 ///
 /// Checked inputs return validation errors before capability errors. Trusted
 /// inputs skip the audit, so unsupported constructs must be rejected before
@@ -263,15 +263,16 @@ fn pad_temporal_hadamard_layers(program: &mut Bloq) -> Result<(), StimEmissionEr
 fn prepare_untransformed(
     program: &Bloq,
     options: &BloqStimOptions<'_>,
-) -> Result<(ValidatedPlans, Vec<BloqNodeId>), StimEmissionError> {
-    if options.trust == InputTrust::Trusted {
-        reject_unsupported(program)?;
-    }
-    let plans = emission_plans(program, options.noise, options.trust)?;
+) -> Result<Vec<BloqNodeId>, StimEmissionError> {
     if options.trust == InputTrust::Checked {
-        reject_unsupported(program)?;
+        program.validate_with_options(
+            &options
+                .noise
+                .map_or_else(InstantiationOptions::default, InstantiationOptions::noisy),
+        )?;
     }
-    Ok((plans, program.deterministic_emit_order()?))
+    reject_unsupported(program)?;
+    Ok(program.deterministic_emit_order()?)
 }
 
 /// Emit one flattened attempt of the unique isolated-T RUS body.
@@ -297,9 +298,6 @@ pub fn emit_isolated_t_attempts(
 
     let mut flat = program.clone();
     flat.flatten()?;
-    // The flattened clone is this function's own construction, not caller
-    // input, so it inherits the caller's trust in `program`.
-    let plans = emission_plans(&flat, None, InputTrust::default())?;
     let path = isolated_rus_path(&flat)?;
     let body = flat
         .level_at(&path)
@@ -325,10 +323,8 @@ pub fn emit_isolated_t_attempts(
     }
 
     let noise = NoiseModel::uniform_depolarizing(physical_error_probability);
-    let render = |mode| {
-        BloqStimEmitter::new_attempt(&flat, body, path.clone(), &noise, mode, &plans)
-            .emit_order_attempt(&order)
-    };
+    let render =
+        |mode| BloqStimEmitter::new_attempt(&flat, body, &noise, mode).emit_order_attempt(&order);
     let mut physical_s = render(AttemptMode::SControl)?;
     let mut physical_t = render(AttemptMode::HonestT)?;
     let companion = render(AttemptMode::Companion { cultivation })?;
@@ -803,23 +799,6 @@ fn signed_logical_y(
     Ok((logical_x ^ logical_z, sign))
 }
 
-/// The per-node emission plans the merge pass built (IR-02) — the exact plans
-/// [`BloqStimEmitter::emit_instantiated_node`] emits from, so the SEM-MERGE
-/// runs once here rather than again per node.
-///
-/// `trust` selects whether the full T2 audit runs alongside the merge.
-fn emission_plans(
-    program: &Bloq,
-    noise: Option<&NoiseModel>,
-    trust: InputTrust,
-) -> Result<ValidatedPlans, StimEmissionError> {
-    let options = noise.map_or_else(InstantiationOptions::default, InstantiationOptions::noisy);
-    if trust == InputTrust::Checked {
-        return Ok(program.validate_with_plans(&options)?);
-    }
-    Ok(program.emission_plans(&options)?)
-}
-
 /// Reject a program the static Stim backend cannot emit, before any emission
 /// work. Un-emittability of a gate or a node *kind* (runtime-control regions,
 /// [`Discard`](ClassicalNode::Discard)) is a static property, so both are checked here rather than
@@ -979,8 +958,8 @@ pub fn emit_bloq_stim_segments_with(
     if options.align_moments {
         return Err(StimEmissionError::AlignMomentsWithSegments);
     }
-    let (plans, order) = prepare_untransformed(program, options)?;
-    BloqStimEmitter::new(program, options.noise, &plans).emit_order_segments(&order)
+    let order = prepare_untransformed(program, options)?;
+    BloqStimEmitter::new(program, options.noise).emit_order_segments(&order)
 }
 
 /// Emit the same program twice, clean and with `noise`, as `(clean, noisy)`.
@@ -1004,13 +983,8 @@ pub fn emit_bloq_stim_segments_pair(
 ) -> Result<(BloqStimSegments, BloqStimSegments), StimEmissionError> {
     reject_unsupported(program)?;
     let order = program.deterministic_emit_order()?;
-    let trust = InputTrust::default();
-
-    let clean_plans = emission_plans(program, None, trust)?;
-    let clean = BloqStimEmitter::new(program, None, &clean_plans).emit_order_segments(&order)?;
-    let noisy_plans = emission_plans(program, Some(noise), trust)?;
-    let noisy =
-        BloqStimEmitter::new(program, Some(noise), &noisy_plans).emit_order_segments(&order)?;
+    let clean = BloqStimEmitter::new(program, None).emit_order_segments(&order)?;
+    let noisy = BloqStimEmitter::new(program, Some(noise)).emit_order_segments(&order)?;
 
     let aligned = clean.segments.len() == noisy.segments.len()
         && std::iter::zip(&clean.segments, &noisy.segments).all(|(clean, noisy)| {
@@ -1029,13 +1003,8 @@ pub fn emit_bloq_stim_segments_pair(
 struct BloqStimEmitter<'a> {
     program: &'a Bloq,
     level: &'a SubGraph,
-    path: LevelPath,
     noise: Option<&'a NoiseModel>,
     attempt: Option<AttemptRender<'a>>,
-    /// The per-node emission plans (IR-02). A multi-instance or noisy
-    /// quantum node emits from its plan here instead of re-running the merge; the
-    /// single-instance fast path emits its template verbatim and ignores its plan.
-    plans: &'a ValidatedPlans,
     output: String,
     frame: MeasurementFrame,
     num_measurements: u32,
@@ -1049,11 +1018,159 @@ struct BloqStimEmitter<'a> {
     detector_metadata: Option<Vec<EmittedDetectorMetadata>>,
     /// Reused across nodes so per-node annotation vectors amortize capacity.
     annotations_scratch: StimCircuitAnnotations,
-    /// Observable boundary logical operators grouped by their
-    /// producing quantum node, then by observable index → (`operator_in`,
-    /// `operator_out`). Emitted bracketing that node's circuit, so
-    /// each Pauli face reads qubit state at the right temporal boundary.
-    boundary_faces: FxHashMap<BloqNodeId, BTreeMap<u32, (PauliMap, PauliMap)>>,
+    readouts: StaticReadouts<'a>,
+}
+
+/// Compact references into the IR. Only the records for the current sink
+/// and the Pauli products for the current quantum owner need expanding.
+#[derive(Default)]
+struct StaticReadouts<'a> {
+    ranks: FxHashMap<BloqNodeId, usize>,
+    recipes: Vec<RecordRecipe<'a>>,
+    faces: FxHashMap<BloqNodeId, Vec<IndexedFace<'a>>>,
+}
+
+struct RecordRecipe<'a> {
+    measurements: &'a [InstanceMeasurement],
+    inputs: Vec<usize>,
+}
+
+type IndexedFace<'a> = (Rc<[u32]>, &'a InstanceBoundaryOperator);
+type BoundaryFaces = BTreeMap<u32, (PauliMap, PauliMap)>;
+
+impl<'a> StaticReadouts<'a> {
+    fn new(level: &'a SubGraph, order: &[BloqNodeId]) -> Result<Self, StimEmissionError> {
+        let mut readouts = Self::default();
+        let mut pending_faces = FxHashSet::default();
+        let mut with_faces = Vec::new();
+        for &id in order {
+            let Some(ClassicalNode::Observable {
+                measurements,
+                operators,
+                ..
+            }) = level[id].try_classical()
+            else {
+                continue;
+            };
+            // A heavily shared record-only recipe never needs a copy of
+            // its downstream observable indices, even in a mixed program.
+            if pending_faces.remove(&id) || !operators.is_empty() {
+                with_faces.push(id);
+                pending_faces.extend(level.compose_consumers(id).map(|(target, _)| target));
+            }
+            // Only bare Compose edges are XORs of static recipes. Value ports,
+            // predicates and expressions still use the full classical resolver.
+            if level[id].activation.is_none()
+                && let Some(inputs) = level
+                    .data_inputs(id)
+                    .map(|input| {
+                        if input.output.is_some() {
+                            return None;
+                        }
+                        readouts.ranks.get(&input.producer).copied()
+                    })
+                    .collect::<Option<Vec<_>>>()
+            {
+                readouts.ranks.insert(id, readouts.recipes.len());
+                readouts.recipes.push(RecordRecipe {
+                    measurements,
+                    inputs,
+                });
+            }
+        }
+        if !with_faces.is_empty() {
+            readouts.index_faces(level, &with_faces)?;
+        }
+        Ok(readouts)
+    }
+
+    /// Walk backwards in topological order. Equal ranks are adjacent in
+    /// the heap, so reconverging paths cancel before a shared subtree is
+    /// expanded. Sort just the final records, never each intermediate XOR.
+    fn records(&self, id: BloqNodeId) -> Option<Vec<InstanceMeasurement>> {
+        let mut pending = BinaryHeap::from([*self.ranks.get(&id)?]);
+        let mut records = Vec::new();
+        while let Some(rank) = pending.pop() {
+            if pending.peek() == Some(&rank) {
+                pending.pop();
+                continue;
+            }
+            let recipe = &self.recipes[rank];
+            records.extend_from_slice(recipe.measurements);
+            pending.extend(recipe.inputs.iter().copied());
+        }
+        records.sort_unstable();
+        Some(records)
+    }
+
+    /// Propagate only observable indices, sharing them between all the
+    /// faces of a fragment. A Value edge never carries boundary operators.
+    fn index_faces(
+        &mut self,
+        level: &'a SubGraph,
+        order: &[BloqNodeId],
+    ) -> Result<(), StimEmissionError> {
+        let owners: FxHashMap<_, _> = level
+            .quantum_nodes()
+            .flat_map(|(id, q)| q.instances.iter().map(move |i| (i.id, id)))
+            .collect();
+        let mut consumers = FxHashMap::<BloqNodeId, Rc<[u32]>>::default();
+        for &id in order.iter().rev() {
+            let Some(ClassicalNode::Observable {
+                index, operators, ..
+            }) = level[id].try_classical()
+            else {
+                continue;
+            };
+            let mut indices = Vec::from_iter(index.iter().copied());
+            for (consumer, _) in level.compose_consumers(id) {
+                if let Some(other) = consumers.get(&consumer) {
+                    indices.extend_from_slice(other);
+                }
+            }
+            if indices.is_empty() {
+                continue;
+            }
+            indices.sort_unstable();
+            let indices: Rc<[u32]> = indices
+                .chunk_by(|a, b| a == b)
+                .filter(|run| run.len() % 2 == 1)
+                .map(|run| run[0])
+                .collect();
+            if indices.is_empty() {
+                continue;
+            }
+            for operator in operators {
+                let owner =
+                    *owners
+                        .get(&operator.instance)
+                        .ok_or(StimEmissionError::MalformedGraph(
+                            "observable boundary operator names an unproduced instance",
+                        ))?;
+                self.faces
+                    .entry(owner)
+                    .or_default()
+                    .push((Rc::clone(&indices), operator));
+            }
+            consumers.insert(id, indices);
+        }
+        Ok(())
+    }
+
+    fn take_faces(&mut self, owner: BloqNodeId) -> Option<BoundaryFaces> {
+        let mut faces = BoundaryFaces::new();
+        for (indices, operator) in self.faces.remove(&owner)? {
+            for &index in indices.iter() {
+                let (input, output) = faces.entry(index).or_default();
+                let side = match operator.face {
+                    bloq_ir::BoundaryFace::Input => input,
+                    bloq_ir::BoundaryFace::Output => output,
+                };
+                *side = &*side ^ &operator.operator;
+            }
+        }
+        Some(faces)
+    }
 }
 
 struct AlignedNodeEmission {
@@ -1062,28 +1179,45 @@ struct AlignedNodeEmission {
     moments: Vec<Vec<Op>>,
     annotations: StimCircuitAnnotations,
     ends_with_tick: bool,
-    boundary_faces: BTreeMap<u32, (PauliMap, PauliMap)>,
-    noisy_qubits: Vec<IVec2>,
+    boundary_faces: BoundaryFaces,
     ideal_qubits: FxHashSet<IVec2>,
 }
+
+/// Local coordinates of executed operations, shared by all placements of
+/// each template during alignment. Layout coordinates can include dead bodies.
+type AlignedQubits = FxHashMap<TemplateId, FxHashSet<IVec2>>;
 
 /// Keep each physical coordinate live between its first and last noisy node
 /// placements, including the aligned slots between successive nodes.
 fn aligned_idle_events(
     layers: &[bloq_ir::AlignedLayer],
-    nodes: &FxHashMap<BloqNodeId, AlignedNodeEmission>,
-) -> FxHashMap<usize, Vec<(IVec2, bool)>> {
-    let mut bounds = FxHashMap::<IVec2, (usize, usize)>::default();
+    program: &Bloq,
+    footprints: &AlignedQubits,
+) -> Result<FxHashMap<usize, Vec<(IVec2, bool)>>, StimEmissionError> {
+    let mut spans = FxHashMap::<BloqNodeId, (usize, usize)>::default();
     for (slot_index, slot) in layers.iter().flat_map(|layer| &layer.slots).enumerate() {
         for entry in &slot.entries {
-            let node = &nodes[&entry.node];
-            if entry.moment == 0 || entry.moment + 1 == node.moments.len() {
-                for &qubit in &node.noisy_qubits {
-                    bounds
-                        .entry(qubit)
-                        .and_modify(|(_, end)| *end = slot_index)
-                        .or_insert((slot_index, slot_index));
-                }
+            spans
+                .entry(entry.node)
+                .or_insert((slot_index, slot_index))
+                .1 = slot_index;
+        }
+    }
+    let mut bounds = FxHashMap::<IVec2, (usize, usize)>::default();
+    for (node, (start, end)) in spans {
+        for instance in &program[node].expect_quantum().instances {
+            if instance.provenance.is_ideal_boundary() {
+                continue;
+            }
+            for &qubit in &footprints[&instance.template_id] {
+                let qubit = checked_translate_coordinate(qubit, instance.offset)?;
+                bounds
+                    .entry(qubit)
+                    .and_modify(|(first, last)| {
+                        *first = (*first).min(start);
+                        *last = (*last).max(end);
+                    })
+                    .or_insert((start, end));
             }
         }
     }
@@ -1092,7 +1226,7 @@ fn aligned_idle_events(
         events.entry(first).or_default().push((qubit, true));
         events.entry(last + 1).or_default().push((qubit, false));
     }
-    events
+    Ok(events)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1139,24 +1273,16 @@ struct AttemptStimRender {
 }
 
 impl<'a> BloqStimEmitter<'a> {
-    fn new(program: &'a Bloq, noise: Option<&'a NoiseModel>, plans: &'a ValidatedPlans) -> Self {
-        Self::new_level(program, program.top(), LevelPath::default(), noise, plans)
+    fn new(program: &'a Bloq, noise: Option<&'a NoiseModel>) -> Self {
+        Self::new_level(program, program.top(), noise)
     }
 
-    fn new_level(
-        program: &'a Bloq,
-        level: &'a SubGraph,
-        path: LevelPath,
-        noise: Option<&'a NoiseModel>,
-        plans: &'a ValidatedPlans,
-    ) -> Self {
+    fn new_level(program: &'a Bloq, level: &'a SubGraph, noise: Option<&'a NoiseModel>) -> Self {
         Self {
             program,
             level,
-            path,
             noise,
             attempt: None,
-            plans,
             output: String::new(),
             frame: MeasurementFrame::default(),
             num_measurements: 0,
@@ -1169,25 +1295,23 @@ impl<'a> BloqStimEmitter<'a> {
             emitted_observables: FxHashSet::default(),
             detector_metadata: None,
             annotations_scratch: StimCircuitAnnotations::default(),
-            boundary_faces: FxHashMap::default(),
+            readouts: StaticReadouts::default(),
         }
     }
 
     fn new_attempt(
         program: &'a Bloq,
         level: &'a SubGraph,
-        path: LevelPath,
         noise: &'a NoiseModel,
         mode: AttemptMode,
-        plans: &'a ValidatedPlans,
     ) -> Self {
-        let mut emitter = Self::new_level(program, level, path, None, plans);
+        let mut emitter = Self::new_level(program, level, None);
         emitter.attempt = Some(AttemptRender { mode, noise });
         emitter.detector_metadata = Some(Vec::new());
         emitter
     }
 
-    fn prepare(&mut self) -> Result<(), StimEmissionError> {
+    fn prepare(&mut self, order: &[BloqNodeId]) -> Result<(), StimEmissionError> {
         self.instance_templates = self
             .program
             .levels()
@@ -1203,7 +1327,7 @@ impl<'a> BloqStimEmitter<'a> {
         self.build_global_layout()?;
         self.build_global_measurements()?;
         self.build_global_loop_states()?;
-        self.build_boundary_faces()?;
+        self.readouts = StaticReadouts::new(self.level, order)?;
         self.output
             .reserve(estimate_bloq_stim_capacity(self.program, self.layout.len()));
         self.emit_qubit_coords();
@@ -1214,7 +1338,7 @@ impl<'a> BloqStimEmitter<'a> {
         mut self,
         order: &[BloqNodeId],
     ) -> Result<String, StimEmissionError> {
-        self.prepare()?;
+        self.prepare(order)?;
         for id in order {
             self.emit_node(*id, &self.level[*id])?;
         }
@@ -1235,13 +1359,16 @@ impl<'a> BloqStimEmitter<'a> {
         {
             return Err(StimEmissionError::InvalidNoiseProbability);
         }
-        self.prepare()?;
-        let (lanes, mut nodes) = self.prepare_aligned_nodes(order)?;
+        self.prepare(order)?;
+        let mut footprints = AlignedQubits::default();
+        let lanes = self.aligned_lanes(order, &mut footprints)?;
         let layers = align_moment_lanes(self.level, lanes)?;
-        let mut idle_events = self
-            .noise
-            .filter(|noise| noise.p_idle != 0.0)
-            .map_or_else(FxHashMap::default, |_| aligned_idle_events(&layers, &nodes));
+        let mut idle_events = if self.noise.is_some_and(|n| n.p_idle != 0.0) {
+            aligned_idle_events(&layers, self.program, &footprints)?
+        } else {
+            FxHashMap::default()
+        };
+        let mut nodes = FxHashMap::default();
         let mut live = FxHashSet::default();
         let mut active = FxHashSet::default();
         let mut idle_circuit = CoordCircuit::new();
@@ -1249,6 +1376,12 @@ impl<'a> BloqStimEmitter<'a> {
         for (slot_index, slot) in layers.into_iter().flat_map(|layer| layer.slots).enumerate() {
             let mut completed = Vec::new();
             for entry in slot.entries {
+                if entry.moment == 0 {
+                    nodes.insert(
+                        entry.node,
+                        self.begin_aligned_node(entry.node, &footprints)?,
+                    );
+                }
                 let emission = nodes
                     .get_mut(&entry.node)
                     .expect("alignment returns a submitted node");
@@ -1289,7 +1422,7 @@ impl<'a> BloqStimEmitter<'a> {
             }
             let mut needs_boundary_tick = false;
             for &node_id in &completed {
-                let emission = nodes.get_mut(&node_id).expect("completed node is prepared");
+                let emission = nodes.remove(&node_id).expect("completed node is prepared");
                 if !emission.ends_with_tick {
                     continue;
                 }
@@ -1314,89 +1447,79 @@ impl<'a> BloqStimEmitter<'a> {
         Ok(self.output)
     }
 
-    fn prepare_aligned_nodes(
+    /// Plan slots using only moment kinds and qubits. The (often repeated)
+    /// singleton shape is independent of placement. For a multi-instance
+    /// node, inspect its merge and release it before visiting the next one.
+    fn aligned_lanes(
         &mut self,
         order: &[BloqNodeId],
-    ) -> Result<(Vec<MomentLane>, FxHashMap<BloqNodeId, AlignedNodeEmission>), StimEmissionError>
-    {
-        let mut lanes = Vec::with_capacity(order.len());
-        let mut nodes = FxHashMap::with_capacity_and_hasher(order.len(), Default::default());
-
+        footprints: &mut AlignedQubits,
+    ) -> Result<Vec<MomentLane>, StimEmissionError> {
+        let mut lanes = Vec::new();
+        let mut singletons = FxHashMap::default();
+        let kinds = |circuit: &CoordCircuit| {
+            let ops = circuit
+                .body(circuit.entry_body())
+                .expect("entry body exists")
+                .ops();
+            Ok::<_, StimEmissionError>(
+                aligned_moment_segments(ops)?
+                    .into_iter()
+                    .map(|segment| segment.map(|s| s.kind))
+                    .collect::<Vec<_>>(),
+            )
+        };
         for &node_id in order {
             let node = &self.level[node_id];
             let Some(quantum) = node.try_quantum() else {
                 continue;
             };
-            let plan =
-                self.plans
-                    .get(&self.path, node_id)
-                    .ok_or(StimEmissionError::MalformedGraph(
-                        "quantum node has no emission plan",
-                    ))?;
-            let mut circuit = remapped_plan_circuit(&mut self.instance_measurements, plan);
-
-            let mut annotations = StimCircuitAnnotations::default();
-            node_annotations(
-                &mut annotations,
-                self.program,
-                node,
-                self.program.templates(),
-                &self.instance_measurements,
-                &self.instance_loop_states,
-                NodeAnnotationOptions {
-                    instance_templates: &self.instance_templates,
-                    bodies: Some(&plan.bodies),
-                    include_restarts: false,
-                },
-            )?;
-
-            let qubits = circuit.qubits();
-            let mut ideal_qubits = FxHashSet::default();
-            if self.noise.is_some()
-                && quantum
-                    .instances
-                    .iter()
-                    .any(|instance| instance.provenance.is_ideal_boundary())
-            {
-                ideal_qubits.clone_from(&qubits);
-                for instance in quantum
-                    .instances
-                    .iter()
-                    .filter(|instance| !instance.provenance.is_ideal_boundary())
-                {
-                    for &qubit in self.program.templates()[instance.template_id].qubits() {
-                        ideal_qubits.remove(&checked_translate_coordinate(qubit, instance.offset)?);
+            let moments = if let [instance] = quantum.instances.as_slice() {
+                let entry = singletons.entry(instance.template_id);
+                match entry {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => entry.insert(kinds(
+                        &self.program.templates()[instance.template_id].circuit,
+                    )?),
+                }
+                .clone()
+            } else {
+                let plan = node
+                    .emission_plan(self.program.templates())
+                    .map_err(|source| {
+                        bloq_ir::BloqValidationError::InvalidInstanceMergeStructure {
+                            node: node_id,
+                            source,
+                        }
+                    })?;
+                kinds(&plan.circuit)?
+            };
+            let mut qubits = FxHashSet::default();
+            let mut seen = FxHashSet::default();
+            for instance in &quantum.instances {
+                let id = instance.template_id;
+                if !seen.insert((id, instance.offset)) {
+                    continue;
+                }
+                let local = match footprints.entry(id) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(self.program.templates()[id].circuit.executed_qubits()?)
                     }
+                };
+                qubits.reserve(local.len());
+                for &qubit in local.iter() {
+                    qubits.insert(checked_translate_coordinate(qubit, instance.offset)?);
                 }
             }
-            let noisy_qubits = self
-                .noise
-                .filter(|noise| noise.p_idle != 0.0)
-                .map_or_else(Vec::new, |_| {
-                    qubits.difference(&ideal_qubits).copied().collect()
-                });
-            let entry = circuit.entry_body();
-            let body = circuit
-                .body_mut(entry)
-                .expect("entry body is created with the circuit");
-            let ops = std::mem::take(body.ops_mut());
-            let ends_with_tick = matches!(ops.last(), Some(Op::Tick));
-            let segments = aligned_moment_segments(&ops)?;
-            let (kinds, moments): (Vec<_>, Vec<_>) = segments
-                .into_iter()
-                .map(|segment| {
-                    segment.map_or((None, Vec::new()), |segment| {
-                        (Some(segment.kind), segment.ops)
-                    })
-                })
-                .unzip();
-            let boundary_faces = self.boundary_faces.remove(&node_id).unwrap_or_default();
             if moments.is_empty() && quantum.timeline.is_none() {
-                let has_faces = boundary_faces
+                let empty = self.begin_aligned_node(node_id, footprints)?;
+                let has_faces = empty
+                    .boundary_faces
                     .values()
                     .any(|(input, output)| !input.is_empty() || !output.is_empty());
-                if !annotations.detectors.is_empty()
-                    || !annotations.repeat_states.is_empty()
+                if !empty.annotations.detectors.is_empty()
+                    || !empty.annotations.repeat_states.is_empty()
                     || has_faces
                 {
                     return Err(StimEmissionError::AlignMomentsWithEmptyMetadata);
@@ -1405,23 +1528,80 @@ impl<'a> BloqStimEmitter<'a> {
             }
             lanes.push(MomentLane {
                 node: node_id,
-                moments: kinds,
+                moments,
                 qubits: qubits.into_iter().collect(),
             });
-            nodes.insert(
-                node_id,
-                AlignedNodeEmission {
-                    circuit,
-                    moments,
-                    annotations,
-                    ends_with_tick,
-                    boundary_faces,
-                    noisy_qubits,
-                    ideal_qubits,
-                },
-            );
         }
-        Ok((lanes, nodes))
+        Ok(lanes)
+    }
+
+    fn begin_aligned_node(
+        &mut self,
+        node_id: BloqNodeId,
+        footprints: &AlignedQubits,
+    ) -> Result<AlignedNodeEmission, StimEmissionError> {
+        let node = &self.level[node_id];
+        let quantum = node.expect_quantum();
+        let plan = self.node_plan(node_id, None)?;
+        let mut circuit = plan.circuit;
+
+        let mut annotations = StimCircuitAnnotations::default();
+        node_annotations(
+            &mut annotations,
+            self.program,
+            node,
+            self.program.templates(),
+            &self.instance_measurements,
+            &self.instance_loop_states,
+            NodeAnnotationOptions {
+                instance_templates: &self.instance_templates,
+                bodies: Some(&plan.bodies),
+                include_restarts: false,
+            },
+        )?;
+
+        let mut ideal_qubits = FxHashSet::default();
+        if self.noise.is_some() {
+            for instance in quantum
+                .instances
+                .iter()
+                .filter(|instance| instance.provenance.is_ideal_boundary())
+            {
+                for &qubit in &footprints[&instance.template_id] {
+                    ideal_qubits.insert(checked_translate_coordinate(qubit, instance.offset)?);
+                }
+            }
+        }
+        if !ideal_qubits.is_empty() {
+            for instance in quantum
+                .instances
+                .iter()
+                .filter(|instance| !instance.provenance.is_ideal_boundary())
+            {
+                for &qubit in &footprints[&instance.template_id] {
+                    ideal_qubits.remove(&checked_translate_coordinate(qubit, instance.offset)?);
+                }
+            }
+        }
+        let entry = circuit.entry_body();
+        let body = circuit
+            .body_mut(entry)
+            .expect("entry body is created with the circuit");
+        let ops = std::mem::take(body.ops_mut());
+        let ends_with_tick = matches!(ops.last(), Some(Op::Tick));
+        let segments = aligned_moment_segments(&ops)?;
+        let moments = segments
+            .into_iter()
+            .map(|segment| segment.map_or_else(Vec::new, |s| s.ops))
+            .collect();
+        Ok(AlignedNodeEmission {
+            circuit,
+            moments,
+            annotations,
+            ends_with_tick,
+            ideal_qubits,
+            boundary_faces: self.readouts.take_faces(node_id).unwrap_or_default(),
+        })
     }
 
     fn emit_aligned_moment(
@@ -1499,7 +1679,7 @@ impl<'a> BloqStimEmitter<'a> {
         mut self,
         order: &[BloqNodeId],
     ) -> Result<AttemptStimRender, StimEmissionError> {
-        self.prepare()?;
+        self.prepare(order)?;
         for id in order {
             self.emit_node(*id, &self.level[*id])?;
         }
@@ -1533,7 +1713,7 @@ impl<'a> BloqStimEmitter<'a> {
         mut self,
         order: &[BloqNodeId],
     ) -> Result<BloqStimSegments, StimEmissionError> {
-        self.prepare()?;
+        self.prepare(order)?;
         let header = std::mem::take(&mut self.output);
         let mut segments = Vec::with_capacity(order.len());
         for &node_id in order {
@@ -1575,7 +1755,7 @@ impl<'a> BloqStimEmitter<'a> {
                 let faces = self
                     .attempt
                     .is_none_or(AttemptRender::emits_observables)
-                    .then(|| self.boundary_faces.remove(&node_id))
+                    .then(|| self.readouts.take_faces(node_id))
                     .flatten();
                 if let Some(faces) = &faces {
                     for (index, (operator_in, _)) in faces {
@@ -1650,10 +1830,20 @@ impl<'a> BloqStimEmitter<'a> {
         index: u32,
         node_id: BloqNodeId,
     ) -> Result<(), StimEmissionError> {
-        let value = self
-            .level
-            .resolve_classical(node_id, ClassicalAssignment::Uniform(false))?;
-        self.emit_observable_records(index, &value.measurements)?;
+        if let Some(records) = self.readouts.records(node_id) {
+            self.emit_observable_records(
+                index,
+                records
+                    .chunk_by(|a, b| a == b)
+                    .filter(|run| run.len() % 2 == 1)
+                    .map(|run| &run[0]),
+            )?;
+        } else {
+            let value = self
+                .level
+                .resolve_classical(node_id, ClassicalAssignment::Uniform(false))?;
+            self.emit_observable_records(index, value.measurements.iter())?;
+        }
         if self.emitted_observables.insert(index) {
             self.output.push_str("OBSERVABLE_INCLUDE(");
             push_int(&mut self.output, index);
@@ -1667,12 +1857,12 @@ impl<'a> BloqStimEmitter<'a> {
     /// A validated graph always names emitted measurements and reads them after
     /// their producing node (the read-after-measure `Order` edge); an unvalidated
     /// graph that breaks either invariant surfaces as [`MalformedGraph`](StimEmissionError::MalformedGraph).
-    fn emit_observable_records(
+    fn emit_observable_records<'r>(
         &mut self,
         index: u32,
-        measurements: &BTreeSet<InstanceMeasurement>,
+        measurements: impl Iterator<Item = &'r InstanceMeasurement>,
     ) -> Result<(), StimEmissionError> {
-        let mut lookbacks = Vec::with_capacity(measurements.len());
+        let mut lookbacks = Vec::with_capacity(measurements.size_hint().0);
         for measurement in measurements {
             let backend_id = *self.instance_measurements.get(measurement).ok_or(
                 StimEmissionError::MalformedGraph(
@@ -1693,87 +1883,6 @@ impl<'a> BloqStimEmitter<'a> {
         if !lookbacks.is_empty() {
             self.emitted_observables.insert(index);
         }
-        Ok(())
-    }
-
-    /// Group inline and fragment boundary operators by their quantum owner,
-    /// combining faces per observable index for bracketed emission.
-    fn build_boundary_faces(&mut self) -> Result<(), StimEmissionError> {
-        use bloq_ir::BoundaryFace;
-
-        let level = self.level;
-
-        // Plain record observables need no instance→node boundary map.
-        let has_operators = level.nodes().any(|(_, node)| {
-            matches!(
-                node.try_classical(),
-                Some(ClassicalNode::Observable { operators, .. })
-                    if !operators.is_empty()
-            )
-        });
-        if !has_operators {
-            return Ok(());
-        }
-
-        // Composition propagates owned boundaries by XOR path multiplicity.
-        // Boolean value edges contribute parity only, never boundary operators.
-        let mut consumers: FxHashMap<BloqNodeId, BTreeSet<u32>> = FxHashMap::default();
-        for id in level.deterministic_emit_order()?.into_iter().rev() {
-            let mut indices = BTreeSet::new();
-            if let Some(ClassicalNode::Observable {
-                index: Some(index), ..
-            }) = level[id].try_classical()
-            {
-                indices.insert(*index);
-            }
-            for (consumer, _) in level.compose_consumers(id) {
-                for index in consumers.get(&consumer).into_iter().flatten() {
-                    if !indices.insert(*index) {
-                        indices.remove(index);
-                    }
-                }
-            }
-            consumers.insert(id, indices);
-        }
-
-        // Each template instance is produced by exactly one quantum node.
-        let mut instance_node: FxHashMap<TemplateInstanceId, BloqNodeId> = FxHashMap::default();
-        for (id, quantum) in level.quantum_nodes() {
-            for instance in &quantum.instances {
-                instance_node.insert(instance.id, id);
-            }
-        }
-
-        let mut faces: FxHashMap<BloqNodeId, BTreeMap<u32, (PauliMap, PauliMap)>> =
-            FxHashMap::default();
-        for (node, weight) in level.nodes() {
-            let Some(ClassicalNode::Observable { operators, .. }) = weight.try_classical() else {
-                continue;
-            };
-            let indices = &consumers[&node];
-            if indices.is_empty() {
-                continue;
-            }
-            // Each operator resolves its own producing node.
-            for operator in operators {
-                let producer = *instance_node.get(&operator.instance).ok_or(
-                    StimEmissionError::MalformedGraph(
-                        "observable boundary operator names an unproduced instance",
-                    ),
-                )?;
-                for &index in indices {
-                    let (operator_in, operator_out) =
-                        faces.entry(producer).or_default().entry(index).or_default();
-                    match operator.face {
-                        BoundaryFace::Input => *operator_in = &*operator_in ^ &operator.operator,
-                        BoundaryFace::Output => {
-                            *operator_out = &*operator_out ^ &operator.operator;
-                        }
-                    }
-                }
-            }
-        }
-        self.boundary_faces = faces;
         Ok(())
     }
 
@@ -1827,17 +1936,26 @@ impl<'a> BloqStimEmitter<'a> {
         // they are skipped here too — see the per-node emit walk in `emit_node`.
         let mut next_instance_measurement = 0u32;
         self.instance_measurements.clear();
-        for (node_id, quantum) in self.level.quantum_nodes() {
-            let templates = self
-                .plans
-                .get(&self.path, node_id)
-                .map_or(self.program.templates(), |plan| {
-                    plan.templates(self.program.templates())
-                });
+        let mut checked = FxHashSet::default();
+        for (id, quantum) in self.level.quantum_nodes() {
+            let templates = self.program.templates();
             for instance in &quantum.instances {
                 let template = templates.get(instance.template_id).ok_or(
                     StimEmissionError::MalformedGraph("instance references a missing template"),
                 )?;
+                // Direct singleton emission skips the merge, but trusted input
+                // must still report a malformed template as a typed error.
+                if quantum.instances.len() == 1
+                    && self.noise.is_none()
+                    && checked.insert(instance.template_id)
+                {
+                    bloq_ir::lowering::validate_template_circuit(&template.circuit).map_err(
+                        |source| bloq_ir::BloqValidationError::InvalidInstanceMergeStructure {
+                            node: id,
+                            source,
+                        },
+                    )?;
+                }
                 for record in template.circuit.meas_registry().records() {
                     self.instance_measurements.insert(
                         InstanceMeasurement {
@@ -1865,13 +1983,8 @@ impl<'a> BloqStimEmitter<'a> {
     fn build_global_loop_states(&mut self) -> Result<(), StimEmissionError> {
         self.instance_loop_states.clear();
         let mut next_state = 0;
-        for (node_id, quantum) in self.level.quantum_nodes() {
-            let templates = self
-                .plans
-                .get(&self.path, node_id)
-                .map_or(self.program.templates(), |plan| {
-                    plan.templates(self.program.templates())
-                });
+        for (_, quantum) in self.level.quantum_nodes() {
+            let templates = self.program.templates();
             for instance in &quantum.instances {
                 let template = templates.get(instance.template_id).ok_or(
                     StimEmissionError::MalformedGraph("instance references a missing template"),
@@ -1934,6 +2047,68 @@ impl<'a> BloqStimEmitter<'a> {
         Ok(())
     }
 
+    /// Instantiate one node and move its circuit into the global record
+    /// namespace. Flattening for idle noise may introduce new occurrences
+    /// after the original template records have been numbered.
+    fn node_plan(
+        &mut self,
+        id: BloqNodeId,
+        noise: Option<&NoiseModel>,
+    ) -> Result<NodeEmissionPlan, StimEmissionError> {
+        let options = noise.map_or_else(InstantiationOptions::default, InstantiationOptions::noisy);
+        let mut plan = self.level[id]
+            .emission_plan_with_options(self.program.templates(), options)
+            .map_err(
+                |source| bloq_ir::BloqValidationError::InvalidInstanceMergeStructure {
+                    node: id,
+                    source,
+                },
+            )?;
+        if let Some(templates) = &plan.normalized_templates {
+            for instance in &self.level[id].expect_quantum().instances {
+                for record in templates[instance.template_id]
+                    .circuit
+                    .meas_registry()
+                    .records()
+                {
+                    let source = InstanceMeasurement {
+                        instance: instance.id,
+                        measurement: record.id,
+                    };
+                    if let std::collections::hash_map::Entry::Vacant(entry) =
+                        self.instance_measurements.entry(source)
+                    {
+                        entry.insert(self.num_measurements);
+                        self.num_measurements = self
+                            .num_measurements
+                            .checked_add(1)
+                            .ok_or(StimEmissionError::MalformedGraph("measurement id overflow"))?;
+                    }
+                }
+            }
+        }
+        // Aliased sources use their minimum global id. Two linear passes
+        // avoid sorting and allocating a vector per measurement.
+        let mut local = FxHashMap::<u32, u32>::with_capacity_and_hasher(
+            plan.measurements.len(),
+            Default::default(),
+        );
+        for (source, &merged) in &plan.measurements {
+            let id = *self.instance_measurements.get(source).ok_or(
+                StimEmissionError::MalformedGraph("merged measurement has no source record"),
+            )?;
+            local
+                .entry(merged)
+                .and_modify(|value| *value = (*value).min(id))
+                .or_insert(id);
+        }
+        for (source, merged) in plan.measurements.drain() {
+            self.instance_measurements.insert(source, local[&merged]);
+        }
+        plan.circuit.remap_measurement_ids(&local);
+        Ok(plan)
+    }
+
     fn emit_instantiated_node(
         &mut self,
         node_id: BloqNodeId,
@@ -1945,13 +2120,7 @@ impl<'a> BloqStimEmitter<'a> {
         if node.expect_quantum().instances.len() == 1 && self.noise.is_none() {
             return self.emit_single_instance_node(node_id, node);
         }
-        let instantiated =
-            self.plans
-                .get(&self.path, node_id)
-                .ok_or(StimEmissionError::MalformedGraph(
-                    "quantum node has no emission plan",
-                ))?;
-        let circuit = remapped_plan_circuit(&mut self.instance_measurements, instantiated);
+        let instantiated = self.node_plan(node_id, self.noise)?;
         node_annotations(
             &mut self.annotations_scratch,
             self.program,
@@ -1973,7 +2142,7 @@ impl<'a> BloqStimEmitter<'a> {
             indent: 0,
         };
         let needs_boundary_tick = emit_stim_circuit(
-            &circuit,
+            &instantiated.circuit,
             Some(&self.annotations_scratch),
             &mut ctx,
             MeasurementIds::Global {
@@ -2114,34 +2283,6 @@ fn first_unsupported_program_gate(program: &Bloq) -> Option<GateType> {
 /// qubit lists and detector lookbacks); 128 leaves headroom so reallocation
 /// stays rare at the cost of a modest over-reserve.
 const STIM_BYTES_PER_OP: usize = 128;
-
-/// Clone a merged plan into the emitter-wide measurement namespace.
-fn remapped_plan_circuit(
-    instance_measurements: &mut FxHashMap<InstanceMeasurement, u32>,
-    plan: &NodeEmissionPlan,
-) -> CoordCircuit {
-    let mut circuit = plan.circuit.clone();
-    let mut local_measurements =
-        FxHashMap::with_capacity_and_hasher(plan.measurements.len(), Default::default());
-    // Each merged id uses the minimum preallocated id of its folded sources.
-    for (local, sources) in plan.grouped_measurements() {
-        let backend = sources
-            .iter()
-            .map(|source| {
-                instance_measurements.get(source).copied().expect(
-                    "build_global_measurements allocated an id for every instance measurement",
-                )
-            })
-            .min()
-            .expect("a grouped-measurement bucket is never empty");
-        for source in sources {
-            instance_measurements.insert(source, backend);
-        }
-        local_measurements.insert(local, backend);
-    }
-    circuit.remap_measurement_ids(&local_measurements);
-    circuit
-}
 
 fn estimate_bloq_stim_capacity(program: &Bloq, global_qubits: usize) -> usize {
     let qubit_coords = global_qubits * 24;
@@ -2371,7 +2512,7 @@ mod tests {
     use bloq_ir::{
         BoundaryFace, ClassicalExpr, NodeDetector, QuantumTimeline, SourceBlockRef,
         TemplateDetector,
-        lowering::{BloqTemplate, InstanceBoundaryOperator, TemplateInstance, TemplateRepeatState},
+        lowering::{BloqTemplate, TemplateInstance, TemplateRepeatState},
     };
     use glam::{ivec2, ivec3};
 
@@ -3057,6 +3198,48 @@ mod tests {
     }
 
     #[test]
+    fn reconverging_compose_paths_cancel_before_record_expansion() {
+        let mut graph = Bloq::new();
+        let node = measured_program_node(
+            &mut graph,
+            ivec3(0, 0, 0),
+            ivec2(0, 0),
+            TemplateInstanceId(0),
+        );
+        let owner = graph.add_node(node);
+        let leaf = graph.add_node(BloqNode::classical(ClassicalNode::observable_fragment(
+            vec![InstanceMeasurement {
+                instance: TemplateInstanceId(0),
+                measurement: 0,
+            }],
+            vec![],
+        )));
+        graph.add_edge(owner, leaf, BloqEdge::Order);
+        let mut previous = leaf;
+        for _ in 0..32 {
+            // The longer path must be expanded before the short path's
+            // duplicate rank is consumed.
+            let detour = graph.add_node(BloqNode::classical(ClassicalNode::fragment()));
+            let next = graph.add_node(BloqNode::classical(ClassicalNode::fragment()));
+            graph.add_edge(previous, detour, BloqEdge::compose(0));
+            graph.add_edge(previous, next, BloqEdge::compose(0));
+            graph.add_edge(detour, next, BloqEdge::compose(1));
+            previous = next;
+        }
+        let root = graph.add_node(BloqNode::classical(ClassicalNode::observable(0)));
+        graph.add_edge(previous, root, BloqEdge::compose(0));
+        graph.add_edge(leaf, root, BloqEdge::compose(1));
+        graph.validate().unwrap();
+        let text = emit_bloq_stim(&graph).unwrap();
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("OBSERVABLE_INCLUDE"))
+                .collect::<Vec<_>>(),
+            ["OBSERVABLE_INCLUDE(0) rec[-1]"]
+        );
+    }
+
+    #[test]
     fn emit_bloq_stim_folds_linear_compute_into_observable() {
         // A linear feedback condition folds into the affected observable: the
         // `Not(In0)` `Compute` over a measurement fragment, routed into
@@ -3182,6 +3365,109 @@ mod tests {
             }
         }
         circuit
+    }
+
+    #[test]
+    fn aligned_idle_noise_ignores_zero_repeat_and_unused_body_qubits() {
+        let noise = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        };
+        for repeat in ["REPEAT 0 b1", ""] {
+            let program = Bloq::from_text(&format!(
+                "BLOQIR 1
+template t0 {{
+ circuit {{
+  {repeat}
+  H (0,0)
+  TICK
+  H (1,0)
+  TICK
+ }}
+ body b1 {{
+  M (2,0):m0
+ }}
+}}
+graph {{
+ n0 quantum {{
+  instance i0 t0 @ (0,0)
+ }}
+}}"
+            ))
+            .unwrap();
+            let idle = |aligned| {
+                let text = emit_bloq_stim_with(
+                    &program,
+                    &BloqStimOptions::new()
+                        .with_noise(&noise)
+                        .with_align_moments(aligned),
+                )
+                .unwrap();
+                text.lines()
+                    .filter(|line| line.starts_with("DEPOLARIZE1"))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            let expected = idle(false);
+            assert_eq!(expected, ["DEPOLARIZE1(0.125) 1", "DEPOLARIZE1(0.125) 0"]);
+            assert_eq!(idle(true), expected, "{repeat}");
+        }
+    }
+
+    #[test]
+    fn unused_body_overlap_neither_serializes_lanes_nor_noises_ideal_ports() {
+        for zero_repeat in [false, true] {
+            let mut program = Bloq::new();
+            let mut first = CoordCircuit::new();
+            first.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
+            let unused = first.add_body(CircuitBody::from_ops(vec![Op::Gate {
+                gate: GateType::H,
+                qubits: vec![IVec2::X],
+            }]));
+            if zero_repeat {
+                first.push_repeat(unused, 0);
+            }
+            // Use matching segments on both sides of SEM-MERGE.
+            let mut node = template_node_with_circuit(&mut program, first.clone());
+            let mut peer = template_node_with_circuit_at(
+                &mut program,
+                first,
+                ivec3(1, 0, 0),
+                TemplateInstanceId(1),
+                IVec2::X,
+            );
+            let mut lanes = program.clone();
+            lanes.add_node(node.clone());
+            lanes.add_node(peer.clone());
+            let options = BloqStimOptions::new().with_align_moments(true);
+            let parallel = emit_bloq_stim_with(&lanes, &options).unwrap();
+            assert_eq!(parallel.matches("TICK\n").count(), 1, "{parallel}");
+
+            let mut port = peer.expect_quantum_mut().instances.pop().unwrap();
+            port.provenance = bloq_ir::InstanceProvenance::IdealPortAdapter {
+                source: ivec3(1, 0, 0),
+                role: bloq_utils::PortRole::Output,
+            };
+            node.expect_quantum_mut().instances.push(port);
+            program.add_node(node);
+            let noise = NoiseModel {
+                p1: 0.125,
+                ..NoiseModel::uniform_depolarizing(0.0)
+            };
+            for aligned in [false, true] {
+                let options = BloqStimOptions::new()
+                    .with_align_moments(aligned)
+                    .with_noise(&noise);
+                let noisy = emit_bloq_stim_with(&program, &options).unwrap();
+                assert_eq!(
+                    noisy
+                        .lines()
+                        .filter(|l| l.starts_with("DEPOLARIZE1"))
+                        .collect::<Vec<_>>(),
+                    ["DEPOLARIZE1(0.125) 0"],
+                );
+            }
+        }
     }
 
     #[test]
@@ -3656,6 +3942,53 @@ mod tests {
         # node 3: observable 0 synthetic
         OBSERVABLE_INCLUDE(0) rec[-1]
         ");
+    }
+
+    #[test]
+    fn lazy_plan_matches_eager_flattening_for_aliased_repeat_records() {
+        let mut program = Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  R (0,0) (1,0)
+  TICK
+  REPEAT 3 b1
+ }
+ body b1 {
+  M (0,0):m0
+  TICK
+  R (0,0)
+ }
+ detector body(b1) m0
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+  instance i1 t0 @ (0,0)
+ }
+ n1 observable 0 measurements i1:m0
+ n0 -> n1 order
+}",
+        )
+        .unwrap();
+        program.validate().unwrap();
+        let noise = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        };
+        let options = BloqStimOptions::new().with_noise(&noise);
+        let merged = program[BloqNodeId(0)]
+            .instantiate_circuit(program.templates())
+            .unwrap();
+        assert!(noise.requires_repeat_flattening(&merged));
+        let lazy = emit_bloq_stim_with(&program, &options).unwrap();
+        program.flatten().unwrap();
+        let eager = emit_bloq_stim_with(&program, &options).unwrap();
+        assert_eq!(lazy, eager);
+        assert_eq!(lazy.matches("M 0\n").count(), 3);
+        assert_eq!(lazy.matches("DETECTOR").count(), 6);
+        assert!(lazy.contains("OBSERVABLE_INCLUDE(0) rec[-1]"));
+        assert!(lazy.contains("DEPOLARIZE1(0.125) 1"));
     }
 
     #[test]

@@ -31,7 +31,6 @@ struct Measurement {
 struct Readout {
     node: BloqNodeId,
     inputs: Vec<(Input, ValueRole)>,
-    inline_records: usize,
 }
 
 #[derive(Default)]
@@ -67,6 +66,29 @@ impl ReadoutEmission {
         Ok(Input::Measurement(id))
     }
 
+    /// Gate an entire measurement recipe once, after each leaf has applied
+    /// its own member selector. Boundary products never enter this grouping.
+    pub(super) fn fragment(
+        &mut self,
+        assembly: &mut Assembly,
+        predicate: Option<BloqNodeId>,
+        inputs: Vec<(Input, ValueRole)>,
+    ) -> Result<Input, CompileError> {
+        check_resource("fragment input slots", inputs.len(), u32::MAX as usize)?;
+        let slot = inputs.len() as u32;
+        let mut fragment =
+            BloqNode::classical(ClassicalNode::observable_fragment(Vec::new(), Vec::new()));
+        fragment.activation = predicate.map(|_| slot);
+        let node = assembly.bloq.add_node(fragment);
+        if let Some(predicate) = predicate {
+            assembly
+                .bloq
+                .add_edge(predicate, node, BloqEdge::value(slot));
+        }
+        self.readouts.push(Readout { node, inputs });
+        Ok(Input::Node(node))
+    }
+
     pub(super) fn readout(
         &mut self,
         assembly: &mut Assembly,
@@ -78,27 +100,19 @@ impl ReadoutEmission {
             BloqNode::classical(ClassicalNode::observable(index))
                 .with_provenance(NodeProvenance::Generator { ordinal: index }),
         );
-        self.readouts.push(Readout {
-            node,
-            inputs,
-            inline_records: 0,
-        });
+        self.readouts.push(Readout { node, inputs });
         Ok(node)
     }
 
-    pub(super) fn finish(mut self, bloq: &mut Bloq) -> Result<(), CompileError> {
+    pub(super) fn finish(self, bloq: &mut Bloq) -> Result<(), CompileError> {
         // One compact inverse index, without a separately allocated use vector
         // for each leaf. Readouts arrive in increasing node-id order.
         let mut offsets = vec![0usize; self.measurements.len() + 1];
-        for readout in &mut self.readouts {
+        for readout in &self.readouts {
             for (input, role) in &readout.inputs {
                 if let Input::Measurement(id) = input {
                     debug_assert_eq!(*role, ValueRole::Data);
                     offsets[*id as usize + 1] += 1;
-                    let measurement = &self.measurements[*id as usize];
-                    if measurement.predicate.is_none() {
-                        readout.inline_records += measurement.records.len();
-                    }
                 }
             }
         }
@@ -139,19 +153,27 @@ impl ReadoutEmission {
                 "a pending measurement has a readout consumer"
             );
             debug_assert!(uses.is_sorted());
-            let Some(predicate) = measurement.predicate else {
+            #[cfg(test)]
+            if measurement.predicate.is_none() && super::FORCE_INLINE_RECORDS.get() {
                 continue;
-            };
+            }
+            // Only unguarded single-use leaves belong in the consumer.
+            // Equal fanout (including multiplicity) shares a single recipe.
+            if measurement.predicate.is_none() && uses.len() <= 1 {
+                continue;
+            }
             // The slice retains repeated consumers. Slots remain in readouts;
             // only the first sibling's occurrences survive the existing fuser.
-            let group = *siblings.entry((predicate, uses)).or_insert_with(|| {
-                let index = groups.len();
-                groups.push(Group {
-                    first: id,
-                    records: 0,
+            let group = *siblings
+                .entry((measurement.predicate, uses))
+                .or_insert_with(|| {
+                    let index = groups.len();
+                    groups.push(Group {
+                        first: id,
+                        records: 0,
+                    });
+                    index
                 });
-                index
-            });
             groups[group].records += measurement.records.len();
             group_of[id] = group as u32;
         }
@@ -159,20 +181,30 @@ impl ReadoutEmission {
 
         let mut nodes = Vec::with_capacity(groups.len());
         for group in &groups {
-            let predicate = self.measurements[group.first]
-                .predicate
-                .expect("conditional siblings have an activation producer");
+            let predicate = self.measurements[group.first].predicate;
             let mut fragment = BloqNode::classical(ClassicalNode::observable_fragment(
                 Vec::with_capacity(group.records),
                 Vec::new(),
             ));
-            fragment.activation = Some(0);
+            fragment.activation = predicate.map(|_| 0);
             let node = bloq.add_node(fragment);
-            bloq.add_edge(predicate, node, BloqEdge::value(0));
+            if let Some(predicate) = predicate {
+                bloq.add_edge(predicate, node, BloqEdge::value(0));
+            }
             nodes.push(node);
         }
         for readout in &self.readouts {
-            measurements_mut(bloq, readout.node).reserve_exact(readout.inline_records);
+            let inline = readout
+                .inputs
+                .iter()
+                .map(|(input, _)| match input {
+                    Input::Measurement(id) if group_of[*id as usize] == u32::MAX => {
+                        self.measurements[*id as usize].records.len()
+                    }
+                    _ => 0,
+                })
+                .sum();
+            measurements_mut(bloq, readout.node).reserve_exact(inline);
         }
         let mut orders = FxSet::default();
         for (id, measurement) in self.measurements.into_iter().enumerate() {
@@ -192,7 +224,9 @@ impl ReadoutEmission {
 
         // Replay every retained input in slot order, including boundary packets
         // and semantic Value roles. Never move or combine boundary products.
+        let mut wiring = bloq_ir::lowering::ReadoutWiring::default();
         for readout in self.readouts {
+            let mut inputs = Vec::new();
             for (slot, (input, role)) in readout.inputs.into_iter().enumerate() {
                 let producer = match input {
                     Input::Node(node) => node,
@@ -217,9 +251,28 @@ impl ReadoutEmission {
                         output: Default::default(),
                     }
                 };
-                bloq.add_edge(producer, readout.node, edge);
+                inputs.push((producer, edge));
+            }
+            if inputs.len() > 1
+                && bloq[readout.node]
+                    .activation
+                    .is_none_or(|slot| slot as usize >= inputs.len())
+                && inputs
+                    .iter()
+                    .all(|(_, edge)| matches!(edge, BloqEdge::Compose { .. }))
+            {
+                wiring.add(
+                    bloq.top_mut(),
+                    readout.node,
+                    inputs.into_iter().map(|(id, _)| id),
+                )?;
+            } else {
+                for (producer, edge) in inputs {
+                    bloq.add_edge(producer, readout.node, edge);
+                }
             }
         }
+        wiring.finish(bloq.top_mut());
         Ok(())
     }
 }

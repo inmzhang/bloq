@@ -376,8 +376,7 @@ impl PhysicalProjection {
         context: &CompileContext,
         scheduled: &ScheduledGeometry,
         t_sides: &crate::FxMap<IVec3, Direction>,
-        definitions: &[Arc<crate::compile::PreparedDefinitionObject>],
-        sites: &std::collections::HashMap<IVec3, bloq_graph::MaterializedModuleSite>,
+        jobs: std::num::NonZeroUsize,
     ) -> Result<(Self, Bloq), CompileError> {
         let PhysicalGeometry {
             graph,
@@ -398,31 +397,15 @@ impl PhysicalProjection {
             )?;
             signatures.insert(position, signature);
         }
-        let compiled = if definitions.is_empty() {
-            let blocks = positions
-                .iter()
-                .map(|&position| {
-                    graph
-                        .get_block(position)
-                        .expect("physical geometry positions belong to the graph")
-                })
-                .collect::<Vec<_>>();
-            context.compile_blocks(graph, &blocks, &signatures)?
-        } else {
-            let relocations = crate::compile::relocate_definition_sites(
-                definitions,
-                positions.iter().copied(),
-                sites,
-            );
-            crate::compile::select_module_link_templates_with_schedule(
-                context,
-                graph,
-                ports,
-                definitions,
-                &relocations,
-                &signatures,
-            )?
-        };
+        let blocks = positions
+            .iter()
+            .map(|&position| {
+                graph
+                    .get_block(position)
+                    .expect("physical geometry positions belong to the graph")
+            })
+            .collect::<Vec<_>>();
+        let compiled = context.compile_blocks(graph, &blocks, &signatures, jobs)?;
         let input = LinkedPlanInput::from_module_graph(graph, ports, positions.iter().copied());
         let templates = context.prepare_templates(graph, ports, &input, &signatures, compiled)?;
         let mut plan = LowerPlan::from_linked_input(&input);

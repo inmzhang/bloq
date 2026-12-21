@@ -364,14 +364,18 @@ impl<'a> Cap<'a> {
                 if check.wall.is_some() && y == k {
                     value.toggle(retired);
                 }
-                if let Some(mut result) = rel.measure(check.terms.clone(), value.clone())? {
+                // On opening, a pure extension X check is a product of
+                // the single-site X resets. It commutes with this sweep.
+                let opening = k == d && x > d && checker(x, y) == Basis::X;
+                if let Some(mut result) = rel.measure_with_prediction(
+                    check.terms.clone(),
+                    value.clone(),
+                    opening.then(|| value.clone()),
+                )? {
                     // Compare successive outcomes directly when the operator
                     // survives the intervening tip retirement. This keeps a
                     // persistent data fault local in the detector model.
-                    // Each extension-only X check has its own known opening sign.
-                    if k == d && x > d && checker(x, y) == Basis::X {
-                        result = value.clone();
-                    } else if let Some((old_terms, old_value)) = self.previous.get(&check.pos)
+                    if let Some((old_terms, old_value)) = self.previous.get(&check.pos)
                         && old_terms == &check.terms
                     {
                         result = value.clone();
@@ -433,13 +437,14 @@ impl<'a> Cap<'a> {
                 let id = self.circuit.measure(basis, [q])[0];
                 measured.record(site, id);
                 let p = PauliMap::from_unique_entries([(site, Pauli::Z)]);
-                if let Some(mut v) = rel.measure(p, Parity::record(id))? {
-                    if let Some((terms, syndrome)) = closures.get(&site) {
-                        v = (*syndrome).clone();
-                        for (&point, _) in terms.iter() {
-                            v.toggle(measured.expect_measurement(point));
-                        }
+                let closure = closures.get(&site).map(|(terms, syndrome)| {
+                    let mut v = (*syndrome).clone();
+                    for (&point, _) in terms.iter() {
+                        v.toggle(measured.expect_measurement(point));
                     }
+                    v
+                });
+                if let Some(v) = rel.measure_with_prediction(p, Parity::record(id), closure)? {
                     self.flows.push(v.flow(q));
                 }
             }

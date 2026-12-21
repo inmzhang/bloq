@@ -75,6 +75,7 @@ indicatif = "0.18"
 # would create a second glam copy whose Vec3/IVec3 don't unify with bevy's.
 glam = "0.33.2"
 gltf-json = { version = "1.4.1", features = ["KHR_materials_unlit", "names"] }
+hashbrown = { version = "0.17.1", default-features = false }
 insta = "1.49.0"
 itertools = "0.16.0"
 itoa = "1.0"
