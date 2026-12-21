@@ -8,8 +8,8 @@ use crate::module_authoring::{
 };
 use crate::resources::{
     ActionEditState, BloqViewerState, BoxSelectionState, CompileUiState, EditorMode, EditorState,
-    EditorTabId, EditorTabSnapshot, EditorTabs, GraphState, ImportExportState, LiveTabState,
-    Notifications, PendingBranchArm, TargetState, ZxViewerState,
+    EditorTabId, EditorTabs, GlobalUiSettings, GraphState, ImportExportState, LiveTabState,
+    Notifications, PendingBranchArm, ScreenshotState, TargetState, ZxViewerState,
 };
 use crate::systems::camera::reset_camera_to_graph;
 use crate::systems::input::{
@@ -23,7 +23,6 @@ use crate::systems::jobs::{
     schedule_import_blog_file_job, schedule_parse_blog_job, schedule_stabilizers_job,
     schedule_validate_graph_job, start_viewer_compile,
 };
-use crate::theme::palette;
 use crate::utils::set_plane_height;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -44,6 +43,8 @@ pub(crate) struct TabSwitchResources<'w> {
 /// Bundled for the same 16-parameter reason as above.
 #[derive(SystemParam)]
 pub(crate) struct HostChannels<'w, 's> {
+    settings: ResMut<'w, GlobalUiSettings>,
+    screenshot: ResMut<'w, ScreenshotState>,
     contexts: EguiContexts<'w, 's>,
     #[cfg(not(target_arch = "wasm32"))]
     app_exit: MessageWriter<'w, AppExit>,
@@ -77,23 +78,48 @@ pub(crate) fn apply_ui_intents_system(
         mut pending_tab_close,
     } = tab_switch;
     let HostChannels {
+        mut settings,
+        mut screenshot,
         mut contexts,
         #[cfg(not(target_arch = "wasm32"))]
         mut app_exit,
     } = host;
 
-    import_export.refresh_from_graph(&graph_state);
-    crate::systems::jobs::schedule_live_blog(
-        &mut jobs,
-        tabs.active,
-        &graph_state,
-        &mut import_export,
-        false,
-    );
+    if editor_state.show_blog_buffer || import_export.blocks_graph_editing() {
+        import_export.refresh_from_graph(&graph_state);
+        crate::systems::jobs::schedule_live_blog(
+            &mut jobs,
+            tabs.active,
+            &graph_state,
+            &mut import_export,
+            false,
+        );
+    }
 
     let mut pending = ui_intents
         .drain()
         .collect::<std::collections::VecDeque<_>>();
+    if pending.is_empty() {
+        return;
+    }
+    // Reborrow only for the switch, leaving the resources available to
+    // other intents in this same frame.
+    macro_rules! live_tab {
+        () => {
+            &mut LiveTabState {
+                graph_state: &mut graph_state,
+                editor_state: &mut editor_state,
+                import_export: &mut import_export,
+                compile_ui: &mut compile_ui,
+                circuit_viewer: &mut circuit_viewer,
+                zx_viewer: &mut zx_viewer,
+                target_state: &mut target_state,
+                action_edit: &mut action_edit,
+                box_selection: &mut box_selection,
+                camera_settings: &mut camera_settings,
+            }
+        };
+    }
     while let Some(intent) = pending.pop_front() {
         if graph_state.is_composed() && intent.changes_flat_geometry() {
             notifications.push_warn("Edit a definition in Modules, or open a flat copy");
@@ -174,7 +200,10 @@ pub(crate) fn apply_ui_intents_system(
                     }
                 }
             }
-            UiIntent::ShowBlogBuffer => editor_state.show_blog_buffer = true,
+            UiIntent::ShowBlogBuffer => {
+                editor_state.show_blog_buffer = true;
+                import_export.refresh_from_graph(&graph_state);
+            }
             intent @ (UiIntent::EditModule { .. }
             | UiIntent::ImportModuleTab { .. }
             | UiIntent::WrapAsModule(_)
@@ -215,7 +244,7 @@ pub(crate) fn apply_ui_intents_system(
                                 ModuleEdit::Import {
                                     name,
                                     program: Box::new(
-                                        source.snapshot.graph_state.resolved_graph()?,
+                                        source.stored().graph_state.resolved_graph()?,
                                     ),
                                 },
                             )?
@@ -287,20 +316,7 @@ pub(crate) fn apply_ui_intents_system(
                     name: name.clone(),
                     original: program.to_blog_text(),
                 };
-                switch_to_new_empty_tab(
-                    &mut tabs,
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
+                tabs.open_empty(live_tab!());
                 tabs.active_tab_mut().set_title(format!("Edit {name}"));
                 import_export.definition_edit = Some(origin);
                 import_export.export_path = format!("{name}.blog");
@@ -340,7 +356,12 @@ pub(crate) fn apply_ui_intents_system(
                         .wrap_err(
                             "Parent tab is closed; add this tab to another composition instead",
                         )?;
-                    let current = parent.snapshot.graph_state.resolved_graph()?;
+                    let current = parent
+                        .snapshot
+                        .as_ref()
+                        .wrap_err("Parent must be a different tab")?
+                        .graph_state
+                        .resolved_graph()?;
                     ensure!(
                         current.extract_definition(&origin.name)?.to_blog_text() == origin.original,
                         "This definition changed in its parent. Reopen the latest definition before applying changes"
@@ -378,34 +399,19 @@ pub(crate) fn apply_ui_intents_system(
                         );
                         // A module edit changes the graph, not the parent's draft.
                         // Refresh clean text, or preserve pending text as a conflict.
-                        parent
-                            .snapshot
-                            .import_export
-                            .refresh_from_graph(&parent.snapshot.graph_state);
-                        parent.snapshot.import_export.module_ui.error = None;
-                        parent
-                            .snapshot
+                        let state = parent.stored_mut();
+                        if state.editor_state.show_blog_buffer
+                            || state.import_export.blocks_graph_editing()
+                        {
+                            state.import_export.refresh_from_graph(&state.graph_state);
+                        }
+                        state.import_export.module_ui.error = None;
+                        state
                             .editor_state
-                            .set_mode(EditorMode::Module, &mut parent.snapshot.graph_state);
-                        switch_to_existing_tab(
-                            &mut tabs,
-                            origin.parent,
-                            &mut LiveTabState {
-                                graph_state: &mut graph_state,
-                                editor_state: &mut editor_state,
-                                import_export: &mut import_export,
-                                compile_ui: &mut compile_ui,
-                                circuit_viewer: &mut circuit_viewer,
-                                zx_viewer: &mut zx_viewer,
-                                target_state: &mut target_state,
-                                box_selection: &mut box_selection,
-                                camera_settings: &mut camera_settings,
-                            },
-                        );
-                        sync_camera_and_background(
-                            &mut clear_color,
+                            .set_mode(EditorMode::Module, &mut state.graph_state);
+                        tabs.switch_to(origin.parent, live_tab!());
+                        crate::systems::camera::apply_camera_setting(
                             &mut camera_transform,
-                            &editor_state,
                             &camera_settings,
                         );
                         notifications
@@ -436,20 +442,7 @@ pub(crate) fn apply_ui_intents_system(
             UiIntent::OpenFlatCopy => {
                 let graph = graph_state.graph.clone();
                 let title = format!("{} flat", tabs.active_tab().title);
-                switch_to_new_empty_tab(
-                    &mut tabs,
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
+                tabs.open_empty(live_tab!());
                 tabs.active_tab_mut().set_title(title);
                 replace_graph_with_cleanup(
                     &mut graph_state,
@@ -478,6 +471,9 @@ pub(crate) fn apply_ui_intents_system(
                 }
                 let entering_circuit =
                     editor_state.mode != EditorMode::Bloq && mode == EditorMode::Bloq;
+                if editor_state.mode == EditorMode::Bloq && mode != EditorMode::Bloq {
+                    circuit_viewer.set_hovered_node(None);
+                }
                 editor_state.set_mode(mode, &mut graph_state);
                 if entering_circuit {
                     start_viewer_compile(
@@ -492,11 +488,11 @@ pub(crate) fn apply_ui_intents_system(
             }
             UiIntent::SelectPlacementTool(tool) => {
                 editor_state.set_placement_tool(tool);
-                editor_state.set_mode(EditorMode::Edit, &mut graph_state);
+                pending.push_front(UiIntent::SetMode(EditorMode::Edit));
             }
             UiIntent::SelectPlacementBlock(kind) => {
                 editor_state.select_block_kind(kind);
-                editor_state.set_mode(EditorMode::Edit, &mut graph_state);
+                pending.push_front(UiIntent::SetMode(EditorMode::Edit));
             }
             UiIntent::CompileForViewer => {
                 start_viewer_compile(
@@ -695,19 +691,11 @@ pub(crate) fn apply_ui_intents_system(
                 }
             }
             UiIntent::SetBackgroundColor(color) => {
-                editor_state.bg_color = color;
+                settings.bg_color = color;
                 clear_color.0 = color;
             }
             UiIntent::SetAxisVisibility(show_axis) => {
                 editor_state.show_axis = show_axis;
-                let visibility = if show_axis {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-                for mut axis_visibility in axis_query.iter_mut() {
-                    *axis_visibility = visibility;
-                }
             }
             UiIntent::SetViewCurrentLayerOnly(enabled) => {
                 editor_state.view_current_layer_only = enabled;
@@ -723,17 +711,14 @@ pub(crate) fn apply_ui_intents_system(
             UiIntent::SetPlaneHeight(plane_height) => {
                 set_plane_height(plane_height, &mut editor_state, &mut graph_state);
             }
-            UiIntent::SetTheme(theme_preset) => {
-                let selected_theme = palette(theme_preset);
-                editor_state.theme_preset = theme_preset;
-                let background = Color::srgba_u8(
-                    selected_theme.bg_dark.r(),
-                    selected_theme.bg_dark.g(),
-                    selected_theme.bg_dark.b(),
-                    selected_theme.bg_dark.a(),
-                );
-                editor_state.bg_color = background;
-                clear_color.0 = background;
+            UiIntent::ToggleTheme => {
+                use crate::theme::ThemePreset;
+                let theme_preset = match settings.theme_preset {
+                    ThemePreset::Light => ThemePreset::GruvboxMaterial,
+                    ThemePreset::GruvboxMaterial => ThemePreset::Light,
+                };
+                *settings = GlobalUiSettings::new(theme_preset);
+                clear_color.0 = settings.bg_color;
                 graph_state.needs_rerender = true;
             }
             UiIntent::ResetCamera => {
@@ -783,21 +768,7 @@ pub(crate) fn apply_ui_intents_system(
                 notifications.push_info("Graph cleared");
             }
             UiIntent::NewTab => {
-                switch_to_new_empty_tab(
-                    &mut tabs,
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
-                clear_color.0 = editor_state.bg_color;
+                tabs.open_empty(live_tab!());
                 crate::systems::camera::reset_camera_to_graph(
                     &mut camera_transform,
                     &mut camera_settings,
@@ -811,25 +782,9 @@ pub(crate) fn apply_ui_intents_system(
             }
             UiIntent::SelectTab(id) => {
                 let id = EditorTabId::new(id);
-                switch_to_existing_tab(
-                    &mut tabs,
-                    id,
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
-                sync_camera_and_background(
-                    &mut clear_color,
+                tabs.switch_to(id, live_tab!());
+                crate::systems::camera::apply_camera_setting(
                     &mut camera_transform,
-                    &editor_state,
                     &camera_settings,
                 );
             }
@@ -845,25 +800,9 @@ pub(crate) fn apply_ui_intents_system(
                     }
                     continue;
                 }
-                close_tab(
-                    &mut tabs,
-                    id,
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
-                sync_camera_and_background(
-                    &mut clear_color,
+                tabs.close(id, live_tab!());
+                crate::systems::camera::apply_camera_setting(
                     &mut camera_transform,
-                    &editor_state,
                     &camera_settings,
                 );
             }
@@ -895,7 +834,7 @@ pub(crate) fn apply_ui_intents_system(
                 app_exit.write(AppExit::Success);
             }
             UiIntent::RequestScreenshot => {
-                editor_state.request_screenshot = true;
+                screenshot.requested = true;
             }
             UiIntent::ShowShortcuts => {
                 editor_state.show_help_window = true;
@@ -1133,25 +1072,12 @@ pub(crate) fn apply_ui_intents_system(
                     notifications.push_warn("BLOG parse is already running");
                     continue;
                 }
-                let tab_id = prepare_tab_for_import(
-                    &mut tabs,
-                    title.clone(),
-                    &mut LiveTabState {
-                        graph_state: &mut graph_state,
-                        editor_state: &mut editor_state,
-                        import_export: &mut import_export,
-                        compile_ui: &mut compile_ui,
-                        circuit_viewer: &mut circuit_viewer,
-                        zx_viewer: &mut zx_viewer,
-                        target_state: &mut target_state,
-                        box_selection: &mut box_selection,
-                        camera_settings: &mut camera_settings,
-                    },
-                );
-                sync_camera_and_background(
-                    &mut clear_color,
+                let tab_id = prepare_tab_for_import(&mut tabs, title.clone(), live_tab!());
+                // Establish the blank tab's baseline before the file becomes a draft.
+                // The import worker is responsible for parsing the file.
+                import_export.refresh_from_graph(&graph_state);
+                crate::systems::camera::apply_camera_setting(
                     &mut camera_transform,
-                    &editor_state,
                     &camera_settings,
                 );
                 schedule_parse_blog_job(
@@ -1440,6 +1366,10 @@ pub(crate) fn apply_ui_intents_system(
             }
         }
     }
+    // Any intent that opens, closes or imports a tab can change the active view.
+    for mut visibility in &mut axis_query {
+        visibility.set_if_neq(editor_state.axis_visibility());
+    }
 }
 
 fn install_source_graph(
@@ -1535,7 +1465,7 @@ fn apply_randomly_resolve_selectives(
 /// Applies the "fill ports" action: advances the cached variant cycle if one is
 /// active for the current revision, otherwise computes fresh port-filling
 /// variants and installs the first.
-pub(crate) fn apply_fill_ports(
+fn apply_fill_ports(
     graph_state: &mut GraphState,
     editor_state: &mut EditorState,
     target_state: &mut TargetState,
@@ -1543,10 +1473,6 @@ pub(crate) fn apply_fill_ports(
     circuit_viewer: &mut BloqViewerState,
     notifications: &mut Notifications,
 ) {
-    if graph_state.is_composed() {
-        notifications.push_warn("Edit a definition in Modules, or open a flat copy");
-        return;
-    }
     if let Some(mut cycle) = editor_state
         .fill_ports_cycle
         .take_if(|cycle| cycle.active_revision == graph_state.revision)
@@ -1782,54 +1708,13 @@ fn close_element_editor(editor_state: &mut EditorState, target_state: &mut Targe
     editor_state.clear_selection();
 }
 
-/// Restores the clear color and camera pose after a tab switch.
-fn sync_camera_and_background(
-    clear_color: &mut ClearColor,
-    camera_transform: &mut Transform,
-    editor_state: &EditorState,
-    camera_settings: &CameraSettings,
-) {
-    clear_color.0 = editor_state.bg_color;
-    crate::systems::camera::apply_camera_setting(camera_transform, camera_settings);
-}
-
-fn save_active_tab(tabs: &mut EditorTabs, live: &LiveTabState<'_>) {
-    tabs.save_active(EditorTabSnapshot::capture(live));
-}
-
-fn switch_to_new_empty_tab(tabs: &mut EditorTabs, live: &mut LiveTabState<'_>) {
-    save_active_tab(tabs, live);
-    let id = tabs.add_empty_tab(live.editor_state);
-    tabs.set_active(id);
-    tabs.restore_active(live);
-}
-
-fn switch_to_existing_tab(tabs: &mut EditorTabs, id: EditorTabId, live: &mut LiveTabState<'_>) {
-    if tabs.active == id {
-        return;
-    }
-    save_active_tab(tabs, live);
-    if tabs.set_active(id) {
-        tabs.restore_active(live);
-    }
-}
-
-fn close_tab(tabs: &mut EditorTabs, id: EditorTabId, live: &mut LiveTabState<'_>) {
-    save_active_tab(tabs, live);
-    tabs.remove(id, live.editor_state);
-    tabs.restore_active(live);
-}
-
 fn prepare_tab_for_import(
     tabs: &mut EditorTabs,
     title: Option<String>,
     live: &mut LiveTabState<'_>,
 ) -> EditorTabId {
     if tab_has_work(tabs.active, tabs, live.graph_state, live.import_export) {
-        save_active_tab(tabs, live);
-        let id = tabs.add_empty_tab(live.editor_state);
-        tabs.set_active(id);
-        tabs.restore_active(live);
+        tabs.open_empty(live);
     }
     if let Some(title) = title {
         let tab = tabs.active_tab_mut();
@@ -1855,7 +1740,7 @@ fn tab_has_work(
     let (graph_state, import_export) = if id == tabs.active {
         (graph_state, import_export)
     } else {
-        (&tab.snapshot.graph_state, &tab.snapshot.import_export)
+        (&tab.stored().graph_state, &tab.stored().import_export)
     };
     !graph_state.graph.is_empty()
         || graph_state.source_graph.is_some()
@@ -1864,7 +1749,6 @@ fn tab_has_work(
         || !import_export.text_history().is_empty()
         || (!import_export.bloq_buffer.trim().is_empty()
             && import_export.bloq_buffer.trim() != BlockGraph::new().to_blog_text().trim())
-        || (import_export.synced_text_is_uninitialized() && !import_export.bloq_buffer.is_empty())
 }
 
 #[cfg(test)]
@@ -1892,6 +1776,8 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<super::UiIntentBuffer>()
             .init_resource::<EditorState>()
+            .init_resource::<super::GlobalUiSettings>()
+            .init_resource::<super::ScreenshotState>()
             .init_resource::<GraphState>()
             .init_resource::<TargetState>()
             .init_resource::<Notifications>()
@@ -1921,6 +1807,175 @@ mod tests {
             .resource_mut::<super::UiIntentBuffer>()
             .push(intent);
         app.update();
+    }
+
+    #[test]
+    fn placement_intents_clear_circuit_hover_when_leaving_bloq() {
+        use super::{EditorMode, UiIntent};
+        use crate::resources::PlacementTool;
+
+        for intent in [
+            UiIntent::SelectPlacementTool(PlacementTool::Pipe),
+            UiIntent::SelectPlacementBlock(BlockKind::Cube(CubeKind::ZXZ)),
+        ] {
+            let mut app = intent_app();
+            app.world_mut().resource_mut::<EditorState>().mode = EditorMode::Bloq;
+            app.world_mut()
+                .resource_mut::<BloqViewerState>()
+                .hovered_node = Some(7);
+            apply_intent(&mut app, intent);
+            assert_eq!(app.world().resource::<EditorState>().mode, EditorMode::Edit);
+            assert_eq!(app.world().resource::<BloqViewerState>().hovered_node, None);
+        }
+    }
+
+    #[test]
+    fn closed_blog_pane_defers_graph_refresh_and_worker_until_open() {
+        let mut app = intent_app();
+        let revision = app.world().resource::<ImportExportState>().bloq_revision;
+        {
+            let mut graph = app.world_mut().resource_mut::<GraphState>();
+            graph
+                .graph
+                .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
+            graph.commit();
+        }
+        app.update();
+        let text = app.world().resource::<ImportExportState>();
+        assert_eq!(text.bloq_revision, revision);
+        assert!(text.bloq_buffer.is_empty());
+        // Bypass the typing debounce so it cannot hide a scheduling attempt.
+        app.world_mut()
+            .resource_mut::<ImportExportState>()
+            .request_text_apply();
+        app.update();
+        assert!(!app.world().resource::<super::EditorJobs>().is_busy());
+        apply_intent(&mut app, super::UiIntent::ShowBlogBuffer);
+        let text = app.world().resource::<ImportExportState>();
+        let graph = app.world().resource::<GraphState>();
+        assert_eq!(
+            text.bloq_buffer,
+            graph.resolved_graph().unwrap().to_blog_text()
+        );
+        assert!(!text.blocks_graph_editing());
+    }
+
+    #[test]
+    fn tab_switch_moves_the_live_graph_and_history() {
+        let mut app = intent_app();
+        let first = app.world().resource::<EditorTabs>().active;
+        let original = {
+            let mut graph = app.world_mut().resource_mut::<GraphState>();
+            graph
+                .graph
+                .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
+            graph.commit();
+            std::ptr::from_ref(&graph.history[1])
+        };
+        apply_intent(&mut app, super::UiIntent::NewTab);
+        let tabs = app.world().resource::<EditorTabs>();
+        assert!(tabs.active_tab().snapshot.is_none());
+        assert_eq!(
+            std::ptr::from_ref(&tabs.tabs[0].stored().graph_state.history[1]),
+            original
+        );
+        apply_intent(&mut app, super::UiIntent::SelectTab(first.get()));
+        assert!(
+            app.world()
+                .resource::<EditorTabs>()
+                .active_tab()
+                .snapshot
+                .is_none()
+        );
+        let graph = app.world().resource::<GraphState>();
+        assert_eq!(std::ptr::from_ref(&graph.history[1]), original);
+        assert!(graph.graph.has_block_at(IVec3::ZERO));
+    }
+
+    #[test]
+    fn switches_keep_window_settings_and_restore_each_tabs_axes_and_action_draft() {
+        use super::{ActionEditState, UiIntent};
+        use crate::resources::ActionKind;
+        use crate::theme::ThemePreset;
+        use bevy::prelude::*;
+
+        let mut app = intent_app();
+        let axis = app
+            .world_mut()
+            .spawn((super::AxisHelper::Y, Visibility::Visible))
+            .id();
+        let first = app.world().resource::<EditorTabs>().active;
+        apply_intent(&mut app, UiIntent::SetAxisVisibility(false));
+        app.world_mut()
+            .resource_mut::<ActionEditState>()
+            .arm(ActionKind::Measure);
+        {
+            let mut state = app.world_mut().resource_mut::<super::ScreenshotState>();
+            state.in_progress = true;
+            state.requested = true;
+        }
+        apply_intent(&mut app, UiIntent::NewTab);
+        assert_eq!(
+            app.world().get::<Visibility>(axis),
+            Some(&Visibility::Visible)
+        );
+        assert!(app.world().resource::<ActionEditState>().draft.is_none());
+        {
+            let mut state = app.world_mut().resource_mut::<super::ScreenshotState>();
+            assert!(state.in_progress);
+            state.in_progress = false;
+            state.requested = false;
+        }
+        apply_intent(&mut app, UiIntent::ToggleTheme);
+        let bg = Color::srgb(0.2, 0.3, 0.4);
+        apply_intent(&mut app, UiIntent::SetBackgroundColor(bg));
+        apply_intent(&mut app, UiIntent::SelectTab(first.get()));
+        let state = app.world().resource::<super::GlobalUiSettings>();
+        assert_eq!(state.theme_preset, ThemePreset::GruvboxMaterial);
+        assert_eq!(state.bg_color, bg);
+        assert_eq!(app.world().resource::<ClearColor>().0, bg);
+        assert!(!app.world().resource::<super::ScreenshotState>().active());
+        assert_eq!(
+            app.world().get::<Visibility>(axis),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().resource::<ActionEditState>().drafting(),
+            Some(ActionKind::Measure)
+        );
+    }
+
+    #[test]
+    fn gallery_leaf_edits_keep_the_source_and_undo_history_in_sync() {
+        use super::UiIntent;
+        let mut app = intent_app();
+        apply_intent(&mut app, UiIntent::LoadGallery(GalleryItem::T));
+        let mut state = app.world_mut().resource_mut::<GraphState>();
+        assert!(!state.is_composed());
+        let pos = state.graph.blocks().next().unwrap().pos();
+        let original = state.source_graph.as_ref().unwrap().to_blog_text();
+        state.graph.set_block_tag(pos, "changed").unwrap();
+        state.commit();
+        assert_eq!(
+            state
+                .source_graph
+                .as_ref()
+                .unwrap()
+                .get_block(pos)
+                .unwrap()
+                .tag(),
+            Some("changed")
+        );
+        state.undo();
+        assert_eq!(
+            state.source_graph.as_ref().unwrap().to_blog_text(),
+            original
+        );
+        state.redo();
+        assert_eq!(
+            state.source_graph.as_ref().unwrap().to_blog_text(),
+            state.resolved_graph().unwrap().to_blog_text()
+        );
     }
 
     #[test]
@@ -2267,7 +2322,7 @@ mod tests {
             let mut tabs = app.world_mut().resource_mut::<EditorTabs>();
             let parent_tab = tabs.tabs.iter_mut().find(|tab| tab.id == parent).unwrap();
             parent_tab
-                .snapshot
+                .stored_mut()
                 .import_export
                 .set_bloq_buffer(pending.into());
         }
@@ -2328,6 +2383,7 @@ mod tests {
         }
         apply_intent(&mut app, UiIntent::ApplyModuleTab);
         assert_eq!(app.world().resource::<EditorTabs>().active, parent);
+        apply_intent(&mut app, UiIntent::ShowBlogBuffer);
         let text = app.world().resource::<ImportExportState>();
         assert_eq!(
             text.bloq_buffer,
@@ -3113,6 +3169,7 @@ mod tests {
         let mut circuit_viewer = BloqViewerState::default();
         let mut zx_viewer = ZxViewerState::default();
         let mut target_state = TargetState::default();
+        let mut action_edit = super::ActionEditState::default();
         let mut box_selection = BoxSelectionState::default();
         let mut camera_settings = CameraSettings::default();
 
@@ -3127,6 +3184,7 @@ mod tests {
                 circuit_viewer: &mut circuit_viewer,
                 zx_viewer: &mut zx_viewer,
                 target_state: &mut target_state,
+                action_edit: &mut action_edit,
                 box_selection: &mut box_selection,
                 camera_settings: &mut camera_settings,
             },
@@ -3136,7 +3194,7 @@ mod tests {
         assert_eq!(tabs.tabs.len(), 2);
         assert_eq!(tabs.title(imported), Some("Imported"));
         assert_eq!(
-            tabs.tabs[0].snapshot.import_export.bloq_buffer,
+            tabs.tabs[0].stored().import_export.bloq_buffer,
             "unsaved BLOG draft"
         );
         assert!(import_export.bloq_buffer.is_empty());

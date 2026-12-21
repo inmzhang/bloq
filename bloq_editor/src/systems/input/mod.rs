@@ -5,15 +5,15 @@
 use crate::components::{EditorCamera, GraphElement, OriginalMaterial, PreviewEndpointMesh};
 use crate::pipe_planning::{PipePlacementRequest, can_place_pipe, validate_pipe_edit_structure};
 use crate::resources::{
-    ActionEditState, ActionViewerState, BloqViewerState, CompileUiState, EditorMode, EditorState,
-    EditorTabs, GraphEditDelta, GraphRenderState, GraphRotationAvailability, GraphState,
-    GraphUiSummary, Notifications, PlacementTool, RenderedElement, RenderedMeshParts, TargetState,
-    UiInputState, ZxViewerState,
+    ActionEditState, ActionViewerState, BloqViewerState, EditorMode, EditorState, EditorTabs,
+    GraphEditDelta, GraphRenderState, GraphRotationAvailability, GraphState, GraphUiSummary,
+    Notifications, PlacementTool, RenderedElement, RenderedMeshParts, TargetState, UiInputState,
+    ZxViewerState,
 };
 use crate::systems::EditorUpdateSet;
-use crate::systems::jobs::{EditorJobs, schedule_stabilizers_job, start_viewer_compile};
+use crate::systems::jobs::EditorJobs;
 use crate::systems::ui::edit_element::{DEFAULT_PORT_RGB, format_rgb_hex};
-use crate::systems::ui::{UiIntent, UiIntentBuffer, apply_fill_ports};
+use crate::systems::ui::{UiIntent, UiIntentBuffer};
 use crate::utils::{
     GraphAdjacencySnapshot, change_plane_height, cube_pipe_face_is_degenerate, intersect_plane,
     is_pipe_visible, pipe_placement_hadamard,
@@ -317,14 +317,10 @@ fn view_translation_shortcut(keys: &ButtonInput<KeyCode>) -> Option<(UDirection,
 fn edit_system(
     mut editor_state: ResMut<EditorState>,
     mut graph_state: ResMut<GraphState>,
-    mut jobs: ResMut<EditorJobs>,
-    mut compile_ui: ResMut<CompileUiState>,
-    mut circuit_viewer: ResMut<BloqViewerState>,
+    mut intents: ResMut<UiIntentBuffer>,
     mut zx_viewer: ResMut<ZxViewerState>,
     mut action_viewer: ResMut<ActionViewerState>,
-    tabs: Res<EditorTabs>,
     mut notifications: ResMut<Notifications>,
-    mut target_state: ResMut<TargetState>,
     gestures: (ResMut<BoxSelectionState>, Res<TranslationDrag>),
     ui_input: Res<UiInputState>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -374,21 +370,14 @@ fn edit_system(
         } else {
             EditorMode::View
         };
-        editor_state.set_mode(mode, &mut graph_state);
+        intents.push(UiIntent::SetMode(mode));
     }
     if plain_key
         && keys.just_pressed(KeyCode::Enter)
         && matches!(editor_state.mode, EditorMode::View | EditorMode::Edit)
     {
-        let single = if editor_state.selection_count() == 1 {
-            editor_state.selected_elements().next()
-        } else {
-            None
-        };
-        if let Some(element) = single {
-            editor_state.pipe_start = None;
-            editor_state.clear_preview_hover();
-            open_target_editor(element, &graph_state, &mut target_state, &mut notifications);
+        if editor_state.selection_count() == 1 {
+            intents.push(UiIntent::EditSelection);
         } else {
             notifications.push_info("Select one element to inspect its attributes");
         }
@@ -397,15 +386,16 @@ fn edit_system(
         editor_state.show_blog_buffer = !editor_state.show_blog_buffer;
     }
     if plain_key && keys.just_pressed(KeyCode::KeyM) {
-        if editor_state.mode == EditorMode::Module {
-            editor_state.set_mode(EditorMode::View, &mut graph_state);
-        } else {
-            editor_state.set_mode(EditorMode::Module, &mut graph_state);
-        }
+        intents.push(UiIntent::SetMode(
+            if editor_state.mode == EditorMode::Module {
+                EditorMode::View
+            } else {
+                EditorMode::Module
+            },
+        ));
     }
     if plain_key && keys.just_pressed(KeyCode::KeyP) {
-        editor_state.set_placement_tool(PlacementTool::Pipe);
-        editor_state.set_mode(EditorMode::Edit, &mut graph_state);
+        intents.push(UiIntent::SelectPlacementTool(PlacementTool::Pipe));
     }
     if plain_key
         && handle_pipe_keyboard_placement(
@@ -419,14 +409,7 @@ fn edit_system(
     }
 
     if plain_key && editor_state.mode != EditorMode::Module && keys.just_pressed(KeyCode::KeyF) {
-        apply_fill_ports(
-            &mut graph_state,
-            &mut editor_state,
-            &mut target_state,
-            &mut compile_ui,
-            &mut circuit_viewer,
-            &mut notifications,
-        );
+        intents.push(UiIntent::FillPorts);
     }
 
     if plain_key
@@ -454,35 +437,20 @@ fn edit_system(
     }
 
     if plain_key && keys.just_pressed(KeyCode::KeyS) && editor_state.mode == EditorMode::View {
-        if editor_state.toggle_stabilizers() {
-            graph_state.needs_rerender = true;
-        } else {
-            schedule_stabilizers_job(
-                &mut jobs,
-                tabs.active,
-                &graph_state,
-                editor_state.view_current_layer_only,
-                editor_state.plane_height,
-                &mut notifications,
-            );
-        }
+        intents.push(UiIntent::ToggleStabilizers {
+            layer_only: editor_state.view_current_layer_only,
+            plane_height: editor_state.plane_height,
+        });
     }
 
     if plain_key && keys.just_pressed(KeyCode::KeyC) {
-        if editor_state.mode == EditorMode::Bloq {
-            editor_state.set_mode(EditorMode::View, &mut graph_state);
-            circuit_viewer.set_hovered_node(None);
-        } else {
-            editor_state.set_mode(EditorMode::Bloq, &mut graph_state);
-            start_viewer_compile(
-                &mut jobs,
-                tabs.active,
-                &graph_state,
-                &compile_ui,
-                &mut circuit_viewer,
-                &mut notifications,
-            );
-        }
+        intents.push(UiIntent::SetMode(
+            if editor_state.mode == EditorMode::Bloq {
+                EditorMode::View
+            } else {
+                EditorMode::Bloq
+            },
+        ));
     }
 
     if plain_key && keys.just_pressed(KeyCode::KeyX) {
@@ -1596,8 +1564,7 @@ mod tests {
         assert_eq!(graph_state.revision, revision);
     }
 
-    #[test]
-    fn attributes_intent_requires_single_selection_and_preserves_graph() {
+    fn intent_app() -> App {
         use crate::components::{CameraSettings, EditorCamera};
         use crate::resources::{
             BloqViewerState, CompileUiState, EditorTabs, ImportExportState, ZxViewerState,
@@ -1607,6 +1574,8 @@ mod tests {
 
         let mut app = App::new();
         app.init_resource::<UiIntentBuffer>()
+            .init_resource::<crate::resources::GlobalUiSettings>()
+            .init_resource::<crate::resources::ScreenshotState>()
             .init_resource::<EditorState>()
             .init_resource::<GraphState>()
             .init_resource::<TargetState>()
@@ -1629,6 +1598,12 @@ mod tests {
             Transform::default(),
             CameraSettings::default(),
         ));
+        app
+    }
+
+    #[test]
+    fn attributes_intent_requires_single_selection_and_preserves_graph() {
+        let mut app = intent_app();
         {
             let mut state = app.world_mut().resource_mut::<GraphState>();
             state
@@ -2279,28 +2254,24 @@ mod tests {
                 KeyCode::Delete,
                 KeyCode::Backspace,
             ] {
-                let mut app = App::new();
-                app.init_resource::<EditorState>()
-                    .init_resource::<GraphState>()
-                    .init_resource::<EditorJobs>()
-                    .init_resource::<CompileUiState>()
-                    .init_resource::<BloqViewerState>()
-                    .init_resource::<ZxViewerState>()
-                    .init_resource::<ActionViewerState>()
-                    .init_resource::<EditorTabs>()
-                    .init_resource::<Notifications>()
-                    .init_resource::<TargetState>()
-                    .init_resource::<BoxSelectionState>()
+                let mut app = intent_app();
+                app.init_resource::<ActionViewerState>()
                     .init_resource::<TranslationDrag>()
                     .init_resource::<UiInputState>()
                     .init_resource::<ButtonInput<KeyCode>>()
                     .init_resource::<ButtonInput<MouseButton>>()
-                    .add_systems(Update, edit_system);
-                app.world_mut().spawn((
-                    EditorCamera,
-                    Camera::default(),
-                    GlobalTransform::default(),
-                ));
+                    .add_systems(
+                        Update,
+                        edit_system.before(crate::systems::ui::apply_ui_intents_system),
+                    );
+                let camera = app
+                    .world_mut()
+                    .query_filtered::<Entity, With<EditorCamera>>()
+                    .single(app.world())
+                    .unwrap();
+                app.world_mut()
+                    .entity_mut(camera)
+                    .insert((Camera::default(), GlobalTransform::default()));
                 app.world_mut().spawn((Window::default(), PrimaryWindow));
                 app.world_mut()
                     .resource_mut::<GraphState>()

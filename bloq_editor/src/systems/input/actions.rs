@@ -42,6 +42,7 @@ pub(crate) fn action_pick_system(
 /// Breathes the candidate overlay's alpha while a pick is armed, so the elements
 /// waiting to be clicked read as a prompt rather than a static selection.
 pub(crate) fn pulse_action_candidate_material_system(
+    overlays: Res<crate::resources::OverlayMaterials>,
     time: Res<Time>,
     editor_state: Res<EditorState>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -49,7 +50,7 @@ pub(crate) fn pulse_action_candidate_material_system(
     if editor_state.action_candidate_elements.is_empty() {
         return;
     }
-    let Some(mut material) = materials.get_mut(&editor_state.action_candidate_material) else {
+    let Some(mut material) = materials.get_mut(&overlays.action_candidate) else {
         return;
     };
     material

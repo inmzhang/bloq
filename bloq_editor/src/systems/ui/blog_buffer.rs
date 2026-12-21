@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::intents::{UiIntent, UiIntentBuffer};
@@ -24,68 +23,11 @@ use bloq_graph::{
     WalkingBoundaryKind, checked_add_position, flatten_module_definition, lower_blog_ast_deferred,
     lower_blog_graph_ast_deferred, parse_blog_program_to_ast, parse_blog_to_ast, qualified_name,
 };
-use egui_extras::syntax_highlighting::{CodeTheme, SyntectSettings, highlight_with};
 use glam::IVec3;
-use syntect::parsing::SyntaxDefinition;
 
 const TEXT_HISTORY_ENTRIES: usize = 20;
 const TEXT_HISTORY_BYTES: usize = 8 * 1024 * 1024;
 const TEXT_HISTORY_HELP: &str = "Keeps up to 20 recent versions within 8 MiB per tab. Save or download a draft to keep it permanently.";
-
-const BLOG_SYNTAX: &str = r#"%YAML 1.2
----
-name: BLOG
-file_extensions: [blog]
-scope: source.blog
-contexts:
-  main:
-    - match: '#.*$'
-      scope: comment.line.number-sign.blog
-    - match: '(?i)(?<![A-Za-z0-9_/.+-])(BLOG|branch|false|true|measure|resolve|feedback|if)(?![A-Za-z0-9_/.+-])'
-      scope: keyword.control.blog
-    - match: '(?i)^([ 	]*)(module)(?=[ 	]+[A-Za-z_][A-Za-z0-9_+-]*[ 	]*\{)'
-      captures:
-        2: keyword.control.blog
-    - match: '(?i)^([ 	]*)(import)(?=[ 	]+")'
-      captures:
-        2: keyword.control.blog
-    - match: '(?i)^([ 	]*)(in|out)(?=[ 	]+[A-Za-z_])'
-      captures:
-        2: keyword.control.blog
-    - match: '(?i)^([ 	]*)(discard)(?=[ 	]+if(?![A-Za-z0-9_/.+-]))'
-      captures:
-        2: keyword.control.blog
-    - match: '(?i)^([ 	]*\d+[ 	]*:[ 	]*)(walk|rotate)(?=[ 	]+)'
-      captures:
-        2: keyword.control.blog
-    - match: '(?i)^([ 	]*\d+[ 	]*:[ 	]*)(Port|T|Y|X|Z|XY|YX|XZ|ZX|YZ|ZY|XZZ|ZXZ|ZZX|ZXX|XZX|XXZ)(?![A-Za-z0-9_/.+-])'
-      captures:
-        2: storage.type.blog
-      push: block-tail
-    - match: '"[^"\r\n]*"'
-      scope: string.quoted.double.blog
-    - match: '<[^>]+>'
-      scope: string.unquoted.blog
-    - match: '(?<![A-Za-z0-9_/.+\-])[-+]?\d+(?:\.\d+)?(?![A-Za-z0-9_/.+\-])'
-      scope: constant.numeric.blog
-    - match: '(?i)-H>|->|=>|@|(?<![A-Za-z0-9_/.+-])[+\-][XYZ](?![A-Za-z0-9_/.+-])|[!&|^=]'
-      scope: keyword.operator.blog
-  block-tail:
-    - match: '$'
-      pop: true
-    - match: '(?i)(role)([ 	]*=[ 	]*)(auto|input|output|multiplex)(?![A-Za-z0-9_/.+-])'
-      captures:
-        1: variable.parameter.blog
-        3: constant.language.blog
-    - match: '(?i)(height)([ 	]*=[ 	]*)(\d+)?(d)(?:[ 	]*/[ 	]*(\d+))?(?:[ 	]*([+\-][ 	]*\d+))?'
-      captures:
-        1: variable.parameter.blog
-        3: constant.numeric.blog
-        4: constant.language.blog
-        5: constant.numeric.blog
-        6: constant.numeric.blog
-    - include: main
-"#;
 
 /// Per-tab BLOG text and export file name.
 #[derive(Resource, Clone)]
@@ -142,14 +84,13 @@ impl ImportExportState {
 
     pub(crate) fn restore_text_history(&mut self, history: Vec<String>) {
         self.text_history = history;
-        self.trim_text_history();
+        Self::trim_text_history(&mut self.text_history);
         self.text_history_revision = next_blog_revision();
     }
 
-    fn trim_text_history(&mut self) {
+    fn trim_text_history(history: &mut Vec<String>) {
         let mut bytes = 0;
-        let keep = self
-            .text_history
+        let keep = history
             .iter()
             .rev()
             .take(TEXT_HISTORY_ENTRIES)
@@ -158,16 +99,12 @@ impl ImportExportState {
                 bytes <= TEXT_HISTORY_BYTES
             })
             .count();
-        self.text_history.drain(..self.text_history.len() - keep);
+        history.drain(..history.len() - keep);
     }
 
     pub(crate) fn set_bloq_buffer(&mut self, buffer: String) {
         self.bloq_buffer = buffer;
         self.touch_bloq_buffer();
-    }
-
-    pub(crate) fn synced_text_is_uninitialized(&self) -> bool {
-        self.synced_text.is_none()
     }
 
     /// Only a baseline attached to this exact graph revision is safe for
@@ -179,11 +116,13 @@ impl ImportExportState {
     }
 
     pub(crate) fn blocks_graph_editing(&self) -> bool {
-        self.sync_conflict
-            || self
-                .synced_text
-                .as_ref()
-                .is_some_and(|text| text != &self.bloq_buffer)
+        self.sync_conflict || self.synced_text.as_deref().unwrap_or_default() != self.bloq_buffer
+    }
+
+    /// An intentionally cleared draft needs an explicit conflict bit. Otherwise
+    /// its empty text is indistinguishable from a pane that never initialized.
+    pub(crate) fn conflict_for_save(&self) -> bool {
+        self.sync_conflict || (self.bloq_buffer.is_empty() && self.blocks_graph_editing())
     }
 
     /// Refresh clean text after graph edits; never overwrite a pending text edit.
@@ -191,13 +130,13 @@ impl ImportExportState {
         if self.synced_graph_revision == Some(graph.revision) {
             return;
         }
-        if self.blocks_graph_editing() {
-            self.sync_conflict = true;
-            return;
-        }
         // Unassociated nonempty text may be a restored unresolved conflict.
         if self.synced_text.is_none() && !self.bloq_buffer.is_empty() {
             self.restore_graph_sync(graph);
+            return;
+        }
+        if self.blocks_graph_editing() {
+            self.sync_conflict = true;
             return;
         }
         if let Ok(program) = graph.resolved_graph() {
@@ -206,22 +145,54 @@ impl ImportExportState {
         }
     }
 
+    /// A hidden pane may lag behind the graph. Save the same clean text as
+    /// opening the pane would produce, without scheduling language analysis
+    /// or changing the live buffer while capturing a session.
+    pub(crate) fn refreshed_blog_for_save(
+        &self,
+        graph: &crate::resources::GraphState,
+    ) -> Option<String> {
+        if self.synced_graph_revision == Some(graph.revision) || self.blocks_graph_editing() {
+            return None;
+        }
+        match graph.resolved_graph() {
+            Ok(program) => Some(program.to_blog_text()),
+            // An unfinished edit has no BLOG baseline. Keep the old clean text
+            // in history so recovery won't mistake it for a conflicting draft.
+            Err(_) => (!self.bloq_buffer.is_empty()).then(String::new),
+        }
+    }
+
+    pub(crate) fn history_for_save(&self, saved_blog: &str) -> std::sync::Arc<[String]> {
+        if saved_blog == self.bloq_buffer || !self.keep_replaced_text() {
+            return self.text_history.as_slice().into();
+        }
+        let mut history = self.text_history.clone();
+        history.push(self.bloq_buffer.clone());
+        Self::trim_text_history(&mut history);
+        history.into()
+    }
+
+    fn keep_replaced_text(&self) -> bool {
+        !self.bloq_buffer.is_empty() && self.text_history.last() != Some(&self.bloq_buffer)
+    }
+
     /// Restored text and graph are independent saved values. Never decide which
     /// one wins unless they represent the same graph; retain original comments.
     pub(crate) fn restore_graph_sync(&mut self, graph: &crate::resources::GraphState) {
-        let graph_text = graph
-            .resolved_graph()
-            .ok()
-            .map(|program| program.to_blog_text());
-        let same_graph = BlockGraph::from_text(&self.bloq_buffer)
-            .ok()
-            .is_some_and(|program| Some(program.to_blog_text()) == graph_text);
-        if same_graph {
+        let Ok(program) = graph.resolved_graph() else {
+            // An unfinished graph can have no BLOG baseline yet. Leave 3D
+            // editing available unless a draft or a saved conflict exists.
+            self.restore_recovery_sync(graph.revision, None, !self.bloq_buffer.is_empty());
+            return;
+        };
+        let graph_text = program.to_blog_text();
+        if BlockGraph::from_text(&self.bloq_buffer)
+            .is_ok_and(|parsed| parsed.to_blog_text() == graph_text)
+        {
             self.mark_synchronized(graph.revision);
         } else {
-            self.synced_text = graph_text;
-            self.synced_graph_revision = Some(graph.revision);
-            self.sync_conflict = true;
+            self.restore_recovery_sync(graph.revision, Some(graph_text), true);
         }
     }
 
@@ -247,9 +218,9 @@ impl ImportExportState {
         if self.bloq_buffer == next {
             return;
         }
-        if !self.bloq_buffer.is_empty() && self.text_history.last() != Some(&self.bloq_buffer) {
+        if self.keep_replaced_text() {
             self.text_history.push(self.bloq_buffer.clone());
-            self.trim_text_history();
+            Self::trim_text_history(&mut self.text_history);
             self.text_history_revision = next_blog_revision();
         }
         self.set_bloq_buffer(next);
@@ -286,6 +257,11 @@ impl ImportExportState {
 
     pub(crate) fn install_language(&mut self, language: BlogLanguageState) {
         self.language = language;
+    }
+
+    pub(crate) fn elements_at_cursor(&self, cursor: usize) -> Option<&HashSet<GraphElement>> {
+        let line = self.language.index.line_start_at_char(cursor)?;
+        self.language.index.elements_at_line(line)
     }
 
     fn touch_bloq_buffer(&mut self) {
@@ -1566,27 +1542,12 @@ fn draw_contents(
         .as_ref()
         .and_then(|diagnostic| diagnostic.span)
         .and_then(|span| visible_span(&state.bloq_buffer, span));
-    let theme = CodeTheme::from_style(ui.style());
     let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _wrap_width: f32| {
-        // Syntect is synchronous. Keep large sources plain rather than doing
-        // a full syntax parse on every keypress; diagnostics remain available.
-        let mut job = if buffer.as_str().len() > 64 * 1024 {
-            egui::text::LayoutJob::simple(
-                buffer.as_str().to_owned(),
-                egui::TextStyle::Monospace.resolve(ui.style()),
-                palette.text_primary,
-                f32::INFINITY,
-            )
-        } else {
-            highlight_with(
-                ui.ctx(),
-                ui.style(),
-                &theme,
-                buffer.as_str(),
-                "blog",
-                blog_syntax_settings(),
-            )
-        };
+        let mut job = super::blog_highlight::highlight(
+            buffer.as_str(),
+            egui::TextStyle::Monospace.resolve(ui.style()),
+            palette,
+        );
         if let Some(range) = &diagnostic_range {
             underline_range(&mut job, range, palette.accent_error);
         }
@@ -1643,8 +1604,8 @@ fn draw_contents(
     let cursor_changed = state.language.update_cursor(cursor_char);
     if analysis_changed || cursor_changed {
         editor_state.blog_hovered_elements = cursor_char
-            .and_then(|cursor| state.language.index.line_start_at_char(cursor))
-            .and_then(|line_start| state.language.index.elements_at_line(line_start).cloned())
+            .and_then(|cursor| state.elements_at_cursor(cursor))
+            .cloned()
             .unwrap_or_default();
     }
     // Must follow `update_cursor`, which clears any session the caret left.
@@ -1850,22 +1811,6 @@ fn show_completion(
                 });
         }
     });
-}
-
-fn blog_syntax_settings() -> &'static SyntectSettings {
-    static SETTINGS: OnceLock<SyntectSettings> = OnceLock::new();
-    SETTINGS.get_or_init(|| {
-        let SyntectSettings { ps, ts } = SyntectSettings::default();
-        let mut syntaxes = ps.into_builder();
-        syntaxes.add(
-            SyntaxDefinition::load_from_str(BLOG_SYNTAX, true, None)
-                .expect("embedded BLOG syntax is valid"),
-        );
-        SyntectSettings {
-            ps: syntaxes.build(),
-            ts,
-        }
-    })
 }
 
 #[cfg(test)]
@@ -2648,85 +2593,6 @@ mod tests {
         buffer[..buffer.find(needle).expect("needle exists")]
             .chars()
             .count()
-    }
-
-    #[test]
-    fn blog_syntax_highlights_language_tokens() {
-        assert!(
-            ["module", "-H>"]
-                .iter()
-                .all(|token| BLOG_SYNTAX.contains(token))
-        );
-        assert!(
-            ["discard_if", "WALKING_"]
-                .iter()
-                .all(|token| !BLOG_SYNTAX.contains(token))
-        );
-
-        let ctx = egui::Context::default();
-        let style = egui::Style::default();
-        let theme = CodeTheme::from_style(&style);
-        let source = "BLOG 1.0\nimport \"child.blog\" as Child\nmodule main {\n  in enabled\n  out done = target.done\n  module = input-bit\n  Port = input-bit\n  height = input-bit\n  role = input-bit\n  ccz/1 = input-bit\n  module-name = input-bit\n  Port-value = input-bit\n  axis+X-name = input-bit\n  source: Child @ [0, 0, 0]\n  target: Child @ [0, 0, 1]\n  0: Port [0, 0, 0] role=output <q>\n  1: ZXZ [1, 0, 0] height=2d/3-1\n  0 -> +X\n  source.q -H> target.q\n  enabled => target.enabled\n}\n";
-        let job = highlight_with(&ctx, &style, &theme, source, "blog", blog_syntax_settings());
-        let colors = job
-            .sections
-            .iter()
-            .map(|section| section.format.color)
-            .collect::<HashSet<_>>();
-
-        assert!(colors.len() >= 3, "BLOG tokens should use distinct colors");
-        let color_at = |byte: usize| {
-            job.sections
-                .iter()
-                .find(|section| section.byte_range.contains(&egui::text::ByteIndex(byte)))
-                .expect("byte is styled")
-                .format
-                .color
-        };
-        assert_ne!(
-            color_at(source.find("module main").unwrap()),
-            color_at(source.find("module-name").unwrap())
-        );
-        assert_ne!(
-            color_at(source.find("Port [").unwrap()),
-            color_at(source.find("Port-value").unwrap())
-        );
-        let plain = color_at(source.find("input-bit").unwrap());
-        assert_eq!(color_at(source.find("module =").unwrap()), plain);
-        assert_eq!(color_at(source.find("Port =").unwrap()), plain);
-        assert_eq!(color_at(source.find("height =").unwrap()), plain);
-        assert_eq!(color_at(source.find("role =").unwrap()), plain);
-        let resource = source.find("ccz/1").unwrap();
-        assert_eq!(color_at(resource), color_at(resource + 4));
-        let direction = source.find("+X\n").unwrap();
-        let embedded_direction = source.find("+X-name").unwrap();
-        assert!(job.sections.iter().any(|section| {
-            section.byte_range.start == egui::text::ByteIndex(direction)
-                && section.byte_range.end == egui::text::ByteIndex(direction + 2)
-        }));
-        assert!(!job.sections.iter().any(|section| {
-            section.byte_range.start == egui::text::ByteIndex(embedded_direction)
-                && section.byte_range.end == egui::text::ByteIndex(embedded_direction + 2)
-        }));
-        let at = source.find('@').unwrap();
-        assert!(job.sections.iter().any(|section| {
-            section.byte_range.start == egui::text::ByteIndex(at)
-                && section.byte_range.end == egui::text::ByteIndex(at + 1)
-        }));
-        let modifier = source.find("role=output").unwrap();
-        let height = source.find("height=2d/3-1").unwrap();
-        for (start, len) in [
-            (modifier + 5, 6),
-            (height + 7, 1),
-            (height + 10, 1),
-            (height + 11, 2),
-        ] {
-            assert!(job.sections.iter().any(|section| {
-                section.byte_range.start == egui::text::ByteIndex(start)
-                    && section.byte_range.end == egui::text::ByteIndex(start + len)
-                    && section.format.color != plain
-            }));
-        }
     }
 
     #[test]

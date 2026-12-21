@@ -20,7 +20,6 @@ use super::toolbar::compact_mode_label;
 use crate::components::GraphElement;
 use crate::resources::{EditorMode, EditorState, EditorTabs, GraphState, ImportExportState};
 use crate::systems::jobs::EditorJobs;
-use crate::theme::ThemePreset;
 
 /// Everything a command needs to decide whether it is runnable and what payload
 /// its intent carries.
@@ -324,10 +323,7 @@ impl Command {
             Self::SetPlaneHeight(height) => {
                 UiIntent::SetPlaneHeight(height.unwrap_or(editor_state.plane_height))
             }
-            Self::ToggleTheme => UiIntent::SetTheme(match editor_state.theme_preset {
-                ThemePreset::Light => ThemePreset::GruvboxMaterial,
-                ThemePreset::GruvboxMaterial => ThemePreset::Light,
-            }),
+            Self::ToggleTheme => UiIntent::ToggleTheme,
             Self::ShowShortcuts => UiIntent::ShowShortcuts,
             #[cfg(not(target_arch = "wasm32"))]
             Self::Quit => UiIntent::Quit,

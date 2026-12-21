@@ -11,6 +11,7 @@ pub(crate) mod action_viewer;
 mod apply_intents;
 mod axis_indicator;
 pub(crate) mod blog_buffer;
+mod blog_highlight;
 pub(crate) mod circuit_viewer;
 mod command_palette;
 pub(crate) mod commands;
@@ -35,12 +36,13 @@ pub(crate) mod zx_viewer;
 use crate::components::AxisHelper;
 use crate::resources::{
     ActionEditState, ActionViewerState, BloqViewerState, BoxSelectionState, CentralViewport,
-    CompileUiState, EditorMode, EditorState, EditorTabs, GraphState, GraphUiSummary,
-    ImportExportState, Notifications, TargetState, ThumbnailTextures, UiInputState, ZxViewerState,
+    CompileUiState, EditorMode, EditorState, EditorTabs, GlobalUiSettings, GraphState,
+    GraphUiSummary, ImportExportState, Notifications, OverlayMaterials, ScreenshotState,
+    TargetState, ThumbnailTextures, UiInputState, ZxViewerState,
 };
 use crate::systems::EditorUpdateSet;
 use crate::systems::jobs::EditorJobs;
-use crate::theme::{ThemePreset, palette, setup_theme};
+use crate::theme::{ThemePreset, setup_theme};
 use action_editor::draw_action_editor_window;
 use action_viewer::draw_action_viewer;
 use bevy::prelude::*;
@@ -59,7 +61,7 @@ use zx_viewer::draw_zx_viewer;
 
 pub(crate) use axis_indicator::draw_axis_indicator_system;
 
-pub(crate) use apply_intents::{apply_fill_ports, apply_ui_intents_system};
+pub(crate) use apply_intents::apply_ui_intents_system;
 pub(crate) use intents::{UiIntent, UiIntentBuffer};
 pub(crate) use module_panel::DefinitionEdit;
 pub(crate) use tab_bar::{PendingTabClose, draw_close_tab_confirm_system};
@@ -139,7 +141,7 @@ impl Plugin for UiPlugin {
                     (apply_ui_intents_system, sync_camera_view_system).chain(),
                 )
                     .chain()
-                    .run_if(|state: Res<EditorState>| !state.request_screenshot),
+                    .run_if(|state: Res<ScreenshotState>| !state.active()),
             )
             // The UI-input gate heads the interaction chain; downstream
             // interaction systems (camera/input/visuals) order after it.
@@ -151,6 +153,7 @@ impl Plugin for UiPlugin {
 }
 
 fn draw_empty_state_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     central: Res<CentralViewport>,
     mut editor: ResMut<EditorState>,
@@ -159,7 +162,7 @@ fn draw_empty_state_system(
     mut intents: ResMut<UiIntentBuffer>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let palette = palette(editor.theme_preset);
+    let palette = settings.palette();
     empty_state::draw_empty_state(
         ctx,
         central.0,
@@ -172,6 +175,7 @@ fn draw_empty_state_system(
 }
 
 fn draw_module_panel_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
     graph_state: Res<GraphState>,
@@ -194,7 +198,7 @@ fn draw_module_panel_system(
             &tabs,
             editor_state.module_view.as_ref(),
             &mut intents,
-            palette(editor_state.theme_preset),
+            settings.palette(),
         );
     });
 }
@@ -202,6 +206,7 @@ fn draw_module_panel_system(
 /// Shift the 3D projection into the space left by panels without cropping the
 /// full-window egui camera. Bevy's sub-view supports off-centre projections.
 fn sync_camera_view_system(
+    screenshot: Res<ScreenshotState>,
     mut contexts: EguiContexts,
     editor: Res<EditorState>,
     central: Res<CentralViewport>,
@@ -214,7 +219,7 @@ fn sync_camera_view_system(
     let Projection::Perspective(perspective) = &mut *projection else {
         return;
     };
-    let (view, fov) = if !editor.mode.covers_viewport() && !editor.request_screenshot {
+    let (view, fov) = if !editor.mode.covers_viewport() && !screenshot.active() {
         crate::systems::camera::viewport_camera_view(ctx.content_rect(), central.0)
     } else {
         (None, crate::systems::camera::CAMERA_DEFAULT_FOV_Y)
@@ -315,8 +320,9 @@ fn with_panel_root(
 /// [`CentralViewport`] to the full content rect for the chained panel systems to
 /// shrink, then prunes expired toasts.
 pub(crate) fn begin_ui_frame_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
-    editor_state: Res<EditorState>,
+    overlays: Res<OverlayMaterials>,
     mut applied_theme: Local<Option<ThemePreset>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     axes: Query<(&AxisHelper, &MeshMaterial3d<StandardMaterial>)>,
@@ -325,16 +331,16 @@ pub(crate) fn begin_ui_frame_system(
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
 
-    if *applied_theme != Some(editor_state.theme_preset) {
-        setup_theme(ctx, editor_state.theme_preset);
-        crate::systems::setup::apply_editor_material_theme(&editor_state, &mut materials);
-        let palette = palette(editor_state.theme_preset);
+    if *applied_theme != Some(settings.theme_preset) {
+        setup_theme(ctx, settings.theme_preset);
+        crate::systems::setup::apply_editor_material_theme(&overlays, &settings, &mut materials);
+        let palette = settings.palette();
         for (axis, material) in &axes {
             if let Some(mut material) = materials.get_mut(&material.0) {
                 material.base_color = crate::systems::setup::axis_color(palette, *axis);
             }
         }
-        *applied_theme = Some(editor_state.theme_preset);
+        *applied_theme = Some(settings.theme_preset);
     }
 
     // Reset the panel-free region to the full content rect; the chained panel
@@ -356,6 +362,7 @@ fn sync_graph_ui_summary_system(
 
 /// Draws the top tab bar and toolbar.
 fn draw_top_bars_system(
+    settings: Res<GlobalUiSettings>,
     mut action_viewer: ResMut<ActionViewerState>,
     mut contexts: EguiContexts,
     mut editor_state: ResMut<EditorState>,
@@ -369,7 +376,7 @@ fn draw_top_bars_system(
     mut central: ResMut<CentralViewport>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let current_theme = palette(editor_state.theme_preset);
+    let current_theme = settings.palette();
     with_panel_root(ctx, "top_bars_root", &mut central, |root| {
         egui::Panel::top("top_bars")
             .show_separator_line(true)
@@ -412,6 +419,7 @@ fn draw_top_bars_system(
 
 /// Draws the bottom status bar.
 fn draw_status_bar_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
     graph_state: Res<GraphState>,
@@ -435,13 +443,14 @@ fn draw_status_bar_system(
             &action_edit,
             &jobs,
             &mut notifications,
-            palette(editor_state.theme_preset),
+            settings.palette(),
         );
     });
 }
 
 /// Paints the drag-rectangle overlay while a box selection is active in View mode.
 fn draw_selection_box_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     box_selection: Res<BoxSelectionState>,
     editor_state: Res<EditorState>,
@@ -450,7 +459,7 @@ fn draw_selection_box_system(
         return;
     }
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let palette = palette(editor_state.theme_preset);
+    let palette = settings.palette();
     let min = box_selection.start.min(box_selection.current);
     let max = box_selection.start.max(box_selection.current);
     let rect = egui::Rect::from_min_max(egui::pos2(min.x, min.y), egui::pos2(max.x, max.y));
@@ -476,6 +485,7 @@ fn draw_selection_box_system(
 
 /// Draws the color-to-definition key inside the unobstructed 3D viewport.
 fn draw_module_legend_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
     graph_state: Res<GraphState>,
@@ -487,12 +497,13 @@ fn draw_module_legend_system(
         central.0,
         &editor_state,
         &graph_state,
-        palette(editor_state.theme_preset),
+        settings.palette(),
     );
 }
 
 /// Draws the left side panel (gallery, import/export, tools).
 fn draw_side_panel_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     mut editor_state: ResMut<EditorState>,
     mut action_viewer: ResMut<ActionViewerState>,
@@ -505,7 +516,6 @@ fn draw_side_panel_system(
     mut central: ResMut<CentralViewport>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let current_theme = palette(editor_state.theme_preset);
     with_panel_root(
         ctx,
         ("side_panel_root", tabs.active),
@@ -520,7 +530,7 @@ fn draw_side_panel_system(
                 &jobs,
                 &mut thumbnails,
                 &mut ui_intents,
-                current_theme,
+                &settings,
             );
         },
     );
@@ -528,6 +538,7 @@ fn draw_side_panel_system(
 
 /// Draws the block/pipe placement dock over the viewport in Edit mode.
 fn draw_placement_dock_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
     mut thumbnails: ResMut<ThumbnailTextures>,
@@ -535,7 +546,7 @@ fn draw_placement_dock_system(
     central: Res<CentralViewport>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let current_theme = palette(editor_state.theme_preset);
+    let current_theme = settings.palette();
     draw_placement_dock(
         ctx,
         central.0,
@@ -548,6 +559,7 @@ fn draw_placement_dock_system(
 
 /// Draws the Bloq graph/circuit viewer window.
 fn draw_circuit_viewer_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
     graph_state: Res<GraphState>,
@@ -559,10 +571,13 @@ fn draw_circuit_viewer_system(
     central: Res<CentralViewport>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
+    if editor_state.mode != EditorMode::Bloq {
+        return;
+    }
     draw_circuit_viewer(
         ctx,
         central.0,
-        &editor_state,
+        settings.theme_preset,
         &graph_state,
         tabs.active,
         &compile_ui,
@@ -574,6 +589,7 @@ fn draw_circuit_viewer_system(
 
 /// Draws the ZX-diagram viewer window.
 fn draw_zx_viewer_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     graph_state: Res<GraphState>,
     mut editor_state: ResMut<EditorState>,
@@ -593,11 +609,13 @@ fn draw_zx_viewer_system(
         &mut zx_viewer,
         tabs.active,
         &mut jobs,
+        settings.palette(),
     )
 }
 
 /// Draws the editable BLOG buffer window.
 fn draw_blog_buffer_system(
+    settings: Res<GlobalUiSettings>,
     graph_state: Res<GraphState>,
     mut contexts: EguiContexts,
     mut editor_state: ResMut<EditorState>,
@@ -607,8 +625,10 @@ fn draw_blog_buffer_system(
     tabs: Res<EditorTabs>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let current_theme = palette(editor_state.theme_preset);
-    import_export.refresh_from_graph(&graph_state);
+    let current_theme = settings.palette();
+    if editor_state.show_blog_buffer || import_export.blocks_graph_editing() {
+        import_export.refresh_from_graph(&graph_state);
+    }
     draw_blog_buffer(
         ctx,
         central.0,
@@ -622,16 +642,18 @@ fn draw_blog_buffer_system(
 
 /// Draws the keyboard-shortcut help window when open.
 fn draw_help_window_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     mut editor_state: ResMut<EditorState>,
     mut query: Local<String>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    draw_help_window(ctx, &mut editor_state, &mut query);
+    draw_help_window(ctx, &mut editor_state, &mut query, settings.palette());
 }
 
 /// Draws the command palette overlay.
 fn draw_command_palette_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     mut palette_state: ResMut<CommandPaletteState>,
     editor_state: Res<EditorState>,
@@ -642,7 +664,7 @@ fn draw_command_palette_system(
     mut intents: ResMut<UiIntentBuffer>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let theme = palette(editor_state.theme_preset);
+    let theme = settings.palette();
     let command_ctx = CommandContext {
         editor_state: &editor_state,
         graph_state: &graph_state,
@@ -655,8 +677,8 @@ fn draw_command_palette_system(
 
 /// Draws the attribute-editor window for the targeted block or pipe.
 fn draw_edit_element_window_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
-    editor_state: Res<EditorState>,
     tabs: Res<EditorTabs>,
     mut target_state: ResMut<TargetState>,
     mut ui_intents: ResMut<UiIntentBuffer>,
@@ -666,13 +688,14 @@ fn draw_edit_element_window_system(
         ctx,
         tabs.active,
         &mut target_state,
-        editor_state.theme_preset,
+        settings.theme_preset,
         &mut ui_intents,
     );
 }
 
 /// Draws the Actions window: the action DAG plus its authoring controls.
 fn draw_action_viewer_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
     mut editor_state: ResMut<EditorState>,
     mut graph_state: ResMut<GraphState>,
@@ -690,7 +713,7 @@ fn draw_action_viewer_system(
         tabs.active,
         &mut action_viewer,
         &mut action_edit,
-        palette(editor_state.theme_preset),
+        settings.palette(),
         &mut ui_intents,
     );
     if editor_state.action_hovered_elements != output.hovered {
@@ -712,8 +735,8 @@ fn draw_action_viewer_system(
 
 /// Draws the action draft popup while a draft is open.
 fn draw_action_editor_window_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
-    editor_state: Res<EditorState>,
     tabs: Res<EditorTabs>,
     graph_state: Res<GraphState>,
     mut action_edit: ResMut<ActionEditState>,
@@ -725,25 +748,20 @@ fn draw_action_editor_window_system(
         tabs.active,
         &mut action_edit,
         &graph_state.graph,
-        editor_state.theme_preset,
+        settings.theme_preset,
         &mut ui_intents,
     );
 }
 
 /// Draws the toast stack.
 fn draw_notifications_system(
+    settings: Res<GlobalUiSettings>,
     mut contexts: EguiContexts,
-    editor_state: Res<EditorState>,
     central: Res<CentralViewport>,
     mut notifications: ResMut<Notifications>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    draw_notifications(
-        ctx,
-        central.0,
-        &mut notifications,
-        palette(editor_state.theme_preset),
-    );
+    draw_notifications(ctx, central.0, &mut notifications, settings.palette());
 }
 
 /// Records whether egui currently wants pointer/keyboard input, treating any
@@ -800,11 +818,8 @@ pub(crate) fn pointer_over_editor_ui(
             .is_some_and(|layer| layer.order != egui::Order::Background)
 }
 
-// The active tab's live state is the editor Resources themselves; its snapshot
-// is only a stash read on tab switch/close/import via `restore_active`, and
-// every such read is preceded by an explicit `save_active_tab` that captures the
-// current Resources. There is therefore no per-frame snapshot system: capturing
-// the full graph, undo history, and viewer state every frame was pure overhead.
+// The active tab lives in Bevy resources. Switching tabs exchanges that state
+// with the destination snapshot, so no per-frame graph or history copy is needed.
 
 #[cfg(test)]
 mod tests {
@@ -919,7 +934,6 @@ mod tests {
                         notifications.open_center();
                     }
                     let mut editor = EditorState {
-                        theme_preset: preset,
                         show_help_window: help,
                         ..Default::default()
                     };
@@ -931,13 +945,18 @@ mod tests {
                             },
                             |ui| {
                                 if help {
-                                    draw_help_window(ui.ctx(), &mut editor, &mut String::new());
+                                    draw_help_window(
+                                        ui.ctx(),
+                                        &mut editor,
+                                        &mut String::new(),
+                                        crate::theme::palette(preset),
+                                    );
                                 } else {
                                     draw_notifications(
                                         ui.ctx(),
                                         viewport,
                                         &mut notifications,
-                                        palette(preset),
+                                        crate::theme::palette(preset),
                                     );
                                 }
                             },
@@ -974,6 +993,7 @@ mod tests {
         setup_theme(&ctx, ThemePreset::default());
         let mut app = App::new();
         app.init_resource::<EditorState>()
+            .init_resource::<GlobalUiSettings>()
             .init_resource::<ActionViewerState>()
             .init_resource::<GraphState>()
             .init_resource::<GraphUiSummary>()
@@ -1011,7 +1031,7 @@ mod tests {
                 "expanded={expanded}: {remaining:?}"
             );
             let mut tabs = app.world_mut().resource_mut::<EditorTabs>();
-            let next = tabs.add_empty_tab(&EditorState::default());
+            let next = tabs.add_empty_tab();
             tabs.active = next;
         }
     }

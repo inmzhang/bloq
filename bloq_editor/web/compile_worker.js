@@ -14,12 +14,12 @@ try {
         self.postMessage({ kind: "complete", graphJson });
         return;
       }
-      const [bytes, durationSeconds] = compile_in_worker(
+      const [bytes, durationSeconds, warnings] = compile_in_worker(
         data.source,
         data.codeDistance,
         data.prepareTWithMpps,
       );
-      self.postMessage({ kind: "complete", bytes, durationSeconds }, [bytes.buffer]);
+      self.postMessage({ kind: "complete", bytes, durationSeconds, warnings }, [bytes.buffer]);
     } catch (error) {
       self.postMessage({ kind: "error", message: String(error) });
     }

@@ -90,9 +90,9 @@ pub(crate) fn draw_help_window(
     ctx: &egui::Context,
     editor_state: &mut EditorState,
     query: &mut String,
+    palette: &theme::ThemePalette,
 ) {
     if editor_state.show_help_window {
-        let palette = theme::palette(editor_state.theme_preset);
         let viewport = ctx.content_rect();
         let available = (viewport.size() - egui::vec2(48.0, 64.0)).max(egui::vec2(100.0, 100.0));
         egui::Window::new("Shortcuts")

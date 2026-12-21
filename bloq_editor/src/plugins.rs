@@ -1,5 +1,5 @@
 //! The editor's root Bevy plugin: a thin aggregator that pins the coarse
-//! `Update` phase order, seeds the two cross-feature resources, and adds the
+//! `Update` phase order, seeds the shared resources, and adds the
 //! per-feature plugins. Each feature plugin registers its own systems and
 //! resources (see `systems::*`). Also hosts the internal-error-to-toast bridge
 //! installed for release and WASM builds.
@@ -9,7 +9,9 @@ use std::sync::Mutex;
 use bevy::ecs::error::ErrorContext;
 use bevy::prelude::*;
 
-use crate::resources::{EditorState, GraphState, Notifications};
+use crate::resources::{
+    EditorState, GlobalUiSettings, GraphState, Notifications, OverlayMaterials, ScreenshotState,
+};
 use crate::systems::EditorUpdateSet;
 use crate::systems::camera::CameraPlugin;
 use crate::systems::input::InputPlugin;
@@ -68,10 +70,11 @@ impl Plugin for BloqEditorPlugin {
         app.add_plugins(crate::session::browser::SessionPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(crate::session::native::SessionPlugin);
-        // The two genuinely cross-feature resources: the working graph shared by
-        // every system, and the god-resource interaction/view state.
         app.init_resource::<GraphState>()
             .init_resource::<EditorState>()
+            .init_resource::<OverlayMaterials>()
+            .init_resource::<ScreenshotState>()
+            .init_resource::<GlobalUiSettings>()
             .configure_sets(
                 Update,
                 (

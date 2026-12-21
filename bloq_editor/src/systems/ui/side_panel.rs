@@ -110,8 +110,9 @@ pub(crate) fn draw_side_panel(
     jobs: &EditorJobs,
     thumbnails: &mut ThumbnailTextures,
     intents: &mut UiIntentBuffer,
-    palette: &ThemePalette,
+    settings: &crate::resources::GlobalUiSettings,
 ) {
+    let palette = settings.palette();
     if editor_state.mode.covers_viewport() || editor_state.mode == EditorMode::Module {
         return;
     }
@@ -126,7 +127,7 @@ pub(crate) fn draw_side_panel(
         graph_ui_summary,
         jobs,
         intents,
-        palette,
+        settings,
     );
     draw_gallery_panel(root, editor_state, thumbnails, intents, palette);
 }
@@ -139,8 +140,9 @@ fn draw_left_panel(
     graph_ui_summary: &GraphUiSummary,
     jobs: &EditorJobs,
     intents: &mut UiIntentBuffer,
-    palette: &ThemePalette,
+    settings: &crate::resources::GlobalUiSettings,
 ) {
+    let palette = settings.palette();
     if editor_state.mode != EditorMode::View {
         return;
     }
@@ -203,7 +205,7 @@ fn draw_left_panel(
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                draw_view_section(ui, editor_state, intents, palette);
+                draw_view_section(ui, editor_state, intents, settings);
                 draw_graph_tools_section(
                     ui,
                     editor_state,
@@ -425,8 +427,9 @@ fn draw_view_section(
     ui: &mut egui::Ui,
     editor_state: &mut EditorState,
     intents: &mut UiIntentBuffer,
-    palette: &ThemePalette,
+    settings: &crate::resources::GlobalUiSettings,
 ) {
+    let palette = settings.palette();
     theme::section_header(ui, palette, "\u{f06e} View");
     theme::section_frame(ui, palette, |ui| {
         egui::Grid::new("view_grid")
@@ -442,19 +445,19 @@ fn draw_view_section(
                 ui.end_row();
 
                 ui.label("Background");
-                let rgba = editor_state.bg_color.to_srgba();
+                let rgba = settings.bg_color.to_srgba();
                 let mut color_arr = [rgba.red, rgba.green, rgba.blue, rgba.alpha];
                 if ui
                     .color_edit_button_rgba_unmultiplied(&mut color_arr)
                     .changed()
                 {
-                    editor_state.bg_color = Color::Srgba(Srgba::new(
+                    let color = Color::Srgba(Srgba::new(
                         color_arr[0],
                         color_arr[1],
                         color_arr[2],
                         color_arr[3],
                     ));
-                    intents.push(UiIntent::SetBackgroundColor(editor_state.bg_color));
+                    intents.push(UiIntent::SetBackgroundColor(color));
                 }
                 ui.end_row();
             });

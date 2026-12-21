@@ -5,7 +5,9 @@ use crate::components::{
     AxisHelper, CameraSettings, CurrentPlaneGrid, CurrentPlaneGridPart, EditorCamera, GraphRoot,
     PreviewEndpoint, PreviewEndpointMesh, PreviewMesh, WalkingPreviewMesh,
 };
-use crate::resources::{EditorState, EditorTabs};
+use crate::resources::{
+    EditorState, EditorTabs, GlobalUiSettings, OverlayMaterials, ScreenshotState,
+};
 use crate::systems::EditorUpdateSet;
 use crate::systems::camera::{MAX_CAMERA_RADIUS, camera_transform_for_settings};
 use crate::systems::input::{
@@ -132,23 +134,25 @@ fn egui_frame_covers_viewport(
 
 /// Startup system: builds the lights, camera, axis bars, current-plane grid,
 /// graph root, and the reusable preview meshes, and seeds the overlay materials
-/// on [`EditorState`].
+/// owned by the window.
 pub(crate) fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut editor_state: ResMut<EditorState>,
+    editor_state: Res<EditorState>,
+    settings: Res<GlobalUiSettings>,
+    mut overlays: ResMut<OverlayMaterials>,
     mut clear_color: ResMut<ClearColor>,
     tabs: Res<EditorTabs>,
 ) {
-    clear_color.0 = editor_state.bg_color;
-    let palette = crate::theme::palette(editor_state.theme_preset);
+    clear_color.0 = settings.bg_color;
+    let palette = settings.palette();
     let pick_material = materials.add(StandardMaterial {
         alpha_mode: AlphaMode::Blend,
         unlit: true,
         ..default()
     });
-    editor_state.highlight_material = pick_material.clone();
+    overlays.highlight = pick_material.clone();
     let selection_material = materials.add(StandardMaterial {
         alpha_mode: AlphaMode::Opaque,
         unlit: true,
@@ -171,11 +175,11 @@ pub(crate) fn setup(
         unlit: true,
         ..default()
     });
-    editor_state.action_candidate_material = action_candidate_material;
-    editor_state.selection_material = selection_material;
-    editor_state.preview_endpoint_material = preview_endpoint_material.clone();
-    editor_state.preview_endpoint_hover_material = preview_endpoint_hover_material;
-    apply_editor_material_theme(&editor_state, &mut materials);
+    overlays.action_candidate = action_candidate_material;
+    overlays.selection = selection_material;
+    overlays.preview_endpoint = preview_endpoint_material.clone();
+    overlays.preview_endpoint_hover = preview_endpoint_hover_material;
+    apply_editor_material_theme(&overlays, &settings, &mut materials);
 
     // Lights
     commands.insert_resource(GlobalAmbientLight {
@@ -191,10 +195,15 @@ pub(crate) fn setup(
 
     // Install named fonts before egui begins its first pass.
     let mut egui_context = EguiContext::default();
-    crate::theme::setup_theme(egui_context.get_mut(), editor_state.theme_preset);
+    crate::theme::setup_theme(egui_context.get_mut(), settings.theme_preset);
 
     // Camera
-    let camera = tabs.active_tab().snapshot.camera_settings;
+    let camera = tabs
+        .active_tab()
+        .snapshot
+        .as_ref()
+        .map(|tab| tab.camera_settings)
+        .unwrap_or_default();
     commands.spawn((
         Name::new("Editor camera"),
         Camera3d::default(),
@@ -246,11 +255,7 @@ pub(crate) fn setup(
             MeshMaterial3d(axis_material(&mut materials, axis_color(palette, axis))),
             Transform::from_translation(translation),
             axis,
-            if editor_state.show_axis {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            },
+            editor_state.axis_visibility(),
             NotShadowCaster,
         ));
     }
@@ -304,38 +309,23 @@ pub(crate) fn setup(
 }
 
 pub(crate) fn apply_editor_material_theme(
-    editor_state: &EditorState,
+    overlays: &OverlayMaterials,
+    settings: &GlobalUiSettings,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let palette = crate::theme::palette(editor_state.theme_preset);
+    let palette = settings.palette();
     for (handle, color, alpha) in [
-        (
-            &editor_state.highlight_material,
-            hover_highlight_color32(palette),
-            220,
-        ),
-        (&editor_state.selection_material, palette.accent_warn, 255),
-        (
-            &editor_state.preview_endpoint_material,
-            palette.accent_primary,
-            238,
-        ),
-        (
-            &editor_state.preview_endpoint_hover_material,
-            palette.accent_warn,
-            255,
-        ),
-        (
-            &editor_state.action_candidate_material,
-            palette.accent_primary,
-            220,
-        ),
+        (&overlays.highlight, hover_highlight_color32(palette), 220),
+        (&overlays.selection, palette.accent_warn, 255),
+        (&overlays.preview_endpoint, palette.accent_primary, 238),
+        (&overlays.preview_endpoint_hover, palette.accent_warn, 255),
+        (&overlays.action_candidate, palette.accent_primary, 220),
     ] {
         if let Some(mut material) = materials.get_mut(handle) {
             material.base_color = color32_to_bevy_color(color, alpha);
         }
     }
-    if let Some(mut material) = materials.get_mut(&editor_state.preview_endpoint_hover_material) {
+    if let Some(mut material) = materials.get_mut(&overlays.preview_endpoint_hover) {
         material.emissive = color32_to_bevy_color(palette.accent_warn, 180).into();
     }
 }
@@ -380,6 +370,8 @@ pub(crate) struct CurrentPlaneGridSyncState {
 }
 
 pub(crate) fn sync_current_plane_grid_system(
+    settings: Res<GlobalUiSettings>,
+    screenshot: Res<ScreenshotState>,
     editor_state: Res<EditorState>,
     camera_query: Query<&CameraSettings, With<EditorCamera>>,
     mut applied: Local<Option<CurrentPlaneGridSyncState>>,
@@ -391,7 +383,7 @@ pub(crate) fn sync_current_plane_grid_system(
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let visibility = current_plane_grid_visibility(&editor_state);
+    let visibility = current_plane_grid_visibility(&editor_state, &screenshot);
     let stride = editor_state.pipe_length + 1.0;
     let y = editor_state.plane_height as f32 * stride + GRID_PLANE_LIFT;
     let focus = camera_query
@@ -400,14 +392,14 @@ pub(crate) fn sync_current_plane_grid_system(
         .map_or(Vec3::ZERO, |camera| camera.focus);
     let center_x = (focus.x / stride).round() * stride;
     let center_z = (focus.z / stride).round() * stride;
-    let palette = crate::theme::palette(editor_state.theme_preset);
+    let palette = settings.palette();
     let sync_state = CurrentPlaneGridSyncState {
         visible: matches!(visibility, Visibility::Inherited),
         plane_height: editor_state.plane_height,
         pipe_length_bits: editor_state.pipe_length.to_bits(),
         center_x_bits: center_x.to_bits(),
         center_z_bits: center_z.to_bits(),
-        theme_preset: editor_state.theme_preset,
+        theme_preset: settings.theme_preset,
     };
     if *applied == Some(sync_state) {
         return;
@@ -613,9 +605,11 @@ fn current_plane_grid_color(
     color32_to_bevy_color(color, alpha)
 }
 
-fn current_plane_grid_visibility(editor_state: &EditorState) -> Visibility {
-    if editor_state.show_grid && !editor_state.request_screenshot && !editor_state.taking_screenshot
-    {
+fn current_plane_grid_visibility(
+    editor_state: &EditorState,
+    screenshot: &ScreenshotState,
+) -> Visibility {
+    if editor_state.show_grid && !screenshot.active() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -692,16 +686,17 @@ mod tests {
 
     #[test]
     fn current_plane_grid_hides_for_screenshots() {
-        let mut editor_state = EditorState::default();
+        let editor_state = EditorState::default();
+        let mut screenshot = super::ScreenshotState::default();
 
         assert_eq!(
-            current_plane_grid_visibility(&editor_state),
+            current_plane_grid_visibility(&editor_state, &screenshot),
             Visibility::Inherited
         );
 
-        editor_state.request_screenshot = true;
+        screenshot.requested = true;
         assert_eq!(
-            current_plane_grid_visibility(&editor_state),
+            current_plane_grid_visibility(&editor_state, &screenshot),
             Visibility::Hidden
         );
     }
@@ -711,9 +706,11 @@ mod tests {
         use super::*;
 
         let mut app = App::new();
-        let mut tabs = EditorTabs::default();
-        tabs.active_tab_mut().snapshot.camera_settings.radius = 12.0;
+        let mut tabs = EditorTabs::saved();
+        tabs.active_tab_mut().stored_mut().camera_settings.radius = 12.0;
         app.insert_resource(tabs)
+            .init_resource::<GlobalUiSettings>()
+            .init_resource::<OverlayMaterials>()
             .insert_resource(EditorState {
                 show_axis: false,
                 ..default()
@@ -741,22 +738,23 @@ mod tests {
     #[test]
     fn theme_change_recolors_viewport_highlight() {
         let mut materials = bevy::prelude::Assets::default();
-        let mut editor_state = EditorState {
-            highlight_material: materials.add(bevy::pbr::StandardMaterial::default()),
+        let mut settings = super::GlobalUiSettings::default();
+        let overlays = super::OverlayMaterials {
+            highlight: materials.add(bevy::pbr::StandardMaterial::default()),
             ..Default::default()
         };
-        super::apply_editor_material_theme(&editor_state, &mut materials);
+        super::apply_editor_material_theme(&overlays, &settings, &mut materials);
         let light = materials
-            .get(&editor_state.highlight_material)
+            .get(&overlays.highlight)
             .expect("highlight material")
             .base_color;
 
-        editor_state.theme_preset = crate::theme::ThemePreset::GruvboxMaterial;
-        super::apply_editor_material_theme(&editor_state, &mut materials);
+        settings.theme_preset = crate::theme::ThemePreset::GruvboxMaterial;
+        super::apply_editor_material_theme(&overlays, &settings, &mut materials);
 
         assert_ne!(
             materials
-                .get(&editor_state.highlight_material)
+                .get(&overlays.highlight)
                 .expect("highlight material")
                 .base_color,
             light

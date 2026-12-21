@@ -8,20 +8,6 @@
   },
   {
     "packages": [
-      "enum-map-derive@0.17.0"
-    ],
-    "source": "enum-map-derive@0.17.0 source copyright notices",
-    "text": "Copyright (c) <year> <copyright holders>\nSPDX-FileCopyrightText: 2022 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2021 - 2023 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2021 Bruno Corrêa Zimmermann <brunoczim@gmail.com>\nSPDX-FileCopyrightText: 2021 - 2022 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2017 - 2022 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2018 hcpl <hcpl.prog@gmail.com>\nSPDX-FileCopyrightText: 2019 mara <vmedea@protonmail.com>\nSPDX-FileCopyrightText: 2021 Dietrich <dietrich@teilgedanken.de>\n"
-  },
-  {
-    "packages": [
-      "enum-map@2.7.3"
-    ],
-    "source": "enum-map@2.7.3 source copyright notices",
-    "text": "SPDX-FileCopyrightText: 2018 - 2023 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2021 Alex Sayers <alex@asayers.com>\nCopyright (c) <year> <copyright holders>\nSPDX-FileCopyrightText: 2017 - 2023 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2021 Bruno Corrêa Zimmermann <brunoczim@gmail.com>\nSPDX-FileCopyrightText: 2021 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2017 - 2021 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2021 micycle\nSPDX-FileCopyrightText: 2023 Nicolas Carranza <nicarran@yandex.com>\nSPDX-FileCopyrightText: 2022 philipp <descpl@yahoo.de>\nSPDX-FileCopyrightText: 2017 - 2022 Kamila Borowska <kamila@borowska.pw>\nSPDX-FileCopyrightText: 2020 Amanieu d'Antras <amanieu@gmail.com>\nSPDX-FileCopyrightText: 2019 Riey <creeper844@gmail.com>\nSPDX-FileCopyrightText: 2022 Cass Fridkin <cass@cloudflare.com>\nSPDX-FileCopyrightText: 2022 Mateusz Kowalczyk <fuuzetsu@fuuzetsu.co.uk>\nSPDX-FileCopyrightText: 2018 - 2022 Kamila Borowska <kamila@borowska.pw>\n"
-  },
-  {
-    "packages": [
       "accesskit_consumer@0.35.0",
       "accesskit_windows@0.32.1",
       "accesskit_winit@0.32.2"
@@ -144,7 +130,6 @@
     "packages": [
       "ecolor@0.36.2",
       "egui@0.36.2",
-      "egui_extras@0.36.2",
       "emath@0.36.2",
       "epaint@0.36.2"
     ],
@@ -155,7 +140,6 @@
     "packages": [
       "ecolor@0.36.2",
       "egui@0.36.2",
-      "egui_extras@0.36.2",
       "emath@0.36.2",
       "epaint@0.36.2"
     ],
@@ -437,10 +421,7 @@
       "dispatch2@0.3.1",
       "ecolor@0.36.2",
       "egui@0.36.2",
-      "egui_extras@0.36.2",
       "emath@0.36.2",
-      "enum-map-derive@0.17.0",
-      "enum-map@2.7.3",
       "epaint@0.36.2",
       "gpu-descriptor-types@0.2.0",
       "gpu-descriptor@0.3.2",

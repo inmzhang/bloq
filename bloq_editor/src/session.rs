@@ -1,5 +1,5 @@
 //! Durable editor documents and undo history. Runtime assets, jobs and caches are rebuilt.
-//! The active tab is captured from live resources; its stashed snapshot is stale.
+//! The active tab has no stored snapshot while live and is captured from resources.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::components::{CameraSettings, GraphElement};
 use crate::resources::{
     CompileOutputFormat, CompileUiState, EditorMode, EditorState, EditorTab, EditorTabId,
-    EditorTabSnapshot, EditorTabs, GraphState, ImportExportState, PendingBranchArm, PlacementTool,
+    EditorTabSnapshot, EditorTabs, GlobalUiSettings, GraphState, ImportExportState,
+    PendingBranchArm, PlacementTool,
 };
 use crate::systems::ui::DefinitionEdit;
 use crate::theme::ThemePreset;
@@ -62,6 +63,10 @@ struct SavedTab {
     blog_revision: u64,
     #[serde(skip)]
     text_history_revision: u64,
+    // A hidden buffer can add its old text to the saved history without
+    // disturbing the live editor's history revision.
+    #[serde(skip)]
+    refreshed_blog: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -124,6 +129,7 @@ struct SavedCompile {
 }
 
 /// Borrow only the persistent inputs, without cloning compiled viewer caches.
+#[derive(Clone, Copy)]
 struct TabSource<'a> {
     graph: &'a GraphState,
     editor: &'a EditorState,
@@ -144,6 +150,16 @@ impl<'a> From<&'a EditorTabSnapshot> for TabSource<'a> {
     }
 }
 
+impl<'a> TabSource<'a> {
+    fn for_tab(self, tab: &'a EditorTab, active: EditorTabId) -> Self {
+        if tab.id == active {
+            self
+        } else {
+            tab.stored().into()
+        }
+    }
+}
+
 /// Protect work created while an asynchronous startup recovery is pending.
 struct RecoveryGuard {
     tab: EditorTabId,
@@ -158,8 +174,8 @@ impl RecoveryGuard {
         Self {
             tab: tabs.active,
             title: tabs.active_tab().title.clone(),
-            view: SavedView::capture(world.resource()),
-            camera: tabs.active_tab().snapshot.camera_settings,
+            view: SavedView::capture(world.resource(), world.resource()),
+            camera: CameraSettings::default(),
         }
     }
 
@@ -181,13 +197,13 @@ impl RecoveryGuard {
             && graph.pending_branch_arm.is_none()
             && text.text_history().is_empty()
             && (text.bloq_buffer.is_empty() || text.bloq_buffer == graph.graph.to_blog_text())
-            && SavedView::capture(world.resource()) == self.view
+            && SavedView::capture(world.resource(), world.resource()) == self.view
     }
 }
 
 fn install_recovered(
     world: &mut World,
-    tabs: EditorTabs,
+    mut tabs: EditorTabs,
     cache: Session,
     guard: &RecoveryGuard,
     label: &str,
@@ -201,12 +217,25 @@ fn install_recovered(
             ));
         return Ok(None);
     }
-    let snapshot = tabs.active_tab().snapshot.clone();
+    let settings = cache.settings().map_err(|error| error.to_string())?;
+    let snapshot = tabs.take_active();
+    for mut visibility in world
+        .query_filtered::<&mut Visibility, With<crate::components::AxisHelper>>()
+        .iter_mut(world)
+    {
+        *visibility = snapshot.editor_state.axis_visibility();
+    }
     let camera = snapshot.camera_settings;
-    world.resource_mut::<ClearColor>().0 = snapshot.editor_state.bg_color;
-    let preset = snapshot.editor_state.theme_preset;
+    world.resource_mut::<ClearColor>().0 = settings.bg_color;
+    let preset = settings.theme_preset;
+    world.insert_resource(settings);
+    world.insert_resource(snapshot.target_state);
+    world.insert_resource(snapshot.circuit_viewer);
+    world.insert_resource(snapshot.zx_viewer);
+    world.insert_resource(snapshot.box_selection);
     world.insert_resource(snapshot.graph_state);
     world.insert_resource(snapshot.editor_state);
+    world.insert_resource(snapshot.action_edit);
     world.insert_resource(snapshot.import_export);
     world.insert_resource(snapshot.compile_ui);
     world.insert_resource(tabs);
@@ -224,6 +253,39 @@ fn install_recovered(
 }
 
 impl Session {
+    /// Version 1 stores the window settings in each view. Follow the saved
+    /// active view when restoring an older file with different tab themes.
+    fn settings(&self) -> Result<GlobalUiSettings> {
+        let view = &self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == self.active)
+            .wrap_err("Missing active tab")?
+            .view;
+        let [r, g, b, a] = view.bg_color;
+        Ok(GlobalUiSettings {
+            theme_preset: view.theme_preset,
+            bg_color: Color::srgba(r, g, b, a),
+        })
+    }
+
+    /// Browser pagehide can only flush the last captured snapshot. Keep edits
+    /// current for that callback, coalescing view-only changes with the save timer.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn documents_changed(&self, tabs: &EditorTabs, live: &TabSource<'_>) -> bool {
+        self.active != tabs.active
+            || self.tabs.len() != tabs.tabs.len()
+            || self.tabs.iter().zip(&tabs.tabs).any(|(saved, tab)| {
+                let source = live.for_tab(tab, tabs.active);
+                saved.id != tab.id
+                    || saved.title != tab.title
+                    || saved.graph_revision != source.graph.revision
+                    || saved.blog_revision != source.import.bloq_revision
+                    || saved.text_history_revision != source.import.text_history_revision()
+                    || saved.text_conflict != source.import.conflict_for_save()
+            })
+    }
+
     /// Check the envelope before decoding fields whose representation may have
     /// changed, so a future save reports its version instead of a parser error.
     fn from_json(json: &str) -> Result<Self> {
@@ -244,76 +306,92 @@ impl Session {
         Ok(())
     }
 
-    fn capture(tabs: &EditorTabs, live: TabSource<'_>, previous: Option<&Self>) -> Result<Self> {
-        let saved =
-            tabs.tabs
-                .iter()
-                .map(|tab| {
-                    let stashed = TabSource::from(&tab.snapshot);
-                    let source = if tab.id == tabs.active {
-                        &live
-                    } else {
-                        &stashed
-                    };
-                    // ponytail: linear lookup; index by ID if sessions grow to hundreds of tabs.
-                    let previous = previous
-                        .and_then(|session| session.tabs.iter().find(|saved| saved.id == tab.id));
-                    let document =
-                        match previous {
-                            Some(saved)
-                                if saved.graph_revision == source.graph.revision
-                                    && saved.history.as_ref().and_then(|history| {
-                                        history.cache_ids.get(history.current)
-                                    }) == source
-                                        .graph
-                                        .history
-                                        .get(source.graph.current_index)
-                                        .map(|entry| &entry.cache_id) =>
-                            {
-                                Arc::clone(&saved.document)
-                            }
-                            _ => Arc::new(SavedDocument::capture(source.graph)?),
-                        };
-                    let blog = match previous {
-                        Some(saved) if saved.blog_revision == source.import.bloq_revision => {
-                            Arc::clone(&saved.blog)
-                        }
-                        _ => Arc::from(source.import.bloq_buffer.as_str()),
-                    };
-                    Ok(SavedTab {
-                        id: tab.id,
-                        title: tab.title.clone(),
-                        document,
-                        history: Some(Arc::new(SavedHistory::capture(
-                            source.graph,
-                            previous.and_then(|saved| saved.history.as_deref()),
-                        )?)),
-                        blog,
-                        text_history: match previous {
-                            Some(saved)
-                                if saved.text_history_revision
-                                    == source.import.text_history_revision() =>
-                            {
-                                Arc::clone(&saved.text_history)
-                            }
-                            _ => Arc::from(source.import.text_history()),
-                        },
-                        text_conflict: source.import.sync_conflict,
-                        export_path: source.import.export_path.clone(),
-                        definition_edit: source.import.definition_edit.clone(),
-                        view: SavedView::capture(source.editor),
-                        camera: *source.camera,
-                        compile: SavedCompile {
-                            code_distance: source.compile.code_distance_input.clone(),
-                            format: source.compile.format,
-                            prepare_t_with_mpps: source.compile.prepare_t_with_mpps,
-                        },
-                        graph_revision: source.graph.revision,
-                        blog_revision: source.import.bloq_revision,
-                        text_history_revision: source.import.text_history_revision(),
-                    })
+    fn capture(
+        tabs: &EditorTabs,
+        live: TabSource<'_>,
+        settings: &GlobalUiSettings,
+        previous: Option<&Self>,
+    ) -> Result<Self> {
+        let saved = tabs
+            .tabs
+            .iter()
+            .map(|tab| {
+                let source = live.for_tab(tab, tabs.active);
+                // ponytail: linear lookup; index by ID if sessions grow to hundreds of tabs.
+                let previous = previous
+                    .and_then(|session| session.tabs.iter().find(|saved| saved.id == tab.id));
+                let document = match previous {
+                    Some(saved)
+                        if saved.graph_revision == source.graph.revision
+                            && saved
+                                .history
+                                .as_ref()
+                                .and_then(|history| history.cache_ids.get(history.current))
+                                == source
+                                    .graph
+                                    .history
+                                    .get(source.graph.current_index)
+                                    .map(|entry| &entry.cache_id) =>
+                    {
+                        Arc::clone(&saved.document)
+                    }
+                    _ => Arc::new(SavedDocument::capture(source.graph)?),
+                };
+                // Hidden clean buffers keep their old text revision across
+                // graph edits. Only reuse text for the same document.
+                let text_conflict = source.import.conflict_for_save();
+                let cached = previous.filter(|saved| {
+                    saved.blog_revision == source.import.bloq_revision
+                        && Arc::ptr_eq(&saved.document, &document)
+                        && saved.text_conflict == text_conflict
+                });
+                let blog: Arc<str> = match cached {
+                    Some(saved) => Arc::clone(&saved.blog),
+                    None => source
+                        .import
+                        .refreshed_blog_for_save(source.graph)
+                        .map_or_else(|| Arc::from(source.import.bloq_buffer.as_str()), Arc::from),
+                };
+                let refreshed_blog = cached.map_or_else(
+                    || blog.as_ref() != source.import.bloq_buffer,
+                    |saved| saved.refreshed_blog,
+                );
+                let text_history = match previous {
+                    Some(saved)
+                        if saved.text_history_revision == source.import.text_history_revision()
+                            && (cached.is_some() || (!refreshed_blog && !saved.refreshed_blog)) =>
+                    {
+                        Arc::clone(&saved.text_history)
+                    }
+                    _ => source.import.history_for_save(&blog),
+                };
+                Ok(SavedTab {
+                    id: tab.id,
+                    title: tab.title.clone(),
+                    document,
+                    history: Some(Arc::new(SavedHistory::capture(
+                        source.graph,
+                        previous.and_then(|saved| saved.history.as_deref()),
+                    )?)),
+                    blog,
+                    text_history,
+                    text_conflict,
+                    export_path: source.import.export_path.clone(),
+                    definition_edit: source.import.definition_edit.clone(),
+                    view: SavedView::capture(source.editor, settings),
+                    camera: *source.camera,
+                    compile: SavedCompile {
+                        code_distance: source.compile.code_distance_input.clone(),
+                        format: source.compile.format,
+                        prepare_t_with_mpps: source.compile.prepare_t_with_mpps,
+                    },
+                    graph_revision: source.graph.revision,
+                    blog_revision: source.import.bloq_revision,
+                    text_history_revision: source.import.text_history_revision(),
+                    refreshed_blog,
                 })
-                .collect::<Result<_>>()?;
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             version: SESSION_VERSION,
             active: tabs.active,
@@ -403,7 +481,7 @@ impl Session {
                 rename_buffer: tab.title.clone(),
                 title: tab.title,
                 renaming: false,
-                snapshot,
+                snapshot: Some(snapshot),
             });
         }
         EditorTabs::from_session(restored, self.active).wrap_err("Invalid saved tab identities")
@@ -467,7 +545,11 @@ impl SavedDocument {
                 .filter(|branch| !branch.shown_true())
                 .map(|branch| branch.name.clone())
                 .collect(),
-            source_graph: source.map(BlockGraph::to_blog_text),
+            // The visible body already stores flat edits, including unfinished
+            // Ports that cannot yet be serialized as a module program.
+            source_graph: source
+                .filter(|graph| graph.has_module_structure())
+                .map(BlockGraph::to_blog_text),
             pending_arm: pending
                 .map(|pending| -> Result<SavedArm> {
                     // An arm's cut pipes refer to prefix blocks. Include those in its
@@ -561,7 +643,7 @@ fn restore_pending_arm(
 }
 
 impl SavedView {
-    fn capture(editor: &EditorState) -> Self {
+    fn capture(editor: &EditorState, settings: &GlobalUiSettings) -> Self {
         Self {
             block_kind: editor.block_kind,
             placement_tool: editor.placement_tool,
@@ -576,13 +658,13 @@ impl SavedView {
             show_axis: editor.show_axis,
             show_grid: editor.show_grid,
             show_port_tags: editor.show_port_tags,
-            bg_color: editor.bg_color.to_srgba().to_f32_array(),
+            bg_color: settings.bg_color.to_srgba().to_f32_array(),
             selected_elements: editor.selected_elements.clone(),
             branch_name: editor.branch_name.clone(),
             view_current_layer_only: editor.view_current_layer_only,
             show_blog_buffer: editor.show_blog_buffer,
             show_help_window: editor.show_help_window,
-            theme_preset: editor.theme_preset,
+            theme_preset: settings.theme_preset,
             gallery_panel_expanded: editor.gallery_panel_expanded,
             show_side_panel: editor.show_side_panel,
             gallery_search: editor.gallery_search.clone(),
@@ -614,18 +696,11 @@ impl SavedView {
         editor.show_axis = self.show_axis;
         editor.show_grid = self.show_grid;
         editor.show_port_tags = self.show_port_tags;
-        editor.bg_color = Color::srgba(
-            self.bg_color[0],
-            self.bg_color[1],
-            self.bg_color[2],
-            self.bg_color[3],
-        );
         editor.selected_elements = self.selected_elements;
         editor.branch_name = self.branch_name;
         editor.view_current_layer_only = self.view_current_layer_only;
         editor.show_blog_buffer = self.show_blog_buffer;
         editor.show_help_window = self.show_help_window;
-        editor.theme_preset = self.theme_preset;
         editor.gallery_panel_expanded = self.gallery_panel_expanded;
         editor.show_side_panel = self.show_side_panel;
         editor.gallery_search = self.gallery_search;
@@ -674,12 +749,77 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn pristine_recovery_preserves_overlay_materials_and_restores_axis_visibility() {
+        let mut world = World::new();
+        world.init_resource::<EditorTabs>();
+        world.init_resource::<GraphState>();
+        world.init_resource::<ImportExportState>();
+        world.init_resource::<crate::resources::Notifications>();
+        world.init_resource::<ClearColor>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let mut handle = || materials.add(StandardMaterial::default());
+        world.init_resource::<EditorState>();
+        world.init_resource::<GlobalUiSettings>();
+        let live = crate::resources::OverlayMaterials {
+            highlight: handle(),
+            selection: handle(),
+            preview_endpoint: handle(),
+            preview_endpoint_hover: handle(),
+            action_candidate: handle(),
+        };
+        let ids = |overlay: &crate::resources::OverlayMaterials| {
+            [
+                overlay.highlight.id(),
+                overlay.selection.id(),
+                overlay.preview_endpoint.id(),
+                overlay.preview_endpoint_hover.id(),
+                overlay.action_candidate.id(),
+            ]
+        };
+        let expected = ids(&live);
+        world.insert_resource(live);
+        let axis = world
+            .spawn((crate::components::AxisHelper::X, Visibility::Visible))
+            .id();
+        let guard = RecoveryGuard::capture(&world);
+        let mut tabs = EditorTabs::saved();
+        tabs.active_tab_mut().stored_mut().editor_state.show_axis = false;
+        let mut cache = capture(&tabs, tabs.active_tab().stored(), None);
+        cache.tabs[0].view.theme_preset = ThemePreset::GruvboxMaterial;
+        cache.tabs[0].view.bg_color = [0.1, 0.2, 0.3, 1.0];
+        install_recovered(
+            &mut world,
+            cache.clone().restore().unwrap(),
+            cache,
+            &guard,
+            "test",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(ids(world.resource()), expected);
+        assert!(
+            world
+                .resource::<EditorTabs>()
+                .active_tab()
+                .snapshot
+                .is_none()
+        );
+        assert_eq!(
+            world.resource::<GlobalUiSettings>().theme_preset,
+            ThemePreset::GruvboxMaterial
+        );
+        assert_eq!(world.resource::<ClearColor>().0, Color::srgb(0.1, 0.2, 0.3));
+        assert_eq!(world.get::<Visibility>(axis), Some(&Visibility::Hidden));
+    }
+
+    #[test]
     fn recovery_does_not_replace_work_created_while_pending() {
         for draft in ["new draft", " \n\t"] {
             let mut world = World::new();
             world.init_resource::<EditorTabs>();
             world.init_resource::<GraphState>();
             world.init_resource::<EditorState>();
+            world.init_resource::<GlobalUiSettings>();
             world.init_resource::<ImportExportState>();
             world.init_resource::<crate::resources::Notifications>();
             let guard = RecoveryGuard::capture(&world);
@@ -687,9 +827,14 @@ mod tests {
             world
                 .resource_mut::<ImportExportState>()
                 .set_bloq_buffer(draft.into());
-            let restored = EditorTabs::default();
-            let cache = Session::capture(&restored, (&restored.active_tab().snapshot).into(), None)
-                .unwrap();
+            let restored = EditorTabs::saved();
+            let cache = Session::capture(
+                &restored,
+                restored.active_tab().stored().into(),
+                &default(),
+                None,
+            )
+            .unwrap();
             assert!(
                 install_recovered(&mut world, restored, cache, &guard, "test")
                     .unwrap()
@@ -702,9 +847,209 @@ mod tests {
     }
 
     #[test]
-    fn typing_reuses_recovery_history_but_history_replacement_invalidates_it() {
+    fn browser_capture_coalesces_view_changes_but_keeps_pagehide_drafts_current() {
+        let mut tabs = EditorTabs::saved();
+        tabs.add_empty_tab();
+        let mut live = tabs.active_tab().stored().clone();
+        let saved = capture(&tabs, &live, None);
+        live.editor_state.show_axis = !live.editor_state.show_axis;
+        assert!(!saved.documents_changed(&tabs, &(&live).into()));
+        live.import_export.set_bloq_buffer("unsaved draft".into());
+        assert!(saved.documents_changed(&tabs, &(&live).into()));
+        let saved = capture(&tabs, &live, Some(&saved));
+        assert!(!saved.documents_changed(&tabs, &(&live).into()));
+        tabs.tabs[1].stored_mut().graph_state.commit();
+        assert!(saved.documents_changed(&tabs, &(&live).into()));
+    }
+
+    #[test]
+    fn saving_a_closed_blog_pane_updates_only_clean_text_and_retains_comments() {
         let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let mut live = EditorTabSnapshot::default();
+        let original = format!("{}\n# keep this\n", live.graph_state.graph.to_blog_text());
+        live.import_export.set_bloq_buffer(original.clone());
+        live.import_export
+            .mark_synchronized(live.graph_state.revision);
+        let mut saved = capture(&tabs, &live, None);
+        for z in [0, 2] {
+            live.graph_state.graph.add_block(Block::new(
+                IVec3::Z * z,
+                BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
+            ));
+            live.graph_state.commit();
+            saved = capture(&tabs, &live, Some(&saved));
+            let expected = live.graph_state.resolved_graph().unwrap().to_blog_text();
+            assert_eq!(saved.tabs[0].blog.as_ref(), expected);
+            let restored = reopen(&saved).unwrap();
+            let text = &restored.active_tab().stored().import_export;
+            assert!(!text.blocks_graph_editing());
+            assert_eq!(text.bloq_buffer, expected);
+            assert_eq!(text.text_history(), std::slice::from_ref(&original));
+            assert_eq!(live.import_export.bloq_buffer, original);
+        }
+        live.import_export.set_bloq_buffer("unfinished {".into());
+        let draft = capture(&tabs, &live, Some(&saved));
+        assert_eq!(draft.tabs[0].blog.as_ref(), "unfinished {");
+        assert!(
+            reopen(&draft)
+                .unwrap()
+                .active_tab()
+                .stored()
+                .import_export
+                .blocks_graph_editing()
+        );
+    }
+
+    #[test]
+    fn unopened_blog_does_not_block_finishing_a_restored_branch_arm() {
+        let tabs = EditorTabs::default();
+        let mut live = EditorTabSnapshot {
+            graph_state: graph("BLOG 1.0\n0: ZXZ [0,0,0]\n"),
+            ..default()
+        };
+        let first = capture(&tabs, &live, None);
+        assert!(!live.editor_state.show_blog_buffer);
+        assert!(live.import_export.bloq_buffer.is_empty());
+        live.graph_state.pending_branch_arm = Some(PendingBranchArm {
+            name: "b0".into(),
+            captured_true: false,
+            arm: BranchArm::try_from_blocks([(IVec3::Z, "ZXZ")]).unwrap(),
+        });
+        live.graph_state.commit();
+        let _ = live.graph_state.resolved_graph().unwrap_err();
+        let saved = capture(&tabs, &live, Some(&first));
+        let mut reopened = reopen(&saved).unwrap();
+        let restored = reopened.active_tab_mut().stored_mut();
+        assert!(restored.graph_state.pending_branch_arm.is_some());
+        assert!(!restored.import_export.blocks_graph_editing());
+        restored.graph_state.pending_branch_arm = None;
+        restored.graph_state.commit();
+        restored
+            .import_export
+            .refresh_from_graph(&restored.graph_state);
+        assert_eq!(
+            restored.import_export.bloq_buffer,
+            restored
+                .graph_state
+                .resolved_graph()
+                .unwrap()
+                .to_blog_text()
+        );
+    }
+
+    #[test]
+    fn reopened_clean_blog_allows_finishing_an_autosaved_branch_on_both_targets() {
+        let tabs = EditorTabs::default();
+        let live = EditorTabSnapshot {
+            graph_state: graph("BLOG 1.0\n0: ZXZ [0,0,0]\n1: ZXZ [0,0,1]\n0 -> +Z\n"),
+            ..default()
+        };
+        let reopened = reopen(&capture(&tabs, &live, None)).unwrap();
+        let mut live = reopened.active_tab().stored().clone();
+        let original = live.import_export.bloq_buffer.clone();
+        assert!(!original.is_empty());
+        assert!(!live.import_export.blocks_graph_editing());
+        let before = capture(&tabs, &live, None);
+        let take_arm = |graph: &mut BlockGraph| {
+            graph
+                .take_branch_arm([IVec3::Z], [(IVec3::ZERO, IVec3::Z)])
+                .unwrap()
+        };
+        live.graph_state.pending_branch_arm = Some(PendingBranchArm {
+            name: "b0".into(),
+            captured_true: false,
+            arm: take_arm(&mut live.graph_state.graph),
+        });
+        live.graph_state.commit();
+        let saved = capture(&tabs, &live, Some(&before));
+        assert!(saved.tabs[0].blog.is_empty());
+        assert!(saved.tabs[0].refreshed_blog);
+        assert!(!saved.tabs[0].text_conflict);
+        assert_eq!(live.import_export.bloq_buffer, original);
+
+        for mut tabs in reopen_both(&saved).unwrap() {
+            let restored = tabs.active_tab_mut().stored_mut();
+            assert!(!restored.import_export.blocks_graph_editing());
+            assert_eq!(
+                restored.import_export.text_history(),
+                std::slice::from_ref(&original)
+            );
+            let state = &mut restored.graph_state;
+            state.graph.add_block(Block::new(
+                IVec3::Z,
+                BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
+            ));
+            state.graph.add_pipe(bloq_graph::Pipe::new(
+                IVec3::ZERO,
+                bloq_graph::Direction::ZPLUS,
+            ));
+            let second = take_arm(&mut state.graph);
+            let pending = state.pending_branch_arm.take().unwrap();
+            state
+                .graph
+                .try_add_branch_region(pending.name, pending.arm, second)
+                .unwrap();
+            state.commit();
+            assert!(state.graph.branch_by_name("b0").is_some());
+            assert!(!restored.import_export.blocks_graph_editing());
+        }
+    }
+
+    #[test]
+    fn incomplete_flat_edits_reopen_without_a_stale_blog_conflict() {
+        let tabs = EditorTabs::default();
+        let mut live = EditorTabSnapshot {
+            graph_state: graph("BLOG 1.0\n0: ZXZ [0,0,0]\n"),
+            ..default()
+        };
+        let state = &mut live.graph_state;
+        state.source_graph = Some(Arc::new(state.graph.clone()));
+        state.commit();
+        live.import_export.refresh_from_graph(state);
+        let original = live.import_export.bloq_buffer.clone();
+        assert!(!original.is_empty());
+        for draft in [
+            "BLOG 1.0\n0: ZXZ [0,0,0]\n1: Port [0,0,1]\n",
+            "BLOG 1.0\n0: ZXZ [0,0,0]\ndiscard if missing\n",
+        ] {
+            live.graph_state.graph = graph(draft).graph;
+            live.graph_state.commit();
+            let _ = live.graph_state.resolved_graph().unwrap_err();
+            let saved = capture(&tabs, &live, None);
+            let reopened = reopen(&saved).unwrap();
+            let restored = reopened.active_tab().stored();
+            assert_eq!(
+                restored.graph_state.graph.to_blog_body_text(),
+                live.graph_state.graph.to_blog_body_text()
+            );
+            assert!(!restored.import_export.blocks_graph_editing());
+            assert_eq!(
+                restored.import_export.text_history(),
+                std::slice::from_ref(&original)
+            );
+        }
+    }
+
+    #[test]
+    fn cleared_draft_stays_protected_when_the_graph_cannot_resolve() {
+        let tabs = EditorTabs::default();
+        let mut live = EditorTabSnapshot::default();
+        live.import_export.refresh_from_graph(&live.graph_state);
+        live.import_export.set_bloq_buffer(String::new());
+        live.graph_state = graph("BLOG 1.0\n0: ZXZ [0,0,0]\ndiscard if missing\n");
+        let _ = live.graph_state.resolved_graph().unwrap_err();
+        let saved = capture(&tabs, &live, None);
+        assert!(!saved.documents_changed(&tabs, &(&live).into()));
+        let reopened = reopen(&saved).unwrap();
+        let text = &reopened.active_tab().stored().import_export;
+        assert!(text.bloq_buffer.is_empty());
+        assert!(text.blocks_graph_editing());
+    }
+
+    #[test]
+    fn typing_reuses_recovery_history_but_history_replacement_invalidates_it() {
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         live.import_export
             .replace_text_preserving_history("original".into());
         live.import_export
@@ -749,23 +1094,23 @@ mod tests {
         assert!(
             tabs.tabs
                 .iter()
-                .all(|tab| tab.snapshot.import_export.text_history().is_empty())
+                .all(|tab| tab.stored().import_export.text_history().is_empty())
         );
     }
 
     #[test]
     fn recovery_history_is_per_tab_and_survives_repeated_restarts() {
-        let mut tabs = EditorTabs::default();
-        tabs.add_empty_tab(&EditorState::default());
+        let mut tabs = EditorTabs::saved();
+        tabs.add_empty_tab();
         tabs.tabs[1]
-            .snapshot
+            .stored_mut()
             .import_export
             .replace_text_preserving_history("other original".into());
         tabs.tabs[1]
-            .snapshot
+            .stored_mut()
             .import_export
             .replace_text_preserving_history("other draft".into());
-        let mut live = tabs.active_tab().snapshot.clone();
+        let mut live = tabs.active_tab().stored().clone();
         live.import_export
             .replace_text_preserving_history("original commented text".into());
         live.import_export
@@ -773,7 +1118,7 @@ mod tests {
         live.import_export.sync_conflict = true;
         let saved = capture(&tabs, &live, None);
         tabs = reopen(&saved).unwrap();
-        let restored = &tabs.active_tab().snapshot;
+        let restored = tabs.active_tab().stored();
         assert_eq!(
             restored.import_export.text_history(),
             ["original commented text"]
@@ -783,24 +1128,24 @@ mod tests {
         let second = capture(&tabs, restored, None);
         let reopened = reopen(&second).unwrap();
         assert_eq!(
-            reopened.active_tab().snapshot.import_export.text_history(),
+            reopened.active_tab().stored().import_export.text_history(),
             ["original commented text"]
         );
         assert_eq!(second.tabs[0].text_history, saved.tabs[0].text_history);
         assert_eq!(
-            reopened.tabs[1].snapshot.import_export.text_history(),
+            reopened.tabs[1].stored().import_export.text_history(),
             ["other original"]
         );
         assert_eq!(
-            reopened.tabs[1].snapshot.import_export.bloq_buffer,
+            reopened.tabs[1].stored().import_export.bloq_buffer,
             "other draft"
         );
     }
 
     #[test]
     fn recovered_invalid_text_and_later_graph_edits_refresh_cached_history() {
-        let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         live.graph_state = graph("BLOG 1.0\n0: ZXZ [0,0,0]\n");
         let original = live.graph_state.graph.to_blog_text();
         live.import_export.set_bloq_buffer(original.clone());
@@ -821,7 +1166,7 @@ mod tests {
         let saved = capture(&tabs, &live, Some(&initial));
         let reopened = reopen(&saved).unwrap();
         assert_eq!(
-            reopened.active_tab().snapshot.import_export.text_history(),
+            reopened.active_tab().stored().import_export.text_history(),
             ["invalid draft {", original.as_str()]
         );
         let unchanged = capture(&tabs, &live, Some(&saved));
@@ -833,14 +1178,14 @@ mod tests {
 
     #[test]
     fn restored_text_history_budget_also_updates_autosave_cache() {
-        let tabs = EditorTabs::default();
-        let mut saved = capture(&tabs, &tabs.active_tab().snapshot, None);
+        let tabs = EditorTabs::saved();
+        let mut saved = capture(&tabs, tabs.active_tab().stored(), None);
         saved.tabs[0].text_history = (0..100).map(|i| i.to_string()).collect();
         let restored = reopen(&saved).unwrap();
         assert_eq!(
             restored
                 .active_tab()
-                .snapshot
+                .stored()
                 .import_export
                 .text_history()
                 .len(),
@@ -848,7 +1193,7 @@ mod tests {
         );
         let prepared = recovery::prepare(&serde_json::to_string(&saved).unwrap()).unwrap();
         let (restored, cache) = recovery::restore_prepared_with_cache(&prepared).unwrap();
-        let captured = capture(&restored, &restored.active_tab().snapshot, Some(&cache));
+        let captured = capture(&restored, restored.active_tab().stored(), Some(&cache));
         assert_eq!(captured.tabs[0].text_history.len(), 20);
         assert_eq!(captured.tabs[0].text_history[0], "80");
     }
@@ -857,17 +1202,23 @@ mod tests {
     const SAVED_SESSION: &str = include_str!("../tests/fixtures/session_v1_current.json");
 
     fn capture(tabs: &EditorTabs, live: &EditorTabSnapshot, previous: Option<&Session>) -> Session {
-        Session::capture(tabs, live.into(), previous).unwrap()
+        Session::capture(tabs, live.into(), &default(), previous).unwrap()
     }
 
-    fn reopen(session: &Session) -> Result<EditorTabs> {
+    fn reopen_both(session: &Session) -> Result<[EditorTabs; 2]> {
         let json = serde_json::to_string(session)?;
         let native = Session::from_json(&json)?.restore()?;
         let prepared = recovery::prepare(&json)?;
         let browser =
             recovery::restore_prepared_json(&prepared).map_err(color_eyre::eyre::Error::msg)?;
-        let capture_tabs =
-            |tabs: &EditorTabs| Session::capture(tabs, (&tabs.active_tab().snapshot).into(), None);
+        Ok([native, browser])
+    }
+
+    fn reopen(session: &Session) -> Result<EditorTabs> {
+        let [native, browser] = reopen_both(session)?;
+        let capture_tabs = |tabs: &EditorTabs| {
+            Session::capture(tabs, tabs.active_tab().stored().into(), &default(), None)
+        };
         assert_eq!(
             serde_json::to_value(capture_tabs(&native)?)?,
             serde_json::to_value(capture_tabs(&browser)?)?
@@ -890,16 +1241,17 @@ mod tests {
 
     #[test]
     fn reopen_keeps_live_drafts_and_linked_modules() {
-        let mut tabs = EditorTabs::default();
+        let mut tabs = EditorTabs::saved();
         let parent = tabs.active;
         let program = crate::module_authoring::tests::composition();
-        let parent_graph = &mut tabs.active_tab_mut().snapshot.graph_state;
+        let parent_graph = &mut tabs.active_tab_mut().stored_mut().graph_state;
         parent_graph.graph = program.flatten().unwrap();
         parent_graph.source_graph = Some(Arc::new(program.clone()));
         parent_graph.commit();
-        let child = tabs.add_empty_tab(&EditorState::default());
-        tabs.set_active(child);
-        // The active tab's stashed snapshot deliberately stays empty.
+        let child = tabs.add_empty_tab();
+        tabs.active = child;
+        tabs.take_active();
+        // Active state is kept exclusively in live resources.
         let mut live = EditorTabSnapshot::default();
         let leaf = program.extract_definition("Memory").unwrap();
         live.graph_state.graph = leaf.flatten().unwrap();
@@ -919,7 +1271,6 @@ mod tests {
         live.camera_settings.focus = Vec3::new(9.0, 2.0, 3.0);
         live.camera_settings.radius = 25.0;
         live.editor_state.mode = EditorMode::Edit;
-        live.editor_state.theme_preset = ThemePreset::GruvboxMaterial;
         live.editor_state.show_axis = false;
         live.editor_state
             .selected_elements
@@ -930,7 +1281,7 @@ mod tests {
         assert!(json["tabs"][0]["document"]["module_program"].is_string());
         assert!(json["tabs"][0]["document"].get("source_graph").is_none());
         let mut reopened = reopen(&saved).unwrap();
-        let restored = &reopened.active_tab().snapshot;
+        let restored = reopened.active_tab().stored();
         assert_eq!(reopened.active, child);
         let mut expected = serde_json::to_value(saved).unwrap();
         for (saved_tab, tab) in expected["tabs"]
@@ -939,7 +1290,7 @@ mod tests {
             .iter_mut()
             .zip(&reopened.tabs)
         {
-            saved_tab["text_conflict"] = json!(tab.snapshot.import_export.sync_conflict);
+            saved_tab["text_conflict"] = json!(tab.stored().import_export.sync_conflict);
         }
         assert!(restored.import_export.sync_conflict);
         assert_eq!(
@@ -958,13 +1309,13 @@ mod tests {
             restored.graph_state.history.len(),
             live.graph_state.history.len()
         );
-        assert_ne!(reopened.add_empty_tab(&EditorState::default()), child);
+        assert_ne!(reopened.add_empty_tab(), child);
     }
 
     #[test]
     fn capture_tracks_edits_and_closed_tabs_without_rebuilding_unchanged_graphs() {
-        let mut tabs = EditorTabs::default();
-        let other = tabs.add_empty_tab(&EditorState::default());
+        let mut tabs = EditorTabs::saved();
+        let other = tabs.add_empty_tab();
         let mut live = EditorTabSnapshot::default();
         let saved = capture(&tabs, &live, None);
         assert_eq!(capture(&tabs, &live, Some(&saved)), saved);
@@ -974,21 +1325,21 @@ mod tests {
         live.graph_state = graph("BLOG 1.0\n0: ZXZ [0,0,0]\n");
         live.import_export
             .set_bloq_buffer("unfinished draft".into());
-        tabs.remove(other, &EditorState::default());
+        tabs.remove(other);
         let next = capture(&tabs, &live, Some(&next));
         let reopened = reopen(&next).unwrap();
         assert_eq!(reopened.tabs.len(), 1);
         assert_eq!(
             reopened
                 .active_tab()
-                .snapshot
+                .stored()
                 .graph_state
                 .graph
                 .block_count(),
             1
         );
         assert_eq!(
-            reopened.active_tab().snapshot.import_export.bloq_buffer,
+            reopened.active_tab().stored().import_export.bloq_buffer,
             "unfinished draft"
         );
     }
@@ -997,6 +1348,7 @@ mod tests {
     fn saved_session_restores_and_resaves_without_losing_drafts() {
         let saved = Session::from_json(SAVED_SESSION).unwrap();
         let mut expected: Value = serde_json::from_str(SAVED_SESSION).unwrap();
+        let settings = saved.settings().unwrap();
         let tabs = saved.restore().unwrap();
         // Version 1 gains optional recovery fields; old document/text values
         // are unchanged, while mismatched drafts acquire an explicit conflict.
@@ -1007,10 +1359,10 @@ mod tests {
             .zip(&tabs.tabs)
         {
             saved_tab["text_history"] = json!([]);
-            saved_tab["text_conflict"] = json!(tab.snapshot.import_export.sync_conflict);
+            saved_tab["text_conflict"] = json!(tab.stored().import_export.sync_conflict);
         }
-        let snapshot = &tabs.active_tab().snapshot;
-        let saved = Session::capture(&tabs, snapshot.into(), None).unwrap();
+        let snapshot = tabs.active_tab().stored();
+        let saved = Session::capture(&tabs, snapshot.into(), &settings, None).unwrap();
         for (tab, saved_tab) in expected["tabs"]
             .as_array_mut()
             .unwrap()
@@ -1026,8 +1378,13 @@ mod tests {
         let reopened = reopen(&saved).unwrap();
         assert_eq!(
             serde_json::to_value(
-                Session::capture(&reopened, (&reopened.active_tab().snapshot).into(), None)
-                    .unwrap()
+                Session::capture(
+                    &reopened,
+                    reopened.active_tab().stored().into(),
+                    &settings,
+                    None
+                )
+                .unwrap()
             )
             .unwrap(),
             serde_json::to_value(saved).unwrap()
@@ -1062,10 +1419,10 @@ mod tests {
                 .unwrap()
                 .restore()
                 .unwrap();
-            let snapshot = &tabs.active_tab().snapshot;
+            let snapshot = tabs.active_tab().stored();
             assert_eq!(snapshot.editor_state.block_kind, kind);
             let reopened = reopen(&capture(&tabs, snapshot, None)).unwrap();
-            assert_eq!(reopened.active_tab().snapshot.editor_state.block_kind, kind);
+            assert_eq!(reopened.active_tab().stored().editor_state.block_kind, kind);
         }
     }
 
@@ -1082,8 +1439,8 @@ mod tests {
 
     #[test]
     fn history_capture_reuses_entries_and_invalidates_in_place_promotion() {
-        let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         live.graph_state.graph.add_block(Block::new(
             IVec3::ZERO,
             BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
@@ -1139,8 +1496,8 @@ mod tests {
 
     #[test]
     fn reopen_preserves_undo_redo_cursor_and_new_edits_replace_redo_branch() {
-        let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         for pos in [IVec3::ZERO, IVec3::X] {
             live.graph_state
                 .graph
@@ -1151,7 +1508,7 @@ mod tests {
         live.graph_state.undo();
         let mid = capture(&tabs, &live, Some(&end));
         let mut reopened = reopen(&mid).unwrap();
-        let state = &mut reopened.active_tab_mut().snapshot.graph_state;
+        let state = &mut reopened.active_tab_mut().stored_mut().graph_state;
         assert_eq!(state.graph.block_count(), 1);
         assert_eq!(state.history.len(), 3);
         state.redo();
@@ -1162,9 +1519,9 @@ mod tests {
             BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
         ));
         state.commit();
-        let branch = capture(&reopened, &reopened.active_tab().snapshot, Some(&mid));
+        let branch = capture(&reopened, reopened.active_tab().stored(), Some(&mid));
         let mut reopened = reopen(&branch).unwrap();
-        let state = &mut reopened.active_tab_mut().snapshot.graph_state;
+        let state = &mut reopened.active_tab_mut().stored_mut().graph_state;
         state.redo();
         assert!(state.graph.has_block_at(IVec3::Y));
         assert!(!state.graph.has_block_at(IVec3::X));
@@ -1174,8 +1531,8 @@ mod tests {
 
     #[test]
     fn redo_after_restart_restores_authored_module_hierarchy() {
-        let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         let program = crate::module_authoring::tests::composition();
         live.graph_state.graph = program.flatten().unwrap();
         live.graph_state.source_graph = Some(Arc::new(program));
@@ -1184,7 +1541,7 @@ mod tests {
         live.graph_state.undo();
         let saved = capture(&tabs, &live, None);
         let mut reopened = reopen(&saved).unwrap();
-        let state = &mut reopened.active_tab_mut().snapshot.graph_state;
+        let state = &mut reopened.active_tab_mut().stored_mut().graph_state;
         assert!(state.source_graph.is_none());
         state.redo();
         assert!(state.source_graph.as_ref().unwrap().has_module_structure());
@@ -1193,8 +1550,8 @@ mod tests {
 
     #[test]
     fn redo_after_restart_restores_hierarchy_and_captured_arm_transaction() {
-        let tabs = EditorTabs::default();
-        let mut live = tabs.active_tab().snapshot.clone();
+        let tabs = EditorTabs::saved();
+        let mut live = tabs.active_tab().stored().clone();
         live.graph_state = graph("BLOG 1.0\n0: ZXZ [0,0,0]\n");
         live.graph_state.source_graph = Some(Arc::new(live.graph_state.graph.clone()));
         let arm = graph("BLOG 1.0\n0: ZXZ [0,0,0]\n1: ZXZ [0,0,1]\n0 -> +Z\n");
@@ -1211,7 +1568,7 @@ mod tests {
         live.graph_state.undo();
         let saved = capture(&tabs, &live, None);
         let mut reopened = reopen(&saved).unwrap();
-        let state = &mut reopened.active_tab_mut().snapshot.graph_state;
+        let state = &mut reopened.active_tab_mut().stored_mut().graph_state;
         assert!(state.source_graph.is_none());
         assert!(state.pending_branch_arm.is_none());
         state.redo();
@@ -1243,8 +1600,7 @@ mod tests {
 
     #[test]
     fn corrupt_sessions_are_rejected() {
-        let saved =
-            serde_json::to_value(capture(&EditorTabs::default(), &default(), None)).unwrap();
+        let saved = serde_json::to_value(capture(&EditorTabs::saved(), &default(), None)).unwrap();
         let mutations: &[fn(&mut Value)] = &[
             |s| s["version"] = json!(SESSION_VERSION + 1),
             |s| s["tabs"][0]["history"]["current"] = json!(999),

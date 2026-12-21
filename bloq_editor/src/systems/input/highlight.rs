@@ -1,7 +1,9 @@
 //! Hover/selection highlight overlay syncing.
 use super::*;
+use crate::resources::OverlayMaterials;
 
 pub(crate) fn sync_interaction_highlight_system(
+    overlays: Res<OverlayMaterials>,
     editor_state: Res<EditorState>,
     circuit_viewer: Res<BloqViewerState>,
     graph_state: Res<GraphState>,
@@ -63,19 +65,11 @@ pub(crate) fn sync_interaction_highlight_system(
     }
 
     for element in &changed {
-        let current_is_hovered = previous.current_hovered.contains(element);
-        let current_is_selected = current_selected.contains(element);
-        // Candidates sit below the two established tiers: an armed pick still
-        // wants to show what is hovered and what was already selected.
-        let material = if current_is_selected {
-            Some(editor_state.selection_material.clone())
-        } else if current_is_hovered {
-            Some(editor_state.highlight_material.clone())
-        } else if current_candidates.contains(element) {
-            Some(editor_state.action_candidate_material.clone())
-        } else {
-            None
-        };
+        let material = overlays.interaction(
+            current_selected.contains(element),
+            previous.current_hovered.contains(element),
+            current_candidates.contains(element),
+        );
         if let Some(rendered) = render_state.rendered_for(*element) {
             update_rendered_highlight(rendered, material, &children_query, &mut material_query);
         }
@@ -243,6 +237,7 @@ mod tests {
     fn highlight_priority_and_restoration_survive_borrowed_selection_cache() {
         let mut app = App::new();
         app.init_resource::<EditorState>()
+            .init_resource::<OverlayMaterials>()
             .init_resource::<BloqViewerState>()
             .init_resource::<GraphState>()
             .init_resource::<GraphRenderState>()
@@ -276,11 +271,14 @@ mod tests {
             );
         let element = GraphElement::Block(IVec3::ZERO);
         {
-            let mut editor = app.world_mut().resource_mut::<EditorState>();
-            editor.selection_material = selected.clone();
-            editor.highlight_material = hovered.clone();
-            editor.action_candidate_material = candidate.clone();
-            editor.action_candidate_elements.insert(element);
+            let mut overlays = app.world_mut().resource_mut::<OverlayMaterials>();
+            overlays.selection = selected.clone();
+            overlays.highlight = hovered.clone();
+            overlays.action_candidate = candidate.clone();
+            app.world_mut()
+                .resource_mut::<EditorState>()
+                .action_candidate_elements
+                .insert(element);
         }
         let assert_material = |app: &App, material: &Handle<StandardMaterial>| {
             assert_eq!(
@@ -328,6 +326,7 @@ mod tests {
     fn benchmark_idle_large_selection() {
         let mut app = App::new();
         app.init_resource::<EditorState>()
+            .init_resource::<OverlayMaterials>()
             .init_resource::<BloqViewerState>()
             .init_resource::<GraphState>()
             .init_resource::<GraphRenderState>()

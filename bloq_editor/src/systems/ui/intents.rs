@@ -8,7 +8,6 @@
 
 use crate::components::GraphElement;
 use crate::resources::{CompileRequest, EditorMode, PlacementTool, SliceVisibility};
-use crate::theme::ThemePreset;
 use bevy::prelude::{Color, Resource};
 use bloq_graph::{Action, BlockGraph, BlockKind, GalleryItem, UDirection};
 
@@ -71,7 +70,7 @@ pub(crate) enum UiIntent {
     SetViewCurrentLayerOnly(bool),
     SetPortTagVisibility(bool),
     SetPlaneHeight(i32),
-    SetTheme(ThemePreset),
+    ToggleTheme,
     ResetCamera,
     Undo,
     Redo,
@@ -169,6 +168,8 @@ impl UiIntent {
         matches!(
             self,
             Self::InsertGraph(_)
+                | Self::SelectPlacementTool(_)
+                | Self::SelectPlacementBlock(_)
                 | Self::FixShadowedFaces
                 | Self::FillPorts
                 | Self::FlipXZBasis

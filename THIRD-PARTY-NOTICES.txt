@@ -652,11 +652,6 @@ Declared license: MIT
 Declared authors: Microsoft Corporation
   [3d4ada4e04d153d74f5bc4e5e6aebd12ef20077716529c36089dc07f14fd0dcf] https://raw.githubusercontent.com/microsoft/qdk-ec/79445dc2dd75db4f075fbc8a2eb3921b24615dbb/LICENSE
 
-bincode@1.3.3
-Declared license: MIT
-Declared authors: Ty Overby <ty@pre-alpha.com>; Francesco Mazzoli <f@mazzo.li>; David Tolnay <dtolnay@gmail.com>; Zoey Riordan <zoey@dos.cafe>
-  [90d7e062634054e6866d3c81e6a2b3058a840e6af733e98e80bdfe1a7dec6912] bincode@1.3.3/LICENSE.md
-
 bit-set@0.10.0
 Declared license: Apache-2.0 OR MIT
 Declared authors: Alexis Beingessner <a.beingessner@gmail.com>
@@ -669,23 +664,11 @@ Declared authors: Alexis Beingessner <a.beingessner@gmail.com>
   [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] bit-set@0.5.3/LICENSE-APACHE
   [c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5] bit-set@0.5.3/LICENSE-MIT
 
-bit-set@0.8.0
-Declared license: Apache-2.0 OR MIT
-Declared authors: Alexis Beingessner <a.beingessner@gmail.com>
-  [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] bit-set@0.8.0/LICENSE-APACHE
-  [f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7] bit-set@0.8.0/LICENSE-MIT
-
 bit-vec@0.6.3
 Declared license: MIT/Apache-2.0
 Declared authors: Alexis Beingessner <a.beingessner@gmail.com>
   [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] bit-vec@0.6.3/LICENSE-APACHE
   [7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0] bit-vec@0.6.3/LICENSE-MIT
-
-bit-vec@0.8.0
-Declared license: Apache-2.0 OR MIT
-Declared authors: Alexis Beingessner <a.beingessner@gmail.com>
-  [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] bit-vec@0.8.0/LICENSE-APACHE
-  [f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7] bit-vec@0.8.0/LICENSE-MIT
 
 bit-vec@0.9.1
 Declared license: Apache-2.0 OR MIT
@@ -1250,13 +1233,6 @@ Declared authors: Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
   [95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c] https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
   [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
 
-egui_extras@0.36.2
-Declared license: MIT OR Apache-2.0
-Declared authors: Dominik Rössler <dominik@freshx.de>; Emil Ernerfeldt <emil.ernerfeldt@gmail.com>; René Rössler <rene@freshx.de>
-  [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
-  [95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c] https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
-  [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
-
 either@1.19.0
 Declared license: MIT OR Apache-2.0
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] either@1.19.0/LICENSE-APACHE
@@ -1304,18 +1280,6 @@ Declared license: Apache-2.0 OR MIT
 Declared authors: Torbjørn Birch Moltu <t.b.moltu@lyse.net>
   [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] encode_unicode@1.0.0/LICENSE-APACHE
   [da23be69ad3ccf7a5823d62152efcd2b15de9482a5014fcb1b02844662d86abd] encode_unicode@1.0.0/LICENSE-MIT
-
-enum-map@2.7.3
-Declared license: MIT OR Apache-2.0
-Declared authors: Kamila Borowska <kamila@borowska.pw>
-  [a52a96f1278c5b8b3a2af97d3a2d72993e24afd132572c614cf3bfaf0167c6f6] enum-map@2.7.3 source copyright notices
-  [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
-
-enum-map-derive@0.17.0
-Declared license: MIT OR Apache-2.0
-Declared authors: Kamila Borowska <kamila@borowska.pw>
-  [38000f80dfd8fb0a114fe828b53989e64ec129e456bf543db8b28242624c74d6] enum-map-derive@0.17.0 source copyright notices
-  [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
 
 env_filter@2.0.0
 Declared license: MIT OR Apache-2.0
@@ -1388,11 +1352,6 @@ Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>; Jane Lusby <jlusby42@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] eyre@0.6.14/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] eyre@0.6.14/LICENSE-MIT
-
-fancy-regex@0.16.2
-Declared license: MIT
-Declared authors: Raph Levien <raph@google.com>; Robin Stocker <robin@nibor.org>; Keith Hall <keith.hall@available.systems>
-  [3bc70e239e91272782006c638fc0452a714d384224f11f0923036b7be07cf9b5] fancy-regex@0.16.2/LICENSE
 
 fastrand@2.5.0
 Declared license: Apache-2.0 OR MIT
@@ -2054,12 +2013,6 @@ Declared authors: David Tolnay <dtolnay@gmail.com>
   [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] link-cplusplus@1.0.12/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] link-cplusplus@1.0.12/LICENSE-MIT
 
-linked-hash-map@0.5.6
-Declared license: MIT/Apache-2.0
-Declared authors: Stepan Koltsov <stepan.koltsov@gmail.com>; Andrew Paseltiner <apaseltiner@gmail.com>
-  [af975c9737b3bdcdcf7ec3512b3dc936f91cc58a3c9152a8e4b0803f667df6b9] linked-hash-map@0.5.6/LICENSE-APACHE
-  [7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0] linked-hash-map@0.5.6/LICENSE-MIT
-
 linux-raw-sys@0.12.1
 Declared license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 Declared authors: Dan Gohman <dev@sunfishcode.online>
@@ -2663,11 +2616,6 @@ Declared authors: jzr
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] plain@0.2.3/LICENSE-APACHE
   [bc12b75fd81829814d843a03fa52aad0e53355b1f13665e309ff7fa33c66e5b5] plain@0.2.3/LICENSE-MIT
 
-plist@1.10.3
-Declared license: MIT
-Declared authors: Ed Barnard <eabarnard@gmail.com>
-  [b61cf1a75b378860940eb420fd0fd1d8e747fd5dae5f5a2f2c9cd4454e1db78a] plist@1.10.3/LICENCE
-
 plotters@0.3.7
 Declared license: MIT
 Declared authors: Hao Hou <haohou302@gmail.com>
@@ -2826,10 +2774,6 @@ Declared authors: Paul Colomiets <paul@colomiets.name>; Colin Kiegel <kiegel@gmx
 quick-xml@0.41.0
 Declared license: MIT
   [f0cf9b1c62bbe3bd3a69f5f79c7158f513f612b4940a0a812d1db39d605318bc] quick-xml@0.41.0/LICENSE-MIT.md
-
-quick-xml@0.42.0
-Declared license: MIT
-  [f0cf9b1c62bbe3bd3a69f5f79c7158f513f612b4940a0a812d1db39d605318bc] quick-xml@0.42.0/LICENSE-MIT.md
 
 quizx@0.4.0
 Declared license: Apache-2.0
@@ -3472,11 +3416,6 @@ Declared license: MIT
 Declared authors: Nika Layzell <nika@thelayzells.com>
   [219920e865eee70b7dcfc948a86b099e7f4fe2de01bcca2ca9a20c0a033f2b59] synstructure@0.14.0/LICENSE
 
-syntect@5.3.0
-Declared license: MIT
-Declared authors: Tristan Hume <tristan@thume.ca>
-  [c695a20d7feb2463ecc9f0a966c88ed1581e364e1e22796e0ded020b571fa43b] syntect@5.3.0/LICENSE.txt
-
 sys-locale@0.3.2
 Declared license: MIT OR Apache-2.0
 Declared authors: 1Password
@@ -3567,12 +3506,6 @@ Declared license: MIT OR Apache-2.0
 Declared authors: Jacob Pratt <open-source@jhpratt.dev>; Time contributors
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] time-core@0.1.9/LICENSE-Apache
   [2537228d9a1b44a5dc595241349cae7090b326c8de165aaf89bfddef4a00d0fc] time-core@0.1.9/LICENSE-MIT
-
-time-macros@0.2.32
-Declared license: MIT OR Apache-2.0
-Declared authors: Jacob Pratt <open-source@jhpratt.dev>; Time contributors
-  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] time-macros@0.2.32/LICENSE-Apache
-  [2537228d9a1b44a5dc595241349cae7090b326c8de165aaf89bfddef4a00d0fc] time-macros@0.2.32/LICENSE-MIT
 
 tiny-keccak@2.0.2
 Declared license: CC0-1.0
@@ -4361,12 +4294,6 @@ Declared authors: John Nunley <jtnunley01@gmail.com>
   [61dd4a49c484b09483a312fd967e3e7b1cd4dc01e53c2c41b1525e0b183d52f2] xkeysym@0.2.1/LICENSE-APACHE
   [875e64a5df9f892ebd29c71ad0b58a765b5789d7e9142aa70ec07fae74a67686] xkeysym@0.2.1/LICENSE-MIT
   [319736510aa7dbd6f49546f6ee57c787dbe2c7dfa0507dfbd543375f86a4416d] xkeysym@0.2.1/LICENSE-ZLIB
-
-yaml-rust@0.4.5
-Declared license: MIT/Apache-2.0
-Declared authors: Yuheng Chen <yuhengchen@sensetime.com>
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] yaml-rust@0.4.5/LICENSE-APACHE
-  [70480dc70c2fe1d9bbb64dab9a0abce266332905ffef9cabeae26dd027716ecb] yaml-rust@0.4.5/LICENSE-MIT
 
 yansi@1.0.1
 Declared license: MIT OR Apache-2.0
@@ -9806,19 +9733,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
---- 38000f80dfd8fb0a114fe828b53989e64ec129e456bf543db8b28242624c74d6 ---
-
-Copyright (c) <year> <copyright holders>
-SPDX-FileCopyrightText: 2022 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2021 - 2023 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2021 Bruno Corrêa Zimmermann <brunoczim@gmail.com>
-SPDX-FileCopyrightText: 2021 - 2022 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2017 - 2022 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2018 hcpl <hcpl.prog@gmail.com>
-SPDX-FileCopyrightText: 2019 mara <vmedea@protonmail.com>
-SPDX-FileCopyrightText: 2021 Dietrich <dietrich@teilgedanken.de>
-
-
 --- 3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7 ---
 
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -10105,31 +10019,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-
---- 3bc70e239e91272782006c638fc0452a714d384224f11f0923036b7be07cf9b5 ---
-
-The MIT License
-
-Copyright 2015 The Fancy Regex Authors.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 
 --- 3c125f249fc6fb19f2415d027a0d9a170860583960ea53d08ea1d2b3f269d153 ---
@@ -15018,31 +14907,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 
---- 70480dc70c2fe1d9bbb64dab9a0abce266332905ffef9cabeae26dd027716ecb ---
-
-The MIT License (MIT)
-
-Copyright (c) 2015 Chen Yuheng
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
 --- 7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff ---
 
 Copyright © 2021 The pdf-rs contributers.
@@ -17463,31 +17327,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
---- 90d7e062634054e6866d3c81e6a2b3058a840e6af733e98e80bdfe1a7dec6912 ---
-
-The MIT License (MIT)
-
-Copyright (c) 2014 Ty Overby
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
 --- 90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5 ---
 
 Copyrights in the Rand project are retained by their contributors. No
@@ -18920,26 +18759,6 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
-
---- a52a96f1278c5b8b3a2af97d3a2d72993e24afd132572c614cf3bfaf0167c6f6 ---
-
-SPDX-FileCopyrightText: 2018 - 2023 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2021 Alex Sayers <alex@asayers.com>
-Copyright (c) <year> <copyright holders>
-SPDX-FileCopyrightText: 2017 - 2023 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2021 Bruno Corrêa Zimmermann <brunoczim@gmail.com>
-SPDX-FileCopyrightText: 2021 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2017 - 2021 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2021 micycle
-SPDX-FileCopyrightText: 2023 Nicolas Carranza <nicarran@yandex.com>
-SPDX-FileCopyrightText: 2022 philipp <descpl@yahoo.de>
-SPDX-FileCopyrightText: 2017 - 2022 Kamila Borowska <kamila@borowska.pw>
-SPDX-FileCopyrightText: 2020 Amanieu d'Antras <amanieu@gmail.com>
-SPDX-FileCopyrightText: 2019 Riey <creeper844@gmail.com>
-SPDX-FileCopyrightText: 2022 Cass Fridkin <cass@cloudflare.com>
-SPDX-FileCopyrightText: 2022 Mateusz Kowalczyk <fuuzetsu@fuuzetsu.co.uk>
-SPDX-FileCopyrightText: 2018 - 2022 Kamila Borowska <kamila@borowska.pw>
 
 
 --- a72561f47c1f665535930f606739d9098a6186802d5e2e8ec491faf00f4add5b ---
@@ -20967,29 +20786,6 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 
 
---- b61cf1a75b378860940eb420fd0fd1d8e747fd5dae5f5a2f2c9cd4454e1db78a ---
-
-Copyright (c) 2015 Edward Barnard
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
 --- b6d10b8851a36aa6ec9612a186e56c2fcea0ad7db7b90c3dda1d16ae27c0077e ---
 
 Copyright (c) 2019 Brook Heisler
@@ -21912,31 +21708,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Copyright (c) 2015 Utkarsh Kukreti
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---- c695a20d7feb2463ecc9f0a966c88ed1581e364e1e22796e0ded020b571fa43b ---
-
-MIT License
-
-Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

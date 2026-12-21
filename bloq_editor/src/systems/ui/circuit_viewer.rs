@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::{UiIntent, UiIntentBuffer, activated, tiled_window_rect};
 use crate::components::GraphElement;
-use crate::resources::{CompileUiState, EditorMode, EditorState, GraphState};
+use crate::resources::{CompileUiState, EditorMode, GraphState};
 use crate::systems::jobs::EditorJobs;
 use crate::theme::{self, ThemePalette, ThemePreset};
 use bevy::prelude::Resource;
@@ -236,6 +236,7 @@ pub(crate) struct GraphLayoutCache {
 /// Detector slices and concurrent ops build lazily from `program`.
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledBloqView {
+    pub(crate) warnings: Vec<String>,
     pub(crate) viewer_graph: BlockGraph,
     pub(crate) nodes: Vec<BloqNodeView>,
     pub(crate) edges: Vec<BloqEdgeView>,
@@ -399,6 +400,7 @@ impl BloqViewerState {
     /// Reuses the original compilation and its display coordinates for pinning.
     pub(crate) fn pinning_input(&self) -> Option<CompiledBloqView> {
         Some(CompiledBloqView {
+            warnings: Vec::new(),
             viewer_graph: self.viewer_graph.clone(),
             nodes: Vec::new(),
             edges: Vec::new(),
@@ -1058,7 +1060,7 @@ fn circuit_colors(palette: &ThemePalette) -> CircuitViewerColors {
 pub(crate) fn draw_circuit_viewer(
     ctx: &egui::Context,
     viewport: Rect,
-    editor_state: &EditorState,
+    theme_preset: ThemePreset,
     graph_state: &GraphState,
     tab_id: crate::resources::EditorTabId,
     compile_ui: &CompileUiState,
@@ -1066,10 +1068,7 @@ pub(crate) fn draw_circuit_viewer(
     circuit_viewer: &mut BloqViewerState,
     intents: &mut UiIntentBuffer,
 ) {
-    if editor_state.mode != EditorMode::Bloq {
-        return;
-    }
-    let palette = theme::palette(editor_state.theme_preset);
+    let palette = theme::palette(theme_preset);
     apply_keyboard_shortcuts(ctx, circuit_viewer, intents);
     draw_bloq_window(
         ctx,
@@ -1098,7 +1097,7 @@ pub(crate) fn draw_circuit_viewer(
                 circuit_viewer,
                 intents,
                 palette,
-                editor_state.theme_preset,
+                theme_preset,
             );
         }
     }

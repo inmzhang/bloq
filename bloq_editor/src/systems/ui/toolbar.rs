@@ -381,12 +381,13 @@ fn draw_utility_controls(
         editor_state.show_help_window = !editor_state.show_help_window;
     }
 
-    let (next_theme, hint) = match editor_state.theme_preset {
-        theme::ThemePreset::Light => (theme::ThemePreset::GruvboxMaterial, "Switch to dark theme"),
-        theme::ThemePreset::GruvboxMaterial => (theme::ThemePreset::Light, "Switch to light theme"),
+    let hint = if ui.visuals().dark_mode {
+        "Switch to light theme"
+    } else {
+        "Switch to dark theme"
     };
     if activated(&toolbar_icon(ui, "\u{f042}", hint)) {
-        intents.push(UiIntent::SetTheme(next_theme));
+        intents.push(UiIntent::ToggleTheme);
     }
 }
 

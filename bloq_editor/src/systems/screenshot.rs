@@ -4,8 +4,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::components::{AxisHelper, CameraSettings, EditorCamera, GraphElement};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::resources::GraphState;
-use crate::resources::{EditorState, Notifications};
+use crate::resources::{EditorState, GlobalUiSettings, GraphState};
+use crate::resources::{Notifications, ScreenshotState};
 use crate::systems::EditorUpdateSet;
 use bevy::prelude::*;
 #[cfg(target_arch = "wasm32")]
@@ -130,9 +130,7 @@ impl Plugin for ScreenshotPlugin {
             Update,
             screenshot_system
                 .after(crate::systems::setup::sync_current_plane_grid_system)
-                .run_if(|state: Res<EditorState>| {
-                    state.request_screenshot && !state.taking_screenshot
-                })
+                .run_if(|state: Res<ScreenshotState>| state.requested && !state.in_progress)
                 .in_set(EditorUpdateSet::Rendering),
         );
         #[cfg(not(target_arch = "wasm32"))]
@@ -165,13 +163,14 @@ fn prepare_automated_screenshot(
     capture: Res<AutomatedScreenshot>,
     graph_state: Res<GraphState>,
     mut editor_state: ResMut<EditorState>,
+    mut settings: ResMut<GlobalUiSettings>,
     mut clear_color: ResMut<ClearColor>,
     camera: Single<(&mut Transform, &mut CameraSettings), With<EditorCamera>>,
     mut axes: Query<&mut Visibility, With<AxisHelper>>,
 ) {
     editor_state.show_axis = false;
     editor_state.show_grid = false;
-    editor_state.bg_color = Color::WHITE;
+    settings.bg_color = Color::WHITE;
     clear_color.0 = Color::WHITE;
     for mut visibility in &mut axes {
         *visibility = Visibility::Hidden;
@@ -195,12 +194,12 @@ fn prepare_automated_screenshot(
 #[cfg(not(target_arch = "wasm32"))]
 fn request_automated_screenshot(
     mut capture: ResMut<AutomatedScreenshot>,
-    mut editor_state: ResMut<EditorState>,
+    mut capture_state: ResMut<ScreenshotState>,
 ) {
     if capture.frames_before_request > 0 {
         capture.frames_before_request -= 1;
-    } else if !editor_state.request_screenshot && !editor_state.taking_screenshot {
-        editor_state.request_screenshot = true;
+    } else if !capture_state.active() {
+        capture_state.requested = true;
     }
 }
 
@@ -209,11 +208,11 @@ fn request_automated_screenshot(
 fn screenshot_system(
     mut commands: Commands,
     mut next_index: Local<Option<u32>>,
-    mut editor_state: ResMut<'_, EditorState>,
+    mut capture_state: ResMut<'_, ScreenshotState>,
     window: Single<Entity, With<PrimaryWindow>>,
     #[cfg(not(target_arch = "wasm32"))] automated: Option<Res<AutomatedScreenshot>>,
 ) {
-    editor_state.taking_screenshot = true;
+    capture_state.in_progress = true;
     #[cfg(not(target_arch = "wasm32"))]
     let (path, exit_after_capture) = if let Some(automated) = automated {
         (automated.output.display().to_string(), true)
@@ -241,7 +240,7 @@ fn screenshot_system(
     screenshot.observe(
         move |captured: On<ScreenshotCaptured>,
               mut commands: Commands,
-              mut editor_state: ResMut<'_, EditorState>,
+              mut capture_state: ResMut<'_, ScreenshotState>,
               mut notifications: ResMut<'_, Notifications>,
               mut app_exit: MessageWriter<AppExit>,
               window: Single<Entity, With<PrimaryWindow>>| {
@@ -273,8 +272,7 @@ fn screenshot_system(
                 Ok(()) => notifications.push_info(format!("Saved screenshot to {path}")),
                 Err(error) => notifications.push_error_report("Failed to save screenshot", &error),
             }
-            editor_state.request_screenshot = false;
-            editor_state.taking_screenshot = false;
+            *capture_state = default();
             commands.entity(*window).remove::<CursorIcon>();
             if exit_after_capture {
                 app_exit.write(exit);
@@ -286,12 +284,11 @@ fn screenshot_system(
     screenshot.observe(save_to_disk(path.clone())).observe(
         move |_: On<ScreenshotCaptured>,
               mut commands: Commands,
-              mut editor_state: ResMut<'_, EditorState>,
+              mut capture_state: ResMut<'_, ScreenshotState>,
               mut notifications: ResMut<'_, Notifications>,
               window: Single<Entity, With<PrimaryWindow>>| {
             notifications.push_info(format!("Captured screenshot for download as {path}"));
-            editor_state.request_screenshot = false;
-            editor_state.taking_screenshot = false;
+            *capture_state = default();
             commands.entity(*window).remove::<CursorIcon>();
         },
     );
@@ -368,7 +365,7 @@ mod tests {
             (directory.clone(), false),
         ] {
             let mut app = App::new();
-            app.init_resource::<EditorState>()
+            app.init_resource::<ScreenshotState>()
                 .init_resource::<Notifications>()
                 .add_message::<AppExit>()
                 .insert_resource(AutomatedScreenshot::new(path.clone(), None, None))
@@ -389,7 +386,7 @@ mod tests {
             let exit = exits.iter_current_update_messages().next().unwrap();
             assert_eq!(matches!(exit, AppExit::Success), success);
             assert_eq!(path.is_file(), success);
-            assert!(!app.world().resource::<EditorState>().taking_screenshot);
+            assert!(!app.world().resource::<ScreenshotState>().in_progress);
         }
         std::fs::remove_dir_all(directory).unwrap();
     }

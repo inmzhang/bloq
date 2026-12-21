@@ -2,7 +2,7 @@
 //! snapshots without parsing BLOG or recomputing text synchronization on the UI.
 
 use super::*;
-use crate::systems::jobs::live_blog_transport::RecoveryGraph;
+use bloq_graph::SourceSnapshot;
 use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize)]
@@ -15,8 +15,8 @@ struct PreparedSession {
 
 #[derive(Serialize, Deserialize)]
 struct PreparedDocument {
-    graph: RecoveryGraph,
-    source: Option<RecoveryGraph>,
+    graph: SourceSnapshot,
+    source: Option<SourceSnapshot>,
     pending: Option<PreparedArm>,
 }
 
@@ -24,15 +24,18 @@ struct PreparedDocument {
 struct PreparedArm {
     name: String,
     captured_true: bool,
-    graph: RecoveryGraph,
+    graph: SourceSnapshot,
     owned: HashSet<IVec3>,
 }
 
 impl PreparedDocument {
     fn capture(saved: &SavedDocument, state: &GraphState) -> Result<Self> {
         Ok(Self {
-            graph: RecoveryGraph::capture(&state.graph),
-            source: state.source_graph.as_deref().map(RecoveryGraph::capture),
+            graph: state.graph.source_snapshot(),
+            source: state
+                .source_graph
+                .as_deref()
+                .map(BlockGraph::source_snapshot),
             pending: saved
                 .pending_arm
                 .as_ref()
@@ -40,7 +43,7 @@ impl PreparedDocument {
                     Ok(PreparedArm {
                         name: arm.name.clone(),
                         captured_true: arm.captured_true,
-                        graph: RecoveryGraph::capture(&BlockGraph::from_blog_text(&arm.graph)?),
+                        graph: BlockGraph::from_blog_text(&arm.graph)?.source_snapshot(),
                         owned: arm.owned.clone(),
                     })
                 })
@@ -49,16 +52,18 @@ impl PreparedDocument {
     }
 
     fn restore(self) -> Result<GraphState> {
-        let graph = self.graph.restore().map_err(color_eyre::eyre::Error::msg)?;
+        // Keep incomplete authored actions from saved drafts, while checking
+        // the same geometry and hierarchy as a live worker response.
+        let graph = BlockGraph::from_source_snapshot_lenient(self.graph)?;
         let source_graph = self
             .source
-            .map(|source| source.restore().map(Arc::new))
-            .transpose()
-            .map_err(color_eyre::eyre::Error::msg)?;
+            .map(BlockGraph::from_source_snapshot_lenient)
+            .transpose()?
+            .map(Arc::new);
         let pending_branch_arm = self
             .pending
             .map(|arm| -> Result<_> {
-                let graph = arm.graph.restore().map_err(color_eyre::eyre::Error::msg)?;
+                let graph = BlockGraph::from_source_snapshot_lenient(arm.graph)?;
                 restore_pending_arm(arm.name, arm.captured_true, graph, &arm.owned)
             })
             .transpose()?;
@@ -104,7 +109,7 @@ pub(super) fn prepare(json: &str) -> Result<String> {
     let sync = tabs
         .tabs
         .iter()
-        .map(|tab| tab.snapshot.import_export.recovery_sync())
+        .map(|tab| tab.stored().import_export.recovery_sync())
         .collect();
     Ok(serde_json::to_string(&PreparedSession {
         session,
@@ -157,7 +162,7 @@ pub(super) fn restore_prepared_with_cache(json: &str) -> Result<(EditorTabs, Ses
         )?;
         ensure!(order.next().is_none(), "Unused prepared recovery document");
         for (saved, tab) in session.tabs.iter_mut().zip(&tabs.tabs) {
-            let state = &tab.snapshot;
+            let state = tab.stored();
             saved.graph_revision = state.graph_state.revision;
             saved.blog_revision = state.import_export.bloq_revision;
             if saved.text_history.len() != state.import_export.text_history().len() {
@@ -200,8 +205,8 @@ mod tests {
 
     #[test]
     fn prepared_recovery_preserves_incomplete_actions_drafts_and_history() {
-        let mut tabs = EditorTabs::default();
-        let state = &mut tabs.tabs[0].snapshot;
+        let mut tabs = EditorTabs::saved();
+        let state = tabs.tabs[0].stored_mut();
         state.graph_state.graph = bloq_graph::lower_blog_ast_lenient(
             &bloq_graph::parse_blog_to_ast("BLOG 1.0\n0: ZXZ [0,0,0]\ndiscard if missing\n")
                 .unwrap(),
@@ -214,16 +219,17 @@ mod tests {
         state
             .import_export
             .restore_text_history(vec!["previous draft".into()]);
-        let session = Session::capture(&tabs, (&tabs.tabs[0].snapshot).into(), None).unwrap();
+        let session =
+            Session::capture(&tabs, tabs.tabs[0].stored().into(), &default(), None).unwrap();
         let restored = roundtrip(&session);
-        let actual = &restored.tabs[0].snapshot;
+        let actual = restored.tabs[0].stored();
         assert!(actual.graph_state.graph.action_graph_error().is_some());
         assert_eq!(actual.graph_state.graph.actions(), state_actions(&session));
         assert_eq!(actual.import_export.bloq_buffer, "unfinished {");
         assert_eq!(actual.import_export.text_history(), ["previous draft"]);
         assert_eq!(
             actual.graph_state.history.len(),
-            tabs.tabs[0].snapshot.graph_state.history.len()
+            tabs.tabs[0].stored().graph_state.history.len()
         );
     }
 
@@ -233,34 +239,37 @@ mod tests {
 
     #[test]
     fn deduplicated_recovery_documents_remain_independent() {
-        let mut tabs = EditorTabs::default();
-        tabs.add_empty_tab(&EditorState::default());
-        let session = Session::capture(&tabs, (&tabs.active_tab().snapshot).into(), None).unwrap();
+        let mut tabs = EditorTabs::saved();
+        tabs.add_empty_tab();
+        let session =
+            Session::capture(&tabs, tabs.active_tab().stored().into(), &default(), None).unwrap();
         let json = prepare(&serde_json::to_string(&session).unwrap()).unwrap();
         let wire: PreparedSession = serde_json::from_str(&json).unwrap();
         assert_eq!(wire.documents.len(), 1);
         assert!(wire.order.len() > 1);
         let mut restored = restore_prepared_json(&json).unwrap();
-        let state = &mut restored.tabs[0].snapshot.graph_state;
+        let state = &mut restored.tabs[0].stored_mut().graph_state;
         state.graph.add_block(Block::new(
             [0, 0, 0],
             BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
         ));
         assert!(state.history[state.current_index].graph.is_empty());
-        assert!(restored.tabs[1].snapshot.graph_state.graph.is_empty());
+        assert!(restored.tabs[1].stored().graph_state.graph.is_empty());
     }
 
     #[test]
     fn prepared_recovery_matches_native_and_deduplicates_history() {
-        let tabs = EditorTabs::default();
-        let session = Session::capture(&tabs, (&tabs.tabs[0].snapshot).into(), None).unwrap();
+        let tabs = EditorTabs::saved();
+        let session =
+            Session::capture(&tabs, tabs.tabs[0].stored().into(), &default(), None).unwrap();
         let json = prepare(&serde_json::to_string(&session).unwrap()).unwrap();
         let wire: PreparedSession = serde_json::from_str(&json).unwrap();
         assert!(wire.documents.len() <= wire.order.len());
         let (restored, cache) = restore_prepared_with_cache(&json).unwrap();
         let captured = Session::capture(
             &restored,
-            (&restored.active_tab().snapshot).into(),
+            restored.active_tab().stored().into(),
+            &default(),
             Some(&cache),
         )
         .unwrap();
@@ -271,12 +280,12 @@ mod tests {
         let native = session.restore().unwrap();
         assert_eq!(restored.active, native.active);
         assert_eq!(
-            restored.tabs[0].snapshot.graph_state.graph.to_blog_text(),
-            native.tabs[0].snapshot.graph_state.graph.to_blog_text()
+            restored.tabs[0].stored().graph_state.graph.to_blog_text(),
+            native.tabs[0].stored().graph_state.graph.to_blog_text()
         );
         assert_eq!(
-            restored.tabs[0].snapshot.import_export.recovery_sync(),
-            native.tabs[0].snapshot.import_export.recovery_sync()
+            restored.tabs[0].stored().import_export.recovery_sync(),
+            native.tabs[0].stored().import_export.recovery_sync()
         );
     }
 }
