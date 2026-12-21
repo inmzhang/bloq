@@ -19,7 +19,7 @@ create a wrapper around `bloq_ir`.
 | `bloq::compile` | Validated configuration, contexts, progress, template caches, and compiled objects |
 | `bloq::ir` | Physical programs, graph traversal and edits, templates, regions, readouts, and codecs |
 | `bloq::circuit` | Physical operations, coordinates, noise models, and Clifford flows |
-| `bloq::stim` | Static emission, segments, and Stim/clifft text dialects |
+| `bloq::stim` | Static emission, segments, Stim/clifft text dialects, and pure-Rust circuit remapping |
 | `bloq::utils` | Pauli algebra, geometry vocabulary, and shared supporting types |
 | `bloq::viz` | Graph geometry, module views and action DAG SVG export with feature `viz` |
 | `bloq::vm` | Dynamic physical execution and verification; requires `vm` |
@@ -30,7 +30,8 @@ emission require no features.
 
 ## Matching Stim errors
 
-`StimEmissionError`, `StimNoiseError`, and `StimVerifyError` are non-exhaustive.
+`StimEmissionError`, `StimNoiseError`, `StimRemapError`, and `StimVerifyError`
+are non-exhaustive.
 If your code lists every variant in a `match`, add a catch-all arm so it can
 handle future diagnostics. For example, use `other => return Err(other)` to
 propagate unhandled errors when the enclosing function returns the same error type.

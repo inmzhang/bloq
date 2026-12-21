@@ -32,6 +32,9 @@ bloq_graph = { path = "../bloq_graph" }
 bloq_test.workspace = true
 criterion.workspace = true
 insta.workspace = true
+# Differential oracle for the native-free circuit remapper.
+stim.workspace = true
+
 [[bench]]
 name = "bench"
 harness = false

@@ -18,6 +18,7 @@ rust:
   - 'bloq*/assets/**'
   - 'bloq_editor/desktop/**'
   - 'THIRD-PARTY-NOTICES.txt'
+  - 'bloq_py/THIRD-PARTY-NOTICES.txt'
   - 'tools/{release_build,test_release_build,check_ci}.py'
   - 'tools/third_party_licenses.{py,json}'
   - 'xtask/**'
