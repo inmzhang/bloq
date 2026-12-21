@@ -35,7 +35,12 @@ fn main() {
         program.validate().expect("valid artifact");
         let mut nodes = [0usize; 3];
         let mut edges = [0usize; 4];
-        let mut records = 0;
+        // Each shared payload is stored once, regardless of fan-out.
+        let mut records = program
+            .recipes()
+            .iter()
+            .map(|(_, recipe)| recipe.measurements.len())
+            .sum::<usize>();
         let (mut expression_cells, mut parity_slots) = (0, 0);
         for (_, level) in program.levels() {
             for (_, node) in level.nodes() {

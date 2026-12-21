@@ -73,9 +73,12 @@ impl CancellationToken {
     }
 
     /// Checks the active request, if any, at a safe checkpoint.
-    pub(crate) fn checkpoint() -> Result<(), crate::StabilizerError> {
+    ///
+    /// # Errors
+    /// Returns [`ComputationCancelled`] if the active request was cancelled.
+    pub fn checkpoint() -> Result<(), ComputationCancelled> {
         match Self::current() {
-            Some(token) => Ok(token.check()?),
+            Some(token) => token.check(),
             None => Ok(()),
         }
     }

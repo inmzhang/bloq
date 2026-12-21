@@ -38,11 +38,11 @@ def test_compile_records_metadata_and_preserves_it_through_codecs(y_memory):
 
 
 def test_hand_built_program_has_no_metadata():
-    assert bloq.Bloq.from_text("BLOQIR 1\ngraph {\n}\n").metadata == {}
+    assert bloq.Bloq.from_text("BLOQIR 2\ngraph {\n}\n").metadata == {}
 
 
 def test_observable_composition_and_output_ports_round_trip():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 template t0 {
   circuit {
     R (0,0)
@@ -87,6 +87,49 @@ graph {
         assert restored.resolve_classical(2).decoder_observables == [8]
 
 
+def test_readout_recipe_pool_and_version_boundary():
+    assert (bloq.ir.BLOQ_TEXT_VERSION, bloq.ir.BLOQ_BINARY_VERSION) == (2, 2)
+    program = bloq.Bloq.from_text("""BLOQIR 2
+template t0 {
+ circuit {
+  R (0,0) (1,0)
+  M (0,0):m0
+ }
+}
+recipe r0 {
+ measurements i0:m0
+ operators i0 output Z(1,0)
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment recipes r0
+ n2 observable 0 recipes r0 r0
+ n0 -> n1 order
+ n1 -> n2 compose 7
+}
+""")
+    text, binary = program.to_text(), program.to_binary()
+    assert text.startswith("BLOQIR 2\n") and binary.startswith(b"BLOQ\x02")
+    for restored in (program, bloq.Bloq.from_text(text), bloq.Bloq.from_binary(binary)):
+        restored.validate()
+        assert restored.recipe_count == 1
+        recipe = restored.recipe(0)
+        assert isinstance(recipe, bloq.ir.ReadoutRecipe)
+        assert [(m.instance, m.measurement) for m in recipe.measurements] == [(0, 0)]
+        assert recipe.operators[0].face == bloq.ir.BoundaryFace.Output
+        assert restored.nodes()[1][1].classical.recipes == [0]
+        assert restored.nodes()[2][1].classical.recipes == [0, 0]
+        assert restored.resolve_classical(2).measurements == [(0, 0)]
+        with pytest.raises(bloq.InvalidArgumentError, match="unknown readout recipe"):
+            restored.recipe(1)
+    with pytest.raises(bloq.TextParseError, match="version 2"):
+        bloq.Bloq.from_text(text.replace("BLOQIR 2", "BLOQIR 1"))
+    with pytest.raises(bloq.BinaryDecodeError, match="version 1"):
+        bloq.Bloq.from_binary(b"BLOQ\x01" + binary[5:])
+
+
 def test_observable_outputs_and_value_refs_are_stable_python_keys():
     output = bloq.ir.ObservableOutput
     refs = {bloq.ir.ValueRef(1): "decoded", bloq.ir.ValueRef(1, output.Flip): "flip"}
@@ -101,7 +144,7 @@ def test_observable_outputs_and_value_refs_are_stable_python_keys():
 
 def test_classical_expression_operand_lists_and_selection_are_public():
     program = bloq.Bloq.from_text(
-        "BLOQIR 1\ngraph {\n"
+        "BLOQIR 2\ngraph {\n"
         "n0 compute select(in0, xor(in1, in2, in3), and())\n}\n"
     )
     expr = program.nodes()[0][1].classical.expr
@@ -116,7 +159,7 @@ def test_classical_expression_operand_lists_and_selection_are_public():
         with pytest.raises(TypeError, match="symbolic ClassicalExpr has no truth value"):
             bool(symbolic)
     parity_program = bloq.Bloq.from_text(
-        "BLOQIR 1\ngraph {\nn0 compute parity(1, in2, in0, in2)\n}\n"
+        "BLOQIR 2\ngraph {\nn0 compute parity(1, in2, in0, in2)\n}\n"
     )
     parity = parity_program.nodes()[0][1].classical.expr
     assert parity.kind == "parity" and parity.is_linear()
@@ -147,7 +190,7 @@ def test_logical_output_owner_survives_exchange_roundtrips():
 
 
 def test_noisy_plan_exposes_expanded_source_annotations():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 template t0 {
   circuit {
     R (0,0)
@@ -206,7 +249,7 @@ def test_insert_memory_rounds_without_quantum_edge_raises():
     # No Quantum edge between the named nodes (an empty graph has neither node).
     # The seam-with-a-real-edge-but-no-recorded-provenance path is covered by
     # test_pipeline's bad-endpoint case (a Y-block seam the compiler skips).
-    p = bloq.Bloq.from_text("BLOQIR 1\ngraph {\n}\n")
+    p = bloq.Bloq.from_text("BLOQIR 2\ngraph {\n}\n")
     with pytest.raises(bloq.BloqError, match="not a single non-empty seam"):
         p.insert_memory_rounds(0, 1, rounds=2)
 
@@ -266,7 +309,7 @@ def test_flatten_unrolls_repeats_preserving_detectors_and_observables():
 
 # Node-level loop-state terms are invalid without a recurrence table, but the
 # codec remains structural and can expose one for parity inspection.
-LOOP_TEXT = """BLOQIR 1
+LOOP_TEXT = """BLOQIR 2
 
 template t0 {
   circuit {
@@ -467,7 +510,7 @@ def test_open_value_producers_mirror_between_receivers(t_gate):
 
 
 def test_declared_region_outputs_round_trip_independently_of_consumers():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 graph {
   n0 rus 0 {
     body {
@@ -499,7 +542,7 @@ graph {
 
 
 def test_regions_of_finds_every_nesting_level():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 graph {
   n0 rus in0 source n0 {
     body {
@@ -551,7 +594,7 @@ def test_selection_seams_name_the_edge_feeding_each_selection(t_gate):
 
 def test_selection_seams_include_every_input_of_one_selection():
     program = bloq.Bloq.from_text(
-        """BLOQIR 1
+        """BLOQIR 2
 
 template t0 {
   circuit {
@@ -603,7 +646,7 @@ def test_quantum_tail_is_the_body_node_with_no_quantum_successor(t_gate):
 
 
 def test_quantum_tail_is_generic_and_requires_one_quantum_terminal():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 graph {
   n0 quantum {
   }
@@ -613,7 +656,7 @@ graph {
 """)
     assert program.quantum_tail() == 0
     for nodes, count in [("", 0), ("n0 quantum {\n}\nn1 quantum {\n}\n", 2)]:
-        program = bloq.Bloq.from_text(f"BLOQIR 1\ngraph {{\n{nodes}}}\n")
+        program = bloq.Bloq.from_text(f"BLOQIR 2\ngraph {{\n{nodes}}}\n")
         with pytest.raises(bloq.BloqError, match=f"{count} quantum tails"):
             program.quantum_tail()
 
@@ -876,7 +919,7 @@ def test_set_template_repetitions_retunes_the_loop(y_memory):
 
 
 def test_set_template_repetitions_batch_retunes_merged_peers_atomically():
-    program = bloq.Bloq.from_text("""BLOQIR 1
+    program = bloq.Bloq.from_text("""BLOQIR 2
 template t0 {
   circuit {
     REPEAT 3 b1

@@ -3,8 +3,11 @@
 use std::sync::Arc;
 
 use bloq_graph::GuardedTopology;
-use bloq_ir::lowering::InstanceMeasurement;
-use bloq_ir::{Bloq, BloqEdge, BloqNode, BloqNodeId, ClassicalNode, NodeProvenance, ValueRole};
+use bloq_ir::lowering::{InstanceMeasurement, ReadoutInput, ReadoutWiring};
+use bloq_ir::{
+    Bloq, BloqEdge, BloqNode, BloqNodeId, ClassicalNode, NodeProvenance, ReadoutRecipe, RecipeId,
+    ValueRole,
+};
 use bloq_utils::boolean::{DECISION_TRUE as ONE, DecisionId};
 
 use super::super::assembly::{Assembly, BooleanProgram};
@@ -14,6 +17,7 @@ use crate::{CompileError, FxMap, FxSet, check_resource};
 pub(super) enum Input {
     Node(BloqNodeId),
     Measurement(u32),
+    Boundary(RecipeId, Option<BloqNodeId>),
 }
 
 impl From<BloqNodeId> for Input {
@@ -139,7 +143,8 @@ impl ReadoutEmission {
 
         struct Group {
             first: usize,
-            records: usize,
+            records: Vec<InstanceMeasurement>,
+            owners: Vec<BloqNodeId>,
         }
         let mut siblings = FxMap::default();
         let mut groups = Vec::<Group>::new();
@@ -162,36 +167,57 @@ impl ReadoutEmission {
             if measurement.predicate.is_none() && uses.len() <= 1 {
                 continue;
             }
-            // The slice retains repeated consumers. Slots remain in readouts;
-            // only the first sibling's occurrences survive the existing fuser.
+            // Each occurrence of the first sibling contributes the whole
+            // group, including repeated uses at the same consumer.
             let group = *siblings
                 .entry((measurement.predicate, uses))
                 .or_insert_with(|| {
                     let index = groups.len();
                     groups.push(Group {
                         first: id,
-                        records: 0,
+                        records: Vec::new(),
+                        owners: Vec::new(),
                     });
                     index
                 });
-            groups[group].records += measurement.records.len();
+            groups[group]
+                .records
+                .extend_from_slice(&measurement.records);
+            groups[group].owners.push(measurement.owner);
             group_of[id] = group as u32;
         }
         drop(siblings);
 
-        let mut nodes = Vec::with_capacity(groups.len());
-        for group in &groups {
-            let predicate = self.measurements[group.first].predicate;
-            let mut fragment = BloqNode::classical(ClassicalNode::observable_fragment(
-                Vec::with_capacity(group.records),
-                Vec::new(),
-            ));
-            fragment.activation = predicate.map(|_| 0);
-            let node = bloq.add_node(fragment);
-            if let Some(predicate) = predicate {
-                bloq.add_edge(predicate, node, BloqEdge::value(0));
-            }
-            nodes.push(node);
+        let mut orders = FxSet::default();
+        let mut sources = vec![None; self.measurements.len()];
+        let mut owners = vec![Vec::new(); bloq.recipes().len()];
+        for mut group in groups {
+            group.owners.sort_unstable();
+            group.owners.dedup();
+            sources[group.first] = Some(
+                if let Some(predicate) = self.measurements[group.first].predicate {
+                    // A guarded packet has its own activation and must remain an
+                    // execution node. Plain packets have only a data identity.
+                    let mut fragment = BloqNode::classical(ClassicalNode::observable_fragment(
+                        group.records,
+                        Vec::new(),
+                    ));
+                    fragment.activation = Some(0);
+                    let node = bloq.add_node(fragment);
+                    bloq.add_edge(predicate, node, BloqEdge::value(0));
+                    for owner in group.owners {
+                        bloq.add_edge(owner, node, BloqEdge::Order);
+                    }
+                    ReadoutInput::Fragment(node)
+                } else {
+                    let recipe = bloq.add_recipe(ReadoutRecipe {
+                        measurements: group.records,
+                        operators: Vec::new(),
+                    });
+                    owners.push(group.owners);
+                    ReadoutInput::Records(recipe)
+                },
+            );
         }
         for readout in &self.readouts {
             let inline = readout
@@ -206,75 +232,144 @@ impl ReadoutEmission {
                 .sum();
             measurements_mut(bloq, readout.node).reserve_exact(inline);
         }
-        let mut orders = FxSet::default();
         for (id, measurement) in self.measurements.into_iter().enumerate() {
-            let targets = if group_of[id] == u32::MAX {
-                &consumers[offsets[id]..offsets[id + 1]]
-            } else {
-                std::slice::from_ref(&nodes[group_of[id] as usize])
-            };
-            for &target in targets {
-                measurements_mut(bloq, target).extend_from_slice(&measurement.records);
-                if orders.insert((measurement.owner, target)) {
-                    bloq.add_edge(measurement.owner, target, BloqEdge::Order);
+            if group_of[id] == u32::MAX {
+                for &target in &consumers[offsets[id]..offsets[id + 1]] {
+                    measurements_mut(bloq, target).extend_from_slice(&measurement.records);
+                    add_order(bloq, &mut orders, measurement.owner, target);
                 }
             }
         }
-        drop((orders, consumers, offsets));
+        drop((group_of, consumers, offsets));
 
-        // Replay every retained input in slot order, including boundary packets
-        // and semantic Value roles. Never move or combine boundary products.
-        let mut wiring = bloq_ir::lowering::ReadoutWiring::default();
+        let mut wiring = ReadoutWiring::default();
+        let mut suffixes = FxMap::default();
         for readout in self.readouts {
             let mut inputs = Vec::new();
+            let mut composed_boundary = false;
+            let mut data_only = true;
             for (slot, (input, role)) in readout.inputs.into_iter().enumerate() {
                 let producer = match input {
-                    Input::Node(node) => node,
                     Input::Measurement(id) => {
-                        let group = group_of[id as usize];
-                        if group == u32::MAX || groups[group as usize].first != id as usize {
+                        let Some(source) = sources[id as usize] else {
+                            continue;
+                        };
+                        source
+                    }
+                    Input::Boundary(recipe, owner) => {
+                        // Local bindings precede all Compose slots. Once a
+                        // gated factor occurs, subsequent factors must keep
+                        // their slots even when they are unconditional.
+                        if let Some(owner) = owner
+                            && owners[recipe.0 as usize].is_empty()
+                        {
+                            owners[recipe.0 as usize].push(owner);
+                        }
+                        if composed_boundary {
+                            ReadoutInput::Fragment(*suffixes.entry(recipe).or_insert_with(|| {
+                                let node =
+                                    bloq.add_node(BloqNode::classical(ClassicalNode::fragment()));
+                                recipes_mut(bloq, node).push(recipe);
+                                node
+                            }))
+                        } else {
+                            ReadoutInput::Boundary(recipe)
+                        }
+                    }
+                    Input::Node(node) => {
+                        let classical = bloq[node].try_classical();
+                        if role != ValueRole::Data
+                            || !matches!(
+                                classical,
+                                Some(ClassicalNode::Observable { index: None, .. })
+                            )
+                        {
+                            data_only = false;
+                            bloq.add_edge(
+                                node,
+                                readout.node,
+                                BloqEdge::Value {
+                                    slot: slot as u32,
+                                    role,
+                                    output: Default::default(),
+                                },
+                            );
                             continue;
                         }
-                        nodes[group as usize]
+                        composed_boundary |= classical.is_some_and(|data| {
+                            data.readout_operators(bloq.recipes()).next().is_some()
+                        });
+                        ReadoutInput::Fragment(node)
                     }
                 };
-                let edge = if role == ValueRole::Data
-                    && matches!(
-                        bloq[producer].try_classical(),
-                        Some(ClassicalNode::Observable { index: None, .. })
-                    ) {
-                    BloqEdge::compose(slot as u32)
-                } else {
-                    BloqEdge::Value {
-                        slot: slot as u32,
-                        role,
-                        output: Default::default(),
-                    }
-                };
-                inputs.push((producer, edge));
+                inputs.push((slot as u32, producer));
             }
-            if inputs.len() > 1
-                && bloq[readout.node]
-                    .activation
-                    .is_none_or(|slot| slot as usize >= inputs.len())
-                && inputs
-                    .iter()
-                    .all(|(_, edge)| matches!(edge, BloqEdge::Compose { .. }))
-            {
-                wiring.add(
-                    bloq.top_mut(),
-                    readout.node,
-                    inputs.into_iter().map(|(id, _)| id),
-                )?;
+            if data_only && inputs.len() > 1 {
+                // The unconditional product prefix precedes the parity DAG.
+                // Record sharing must never change the ordered product tree.
+                let prefix = inputs.iter().filter_map(|(_, input)| {
+                    matches!(input, ReadoutInput::Boundary(_)).then_some(*input)
+                });
+                let rest = inputs.iter().filter_map(|(_, input)| {
+                    (!matches!(input, ReadoutInput::Boundary(_))).then_some(*input)
+                });
+                wiring.add_inputs(bloq.top_mut(), readout.node, prefix.chain(rest))?;
             } else {
-                for (producer, edge) in inputs {
-                    bloq.add_edge(producer, readout.node, edge);
+                for (slot, input) in inputs {
+                    match input {
+                        ReadoutInput::Fragment(producer) => {
+                            bloq.add_edge(producer, readout.node, BloqEdge::compose(slot))
+                        }
+                        ReadoutInput::Records(id) | ReadoutInput::Boundary(id) => {
+                            recipes_mut(bloq, readout.node).push(id)
+                        }
+                    }
                 }
             }
         }
         wiring.finish(bloq.top_mut());
+
+        // A shared subtree needs the order edges just once, at the final
+        // owner of the record reference. Resolve this after balancing.
+        let mut pending = Vec::new();
+        for (target, node) in bloq.nodes() {
+            if let Some(classical) = node.try_classical() {
+                for &recipe in classical.recipes() {
+                    for &owner in &owners[recipe.0 as usize] {
+                        if orders.insert((owner, target)) {
+                            pending.push((owner, target));
+                        }
+                    }
+                }
+            }
+        }
+        for (owner, target) in pending {
+            bloq.add_edge(owner, target, BloqEdge::Order);
+        }
         Ok(())
     }
+}
+
+fn add_order(
+    bloq: &mut Bloq,
+    orders: &mut FxSet<(BloqNodeId, BloqNodeId)>,
+    owner: BloqNodeId,
+    target: BloqNodeId,
+) {
+    if orders.insert((owner, target)) {
+        bloq.add_edge(owner, target, BloqEdge::Order);
+    }
+}
+
+fn recipes_mut(bloq: &mut Bloq, node: BloqNodeId) -> &mut Vec<RecipeId> {
+    let Some(ClassicalNode::Observable { recipes, .. }) = bloq
+        .node_mut(node)
+        .expect("emitted readout exists")
+        .try_classical_mut()
+    else {
+        unreachable!("readout emission owns only observable nodes")
+    };
+    recipes
 }
 
 fn measurements_mut(bloq: &mut Bloq, node: BloqNodeId) -> &mut Vec<InstanceMeasurement> {
@@ -300,7 +395,7 @@ mod tests {
     fn deferred_siblings_preserve_parity_activation_boundary_order_and_owners() {
         let mut assembly = Assembly::new();
         assert_eq!(assembly.allocate_observable().unwrap(), 0);
-        assembly.bloq = Bloq::from_text("BLOQIR 1\ntemplate t0 {\ncircuit {\nR (0,0) (1,0)\nM (0,0):m0 (1,0):m1\n}\n}\ngraph {\nn0 quantum {\ninstance i0 t0 @ (0,0)\n}\nn1 quantum {\ninstance i1 t0 @ (10,0)\n}\nn2 observable 0 measurements i0:m1\nn3 compute in0\nn0 -> n2 order\nn2 -> n3 value 0\n}\n").unwrap();
+        assembly.bloq = Bloq::from_text("BLOQIR 2\ntemplate t0 {\ncircuit {\nR (0,0) (1,0)\nM (0,0):m0 (1,0):m1\n}\n}\ngraph {\nn0 quantum {\ninstance i0 t0 @ (0,0)\n}\nn1 quantum {\ninstance i1 t0 @ (10,0)\n}\nn2 observable 0 measurements i0:m1\nn3 compute in0\nn0 -> n2 order\nn2 -> n3 value 0\n}\n").unwrap();
         let record = |instance, measurement| InstanceMeasurement {
             instance: TemplateInstanceId(instance),
             measurement,
@@ -397,8 +492,8 @@ mod tests {
                     assembly.bloq[node]
                         .try_classical()
                         .unwrap()
-                        .measurements()
-                        .len()
+                        .readout_measurements(assembly.bloq.recipes())
+                        .count()
                 })
                 .sum::<usize>();
             assert_eq!(occurrences, expected_occurrences);

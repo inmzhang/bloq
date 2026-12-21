@@ -14,6 +14,7 @@ bloq_circuit.workspace = true
 bloq_utils.workspace = true
 glam = { workspace = true, features = ["serde"] }
 petgraph.workspace = true
+smallvec.workspace = true
 postcard.workspace = true
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["rc"] }

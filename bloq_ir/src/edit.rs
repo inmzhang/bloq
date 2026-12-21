@@ -546,11 +546,19 @@ fn retain_unmasked<T>(stored: &mut Vec<T>, remove: &[bool]) {
     stored.retain(|_| !*remove.next().expect("removal mask matches side table"));
 }
 
-/// Move every [`BoundaryFace::Output`] operator that named a replaced instance
-/// onto its replacement.
-///
-/// The surface a program's observable ends on now ends after the padding, so an
-/// operator stating where the program exits has to follow it.
+fn retarget_operator(
+    operator: &crate::InstanceBoundaryOperator,
+    replacements: &FxMap<TemplateInstanceId, TemplateInstanceId>,
+) -> Option<TemplateInstanceId> {
+    if operator.face == BoundaryFace::Output {
+        replacements.get(&operator.instance).copied()
+    } else {
+        None
+    }
+}
+
+/// Move each output binding onto the new cut, including references inside
+/// nested bodies. Leave unmodified node payloads shared with the original.
 fn retarget_output_operators(
     level: &mut SubGraph,
     replacements: &FxMap<TemplateInstanceId, TemplateInstanceId>,
@@ -558,19 +566,17 @@ fn retarget_output_operators(
     for node in level.graph_mut().node_weights_mut() {
         match &mut node.kind {
             BloqNodeKind::Classical(data)
-                if data.operators().iter().any(|operator| {
-                    operator.face == BoundaryFace::Output
-                        && replacements.contains_key(&operator.instance)
-                }) =>
+                if data
+                    .operators()
+                    .iter()
+                    .any(|op| retarget_operator(op, replacements).is_some()) =>
             {
                 let ClassicalNode::Observable { operators, .. } = std::sync::Arc::make_mut(data)
                 else {
                     unreachable!("classical output checked above")
                 };
                 for operator in operators {
-                    if operator.face == BoundaryFace::Output
-                        && let Some(&replacement) = replacements.get(&operator.instance)
-                    {
+                    if let Some(replacement) = retarget_operator(operator, replacements) {
                         operator.instance = replacement;
                     }
                 }
@@ -588,6 +594,7 @@ fn retarget_output_operators(
 /// Keep observable bindings and logical-output metadata on the same new cut.
 fn retarget_outputs(bloq: &mut Bloq, replacements: &FxMap<TemplateInstanceId, TemplateInstanceId>) {
     retarget_output_operators(bloq.top_mut(), replacements);
+    bloq.retarget_recipe_operators(|op| retarget_operator(op, replacements));
     let mut outputs = bloq.logical_outputs().to_vec();
     for output in &mut outputs {
         if let Some(&replacement) = replacements.get(&output.instance) {
@@ -1913,7 +1920,7 @@ mod tests {
     #[test]
     fn selective_padding_preserves_shared_rows_and_both_record_choices() {
         let mut bloq = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
   circuit {
     M (0,0):m0
@@ -2197,7 +2204,16 @@ graph {
                 IVec2::ZERO,
             ));
         let source = body.add_node(source_node);
+        let shared = bloq.add_recipe(crate::ReadoutRecipe {
+            operators: vec![InstanceBoundaryOperator {
+                instance: TemplateInstanceId(0),
+                face: BoundaryFace::Output,
+                operator: bloq_circuit::PauliMap::empty(),
+            }],
+            ..Default::default()
+        });
         let include = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: vec![shared, shared],
             index: None,
             measurements: Vec::new(),
             operators: vec![InstanceBoundaryOperator {
@@ -2273,6 +2289,17 @@ graph {
             panic!("include remains classical")
         };
         assert_eq!(operators[0].instance, padding_instance);
+        let uses = body[include].try_classical().unwrap().recipes();
+        assert_eq!(uses[0], uses[1]);
+        assert_eq!(uses[0], shared);
+        assert_eq!(
+            bloq.recipes().get(uses[0]).unwrap().operators[0].instance,
+            padding_instance
+        );
+        assert_eq!(
+            original.recipes().get(shared).unwrap().operators[0].instance,
+            TemplateInstanceId(0)
+        );
         assert_eq!(body[include].activation, Some(0));
         assert!(
             body.value_inputs(include)
@@ -2465,7 +2492,7 @@ graph {
         };
         Bloq::from_text(&format!(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {{
   circuit {{

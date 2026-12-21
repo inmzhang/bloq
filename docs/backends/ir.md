@@ -10,13 +10,14 @@ the APIs for reading, querying, editing, and checking a program.
 
 ## Design in one picture
 
-Bloq IR is a dependency graph over two shared pools:
+Bloq IR uses three shared pools for the physical data in its dependency graph.
 
 ```{mermaid}
 flowchart LR
   pool["Template pool<br/>circuits + flows"] --> q["Quantum nodes<br/>placed instances"]
   bundles["Detector bundle pool<br/>shared checks"] --> q
   q -->|Order| c["Classical nodes<br/>readouts + logic"]
+  recipes["Readout recipe pool<br/>records + operators"] --> c
   c -->|Value| c2["Classical nodes"]
   c2 -->|Value guard| q2["Quantum nodes"]
   q -->|Quantum| q2
@@ -49,6 +50,7 @@ A `Bloq` program contains:
 | Metadata | Key–value pairs, such as `bloq_compile.code_distance` |
 | Template pool | Circuit templates, indexed by `TemplateId` |
 | Detector bundle pool | Shared detector recipes, indexed by `DetectorBundleId` |
+| Readout recipe pool | Immutable measurement and operator lists, indexed by `RecipeId` |
 | Logical inputs and outputs | Boundary operators at their owning instances |
 | Top-level graph | Nodes, edges, and nested retry bodies |
 
@@ -185,6 +187,18 @@ parent. It adds no separate decoder correction. Shared fragments keep their
 own activation and instance owners. The optimizer merges compatible leaves
 or inlines them into their parents.
 
+An observable or fragment can also refer to a shared **readout recipe**.
+Each use contributes the recipe's physical records and Pauli factors under
+the consumer's activation. A recipe has no execution node, guard, or decoder
+query of its own. Its instance IDs are concrete. Each consumer must follow
+the owning instances and may read them only when they are present.
+
+Process inline terms first, then recipes in the order listed, then
+`Compose` inputs in **ascending slot order** at each node. Repeated references
+count each time. Measurement bits combine by XOR, but Pauli factors multiply
+in order. For example, $XZX=-Z$ while $ZXX=Z$. Changing the order of edge
+insertion, deletion, or storage leaves the product unchanged for fixed slots.
+
 ```{mermaid}
 flowchart LR
   fragments["Readout fragments"] -->|Compose| observable["Indexed Observable<br/>one decoder query"]
@@ -217,17 +231,21 @@ Physical post-selection failures also trigger retries.
 | Text IR | `.bloqir` | Inspection, review, and diffs |
 | Binary IR | `.bloq` | Compact program exchange |
 
+Both readers accept version 2 only. A version 1 header produces a version
+mismatch. Recompile the source graph to migrate a program.
+
 ### Text Bloq IR
 
-Text IR starts with `BLOQIR 1` and lists the program's parts in order. Lines
+Text IR starts with `BLOQIR 2` and lists the program's parts in order. Lines
 starting with `#` and blank lines are ignored. Parse errors report one-based
-line numbers. The excerpts below come from a compiled logical T gate.
+line numbers. The excerpts and Python traversal below use the same
+{download}`compiled logical T gate <../examples/quickstart-t.bloqir>` at distance 3.
 
 **Header and boundaries.** Metadata, then logical inputs and outputs with
 their owning instance and X/Z operators:
 
 ```text
-BLOQIR 1
+BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
@@ -258,6 +276,37 @@ bundle b0 owners t2 t3 {
 }
 ```
 
+**Readout recipes.** Declare recipes in order from `r0` after the bundles
+and before the graph. The optional `measurements` and `operators` lines
+use the same syntax as inline observable terms. A recipe cannot refer to
+another recipe.
+
+```text
+recipe r0 {
+  operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4)
+}
+
+recipe r1 {
+  operators i2 input Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r2 {
+  operators i2 input X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r3 {
+  operators i7 output X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r5 {
+  measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51
+}
+```
+
 **Graph.** Quantum nodes list instances, bundle uses, and guards. The
 selective cap's node enables instance `i5` on guard slot 0 and `i6` on slot 1:
 
@@ -282,7 +331,7 @@ ORs the two observable `Flip` outputs:
     body {
       n1 quantum { ... restart i1:m11*i1:m13 ... }
       n2 observable 0 measurements i1:m15*... operators i1 input ..., i1 output ...
-      n3 observable 1 measurements i1:m16*... operators i1 input ..., i1 output ...
+      n3 observable 1 measurements i1:m0*... operators i1 input ..., i1 output ...
       n4 compute in0 | in1
       n2 -> n4 value 0 flip
       n3 -> n4 value 1 flip
@@ -294,28 +343,31 @@ Classical nodes name their records, operators, expressions, activation
 (`when v0`), and provenance:
 
 ```text
-  n13 observable 2 measurements i1:m15*...*i4:m4 operators i1 input ... from action 0
   n7 compute in0 from selector selective%20%5B1%2C0%2C2%5D
-  n15 observable fragment measurements i1:m15*...*i6:m7 operators i1 input ... when v0
-  n24 compute in0 from frame z (0,0,2)
+  n8 observable 2 measurements i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 recipes r0 r1 r5 from action 0
+  n9 observable fragment recipes r5 when v1
+  n10 observable fragment operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
+  n11 observable fragment operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
+  n12 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 from generator 3
+  n13 compute in0 from frame z (0,0,2)
 ```
 
 Edges come last. A quantum edge names its pipe and its padding templates:
 
 ```text
   n1 -> n2 quantum (1,0,1)>(1,0,2) padding offset (8,0) one t8 loop t9
-  n12 -> n13 compose 2
-  n13 -> n24 value 0
-  n13 -> n25 value 0 flip
   n1 -> n3 order
+  n12 -> n13 value 0
+  n8 -> n5 value 0
+  n9 -> n12 compose 2
 }
 ```
 
 ### Binary Bloq IR
 
-Binary IR stores the same program compactly. The version byte remains 1.
-Pre-release layouts can differ, so use the same revision that wrote a binary
-file to convert it to text.
+Binary IR stores the same program compactly. Its first five bytes are
+ASCII `BLOQ` followed by the version byte `0x02`. The recipe pool is stored
+once and uses retain their ordered IDs.
 
 ```sh
 bloq emit program.bloq --backend ir-text -o program.bloqir
@@ -364,13 +416,23 @@ signatures.
 | Every level, including region bodies | `walk()`, `levels()`, `level_at(path)` |
 | Classical dataflow | `value_inputs(id)`, `data_inputs(id)`, `value_consumers(id)`, `has_path(a, b)` |
 | Templates and bundles | `template(id)`, `detector_bundle(id)` |
+| Shared readout data | `recipe_count`, `recipe(id)` |
 | Physical layout | `node_qubits(id)`, `sorted_layout_coords()`, `node_measurement_count(id)` |
 | A schedule that respects every edge | `deterministic_emit_order()` |
+
+For a Python `ClassicalNode.Observable`, `measurements` and `operators` are
+the inline terms. For example, node `n8` stores eight records inline and
+gets five more from `r5`. Look up each ID in `recipes` with `program.recipe(id)` to
+read the shared terms. Rust's `readout_measurements` and `readout_operators`
+iterate both sets of local terms using `program.recipes()`.
 
 Node ids are local to one graph level. `walk()` reports each node with its
 `path`, the chain of `(region node, body)` hops from the top level:
 
 ```python
+import bloq
+
+program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
 for entry in program.walk():
     kind = entry.node.kind
     if isinstance(kind, bloq.ir.BloqNodeKind.Classical):
@@ -485,7 +547,8 @@ bloq view t-gate.bloqir --svg --include-classical -o t-gate-ir.svg
 | Loop structure | Preserve repetition counts, loop-carried detector state, and retry conditions when transforming loop bodies |
 | Detector sign | Evaluate the stored constant together with the records |
 | `Corrected` and `Flip` | Corrected logical parity versus the decoder correction alone |
-| `Compose` | Includes recipe parity and bindings without adding the child's decoder flip |
+| Readout recipes | Expand each use after inline terms, in listed order, with the consumer's activation |
+| `Compose` | Include child parity and bindings in ascending slot order without adding the child's decoder flip |
 | Fragment activation | Inactive contributions produce no record reads or boundary bindings |
 | Expression operands | Every declared operand must be available, including unselected `Select` arms |
 | Retry records | Records and accepted exports belong to their attempt |

@@ -1020,6 +1020,44 @@ impl PyInstanceBoundaryOperator {
     }
 }
 
+/// A shared physical readout payload. Each reference contributes all of its
+/// records and ordered Pauli factors with the referencing node's activation.
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
+#[pyclass(name = "ReadoutRecipe", module = "bloq._core", frozen, get_all)]
+#[derive(Debug, Clone)]
+pub(crate) struct PyReadoutRecipe {
+    /// Physical records in stored order, including repeated occurrences.
+    measurements: Vec<PyInstanceMeasurement>,
+    /// Boundary operators in multiplication order.
+    operators: Vec<PyInstanceBoundaryOperator>,
+}
+
+impl From<&bloq_ir::ReadoutRecipe> for PyReadoutRecipe {
+    fn from(recipe: &bloq_ir::ReadoutRecipe) -> Self {
+        Self {
+            measurements: recipe
+                .measurements
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            operators: recipe.operators.iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
+#[pymethods]
+impl PyReadoutRecipe {
+    fn __repr__(&self) -> String {
+        format!(
+            "<ReadoutRecipe measurements={} operators={}>",
+            self.measurements.len(),
+            self.operators.len()
+        )
+    }
+}
+
 /// A classical-dataflow payload. Observable fragments compose through `Compose`
 /// edges; indexed observables expose decoder-backed `Corrected` and `Flip` ports.
 #[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
@@ -1028,12 +1066,13 @@ impl PyInstanceBoundaryOperator {
 pub(crate) enum PyClassicalNode {
     /// Combinational logic over incoming value slots.
     Compute { expr: PyClassicalExpr },
-    /// A parity and boundary recipe. `None` identifies an unindexed fragment;
-    /// an index identifies a complete logical readout and its decoder query.
+    /// Inline terms followed by the ordered IDs of shared Bloq.recipe() payloads.
+    /// `None` identifies a fragment. An index identifies a decoder query.
     Observable {
         index: Option<u32>,
         measurements: Vec<PyInstanceMeasurement>,
         operators: Vec<PyInstanceBoundaryOperator>,
+        recipes: Vec<u32>,
     },
     /// Rejects the shot when the condition holds.
     Discard { condition: PyClassicalExpr },
@@ -1049,10 +1088,12 @@ impl From<&ClassicalNode> for PyClassicalNode {
                 index,
                 measurements,
                 operators,
+                recipes,
             } => Self::Observable {
                 index: *index,
                 measurements: measurements.iter().copied().map(Into::into).collect(),
                 operators: operators.iter().map(Into::into).collect(),
+                recipes: recipes.iter().map(|id| id.0).collect(),
             },
             ClassicalNode::Discard { condition } => Self::Discard {
                 condition: PyClassicalExpr(condition.clone()),
@@ -1071,8 +1112,9 @@ impl PyClassicalNode {
                 index,
                 measurements,
                 operators,
+                recipes,
             } => format!(
-                "ClassicalNode.Observable(index={}, measurements={}, operators={})",
+                "ClassicalNode.Observable(index={}, measurements={}, operators={}, recipes={recipes:?})",
                 index.map_or_else(|| "None".to_owned(), |index| index.to_string()),
                 measurements.len(),
                 operators.len(),
@@ -2876,6 +2918,23 @@ impl PyBloq {
             })
     }
 
+    /// Number of shared readout recipes in the program pool.
+    #[getter]
+    fn recipe_count(&self) -> usize {
+        self.0.recipes().len()
+    }
+
+    /// The immutable readout recipe referenced by an observable or fragment.
+    fn recipe(&self, id: u32) -> PyResult<PyReadoutRecipe> {
+        self.0
+            .recipes()
+            .get(bloq_ir::RecipeId(id))
+            .map(Into::into)
+            .ok_or_else(|| {
+                errors::InvalidArgumentError::new_err(format!("unknown readout recipe id {id}"))
+            })
+    }
+
     /// Number of shared detector bundles in the program pool.
     #[getter]
     fn detector_bundle_count(&self) -> usize {
@@ -3796,6 +3855,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNodeDetector>()?;
     m.add_class::<PyBundleDetectorTerm>()?;
     m.add_class::<PyBundleDetector>()?;
+    m.add_class::<PyReadoutRecipe>()?;
     m.add_class::<PyDetectorBundle>()?;
     m.add_class::<PyDetectorBundleUse>()?;
     m.add_class::<PyNodeRestart>()?;

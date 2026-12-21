@@ -46,6 +46,12 @@ pub struct TemplateId(pub u32);
 )]
 pub struct DetectorBundleId(pub u32);
 
+/// A readout recipe's append-only index in a program.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct RecipeId(pub u32);
+
 /// A program-global id for one placement of a template: ids are unique
 /// across every graph level, not level-local like [`BloqNodeId`].
 #[derive(

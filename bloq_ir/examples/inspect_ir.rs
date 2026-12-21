@@ -20,8 +20,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (mut expression_bytes, mut expression_nodes, mut expression_boxes) =
             (0, 0usize, 0usize);
         let mut expression_heap_bytes = 0usize;
-        let (mut observable_bytes, mut record_terms, mut binding_bytes, mut bindings) =
-            (0, 0, 0, 0);
+        // Count shared payloads once. The encoded observables include their references.
+        let mut observable_bytes = encoded_bytes(program.recipes())?;
+        let (mut record_terms, mut binding_bytes, mut bindings) = (0, 0, 0);
+        for (_, recipe) in program.recipes().iter() {
+            record_terms += recipe.measurements.len();
+            binding_bytes += encoded_bytes(&recipe.operators)?;
+            bindings += recipe.operators.len();
+        }
         let mut max_expression_depth = 0usize;
         for (_, level) in program.levels() {
             nodes += level.node_count();

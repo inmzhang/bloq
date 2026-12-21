@@ -8,7 +8,8 @@ mod convert;
 mod graph;
 mod guarded_readouts;
 pub use guarded_readouts::{
-    GuardedLocalSurface, GuardedReadoutPlan, LocalPauliSurface, SurfaceSupport,
+    GuardedLocalSurface, GuardedReadoutPlan, LocalPauliSurface, LocalSurfacePattern,
+    LocalSurfaceQueries, SurfaceSupport,
 };
 mod guarded_surfaces;
 pub use guarded_surfaces::{GuardedSurface, GuardedSurfaceKind, GuardedSurfaceSpace};

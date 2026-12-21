@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn zero_repeat_measurements_are_not_published_by_emission_plans() {
         let mut bloq = bloq_ir::Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   REPEAT 0 b1

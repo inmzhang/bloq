@@ -254,7 +254,7 @@ mod tests {
         let (a, b, c, d, e) = (base, base + 1, base + 2, base + 3, base + 4);
         Bloq::from_text(&format!(
             "\
-BLOQIR 1
+BLOQIR 2
 
 graph {{
   n{a} quantum {{
@@ -343,7 +343,7 @@ graph {{
     fn provenance_free_nodes_have_no_key() {
         let program = Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 graph {
   n0 rus in0 {

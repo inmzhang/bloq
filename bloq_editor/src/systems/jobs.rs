@@ -3186,7 +3186,7 @@ mod tests {
     fn rejected_viewer_pins_keep_the_current_view_and_stale_views_cannot_pin() {
         let _ = AsyncComputeTaskPool::get_or_init(TaskPool::new);
         let original = Arc::new(
-            Bloq::from_text("BLOQIR 1\ngraph {\n n0 compute 0 from selector choice\n}\n").unwrap(),
+            Bloq::from_text("BLOQIR 2\ngraph {\n n0 compute 0 from selector choice\n}\n").unwrap(),
         );
         let mut viewer = BloqViewerState {
             program: Some(original.clone()),

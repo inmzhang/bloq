@@ -184,6 +184,33 @@ fn count_boundary_binding_work(expanded: &mut usize, additional: usize) -> Resul
     Ok(())
 }
 
+/// Charge a whole local product before allocating bindings. Repeated recipe
+/// references pay for each occurrence, but need only one scan of the payload.
+fn checked_outputs<'a>(
+    node: &'a bloq_ir::ClassicalNode,
+    recipes: &'a bloq_ir::RecipePool,
+    expanded: &mut usize,
+) -> Result<impl Iterator<Item = (usize, &'a bloq_ir::lowering::InstanceBoundaryOperator)>, ExecError>
+{
+    let count = |ops: &[bloq_ir::lowering::InstanceBoundaryOperator]| {
+        ops.iter()
+            .filter(|op| op.face == bloq_ir::BoundaryFace::Output)
+            .count()
+    };
+    count_boundary_binding_work(expanded, count(node.operators()))?;
+    let mut counts = rustc_hash::FxHashMap::default();
+    for &id in node.recipes() {
+        let outputs = counts
+            .entry(id)
+            .or_insert_with(|| count(&recipes.get(id).expect("validated recipe").operators));
+        count_boundary_binding_work(expanded, *outputs)?;
+    }
+    Ok(node
+        .readout_operators(recipes)
+        .enumerate()
+        .filter(|(_, op)| op.face == bloq_ir::BoundaryFace::Output))
+}
+
 /// Failures on the *noiseless physical-verification* path.
 ///
 /// That path is the [`run_bloq`] family, [`CircuitExecutor`], and the shared

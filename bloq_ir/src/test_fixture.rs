@@ -187,6 +187,7 @@ fn sample_region_body(template: TemplateId) -> SubGraph {
         ..QuantumNode::default()
     }));
     let acc = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+        recipes: Vec::new(),
         index: Some(8),
         operators: vec![],
         measurements: vec![instance_measurement(2, 0)],
@@ -211,6 +212,7 @@ pub(crate) fn sample_bloq() -> Bloq {
     }));
     let acc = bloq.add_node(
         BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(8),
             operators: vec![],
             measurements: vec![instance_measurement(0, 0), instance_measurement(1, 2)],
@@ -240,6 +242,7 @@ pub(crate) fn sample_bloq() -> Bloq {
         }),
     );
     let observable = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+        recipes: Vec::new(),
         index: Some(7),
         measurements: vec![instance_measurement(0, 0), instance_measurement(1, 2)],
         operators: vec![
@@ -264,6 +267,7 @@ pub(crate) fn sample_bloq() -> Bloq {
     // Two operators on one fragment so text round-trip covers the
     // comma-separated multi-operator form.
     let boundary = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+        recipes: Vec::new(),
         index: None,
         measurements: vec![],
         operators: vec![
@@ -311,6 +315,7 @@ pub(crate) fn sample_bloq() -> Bloq {
     let padded = bloq.add_node(BloqNode::memory_padding(pipe(1, 2, false), 4));
     let more_padding = bloq.add_node(BloqNode::memory_padding(pipe(2, 3, false), 2));
     let product = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+        recipes: Vec::new(),
         index: Some(8),
         operators: vec![],
         measurements: vec![instance_measurement(0, 1), instance_measurement(1, 0)],

@@ -48,7 +48,7 @@ fn run_dynamic(bloq: &Bloq) -> ExecutionArtifact {
 fn inactive_rus_does_not_signal_factory_readiness() {
     for enabled in [0, 1] {
         let bloq = Bloq::from_text(&format!(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {{
  n2 compute {enabled}
  n3 rus 0 when v0 {{
@@ -344,7 +344,7 @@ fn pinning_and_codec_round_trips_keep_both_deterministic_readouts() {
     // The first readout needs the order-only bridge. The second measures
     // XZX = -Z on |0>, with the last factor added into an earlier edge slot.
     let mut program = Bloq::from_text(
-        "BLOQIR 1
+        "BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0
@@ -562,7 +562,7 @@ fn deep_shared_binding_recipes_keep_multiplicity_and_phase() {
 #[test]
 fn rus_declared_result_is_independent_of_its_restart_source() {
     let bloq = Bloq::from_text(
-        "BLOQIR 1\ngraph {\n n0 rus in0 source n0 {\n   body {\n     n0 compute 0\n     n1 compute 1\n     n2 compute !in0\n     n3 compute 0\n     n1 -> n2 value 0\n     result n1\n   }\n }\n n1 observable 0\n n0 -> n1 value 0\n}",
+        "BLOQIR 2\ngraph {\n n0 rus in0 source n0 {\n   body {\n     n0 compute 0\n     n1 compute 1\n     n2 compute !in0\n     n3 compute 0\n     n1 -> n2 value 0\n     result n1\n   }\n }\n n1 observable 0\n n0 -> n1 value 0\n}",
     )
     .unwrap();
     let legacy = run_bloq(&bloq, 1, 7).unwrap();
@@ -853,6 +853,7 @@ fn observable_corrected_and_flip_share_a_solve_and_composition_stays_raw() {
     let template = bloq.add_template(BloqTemplate::new(circuit));
     let measure = bloq.add_node(quantum_node(template, 0));
     let observable = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+        recipes: Vec::new(),
         index: Some(0),
         measurements: vec![InstanceMeasurement {
             instance: TemplateInstanceId(0),
@@ -1856,7 +1857,7 @@ fn ordered_boundary_samples_preserve_independence_entanglement_and_repeated_resu
         ("H (0,0)\n TICK\n CX (0,0) (1,0)", true),
     ] {
         let bloq = Bloq::from_text(&format!(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {{
  circuit {{
  R (0,0) (1,0)

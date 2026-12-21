@@ -74,6 +74,9 @@ pub struct ClassicalResolution {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ResolveError {
+    /// The node references a missing readout payload.
+    #[error("unknown readout recipe {0:?}")]
+    UnknownRecipe(crate::RecipeId),
     /// The requested node is missing.
     #[error("node {node:?} does not exist at the level being resolved")]
     MissingNode {
@@ -209,8 +212,9 @@ impl SubGraph {
         &self,
         node: BloqNodeId,
         assignment: ClassicalAssignment<'_>,
+        recipes: &crate::RecipePool,
     ) -> Result<ClassicalResolution, ResolveError> {
-        self.resolve_value(node.into(), assignment)
+        self.resolve_value(node.into(), assignment, recipes)
     }
 
     /// Resolve a selected runtime output under a fixed path.
@@ -221,8 +225,9 @@ impl SubGraph {
         &self,
         value: ValueRef,
         assignment: ClassicalAssignment<'_>,
+        recipes: &crate::RecipePool,
     ) -> Result<ClassicalResolution, ResolveError> {
-        let mut resolver = Resolver::new(assignment, FoldMode::Parity);
+        let mut resolver = Resolver::new(assignment, FoldMode::Parity, recipes);
         let value = resolver.node_value(self, value)?;
         Ok(ClassicalResolution {
             measurements: value.measurements().collect(),
@@ -253,7 +258,8 @@ impl Bloq {
         node: BloqNodeId,
         assignment: ClassicalAssignment<'_>,
     ) -> Result<ClassicalResolution, ResolveError> {
-        self.top().resolve_classical(node, assignment)
+        self.top()
+            .resolve_classical(node, assignment, self.recipes())
     }
 
     /// Resolve a selected runtime output under a fixed path.
@@ -265,7 +271,7 @@ impl Bloq {
         value: ValueRef,
         assignment: ClassicalAssignment<'_>,
     ) -> Result<ClassicalResolution, ResolveError> {
-        self.top().resolve_value(value, assignment)
+        self.top().resolve_value(value, assignment, self.recipes())
     }
 
     /// Which measurement records `node`'s value waits on, rather than what
@@ -293,7 +299,11 @@ impl Bloq {
         value: ValueRef,
         assignment: ClassicalAssignment<'_>,
     ) -> Result<BTreeSet<InstanceMeasurement>, ResolveError> {
-        let mut resolver = Resolver::new(assignment, FoldMode::MeasurementDependencies);
+        let mut resolver = Resolver::new(
+            assignment,
+            FoldMode::MeasurementDependencies,
+            self.recipes(),
+        );
         Ok(resolver
             .node_value(self.top(), value)?
             .measurements()
@@ -337,7 +347,7 @@ impl Bloq {
         assignment: ClassicalAssignment<'_>,
     ) -> Result<bool, ResolveError> {
         let node = value.node;
-        let mut resolver = Resolver::new(assignment, FoldMode::Parity);
+        let mut resolver = Resolver::new(assignment, FoldMode::Parity, self.recipes());
         let level = self.top();
         match &level
             .node(node)
@@ -351,6 +361,8 @@ impl Bloq {
 }
 
 struct Resolver<'a> {
+    recipes: &'a crate::RecipePool,
+    recipe_values: BTreeMap<crate::RecipeId, Value>,
     assignment: ClassicalAssignment<'a>,
     mode: FoldMode,
     /// The nodes currently being folded, as `(level, node, output)`. Levels are
@@ -367,8 +379,14 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    fn new(assignment: ClassicalAssignment<'a>, mode: FoldMode) -> Self {
+    fn new(
+        assignment: ClassicalAssignment<'a>,
+        mode: FoldMode,
+        recipes: &'a crate::RecipePool,
+    ) -> Self {
         Self {
+            recipes,
+            recipe_values: BTreeMap::new(),
             assignment,
             mode,
             active: BTreeSet::new(),
@@ -484,6 +502,19 @@ impl<'a> Resolver<'a> {
                 ..
             } => {
                 let mut value = self.measurement_value(measurements);
+                for &id in payload.recipes() {
+                    if let Some(part) = self.recipe_values.get(&id) {
+                        value = self.combine(value, part);
+                        continue;
+                    }
+                    let recipe = self
+                        .recipes
+                        .get(id)
+                        .ok_or(ResolveError::UnknownRecipe(id))?;
+                    let part = self.measurement_value(&recipe.measurements);
+                    value = self.combine(value, &part);
+                    self.recipe_values.insert(id, part);
+                }
                 for input in level.data_inputs(node) {
                     let input = self.node_value_at(level, input.producer, input.output)?;
                     value = self.combine(value, &input);
@@ -721,7 +752,7 @@ mod tests {
     fn program() -> Bloq {
         Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {
   circuit {
@@ -762,7 +793,7 @@ graph {
     #[test]
     fn a_region_result_is_independent_of_internal_consumers_and_unused_values() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  graph {
    n0 rus 0 {
      body {
@@ -822,11 +853,13 @@ graph {
     fn composition_preserves_prior_folds_without_the_child_decoder_flip() {
         let mut program = Bloq::new();
         let earlier = program.add_node(crate::BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: vec![measurement(0, 0)],
             operators: Vec::new(),
         }));
         let child = program.add_node(crate::BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(1),
             measurements: vec![measurement(0, 1)],
             operators: Vec::new(),
@@ -886,6 +919,7 @@ graph {
             let mut program = Bloq::new();
             let mut body = SubGraph::new();
             let child = body.add_node(crate::BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: Some(0),
                 measurements: vec![measurement(0, 0)],
                 operators: Vec::new(),
@@ -929,6 +963,7 @@ graph {
             expr: ClassicalExpr::Const(false),
         }));
         let mut observable = crate::BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: vec![measurement(0, 0)],
             operators: Vec::new(),
@@ -1034,7 +1069,7 @@ graph {
     #[test]
     fn uniform_assignment_follows_computes_and_accepted_region_results_after_fusion() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 rus 0 {
   body {
@@ -1081,7 +1116,7 @@ graph {
     #[test]
     fn source_free_retry_region_preserves_its_body_result_without_a_dummy_value() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  graph {
    n0 rus 0 {
      body {
@@ -1123,7 +1158,7 @@ graph {
     fn a_restart_predicate_is_not_a_path_constant() {
         let program = Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 graph {
   n0 compute 1
@@ -1190,7 +1225,7 @@ graph {
     #[test]
     fn predicate_cycles_return_the_same_typed_error_as_record_cycles() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  graph {
    n0 compute in0
    n1 compute in0
@@ -1224,7 +1259,7 @@ graph {
     #[test]
     fn dependency_folds_never_cancel_shared_measurements() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
    circuit {
      M (0,0):m0
@@ -1285,7 +1320,7 @@ graph {
     fn fixed_path_cofactors_select_and_fully_fixed_boolean_ops() {
         let program = Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {
   circuit {
@@ -1419,7 +1454,7 @@ graph {
     fn an_unfixed_non_linear_expression_has_no_measurement_recipe() {
         let program = Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {
   circuit {

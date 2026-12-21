@@ -12,6 +12,7 @@ use bloq_utils::boolean::{
     DecisionId,
 };
 use glam::IVec3;
+use smallvec::SmallVec;
 
 use crate::{
     Action, Block, BlockGraph, BlockGraphError, BlockKind, BranchRegion, Expr,
@@ -48,6 +49,12 @@ pub fn selective_selector_name(position: IVec3) -> String {
     format!("selective [{},{},{}]", position.x, position.y, position.z)
 }
 
+#[derive(Clone, Copy)]
+enum Availability {
+    Ready,
+    Waiting(usize),
+}
+
 /// Availability as known outcomes grow. Refresh after collection before querying.
 pub(crate) struct AvailabilityQuery {
     // None is an unknown outcome. A known outcome needs no further input;
@@ -55,7 +62,7 @@ pub(crate) struct AvailabilityQuery {
     requirements: Vec<Option<DecisionId>>,
     outcomes: crate::FxHashMap<String, usize>,
     generation: u64,
-    values: crate::FxHashMap<DecisionId, bool>,
+    values: crate::FxHashMap<DecisionId, Availability>,
     pending: Vec<DecisionId>,
 }
 
@@ -64,7 +71,7 @@ impl AvailabilityQuery {
         &mut self,
         names: impl IntoIterator<Item = &'a str>,
         diagram: &mut BooleanDecisionDiagram,
-    ) -> Result<(), BooleanResourceError> {
+    ) -> Result<Vec<usize>, BooleanResourceError> {
         debug_assert_eq!(self.generation, diagram.generation());
         let mut indices = Vec::new();
         for name in names {
@@ -75,21 +82,21 @@ impl AvailabilityQuery {
                 indices.push(index);
             }
         }
-        if !indices.is_empty() {
-            diagram.charge(self.values.len())?;
-            self.values.retain(|_, available| *available);
-            for index in indices {
-                self.requirements[index] = Some(DECISION_TRUE);
-            }
+        for &index in &indices {
+            self.requirements[index] = Some(DECISION_TRUE);
         }
-        Ok(())
+        Ok(indices)
     }
 
-    fn cached(&self, root: DecisionId) -> Option<bool> {
+    fn cached(&self, root: DecisionId) -> Option<Availability> {
         if root.0 < 2 {
-            Some(true)
-        } else {
-            self.values.get(&root).copied()
+            return Some(Availability::Ready);
+        }
+        // Ready functions remain ready. A negative answer stays valid until
+        // its particular missing outcome arrives, irrespective of other waves.
+        match self.values.get(&root).copied()? {
+            Availability::Waiting(index) if self.requirements[index].is_some() => None,
+            answer => Some(answer),
         }
     }
 
@@ -98,9 +105,23 @@ impl AvailabilityQuery {
         root: DecisionId,
         diagram: &mut BooleanDecisionDiagram,
     ) -> Result<bool, BooleanResourceError> {
+        Ok(self.blocker(root, diagram)?.is_none())
+    }
+
+    /// One missing outcome suffices to defer a query. Structural variables
+    /// wait for their source conditions, never for an artificial selector.
+    pub(crate) fn blocker(
+        &mut self,
+        root: DecisionId,
+        diagram: &mut BooleanDecisionDiagram,
+    ) -> Result<Option<usize>, BooleanResourceError> {
         debug_assert_eq!(self.generation, diagram.generation());
+        let missing = |answer| match answer {
+            Availability::Ready => None,
+            Availability::Waiting(index) => Some(index),
+        };
         if let Some(value) = self.cached(root) {
-            return Ok(value);
+            return Ok(missing(value));
         }
         self.pending.clear();
         self.pending.push(root);
@@ -113,11 +134,11 @@ impl AvailabilityQuery {
             let available = if let Some(node) = diagram.node(root) {
                 if let Some(condition) = self.requirements[node.variable] {
                     let inputs = [condition, node.low, node.high];
-                    if inputs
+                    if let Some(index) = inputs
                         .iter()
-                        .any(|&input| self.cached(input) == Some(false))
+                        .find_map(|&input| self.cached(input).and_then(missing))
                     {
-                        false
+                        Availability::Waiting(index)
                     } else if let Some(input) = inputs
                         .into_iter()
                         .find(|&input| self.cached(input).is_none())
@@ -125,20 +146,21 @@ impl AvailabilityQuery {
                         self.pending.push(input);
                         continue;
                     } else {
-                        true
+                        Availability::Ready
                     }
                 } else {
-                    false
+                    Availability::Waiting(node.variable)
                 }
             } else {
-                true
+                Availability::Ready
             };
             self.values.insert(root, available);
             self.pending.pop();
         }
-        Ok(self
-            .cached(root)
-            .expect("the requested function was visited"))
+        Ok(missing(
+            self.cached(root)
+                .expect("the requested function was visited"),
+        ))
     }
 }
 
@@ -358,7 +380,7 @@ fn block_footprint_size<'a>(blocks: impl Iterator<Item = &'a crate::Block>) -> [
     })
 }
 
-type LocalChoices = HashMap<DecisionId, bool>;
+type LocalChoices = crate::FxHashMap<DecisionId, bool>;
 
 struct LocalGeometry {
     blocks: Vec<Block>,
@@ -402,11 +424,11 @@ impl<T> Authored<T> {
 struct AuthoredGeometry {
     blocks: Vec<Authored<Block>>,
     pipes: Vec<Authored<Pipe>>,
-    blocks_at: BTreeMap<[i32; 3], Vec<usize>>,
-    endpoint_owners: crate::FxHashMap<IVec3, Vec<usize>>,
-    incidence: crate::FxHashMap<IVec3, Vec<usize>>,
+    blocks_at: BTreeMap<[i32; 3], SmallVec<[usize; 1]>>,
+    endpoint_owners: crate::FxHashMap<IVec3, SmallVec<[usize; 1]>>,
+    incidence: crate::FxHashMap<IVec3, SmallVec<[usize; 3]>>,
     owners: crate::FxHashMap<IVec3, BTreeSet<DecisionId>>,
-    neighbors: crate::FxHashMap<IVec3, BTreeSet<[i32; 3]>>,
+    neighbors: crate::FxHashMap<IVec3, SmallVec<[[i32; 3]; 3]>>,
 }
 
 impl AuthoredGeometry {
@@ -481,20 +503,17 @@ impl AuthoredGeometry {
         }
         for (id, record) in index.pipes.iter().enumerate() {
             let (left, right) = record.value.try_endpoints()?;
-            let left = index
-                .endpoint_owners
-                .get(&left)
-                .into_iter()
-                .flatten()
-                .map(|&block| index.blocks[block].value.pos())
-                .collect::<std::collections::HashSet<_>>();
-            let right = index
-                .endpoint_owners
-                .get(&right)
-                .into_iter()
-                .flatten()
-                .map(|&block| index.blocks[block].value.pos())
-                .collect::<std::collections::HashSet<_>>();
+            // The common case is one owner on each endpoint. Duplicate
+            // incidence from alternate definitions is removed below.
+            let [left, right] = [left, right].map(|endpoint| {
+                index
+                    .endpoint_owners
+                    .get(&endpoint)
+                    .into_iter()
+                    .flatten()
+                    .map(|&block| index.blocks[block].value.pos())
+                    .collect::<SmallVec<[_; 1]>>()
+            });
             for &position in left.iter().chain(&right) {
                 index.incidence.entry(position).or_default().push(id);
                 if let Some((root, _)) = record.choice {
@@ -507,12 +526,12 @@ impl AuthoredGeometry {
                         .neighbors
                         .entry(left)
                         .or_default()
-                        .insert(right.to_array());
+                        .push(right.to_array());
                     index
                         .neighbors
                         .entry(right)
                         .or_default()
-                        .insert(left.to_array());
+                        .push(left.to_array());
                 }
             }
         }
@@ -661,7 +680,7 @@ impl AuthoredGeometry {
 #[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct GuardedTopology {
-    pub source: BlockGraph,
+    pub source: Arc<BlockGraph>,
     pub diagram: BooleanDecisionDiagram,
     pub variables: Vec<GuardedVariable>,
     /// Care set for the published outcome functions. A separate selector
@@ -1000,7 +1019,7 @@ impl GuardedTopology {
         let shared_pipes = source.branch_shared_pipes();
         let geometry = AuthoredGeometry::new(source, &regions, &shared_pipes, &branch_root)?;
         let mut topology = Self {
-            source: source.clone(),
+            source: Arc::new(source.clone()),
             diagram,
             variables,
             domain,
@@ -1103,6 +1122,18 @@ impl GuardedTopology {
     ) -> Result<Vec<GuardedProjection>, BlockGraphError> {
         let roots = geometry.roots(position);
         let cases = self.cases_with_constrain_cache(&roots, DECISION_TRUE, constrained)?;
+        // With no selector in the center or its neighbors, their kinds
+        // and all incident pipes are identical in every projection. The
+        // complete reference already has these normalized local records.
+        if roots.is_empty() {
+            return Ok(cases
+                .into_iter()
+                .map(|(_, guard)| GuardedProjection {
+                    guard,
+                    graph: Arc::clone(reference),
+                })
+                .collect());
+        }
         let mut variants = Vec::new();
         for (values, guard) in cases {
             let choices = roots.iter().copied().zip(values).collect::<LocalChoices>();
@@ -1157,11 +1188,28 @@ impl GuardedTopology {
         &mut self,
         roots: &[DecisionId],
         enabled: DecisionId,
+        constrained: Option<&mut HashMap<DecisionId, DecisionId>>,
+    ) -> Result<Vec<(Vec<bool>, DecisionId)>, BlockGraphError> {
+        Self::partition_cases(
+            &mut self.diagram,
+            self.domain,
+            self.limits.max_guarded_domain_size,
+            roots,
+            enabled,
+            constrained,
+        )
+    }
+
+    pub(crate) fn partition_cases(
+        diagram: &mut BooleanDecisionDiagram,
+        domain: DecisionId,
+        limit: usize,
+        roots: &[DecisionId],
+        enabled: DecisionId,
         mut constrained: Option<&mut HashMap<DecisionId, DecisionId>>,
     ) -> Result<Vec<(Vec<bool>, DecisionId)>, BlockGraphError> {
-        let limit = self.limits.max_guarded_domain_size;
-        self.diagram.charge(roots.len().saturating_add(1))?;
-        let enabled = self.diagram.apply(BooleanOp::And, enabled, self.domain)?;
+        diagram.charge(roots.len().saturating_add(1))?;
+        let enabled = diagram.apply(BooleanOp::And, enabled, domain)?;
         if enabled == DECISION_FALSE {
             return Ok(Vec::new());
         }
@@ -1171,19 +1219,12 @@ impl GuardedTopology {
         for &root in roots {
             let mut next = Vec::new();
             for (mut values, guard) in cases {
-                self.diagram.charge(1)?;
-                let high = self.diagram.apply(BooleanOp::And, guard, root)?;
-                let low = self.diagram.apply(BooleanOp::Xor, guard, high)?;
+                diagram.charge(1)?;
+                let high = diagram.apply(BooleanOp::And, guard, root)?;
+                let low = diagram.apply(BooleanOp::Xor, guard, high)?;
                 let count =
                     usize::from(low != DECISION_FALSE) + usize::from(high != DECISION_FALSE);
-                if next.len().saturating_add(count) > limit {
-                    return Err(StabilizerError::ResourceLimited {
-                        phase: "local structural patterns",
-                        observed: next.len().saturating_add(count),
-                        limit,
-                    }
-                    .into());
-                }
+                Self::check_case_count(limit, next.len().saturating_add(count))?;
                 if high == DECISION_FALSE {
                     values.push(false);
                     next.push((values, low));
@@ -1191,7 +1232,7 @@ impl GuardedTopology {
                     values.push(true);
                     next.push((values, high));
                 } else {
-                    self.diagram.charge(values.len().saturating_add(1))?;
+                    diagram.charge(values.len().saturating_add(1))?;
                     let mut lower = values.clone();
                     lower.push(false);
                     next.push((lower, low));
@@ -1202,28 +1243,33 @@ impl GuardedTopology {
             cases = next;
         }
         for (_, guard) in &mut cases {
-            self.diagram.charge(1)?;
+            diagram.charge(1)?;
             *guard = if let Some(cache) = constrained.as_deref_mut() {
                 if let Some(&value) = cache.get(guard) {
                     value
                 } else {
-                    let value = self.diagram.constrain(*guard, self.domain)?;
+                    let value = diagram.constrain(*guard, domain)?;
                     cache.insert(*guard, value);
                     value
                 }
             } else {
-                self.diagram.constrain(*guard, self.domain)?
+                diagram.constrain(*guard, domain)?
             };
         }
-        if cases.len() > limit {
+        Self::check_case_count(limit, cases.len())?;
+        Ok(cases)
+    }
+
+    pub(crate) fn check_case_count(limit: usize, observed: usize) -> Result<(), BlockGraphError> {
+        if observed > limit {
             return Err(StabilizerError::ResourceLimited {
                 phase: "local structural patterns",
-                observed: cases.len(),
+                observed,
                 limit,
             }
             .into());
         }
-        Ok(cases)
+        Ok(())
     }
 
     /// Returns one source-outcome witness satisfying `guard`.

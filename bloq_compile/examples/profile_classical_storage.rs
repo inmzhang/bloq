@@ -28,7 +28,13 @@ fn main() {
     let compile_ms = start.elapsed().as_secs_f64() * 1000.0;
     eprintln!("compiled {case} in {compile_ms} ms");
     let mut definitions = HashSet::new();
-    let mut stored_terms = 0;
+    let recipes = compiled.bloq.recipes().len();
+    let mut stored_terms = compiled
+        .bloq
+        .recipes()
+        .iter()
+        .map(|(_, recipe)| recipe.measurements.len() + recipe.operators.len())
+        .sum::<usize>();
     for (_, level) in compiled.bloq.levels() {
         for (_, node) in level.nodes() {
             if let Some(data) = node.try_classical()
@@ -63,7 +69,7 @@ fn main() {
             }
         };
     println!(
-        "{{\"case\":\"{case}\",\"compile_ms\":{compile_ms},\"encode_ms\":{encode_ms},\"decode_ms\":{decode_ms},\"prepare_ms\":{prepare_ms},\"binary_bytes\":{},\"classical_definitions\":{},\"stored_readout_terms\":{stored_terms},\"vm_tasks\":{vm_tasks}}}",
+        "{{\"case\":\"{case}\",\"compile_ms\":{compile_ms},\"encode_ms\":{encode_ms},\"decode_ms\":{decode_ms},\"prepare_ms\":{prepare_ms},\"binary_bytes\":{},\"classical_definitions\":{},\"recipes\":{recipes},\"stored_readout_terms\":{stored_terms},\"vm_tasks\":{vm_tasks}}}",
         bytes.len(),
         definitions.len()
     );

@@ -403,7 +403,10 @@ fn materialize_terminal_holds(
                     owners.insert(instance.id, (path.clone(), node, private));
                 }
             } else if let Some(classical) = data.try_classical() {
-                for operator in classical.operators() {
+                // A hold depends on ownership, not product multiplicity.
+                // Check IDs here since flattening has not run yet.
+                let mut seen = FxHashSet::default();
+                let mut record = |operator: &bloq_ir::lowering::InstanceBoundaryOperator| {
                     if operator.face == BoundaryFace::Output {
                         let nodes = bindings.entry(operator.instance).or_default();
                         if nodes.last().is_none_or(|(previous_path, previous)| {
@@ -411,6 +414,16 @@ fn materialize_terminal_holds(
                         }) {
                             nodes.push((path.clone(), node));
                         }
+                    }
+                };
+                classical.operators().iter().for_each(&mut record);
+                for &id in classical.recipes() {
+                    if seen.insert(id) {
+                        let recipe = bloq
+                            .recipes()
+                            .get(id)
+                            .ok_or(FlattenError::UnknownRecipe(id))?;
+                        recipe.operators.iter().for_each(&mut record);
                     }
                 }
             }
@@ -1172,6 +1185,7 @@ impl LowerCx<'_, '_> {
         let mut allocation = order.clone();
         let mut packets = readouts::PacketPlan::schedule(
             level,
+            self.bloq.recipes(),
             path,
             &self.dynamic_waits,
             &implicit_demands,
@@ -1251,11 +1265,7 @@ impl LowerCx<'_, '_> {
                         ClassicalNode::Compute { expr } => Instruction::Eval(
                             self.boolean_functions.lower(expr, &input_bits, id)?,
                         ),
-                        ClassicalNode::Observable {
-                            index,
-                            measurements,
-                            operators,
-                        } => {
+                        ClassicalNode::Observable { index, .. } => {
                             let mut bits = Vec::new();
                             let mut bindings = Vec::new();
                             let mut shared = false;
@@ -1280,7 +1290,12 @@ impl LowerCx<'_, '_> {
                                     bindings.push(producer.entry);
                                 }
                             }
-                            if shared || !measurements.is_empty() {
+                            if shared
+                                || classical
+                                    .readout_measurements(self.bloq.recipes())
+                                    .next()
+                                    .is_some()
+                            {
                                 let bit = self.alloc_bit()?;
                                 let instruction = if shared {
                                     Instruction::ReadoutRecipe {
@@ -1288,7 +1303,7 @@ impl LowerCx<'_, '_> {
                                         bindings: Box::new([]),
                                     }
                                 } else {
-                                    Instruction::Accumulate(self.readout_parity(measurements)?)
+                                    Instruction::Accumulate(self.readout_parity(classical)?)
                                 };
                                 let task = self.push_task(Task {
                                     label: task_label(path, id, "observable_measurements"),
@@ -1313,9 +1328,26 @@ impl LowerCx<'_, '_> {
                                 dependencies.insert(task);
                                 bits.push(bit);
                             }
-                            if !operators.is_empty() {
-                                let boundaries = operators
-                                    .iter()
+                            // Bind materializes both input and output faces.
+                            let mut expanded = 0;
+                            super::count_boundary_binding_work(
+                                &mut expanded,
+                                classical.operators().len(),
+                            )?;
+                            for &recipe in classical.recipes() {
+                                let payload = self
+                                    .bloq
+                                    .recipes()
+                                    .get(recipe)
+                                    .ok_or(FlattenError::UnknownRecipe(recipe))?;
+                                super::count_boundary_binding_work(
+                                    &mut expanded,
+                                    payload.operators.len(),
+                                )?;
+                            }
+                            if expanded != 0 {
+                                let boundaries = classical
+                                    .readout_operators(self.bloq.recipes())
                                     .map(|operator| {
                                         Ok(BoundaryBinding {
                                             input: operator.face == BoundaryFace::Input,
@@ -1342,7 +1374,8 @@ impl LowerCx<'_, '_> {
                                 stream.push(task);
                                 local_tasks.push(task);
                                 dependencies.insert(task);
-                                bindings.push(task);
+                                // Local factors precede Compose operands in slot order.
+                                bindings.insert(0, task);
                             }
                             match index {
                                 Some(index) => Instruction::Observable {
@@ -2468,10 +2501,23 @@ impl LowerCx<'_, '_> {
         })
     }
 
-    fn readout_parity(
-        &mut self,
-        records: &[InstanceMeasurement],
-    ) -> Result<RecordParity, LowerError> {
+    fn readout_parity(&mut self, classical: &ClassicalNode) -> Result<RecordParity, LowerError> {
+        // A single pooled payload can use the same slice cache as inline data.
+        let records = match classical.recipes() {
+            [] => classical.measurements(),
+            [id] if classical.measurements().is_empty() => {
+                &self
+                    .bloq
+                    .recipes()
+                    .get(*id)
+                    .expect("flattened recipe")
+                    .measurements
+            }
+            _ => {
+                return self
+                    .instance_parity(classical.readout_measurements(self.bloq.recipes()), false);
+            }
+        };
         if let Some(parity) = self.readout_parities.get(records) {
             return Ok(parity.clone());
         }
@@ -3557,7 +3603,7 @@ mod tests {
     #[test]
     fn independent_guard_choices_share_measurement_time_and_exclude_inactive_records() {
         use std::fmt::Write;
-        let mut source = "BLOQIR 1\ntemplate t0 {\ncircuit {\n".to_string();
+        let mut source = "BLOQIR 2\ntemplate t0 {\ncircuit {\n".to_string();
         for bit in (0..16).step_by(2) {
             writeln!(source, "X ({bit},0)").unwrap();
         }
@@ -3652,7 +3698,7 @@ mod tests {
     fn compare_grouped_with_joint(body: &str, idle_before: Option<usize>, correlated: bool) {
         // Reverse x order and keep one unconditional member so all choices
         // have the same clock even if every guarded instance is disabled.
-        let source = r"BLOQIR 1
+        let source = r"BLOQIR 2
 template t0 {
  circuit {
   H (0,0) (1,0) (2,0)

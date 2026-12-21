@@ -101,11 +101,11 @@ pub use rustc_hash::FxHashMap;
 pub use validate::{InvalidActionError, InvalidBlockGraphError};
 pub use zx::{
     FillPortsError, GuardedLocalSurface, GuardedReadoutPlan, GuardedSurface, GuardedSurfaceKind,
-    GuardedSurfaceSpace, LocalPauliSurface, NodeKind, OutputCorrectionError, OutputCorrectionRow,
-    RuntimeBasisError, RuntimeStabilizerBasis, Stabilizer, StabilizerError, StabilizerGenerator,
-    StabilizerGenerators, StabilizerRowKind, SurfaceSupport, SymbolicFramePair,
-    SymbolicOutputCorrection, ZXEdge, ZXError, ZXGraph, ZXLayerView, ZXNode,
-    solve_output_correction_symbolic, solve_output_correction_symbolic_prefix,
+    GuardedSurfaceSpace, LocalPauliSurface, LocalSurfacePattern, LocalSurfaceQueries, NodeKind,
+    OutputCorrectionError, OutputCorrectionRow, RuntimeBasisError, RuntimeStabilizerBasis,
+    Stabilizer, StabilizerError, StabilizerGenerator, StabilizerGenerators, StabilizerRowKind,
+    SurfaceSupport, SymbolicFramePair, SymbolicOutputCorrection, ZXEdge, ZXError, ZXGraph,
+    ZXLayerView, ZXNode, solve_output_correction_symbolic, solve_output_correction_symbolic_prefix,
 };
 
 /// The most commonly used items, for `use bloq_graph::prelude::*`.
@@ -263,6 +263,18 @@ impl From<bloq_utils::boolean::BooleanResourceError> for StabilizerError {
             observed: error.observed,
             limit: error.limit,
         }
+    }
+}
+
+impl From<ComputationCancelled> for BlockGraphError {
+    fn from(error: ComputationCancelled) -> Self {
+        StabilizerError::from(error).into()
+    }
+}
+
+impl From<ComputationCancelled> for RuntimeBasisError {
+    fn from(error: ComputationCancelled) -> Self {
+        StabilizerError::from(error).into()
     }
 }
 

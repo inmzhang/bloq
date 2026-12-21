@@ -282,6 +282,7 @@ fn pin_level(
                     let Some(ClassicalNode::Observable {
                         measurements,
                         operators,
+                        recipes,
                         ..
                     }) = node.try_classical_mut()
                     else {
@@ -289,6 +290,7 @@ fn pin_level(
                     };
                     measurements.clear();
                     operators.clear();
+                    recipes.clear();
                     removed_slots
                         .entry(id)
                         .or_default()
@@ -760,7 +762,7 @@ mod tests {
     #[test]
     fn pinning_an_observable_corrected_port_preserves_flip_and_recipe_consumers() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  graph {
    n0 observable 0 from selector choice
    n1 compute in0 from frame x (0,0,1)
@@ -813,7 +815,7 @@ mod tests {
     #[test]
     fn pinning_a_fragment_keeps_its_recipe_and_overrides_its_value() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 observable fragment from selector choice
  n1 compute in0 from frame x (0,0,1)
@@ -842,7 +844,7 @@ graph {
     #[test]
     fn pinning_keeps_an_inactive_indexed_observables_ports_false() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
    circuit {
      M (0,0):m0
@@ -969,7 +971,7 @@ graph {
     #[test]
     fn compound_alias_pins_fix_shared_guards_without_guessing_other_outcomes() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0
@@ -981,6 +983,12 @@ template t1 {
  circuit {
   M (0,0):m0
  }
+}
+recipe r0 {
+ measurements i1:m0
+}
+recipe r1 {
+ measurements i2:m0
 }
 graph {
  n0 quantum {
@@ -1004,8 +1012,8 @@ graph {
   instance i3 t1 @ (4,0)
   guard 0 i3
  }
- n11 observable fragment measurements i1:m0 when v0
- n12 observable fragment measurements i2:m0 when v0
+ n11 observable fragment recipes r0 when v0
+ n12 observable fragment recipes r1 when v0
  n13 observable 0
  n14 compute in0 ^ in1
  n15 compute 0 when v0
@@ -1055,6 +1063,20 @@ graph {
             assert_eq!(selected.instances.len(), 1);
             assert_eq!(selected.instances[0].id.0, if both { 1 } else { 2 });
             let read = BloqNodeId(if both { 11 } else { 12 });
+            let disabled = BloqNodeId(if both { 12 } else { 11 });
+            assert!(
+                pinned
+                    .node(disabled)
+                    .and_then(|n| n.try_classical())
+                    .is_none_or(|c| c.recipes().is_empty())
+            );
+            let active: Vec<_> = pinned[read]
+                .try_classical()
+                .unwrap()
+                .readout_measurements(pinned.recipes())
+                .collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].instance, selected.instances[0].id);
             assert_eq!(pinned[read].try_classical(), program[read].try_classical());
             assert_eq!(pinned[read].activation, None);
             let masked = pinned[BloqNodeId(10)].expect_quantum();
@@ -1094,7 +1116,7 @@ graph {
     #[test]
     fn pinning_activated_selector_keeps_its_value_and_shares_unchanged_quantum_data() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0
@@ -1152,6 +1174,7 @@ graph {
                 assert_eq!(
                     pinned[BloqNodeId(4)].try_classical(),
                     Some(&ClassicalNode::Observable {
+                        recipes: Vec::new(),
                         index: None,
                         measurements: Vec::new(),
                         operators: Vec::new(),
@@ -1180,7 +1203,7 @@ graph {
     #[test]
     fn empty_pinning_preserves_order_only_reset_measurement_bridge() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0
@@ -1217,7 +1240,7 @@ graph {
     // to its final reader, even when the operand's bit becomes redundant.
     fn pin_measurement_bridge(nodes: &str, choices: &BTreeMap<String, bool>) -> Bloq {
         let program = Bloq::from_text(&format!(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {{
  circuit {{
   M (0,0):m0
@@ -1305,7 +1328,7 @@ graph {{
             ),
         ] {
             let program = Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
 graph {{
  n0 compute 0
  n1 {source}
@@ -1332,7 +1355,7 @@ graph {{
     #[test]
     fn pinning_cancels_repeated_linear_inputs_and_folds_restart_predicates() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 observable 0
  n1 compute in0 ^ (in0 & 1)
@@ -1373,7 +1396,7 @@ graph {
     #[test]
     fn disabled_region_keeps_false_result_and_clears_boundary_exports() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 compute 0
  n1 rus 0 when v0 {

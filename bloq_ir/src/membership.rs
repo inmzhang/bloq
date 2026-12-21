@@ -1865,6 +1865,7 @@ mod tests {
     fn conjunct_implication_keeps_corrected_and_flip_outputs_distinct() {
         let mut graph = SubGraph::new();
         let node = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: Vec::new(),
             operators: Vec::new(),

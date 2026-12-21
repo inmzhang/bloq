@@ -31,10 +31,19 @@ pub(crate) fn load_bloq_ir(input: &Path) -> eyre::Result<Bloq> {
                 .wrap_err_with(|| format!("parse {} as Bloq IR text", input.display()))
         }
         _ => match std::str::from_utf8(&bytes) {
+            // Preserve the actual version diagnostic for a renamed text file.
+            Ok(text) if has_text_header(text) => Bloq::from_text(text)
+                .wrap_err_with(|| format!("parse {} as Bloq IR text", input.display())),
             Ok(text) => Bloq::from_text(text).or_else(|_| decode_binary_fallback(input, &bytes)),
             Err(_) => decode_binary_fallback(input, &bytes),
         },
     }
+}
+
+fn has_text_header(text: &str) -> bool {
+    text.lines()
+        .find_map(|line| line.split('#').next()?.split_whitespace().next())
+        == Some("BLOQIR")
 }
 
 fn decode_binary_fallback(input: &Path, bytes: &[u8]) -> eyre::Result<Bloq> {

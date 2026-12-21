@@ -554,6 +554,7 @@ pub(super) fn materialize_observable_nodes(
         let index = index as u32;
         let node = bloq.add_node(
             BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: Some(index),
                 measurements: super::gateway::xor_merge_measurements(row.groups),
                 operators: row.operators,

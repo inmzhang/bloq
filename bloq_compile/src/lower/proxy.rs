@@ -42,7 +42,8 @@ pub(crate) fn lower_clifford_proxy(
         input.layout.distance(),
     );
     drop((materialized, placements, node_map));
-    super::finish_program(&mut bloq, Bloq::optimize, interface, limits)?;
+    let occupancy = super::OccupancyPlan::prepare(&bloq, limits)?;
+    super::finish_program(&mut bloq, Bloq::optimize, interface, occupancy, limits)?;
     super::validate_bloq_qubit_layout_with_limits(&bloq, input.graph, limits)?;
     Ok(bloq)
 }

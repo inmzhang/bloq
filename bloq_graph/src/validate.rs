@@ -1,12 +1,13 @@
 //! Structural and classical-semantic validation for block graphs.
 
+use crate::FxHashMap;
 use crate::MeasureTarget;
 use crate::{
     ActionDag, Basis, Block, BlockGraph, BlockGraphError, BlockKind, Direction, PatchRotationKind,
     Pipe, UDirection,
 };
 use glam::IVec3;
-use std::collections::{HashMap, HashSet};
+use smallvec::SmallVec;
 use thiserror::Error;
 
 /// A structural well-formedness violation found while validating a
@@ -354,7 +355,11 @@ pub(crate) fn structural_errors(graph: &BlockGraph) -> Vec<BlockGraphError> {
 }
 
 fn collect_block_footprint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGraphError>) {
-    let mut occupied = HashMap::<IVec3, Vec<(IVec3, BlockKind)>>::new();
+    let mut occupied =
+        FxHashMap::<IVec3, SmallVec<[(IVec3, BlockKind); 1]>>::with_capacity_and_hasher(
+            graph.block_count(),
+            Default::default(),
+        );
     for block in graph.blocks() {
         let reserved = match block.checked_reserved_positions() {
             Ok(reserved) => reserved,
@@ -364,7 +369,8 @@ fn collect_block_footprint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGrap
             }
         };
         for pos in reserved {
-            for (other_pos, other_kind) in occupied.get(&pos).into_iter().flatten() {
+            let occupants = occupied.entry(pos).or_default();
+            for (other_pos, other_kind) in occupants.iter() {
                 if !block
                     .kind
                     .allows_reserved_overlap(block.pos(), *other_kind, *other_pos, pos)
@@ -372,10 +378,7 @@ fn collect_block_footprint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGrap
                     errors.push(InvalidBlockGraphError::BlockFootprintOverlap { pos }.into());
                 }
             }
-            occupied
-                .entry(pos)
-                .or_default()
-                .push((block.pos(), block.kind));
+            occupants.push((block.pos(), block.kind));
         }
     }
 }
@@ -405,7 +408,10 @@ type PipeIncidence<'a> = (IVec3, IVec3, &'a Block, &'a Block, &'a Pipe);
 fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGraphError>) {
     // Index pipes by owner block once, keeping validation O(V+E) and preserving
     // pipe order within each block.
-    let mut incidence: HashMap<IVec3, Vec<PipeIncidence>> = HashMap::new();
+    let mut incidence = FxHashMap::<IVec3, SmallVec<[PipeIncidence; 2]>>::with_capacity_and_hasher(
+        graph.block_count(),
+        Default::default(),
+    );
     for tuple in graph.pipe_endpoints_with_blocks() {
         let (_, _, u, v, _) = tuple;
         incidence.entry(u.pos()).or_default().push(tuple);
@@ -417,7 +423,6 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
     // A failing block stops its own checks and the scan moves on to the next
     // block, rather than abandoning the rest of the graph.
     for block in graph.blocks() {
-        let neighbors = graph.neighbor_positions(block.pos());
         let incident: &[PipeIncidence] = match incidence.get(&block.pos()) {
             Some(pipes) => pipes,
             None => &[],
@@ -428,6 +433,7 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
             | BlockKind::Measurement(_)
             | BlockKind::T
             | BlockKind::Selective(_) => {
+                let neighbors = graph.neighbor_positions(block.pos());
                 if neighbors.len() != 1 {
                     errors.push(InvalidBlockGraphError::NotExactlySinglePipe(block.pos()).into());
                     continue;
@@ -493,18 +499,24 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
                 if errors.len() > height_errors {
                     continue;
                 }
-                let cube_neighbors = cube_endpoint_neighbors(block, incident);
+                let mut axes = [false; 3];
                 // A pipe face is defined by the two axes perpendicular to the pipe
                 // direction. If both perpendicular axes have the same basis, the
                 // lattice surgery orientation is degenerate (e.g. XZZ cube with a
                 // pipe along +X has Z on both Y and Z faces).
-                for (endpoint, delta) in &cube_neighbors {
-                    let diff = (*delta).abs();
+                for &(src, dst, u, _, _) in incident {
+                    let (endpoint, other) = if u.pos() == block.pos() {
+                        (src, dst)
+                    } else {
+                        (dst, src)
+                    };
+                    let diff = (other - endpoint).abs();
                     let pipe_axis = diff
                         .to_array()
                         .iter()
                         .position(|&d| d != 0)
                         .expect("neighbor differs on at least one axis");
+                    axes[pipe_axis] = true;
                     let perp: [usize; 2] = match pipe_axis {
                         0 => [1, 2],
                         1 => [0, 2],
@@ -515,22 +527,12 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
                     // an edit adds, or a before/after diff would not see it.
                     if ck.bases()[perp[0]] == ck.bases()[perp[1]] {
                         errors.push(
-                            InvalidBlockGraphError::DegeneratePipeFace(
-                                block.pos(),
-                                *endpoint + *delta,
-                            )
-                            .into(),
+                            InvalidBlockGraphError::DegeneratePipeFace(block.pos(), other).into(),
                         );
                     }
                 }
 
-                if cube_neighbors
-                    .into_iter()
-                    .map(|(_, delta)| delta.abs())
-                    .collect::<HashSet<_>>()
-                    .len()
-                    == 3
-                {
+                if axes == [true; 3] {
                     errors.push(InvalidBlockGraphError::JunctionNotPlanar(block.pos()).into());
                 }
             }
@@ -587,21 +589,6 @@ fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGra
             }
         }
     }
-}
-
-fn cube_endpoint_neighbors(block: &Block, incident: &[PipeIncidence]) -> Vec<(IVec3, IVec3)> {
-    incident
-        .iter()
-        .filter_map(|&(u_pos, v_pos, u, v, _)| {
-            if u.pos() == block.pos() {
-                Some((u_pos, v_pos - u_pos))
-            } else if v.pos() == block.pos() {
-                Some((v_pos, u_pos - v_pos))
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 /// Reports each endpoint of the rotation independently, so a half-wired block

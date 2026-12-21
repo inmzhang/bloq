@@ -30,8 +30,8 @@ fn executor_coords(bloq: &Bloq, level: &SubGraph, coords: &mut FxHashSet<IVec2>)
                 coords.extend(circuit.qubits());
             }
         }
-        if let Some(ClassicalNode::Observable { operators, .. }) = node.try_classical() {
-            for operator in operators {
+        if let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() {
+            for operator in classical.readout_operators(bloq.recipes()) {
                 coords.extend(operator.operator.iter().map(|(coord, _)| *coord));
             }
         }

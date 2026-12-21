@@ -7,7 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bloq_utils::boolean::{BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId};
+use bloq_utils::boolean::{
+    BooleanDecisionDiagram, BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId,
+};
 use glam::IVec3;
 use smallvec::SmallVec;
 
@@ -17,10 +19,31 @@ use super::guarded_surfaces::{
 use super::{NodeKind, Stabilizer, StabilizerGenerator, StabilizerRowKind, ZXGraph};
 use crate::{BlockGraphError, GuardedTopology, Pauli, StabilizerError};
 
-pub(super) type LocalQueryCache = crate::FxHashMap<
+type CaseImages = crate::FxHashMap<
     (DecisionId, DecisionId, SmallVec<[DecisionId; 2]>),
     Arc<[(Vec<bool>, DecisionId)]>,
 >;
+
+#[derive(Debug, Default)]
+pub(super) struct LocalQueryCache {
+    images: CaseImages,
+    terms: usize,
+}
+
+/// A binding pass shares frozen geometry and coefficients. Its temporary
+/// Boolean functions and cached local images stay in one decision arena.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct LocalSurfaceQueries<'a> {
+    pub diagram: &'a mut BooleanDecisionDiagram,
+    pub domain: DecisionId,
+    surfaces: &'a [GuardedSurface],
+    coordinates: &'a SurfaceCoordinates,
+    local: &'a crate::FxHashMap<[i32; 3], Vec<LocalTopology>>,
+    query_cache: &'a mut LocalQueryCache,
+    case_limit: usize,
+    max_witness_nodes: usize,
+}
 
 #[derive(Clone, Copy)]
 enum LocalBit {
@@ -278,11 +301,11 @@ pub struct GuardedReadoutPlan {
     pub surfaces: Vec<GuardedSurface>,
     pub(super) columns: Vec<SurfaceColumn>,
     pub(super) coordinates: SurfaceCoordinates,
-    pub(super) local: BTreeMap<[i32; 3], Vec<LocalTopology>>,
+    pub(super) local: crate::FxHashMap<[i32; 3], Vec<LocalTopology>>,
     pub(super) max_witness_nodes: usize,
     // Cleared whenever the owning physical stage jointly remaps its live ids.
     pub(super) query_cache: LocalQueryCache,
-    pub(super) query_cache_terms: usize,
+    pub(super) case_limit: usize,
     // Stable ids reference complete source rows, so collection needs no second
     // coefficient inventory. Interner keys are discarded before binding.
     pub(super) fragments: Vec<(usize, Arc<[[i32; 3]]>)>,
@@ -296,6 +319,25 @@ pub struct GuardedLocalSurface {
     pub guard: DecisionId,
     pub surface: LocalPauliSurface,
     pub selective: Option<bool>,
+}
+
+/// Concrete Pauli values in a site's native arm order. The variant fixes
+/// the geometry, orientation and Hadamard frame of every arm. A pattern is
+/// a complete cache key within one site and plan, even across collections.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LocalSurfacePattern {
+    variant: usize,
+    paulis: SmallVec<[Pauli; 6]>,
+    isolated: bool,
+    pub selective: Option<bool>,
+}
+
+impl LocalSurfacePattern {
+    /// Only a nonzero center with no supported arm can need a dynamic anchor.
+    pub fn may_need_anchor(&self) -> bool {
+        self.isolated && self.paulis[0] != Pauli::I
+    }
 }
 
 impl GuardedReadoutPlan {
@@ -385,7 +427,9 @@ impl GuardedReadoutPlan {
                 let key = (
                     owner,
                     query.row.active,
-                    matches!(query.kind, super::GuardedSurfaceKind::Readout { .. }),
+                    // Closed observables normalize transport. Frames and
+                    // named readouts preserve the physical instrument.
+                    std::mem::discriminant(&query.kind),
                     terms,
                 );
                 self.topology
@@ -419,6 +463,15 @@ impl GuardedReadoutPlan {
             self.fragment_uses.push(uses);
         }
         Ok(())
+    }
+
+    /// Sites with an independent center in at least one local topology.
+    /// Only these can produce a nonzero pattern without a supported arm.
+    pub fn isolated_sites(&self) -> impl Iterator<Item = IVec3> + '_ {
+        self.local
+            .iter()
+            .filter(|(_, variants)| variants.iter().any(|site| site.center.is_some()))
+            .map(|(&position, _)| IVec3::from_array(position))
     }
 
     /// Shared module fragments of this complete source query. Each id retains
@@ -481,7 +534,7 @@ impl GuardedReadoutPlan {
                     .map(|local| 1 + usize::from(local.selector.is_some()))
                     .sum::<usize>(),
             )
-            .saturating_add(self.query_cache_terms)
+            .saturating_add(self.query_cache.terms)
     }
 
     /// Remap frozen recipes together with every caller-owned decision id.
@@ -491,8 +544,8 @@ impl GuardedReadoutPlan {
         &'a mut self,
         additional: impl IntoIterator<Item = &'a mut DecisionId>,
     ) -> usize {
-        self.query_cache.clear();
-        self.query_cache_terms = 0;
+        self.query_cache.images.clear();
+        self.query_cache.terms = 0;
         let mut roots = Vec::new();
         for surface in &mut self.surfaces {
             roots.extend(surface.decisions_mut());
@@ -522,165 +575,50 @@ impl GuardedReadoutPlan {
         position: IVec3,
         enabled: DecisionId,
     ) -> Result<Vec<GuardedLocalSurface>, BlockGraphError> {
-        let row = &self.surfaces[surface].row;
-        let mut output = Vec::new();
-        for variant in &self.local[&position.to_array()] {
-            let mut gate = self
-                .topology
-                .diagram
-                .apply(BooleanOp::And, enabled, variant.guard)?;
-            gate = self
-                .topology
-                .diagram
-                .apply(BooleanOp::And, gate, row.active)?;
-            if gate == ZERO {
-                continue;
-            }
-            let column_count = usize::from(variant.center.is_some()) + variant.arms.len();
-            self.topology
-                .diagram
-                .charge(2 * column_count + usize::from(variant.selector.is_some()))?;
-            let mut support = ZERO;
-            let mut roots = SmallVec::<[DecisionId; 2]>::new();
-            let mut coordinates = SmallVec::<[LocalBit; 12]>::new();
-            let mut push_root = |root| {
-                let bit = match root {
-                    ZERO => LocalBit::Constant(false),
-                    ONE => LocalBit::Constant(true),
-                    root => {
-                        let index = roots
-                            .iter()
-                            .position(|&existing| existing == root)
-                            .unwrap_or_else(|| {
-                                roots.push(root);
-                                roots.len() - 1
-                            });
-                        LocalBit::Query(index)
-                    }
-                };
-                coordinates.push(bit);
-            };
-            for column in variant.columns() {
-                for root in [
-                    self.coordinates.get(row, 2 * column),
-                    self.coordinates.get(row, 2 * column + 1),
-                ] {
-                    if root != ZERO && support != ONE {
-                        support = if support == ZERO || support == root {
-                            root
-                        } else {
-                            ONE
-                        };
-                    }
-                    push_root(root);
-                }
-            }
-            // An all-I local surface contributes no physical records, boundary
-            // operators, or transport sign. A shared raw root gates every
-            // nonzero Pauli bit; mixed roots keep their original query.
-            if support == ZERO {
-                continue;
-            }
-            if support != ONE {
-                gate = self.topology.diagram.apply(BooleanOp::And, gate, support)?;
-                if gate == ZERO {
-                    continue;
-                }
-            }
-            if let Some(selector) = variant.selector {
-                push_root(selector);
-            }
-            let key = (self.topology.domain, gate, roots);
-            let cases = if let Some(cases) = self.query_cache.get(&key) {
-                Arc::clone(cases)
-            } else {
-                let cases: Arc<[(Vec<bool>, DecisionId)]> =
-                    self.topology.cases(&key.2, gate)?.into();
-                let terms = key.2.len()
-                    + cases
-                        .iter()
-                        .map(|(values, _)| values.len() + 1)
-                        .sum::<usize>();
-                // Bound retained query data; oversized cases bypass the cache.
-                const MAX_CACHED_TERMS: usize = 262_144;
-                if terms <= MAX_CACHED_TERMS {
-                    if self.query_cache_terms + terms > MAX_CACHED_TERMS {
-                        self.query_cache.clear();
-                        self.query_cache_terms = 0;
-                    }
-                    self.query_cache.insert(key, Arc::clone(&cases));
-                    self.query_cache_terms += terms;
-                }
-                cases
-            };
-            self.topology.diagram.charge(
-                cases
-                    .len()
-                    .saturating_mul(coordinates.len().saturating_add(1)),
-            )?;
-            for (values, guard) in cases.iter() {
-                let bit = |index| match coordinates[index] {
-                    LocalBit::Constant(value) => value,
-                    LocalBit::Query(index) => values[index],
-                };
-                // The first arm determines the linear center component. An
-                // isolated variant instead queries its independent coordinate.
-                let mut center = Pauli::from_xz(bit(0), bit(1));
-                let paulis = (usize::from(variant.center.is_some())..column_count)
-                    .map(|index| Pauli::from_xz(bit(2 * index), bit(2 * index + 1)));
-                let cross = match variant.kind {
-                    NodeKind::X | NodeKind::Z => Some(variant.kind.cross_pauli()),
-                    _ => None,
-                };
-                let mut crosses = false;
-                let mut edges = Vec::with_capacity(variant.arms.len());
-                for (arm, mut value) in variant.arms.iter().zip(paulis) {
-                    crosses |= cross.is_some_and(|cross| value & cross);
-                    if value == Pauli::I {
-                        continue;
-                    }
-                    let endpoints = if arm.reversed {
-                        if arm.hadamard {
-                            value = value.flip();
-                        }
-                        (arm.target, position)
-                    } else {
-                        (position, arm.target)
-                    };
-                    edges.push((endpoints, value));
-                }
-                if let Some(cross) = cross {
-                    // Match exact ZX reconstruction: clear stale crossing
-                    // centers even when the last supported arm cancelled.
-                    if center & cross {
-                        center = center ^ cross;
-                    }
-                    if crosses {
-                        center = center | cross;
-                    }
-                }
-                output.push(GuardedLocalSurface {
-                    guard: *guard,
-                    surface: LocalPauliSurface {
-                        position,
-                        center,
-                        port: variant.kind.is_port(),
-                        edges,
-                    },
-                    selective: variant.selector.map(|_| bit(2 * column_count)),
-                });
-            }
+        let mut queries = self.local_queries();
+        Ok(queries
+            .local_patterns(surface, position, enabled)?
+            .into_iter()
+            .map(|(guard, pattern)| GuardedLocalSurface {
+                guard,
+                surface: queries.local_surface(position, &pattern),
+                selective: pattern.selective,
+            })
+            .collect())
+    }
+
+    /// Borrow the planner's decision arena and reusable query images.
+    pub fn local_queries(&mut self) -> LocalSurfaceQueries<'_> {
+        LocalSurfaceQueries {
+            diagram: &mut self.topology.diagram,
+            domain: self.topology.domain,
+            surfaces: &self.surfaces,
+            coordinates: &self.coordinates,
+            local: &self.local,
+            query_cache: &mut self.query_cache,
+            case_limit: self.case_limit,
+            max_witness_nodes: self.max_witness_nodes,
         }
-        let observed = self.topology.diagram.nodes().len();
-        if observed > self.max_witness_nodes {
-            return Err(StabilizerError::ResourceLimited {
-                phase: "guarded readout coefficients",
-                observed,
-                limit: self.max_witness_nodes,
-            }
-            .into());
-        }
-        Ok(output)
+    }
+
+    /// Evaluate a batch without copying source rows or geometry. Returned
+    /// decisions belong to the returned arena until imported by the caller.
+    pub fn fork_queries<R>(
+        &self,
+        f: impl FnOnce(&mut LocalSurfaceQueries<'_>) -> R,
+    ) -> (R, BooleanDecisionDiagram) {
+        let mut diagram = self.topology.diagram.clone();
+        let result = f(&mut LocalSurfaceQueries {
+            diagram: &mut diagram,
+            domain: self.topology.domain,
+            surfaces: &self.surfaces,
+            coordinates: &self.coordinates,
+            local: &self.local,
+            query_cache: &mut LocalQueryCache::default(),
+            case_limit: self.case_limit,
+            max_witness_nodes: self.max_witness_nodes,
+        });
+        (result, diagram)
     }
 
     /// Original owners of nonzero compact coordinates, as the union of this
@@ -766,6 +704,217 @@ impl GuardedReadoutPlan {
 }
 
 /// Sort and deduplicate fragment positions, charging comparison work.
+impl LocalSurfaceQueries<'_> {
+    /// Query a site without allocating its edge list. Physical consumers
+    /// materialize only previously unseen patterns.
+    ///
+    /// # Errors
+    /// Returns the same evaluation and resource errors as [`GuardedReadoutPlan::local_cases`].
+    ///
+    /// # Panics
+    /// Panics if the surface or site is absent.
+    pub fn local_patterns(
+        &mut self,
+        surface: usize,
+        position: IVec3,
+        enabled: DecisionId,
+    ) -> Result<SmallVec<[(DecisionId, LocalSurfacePattern); 1]>, BlockGraphError> {
+        let row = &self.surfaces[surface].row;
+        let mut output = SmallVec::new();
+        for (index, variant) in self.local[&position.to_array()].iter().enumerate() {
+            let mut gate = self.diagram.apply(BooleanOp::And, enabled, variant.guard)?;
+            gate = self.diagram.apply(BooleanOp::And, gate, row.active)?;
+            if gate == ZERO {
+                continue;
+            }
+            let column_count = usize::from(variant.center.is_some()) + variant.arms.len();
+            self.diagram
+                .charge(2 * column_count + usize::from(variant.selector.is_some()))?;
+            // Most sites carry a single scalar times a constant Pauli pattern.
+            // On that scalar's support the unique nonidentity case is known,
+            // so no Boolean image, cache key or per-bit decoder is needed.
+            let mut support = None;
+            let mut uniform = true;
+            let mut bits = SmallVec::<[DecisionId; 12]>::new();
+            for column in variant.columns() {
+                for axis in [2 * column, 2 * column + 1] {
+                    let root = self.coordinates.get(row, axis);
+                    if root != ZERO {
+                        uniform &= *support.get_or_insert(root) == root;
+                    }
+                    bits.push(root);
+                }
+            }
+            let Some(support) = support else { continue };
+            if uniform {
+                gate = self.diagram.apply(BooleanOp::And, gate, support)?;
+                if gate == ZERO {
+                    continue;
+                }
+                if variant.selector.is_none() && self.domain == ONE {
+                    GuardedTopology::check_case_count(self.case_limit, 1)?;
+                    self.diagram.charge(bits.len() + 1)?;
+                    output.push((
+                        gate,
+                        LocalSurfacePattern {
+                            variant: index,
+                            paulis: bits
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|&[x, z]| Pauli::from_xz(x != ZERO, z != ZERO))
+                                .collect(),
+                            isolated: variant.center.is_some(),
+                            selective: None,
+                        },
+                    ));
+                    continue;
+                }
+            }
+            let mut roots = SmallVec::<[DecisionId; 2]>::new();
+            let mut coordinates = SmallVec::<[LocalBit; 12]>::new();
+            let mut push_root = |root| {
+                let bit = match root {
+                    ZERO => LocalBit::Constant(false),
+                    ONE => LocalBit::Constant(true),
+                    root => {
+                        let index = roots
+                            .iter()
+                            .position(|&existing| existing == root)
+                            .unwrap_or_else(|| {
+                                roots.push(root);
+                                roots.len() - 1
+                            });
+                        LocalBit::Query(index)
+                    }
+                };
+                coordinates.push(bit);
+            };
+            for root in bits {
+                push_root(root);
+            }
+            if let Some(selector) = variant.selector {
+                push_root(selector);
+            }
+            let key = (self.domain, gate, roots);
+            let cases = if let Some(cases) = self.query_cache.images.get(&key) {
+                Arc::clone(cases)
+            } else {
+                let cases: Arc<[(Vec<bool>, DecisionId)]> = GuardedTopology::partition_cases(
+                    self.diagram,
+                    self.domain,
+                    self.case_limit,
+                    &key.2,
+                    gate,
+                    None,
+                )?
+                .into();
+                let terms = key.2.len()
+                    + cases
+                        .iter()
+                        .map(|(values, _)| values.len() + 1)
+                        .sum::<usize>();
+                // Bound retained query data; oversized cases bypass the cache.
+                const MAX_CACHED_TERMS: usize = 262_144;
+                if terms <= MAX_CACHED_TERMS {
+                    if self.query_cache.terms + terms > MAX_CACHED_TERMS {
+                        self.query_cache.images.clear();
+                        self.query_cache.terms = 0;
+                    }
+                    self.query_cache.images.insert(key, Arc::clone(&cases));
+                    self.query_cache.terms += terms;
+                }
+                cases
+            };
+            self.diagram.charge(
+                cases
+                    .len()
+                    .saturating_mul(coordinates.len().saturating_add(1)),
+            )?;
+            for (values, guard) in cases.iter() {
+                let bit = |index| match coordinates[index] {
+                    LocalBit::Constant(value) => value,
+                    LocalBit::Query(index) => values[index],
+                };
+                output.push((
+                    *guard,
+                    LocalSurfacePattern {
+                        variant: index,
+                        paulis: (0..column_count)
+                            .map(|i| Pauli::from_xz(bit(2 * i), bit(2 * i + 1)))
+                            .collect(),
+                        isolated: variant.center.is_some(),
+                        selective: variant.selector.map(|_| bit(2 * column_count)),
+                    },
+                ));
+            }
+        }
+        let observed = self.diagram.nodes().len();
+        if observed > self.max_witness_nodes {
+            return Err(StabilizerError::ResourceLimited {
+                phase: "guarded readout coefficients",
+                observed,
+                limit: self.max_witness_nodes,
+            }
+            .into());
+        }
+        Ok(output)
+    }
+
+    /// Reconstruct one concrete center and its oriented edges.
+    ///
+    /// # Panics
+    /// The pattern must belong to this site and plan.
+    pub fn local_surface(
+        &self,
+        position: IVec3,
+        pattern: &LocalSurfacePattern,
+    ) -> LocalPauliSurface {
+        let variant = &self.local[&position.to_array()][pattern.variant];
+        debug_assert_eq!(variant.center.is_some(), variant.arms.is_empty());
+        // The first arm determines the linear center component. An
+        // isolated variant instead queries its independent coordinate.
+        let mut center = pattern.paulis[0];
+        let paulis = pattern.paulis.iter().copied();
+        let cross = match variant.kind {
+            NodeKind::X | NodeKind::Z => Some(variant.kind.cross_pauli()),
+            _ => None,
+        };
+        let mut crosses = false;
+        let mut edges = Vec::with_capacity(variant.arms.len());
+        for (arm, mut value) in variant.arms.iter().zip(paulis) {
+            crosses |= cross.is_some_and(|cross| value & cross);
+            if value == Pauli::I {
+                continue;
+            }
+            let endpoints = if arm.reversed {
+                if arm.hadamard {
+                    value = value.flip();
+                }
+                (arm.target, position)
+            } else {
+                (position, arm.target)
+            };
+            edges.push((endpoints, value));
+        }
+        if let Some(cross) = cross {
+            // Match exact ZX reconstruction: clear stale crossing
+            // centers even when the last supported arm cancelled.
+            if center & cross {
+                center = center ^ cross;
+            }
+            if crosses {
+                center = center | cross;
+            }
+        }
+        LocalPauliSurface {
+            position,
+            center,
+            port: variant.kind.is_port(),
+            edges,
+        }
+    }
+}
 fn sort_positions(
     positions: &mut Vec<[i32; 3]>,
     diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
@@ -806,13 +955,10 @@ fn assert_shared_fragments(
             used.insert(id);
             let (representative, positions) = plan.query_fragment(id);
             let owner = owners[positions.first().expect("a fragment has physical support")];
-            let named = |index: usize| {
-                matches!(
-                    plan.surfaces[index].kind,
-                    GuardedSurfaceKind::Readout { .. }
-                )
-            };
-            assert_eq!(named(surface), named(representative));
+            assert_eq!(
+                std::mem::discriminant(&plan.surfaces[surface].kind),
+                std::mem::discriminant(&plan.surfaces[representative].kind)
+            );
             assert_eq!(
                 plan.surfaces[surface].activation(),
                 plan.surfaces[representative].activation()
@@ -1002,7 +1148,11 @@ mod tests {
             .find_map(|surface| {
                 plan.support_sites(surface)
                     .into_iter()
-                    .next()
+                    .find(|position| {
+                        plan.local[position]
+                            .iter()
+                            .any(|variant| variant.selector.is_some())
+                    })
                     .map(|position| (surface, IVec3::from_array(position)))
             })
             .unwrap();
@@ -1027,7 +1177,7 @@ mod tests {
         let warm = signature(plan.local_cases(surface, position, ONE).unwrap());
         assert_eq!(cold, warm);
         assert!(plan.topology.diagram.steps() - before < cold_work);
-        assert!(!plan.query_cache.is_empty());
+        assert!(!plan.query_cache.images.is_empty());
 
         assert!(!plan.topology.variables.is_empty());
         let selected = plan.topology.diagram.make_node(0, ZERO, ONE).unwrap();
@@ -1198,10 +1348,14 @@ mod tests {
             .plan_readouts()
             .unwrap();
             let mut scope_ids = std::collections::HashMap::new();
+            // Ownership ids follow the first site in lexicographic order.
             let owners = plan
                 .local
                 .keys()
-                .map(|&position| {
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|position| {
                     let path = linked
                         .sites
                         .get(&IVec3::from_array(position))

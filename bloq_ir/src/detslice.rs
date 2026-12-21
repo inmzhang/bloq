@@ -504,7 +504,7 @@ fn add_level_to_tape(
                         index: Some(index), ..
                     } = classical.as_ref()
                 {
-                    tape.stage_observable(level, path, id, *index, options)?;
+                    tape.stage_observable(program.recipes(), level, path, id, *index, options)?;
                 }
             }
         }
@@ -735,6 +735,7 @@ impl TapeBuilder {
     /// boundary operators, including content exported by selected region bodies.
     fn stage_observable(
         &mut self,
+        recipes: &crate::RecipePool,
         level: &SubGraph,
         path: &LevelPath,
         node: BloqNodeId,
@@ -742,6 +743,7 @@ impl TapeBuilder {
         options: &ProgramSliceOptions,
     ) -> Result<(), ProgramSliceError> {
         let content = ObservableCollector {
+            recipes,
             cache: FxHashMap::default(),
             physical_observables: options.physical_observables,
         }
@@ -934,12 +936,13 @@ enum ContentKind {
     Boundary,
 }
 
-struct ObservableCollector {
+struct ObservableCollector<'a> {
+    recipes: &'a crate::RecipePool,
     physical_observables: bool,
     cache: FxHashMap<(NodeRef, ContentKind), ObservableContent>,
 }
 
-impl ObservableCollector {
+impl ObservableCollector<'_> {
     /// Skip a recipe when its pinned dataflow proves its activation false.
     fn inactive(level: &SubGraph, node: BloqNodeId) -> bool {
         level[node]
@@ -959,16 +962,12 @@ impl ObservableCollector {
         if Self::inactive(level, node) {
             return Ok(content);
         }
-        if let Some(ClassicalNode::Observable {
-            measurements,
-            operators,
-            ..
-        }) = level[node].try_classical()
-        {
-            content.parity = NodeDetectorParity::from_measurements(measurements.iter().copied());
+        if let Some(classical @ ClassicalNode::Observable { .. }) = level[node].try_classical() {
+            content.parity =
+                NodeDetectorParity::from_measurements(classical.readout_measurements(self.recipes));
             content.seeds = canonicalize_pauli_seeds(
-                operators
-                    .iter()
+                classical
+                    .readout_operators(self.recipes)
                     .map(|operator| PendingPauliSeed {
                         instance: operator.instance,
                         face: operator.face,
@@ -1191,7 +1190,7 @@ mod tests {
     #[test]
     fn pinned_membership_slices_only_the_selected_observable_records() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
   circuit {
    Z (0,0)
@@ -1259,7 +1258,7 @@ mod tests {
         for role in ["feedback 0", "readout"] {
             for expression in ["in0 & in1", "in0 ^ in1"] {
                 let program = Bloq::from_text(&format!(
-                    "BLOQIR 1
+                    "BLOQIR 2
  template t0 {{
    circuit {{
      RX (0,0) (1,0) (2,0)
@@ -1318,7 +1317,7 @@ mod tests {
 
     #[test]
     fn nested_recipe_preserves_physical_roles_and_boundary_bindings() {
-        let source = "BLOQIR 1
+        let source = "BLOQIR 2
 template t0 {
   circuit {
     RX (0,0) (1,0)
@@ -1375,6 +1374,7 @@ graph {
             for physical_observables in [false, true] {
                 let collect = |program: &Bloq| {
                     ObservableCollector {
+                        recipes: program.recipes(),
                         physical_observables,
                         cache: FxHashMap::default(),
                     }
@@ -1418,7 +1418,7 @@ graph {
                 ""
             };
             let mut program = Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
  template t0 {{
    circuit {{
      RX (0,0)
@@ -1479,7 +1479,7 @@ graph {
     #[test]
     fn upstream_observable_bits_carry_records_without_boundary_operators() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
    circuit {
      RX (0,0)
@@ -1532,7 +1532,7 @@ graph {
     #[test]
     fn complete_observable_owns_direct_records_and_boundary_but_consumers_read_only_records() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
    circuit {
      RX (0,0)
@@ -1559,6 +1559,7 @@ graph {
         .unwrap();
         program.node_mut(BloqNodeId(1)).unwrap().kind = BloqNodeKind::Classical(
             ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: Some(0),
                 measurements: vec![instance_measurement(0, 0)],
                 operators: vec![InstanceBoundaryOperator {
@@ -1571,6 +1572,7 @@ graph {
         );
         program.validate().unwrap();
         let mut collector = ObservableCollector {
+            recipes: program.recipes(),
             physical_observables: false,
             cache: FxHashMap::default(),
         };
@@ -1609,7 +1611,7 @@ graph {
     #[test]
     fn shared_observable_dags_cancel_records_and_positioned_operators() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  template t0 {
    circuit {
      RX (0,0)
@@ -1754,7 +1756,7 @@ graph {
     #[test]
     fn unknown_observable_instance_fails_resolution() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   R (0,0)
@@ -2098,7 +2100,7 @@ graph {
     #[test]
     fn unknown_activation_preserves_possible_observable_support() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   R (0,0)
@@ -2147,6 +2149,7 @@ graph {
         node.expect_quantum_mut().instances = single_instance(0, template);
         let quantum = bloq.add_node(node);
         let accumulate = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(0, 0)],
@@ -2186,6 +2189,7 @@ graph {
         node.expect_quantum_mut().instances = single_instance(0, template);
         let quantum = bloq.add_node(node);
         let include = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             measurements: Vec::new(),
             operators: vec![
@@ -2235,6 +2239,7 @@ graph {
         node.expect_quantum_mut().instances = single_instance(0, template);
         bloq.add_node(node);
         let include = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             measurements: Vec::new(),
             operators: vec![InstanceBoundaryOperator {
@@ -2271,12 +2276,14 @@ graph {
         node.expect_quantum_mut().instances = single_instance(0, template);
         let quantum = body.add_node(node);
         let accumulate = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(0, 0)],
         }));
         body.add_edge(quantum, accumulate, BloqEdge::Order);
         let binding = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             measurements: Vec::new(),
             operators: vec![InstanceBoundaryOperator {

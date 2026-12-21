@@ -290,6 +290,87 @@ fn continuing_membership_keeps_native_t_and_selective_execution() {
 }
 
 #[test]
+fn guarded_y_transport_and_discard_only_outcome_run_before_postselection() {
+    // Only the true arm transports Y through H, so the logical readout
+    // needs the selector as a sign bit. Only discard uses the second outcome.
+    let source = "BLOG 1.0
+module main {
+  0: Y [0,0,0]
+  1: Y [0,0,3]
+  in control: data = 8
+  in filter: data = 9
+  2: ZXZ [2,0,0]
+  3: ZXZ [4,0,0]
+  8: Port [2,0,-1] role=input
+  9: Port [4,0,-1] role=input
+  8 -> +Z
+  9 -> +Z
+  branch b {
+    false {
+      4: XZX [0,0,1]
+      5: XZX [0,0,2]
+      0 -> 4
+      4 -> 5
+      5 -> 1
+    }
+    true {
+      6: XZX [0,0,1]
+      7: ZXZ [0,0,2]
+      0 -> 6
+      6 -H> 7
+      7 -> 1
+    }
+  }
+  choose = measure 2
+  reject = measure 3
+  resolve b if choose
+  discard if reject
+}
+";
+    let graph = bloq_graph::BlockGraph::from_text(source).unwrap();
+    let compiler = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
+    let bloq = compiler.compile(&graph).unwrap().bloq;
+    bloq.validate().unwrap();
+    let discard = bloq
+        .nodes()
+        .find_map(|(id, node)| {
+            matches!(
+                node.try_classical(),
+                Some(bloq_ir::ClassicalNode::Discard { .. })
+            )
+            .then_some(id)
+        })
+        .unwrap();
+    assert_eq!(
+        bloq.deterministic_emit_order().unwrap().last(),
+        Some(&discard)
+    );
+    assert!(bloq.nodes().any(|(id, node)| {
+        matches!(
+            node.try_classical(),
+            Some(bloq_ir::ClassicalNode::Observable { index: Some(_), .. })
+        ) && bloq
+            .top()
+            .data_inputs(id)
+            .any(|input| input.output.is_some())
+    }));
+    let mut choices = std::collections::BTreeSet::new();
+    let report = run_bloq_with_io(
+        &bloq,
+        32,
+        13,
+        |_, _| Ok(()),
+        |_, shot| {
+            choices.insert(shot.named_branch_selectors[0].1);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(choices.len(), 2);
+    assert!(report.discarded > 0 && report.discarded < report.shots);
+}
+
+#[test]
 fn modules_with_mixed_continuing_choices_run_noiselessly() {
     let source = "BLOG 1.0
 module Gate {

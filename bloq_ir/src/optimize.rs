@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use petgraph::Direction;
 use petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
-use petgraph::visit::{EdgeIndexable, EdgeRef, IntoEdgeReferences, NodeIndexable};
+#[cfg(test)]
+use petgraph::visit::IntoEdgeReferences;
+use petgraph::visit::{EdgeIndexable, EdgeRef, NodeIndexable};
 
 use crate::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, BloqNodeKind, ClassicalExpr, ClassicalNode,
-    CycleDetected, SubGraph, ValueRole,
+    CycleDetected, RecipeId, SubGraph, ValueRole,
 };
 
 impl Bloq {
@@ -132,28 +134,6 @@ impl SubGraph {
             return;
         }
         let graph = self.graph();
-        // Binding products follow incoming adjacency, not input-slot order.
-        // Batch rebuilding retains original edge-index order; require both
-        // orders to agree, even on consumers that this pass will not rewrite.
-        for target in graph.node_indices() {
-            if !matches!(
-                graph[target].try_classical(),
-                Some(ClassicalNode::Observable { .. })
-            ) {
-                continue;
-            }
-            let mut previous = None;
-            for edge in graph.edges_directed(target, Direction::Incoming) {
-                if let BloqEdge::Compose { slot, .. } = edge.weight() {
-                    let current = (*slot, edge.id());
-                    if previous.is_some_and(|(slot, index)| current.0 >= slot || current.1 >= index)
-                    {
-                        return;
-                    }
-                    previous = Some(current);
-                }
-            }
-        }
         let mut recipes = ReadoutRecipes::default();
         for target in graph.node_indices() {
             let node = &graph[target];
@@ -186,7 +166,11 @@ impl SubGraph {
             {
                 continue;
             }
-            inputs.reverse();
+            inputs.sort_unstable_by_key(|input| input.0);
+            // Renumbering would hide the duplicate from validation.
+            if inputs.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                continue;
+            }
             let edges = inputs.iter().map(|input| input.3).collect();
             let row = inputs
                 .into_iter()
@@ -201,35 +185,28 @@ impl SubGraph {
     /// with identical activation and composition uses. Boundary products retain
     /// their packet order: even X*Z*X and X*X*Z have different signs.
     fn fuse_local_observable_fragments(&mut self, pinned: &crate::FxSet<BloqNodeId>) {
-        // A single guarded readout can consume thousands of fragments. Find
-        // its selector once instead of rescanning its Compose edges per leaf.
+        // Check each consumer once. Removing a leaf from a malformed input
+        // list could erase a slot collision before validation sees it.
         let mut activations = crate::FxMap::default();
         let mut activation = |id| {
-            *activations
-                .entry(id)
-                .or_insert_with(|| match self[id].activation {
-                    None => Some(None),
-                    Some(slot) => {
-                        let mut inputs = self.incoming(id).filter(|edge| match edge.edge {
-                            BloqEdge::Value { slot: target, .. }
-                            | BloqEdge::Compose { slot: target, .. } => *target == slot,
-                            _ => false,
-                        });
-                        let edge = inputs.next()?;
-                        let BloqEdge::Value {
-                            role: ValueRole::Data,
-                            output,
-                            ..
-                        } = edge.edge
-                        else {
-                            return None;
-                        };
-                        inputs.next().is_none().then_some(Some(crate::ValueRef {
-                            node: edge.source,
-                            output: *output,
-                        }))
+            *activations.entry(id).or_insert_with(|| {
+                let mut slots = crate::FxSet::default();
+                for edge in self.incoming(id) {
+                    if let BloqEdge::Compose { slot, .. } | BloqEdge::Value { slot, .. } = edge.edge
+                        && !slots.insert(*slot)
+                    {
+                        return None;
                     }
-                })
+                }
+                match self[id].activation {
+                    None => Some(None),
+                    Some(slot) => self
+                        .value_inputs(id)
+                        .find(|input| input.slot == slot && *input.role == ValueRole::Data)?
+                        .value_ref()
+                        .map(Some),
+                }
+            })
         };
         let mut siblings = crate::FxMap::default();
         let candidates = self
@@ -238,8 +215,8 @@ impl SubGraph {
                 if pinned.contains(&source)
                     || !matches!(
                         node.try_classical(),
-                        Some(ClassicalNode::Observable { index: None, operators, .. })
-                            if operators.is_empty()
+                        Some(ClassicalNode::Observable { index: None, operators, recipes, .. })
+                            if operators.is_empty() && recipes.is_empty()
                     )
                     || self.data_inputs(source).next().is_some()
                 {
@@ -335,7 +312,7 @@ impl SubGraph {
             removed.insert(NodeIndex::new(source.0 as usize));
         }
         let graph = self.graph_mut();
-        retain_edges_preserving_adjacency(graph, |_, source, target| {
+        retain_edges(graph, |_, source, target| {
             !removed.contains(&source) && !removed.contains(&target)
         });
         for &node in &removed {
@@ -396,9 +373,7 @@ impl SubGraph {
                 }
             }
         }
-        retain_edges_preserving_adjacency(self.graph_mut(), |edge, _, _| {
-            !redundant.contains(&edge)
-        });
+        retain_edges(self.graph_mut(), |edge, _, _| !redundant.contains(&edge));
     }
 
     /// Contract single-use compute forests, then rebuild adjacency once.
@@ -562,7 +537,7 @@ impl SubGraph {
                 BloqNodeKind::Classical(ClassicalNode::Compute { expr }.into());
         }
         let graph = self.graph_mut();
-        retain_edges_preserving_adjacency(graph, |edge, source, target| {
+        retain_edges(graph, |edge, source, target| {
             !parents.contains_key(&source)
                 && !parents.contains_key(&target)
                 && !replaced_inputs.contains(&edge)
@@ -643,13 +618,16 @@ impl SubGraph {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum ReadoutOperand {
     Leaf(NodeIndex, ValueRole),
+    Records(RecipeId),
+    Boundary(RecipeId),
     Pair(usize),
 }
 
 impl ReadoutOperand {
     fn is_boundary_leaf(&self, graph: &StableDiGraph<BloqNode, BloqEdge>) -> bool {
-        matches!(self, Self::Leaf(id, _) if graph[*id].try_classical()
-            .is_some_and(|data| !data.operators().is_empty()))
+        matches!(self, Self::Boundary(_))
+            || matches!(self, Self::Leaf(id, _) if graph[*id].try_classical()
+            .is_some_and(|data| !data.operators().is_empty() || !data.recipes().is_empty()))
     }
 }
 
@@ -659,9 +637,25 @@ impl ReadoutOperand {
 // measured savings justify the extra compilation work.
 #[derive(Debug, Default)]
 struct ReadoutRecipes {
+    boundary_inputs: usize,
     pairs: Vec<([ReadoutOperand; 2], usize)>,
     interned: crate::FxMap<[ReadoutOperand; 2], usize>,
     readouts: Vec<(NodeIndex, usize, Vec<EdgeIndex>)>,
+}
+
+/// One data-only input to the compiler's ordered readout builder.
+/// Both pooled variants require unconditionally live payloads. Use a
+/// guarded fragment for conditional records or boundary products.
+#[derive(Clone, Copy, Debug)]
+pub enum ReadoutInput {
+    /// Compose a structurally exported fragment.
+    Fragment(BloqNodeId),
+    /// Use a pooled record-only parity. The compiler orders the final users
+    /// after the record owners once sharing has been decided.
+    Records(RecipeId),
+    /// One pooled product in the ordered boundary suffix. As for record
+    /// payloads, order the final references after their output-face owners.
+    Boundary(RecipeId),
 }
 
 /// Batch new, data-only Compose lists before allocating graph edges.
@@ -693,18 +687,38 @@ impl ReadoutWiring {
         target: BloqNodeId,
         inputs: impl IntoIterator<Item = BloqNodeId>,
     ) -> Result<(), bloq_utils::boolean::BooleanResourceError> {
-        let mut inputs = inputs.into_iter();
-        let Some(first) = inputs.next() else {
-            return Ok(());
-        };
-        let Some(second) = inputs.next() else {
-            level.add_edge(first, target, BloqEdge::compose(0));
-            return Ok(());
-        };
-        let row = [first, second]
+        self.add_inputs(
+            level,
+            target,
+            inputs.into_iter().map(ReadoutInput::Fragment),
+        )
+    }
+
+    /// Factor shared record parities alongside Compose inputs. A record
+    /// payload contributes to the final consumer without an execution node.
+    /// Pooled records and boundaries must be unconditionally live because
+    /// factoring may place them on an unguarded shared fragment.
+    ///
+    /// # Errors
+    /// Returns an error if the unfactored row exceeds the Compose slot limit.
+    ///
+    /// # Panics
+    /// Panics if the target of a record payload is not an observable.
+    pub fn add_inputs(
+        &mut self,
+        level: &mut SubGraph,
+        target: BloqNodeId,
+        inputs: impl IntoIterator<Item = ReadoutInput>,
+    ) -> Result<(), bloq_utils::boolean::BooleanResourceError> {
+        let row = inputs
             .into_iter()
-            .chain(inputs)
-            .map(|id| ReadoutOperand::Leaf(NodeIndex::new(id.0 as usize), ValueRole::Data))
+            .map(|input| match input {
+                ReadoutInput::Fragment(id) => {
+                    ReadoutOperand::Leaf(NodeIndex::new(id.0 as usize), ValueRole::Data)
+                }
+                ReadoutInput::Records(id) => ReadoutOperand::Records(id),
+                ReadoutInput::Boundary(id) => ReadoutOperand::Boundary(id),
+            })
             .collect::<Vec<_>>();
         // Discard barriers can force direct wiring without rewrite's arity checks.
         u32::try_from(row.len()).map_err(|_| bloq_utils::boolean::BooleanResourceError {
@@ -712,8 +726,12 @@ impl ReadoutWiring {
             observed: row.len(),
             limit: u32::MAX as usize,
         })?;
-        self.0
-            .add(level, NodeIndex::new(target.0 as usize), row, Vec::new());
+        let target = NodeIndex::new(target.0 as usize);
+        if row.len() <= 1 {
+            self.0.wire(level.graph_mut(), target, &row, &[]);
+        } else {
+            self.0.add(level, target, row, Vec::new());
+        }
         Ok(())
     }
 
@@ -745,15 +763,29 @@ impl ReadoutRecipes {
         mut row: Vec<ReadoutOperand>,
         edges: Vec<EdgeIndex>,
     ) {
-        // Factor a contiguous boundary product separately from a leading
-        // record parity. Sharing records must not rebalance the Paulis.
-        let split = row
+        // Keep ordered boundary products independent of how a record
+        // parity is factored. Pooled products are a prefix, while earlier
+        // graph producers may also export a trailing product via Compose.
+        let prefix = row
             .iter()
-            .rposition(|input| !input.is_boundary_leaf(level.graph()))
-            .map_or(0, |i| i + 1);
+            .take_while(|input| matches!(input, ReadoutOperand::Boundary(_)))
+            .count();
+        // Each suffix node consumes at least one original pooled product.
+        self.boundary_inputs = self.boundary_inputs.saturating_add(
+            row.iter()
+                .filter(|input| matches!(input, ReadoutOperand::Boundary(_)))
+                .count(),
+        );
+        let split = if prefix != 0 {
+            prefix
+        } else {
+            row.iter()
+                .rposition(|input| !input.is_boundary_leaf(level.graph()))
+                .map_or(0, |i| i + 1)
+        };
         if split > 0 && split < row.len() {
-            let operators = row.split_off(split);
-            row = vec![self.balance(row), self.balance(operators)];
+            let suffix = row.split_off(split);
+            row = vec![self.balance(row), self.balance(suffix)];
         }
         let ReadoutOperand::Pair(root) = self.balance(row) else {
             unreachable!("at least two input edges form a pair");
@@ -818,6 +850,7 @@ impl ReadoutRecipes {
                 .graph()
                 .node_bound()
                 .checked_add(new_nodes)
+                .and_then(|bound| bound.checked_add(self.boundary_inputs))
                 .is_none_or(|bound| bound > u32::MAX as usize)
         {
             return false;
@@ -854,6 +887,8 @@ impl ReadoutRecipes {
         for (children, _) in &self.pairs {
             let has = children.iter().any(|child| match child {
                 ReadoutOperand::Leaf(..) => child.is_boundary_leaf(graph),
+                ReadoutOperand::Records(_) => false,
+                ReadoutOperand::Boundary(_) => true,
                 ReadoutOperand::Pair(id) => has_boundary[*id],
             });
             has_boundary.push(has);
@@ -867,7 +902,7 @@ impl ReadoutRecipes {
             }
         }
         if !removed.is_empty() {
-            retain_edges_preserving_adjacency(graph, |edge, _, _| !removed.contains(&edge));
+            retain_edges(graph, |edge, _, _| !removed.contains(&edge));
         }
         for (id, (children, _)) in self.pairs.iter().enumerate() {
             if let Some(target) = emitted[id] {
@@ -890,9 +925,35 @@ impl ReadoutRecipes {
     ) {
         let mut pending = inputs.iter().rev().collect::<Vec<_>>();
         let mut slot = 0u32;
+        let mut suffix = None;
         while let Some(input) = pending.pop() {
             let (source, role) = match input {
                 ReadoutOperand::Leaf(source, role) => (*source, role.clone()),
+                ReadoutOperand::Records(id) | ReadoutOperand::Boundary(id) => {
+                    // Local operators multiply before all Compose operands.
+                    // After a child product, retain the order by putting the
+                    // next contiguous run in a single structural operand.
+                    let dest = if slot > 0 && matches!(input, ReadoutOperand::Boundary(_)) {
+                        *suffix.get_or_insert_with(|| {
+                            let node =
+                                graph.add_node(BloqNode::classical(ClassicalNode::fragment()));
+                            graph.add_edge(node, target, BloqEdge::compose(slot));
+                            slot = slot
+                                .checked_add(1)
+                                .expect("recipe arity was checked before rewriting");
+                            node
+                        })
+                    } else {
+                        target
+                    };
+                    let Some(ClassicalNode::Observable { recipes, .. }) =
+                        graph[dest].try_classical_mut()
+                    else {
+                        unreachable!("pooled inputs require an observable consumer")
+                    };
+                    recipes.push(*id);
+                    continue;
+                }
                 ReadoutOperand::Pair(id) => {
                     if let Some(source) = emitted[*id] {
                         (source, ValueRole::Data)
@@ -902,6 +963,7 @@ impl ReadoutRecipes {
                     }
                 }
             };
+            suffix = None;
             graph.add_edge(source, target, BloqEdge::Compose { slot, role });
             slot = slot
                 .checked_add(1)
@@ -921,43 +983,13 @@ fn share_definition(
     }
 }
 
-/// Batch the usual descending-index adjacency without changing either order.
-/// Reused slots can break that order; those graphs retain individual deletion
-/// and its degree-dependent cost.
-fn retain_edges_preserving_adjacency<F>(
-    graph: &mut StableDiGraph<BloqNode, BloqEdge>,
-    mut retain: F,
-) where
+/// Filter a whole batch in linear time, including high fan-in consumers.
+fn retain_edges<F>(graph: &mut StableDiGraph<BloqNode, BloqEdge>, retain: F)
+where
     F: FnMut(EdgeIndex, NodeIndex, NodeIndex) -> bool,
 {
-    let removed = graph
-        .edge_references()
-        .filter_map(|edge| (!retain(edge.id(), edge.source(), edge.target())).then_some(edge.id()))
-        .collect::<crate::FxSet<_>>();
-    if removed.is_empty() {
-        return;
-    }
-    let ordered = graph.node_indices().all(|node| {
-        [Direction::Incoming, Direction::Outgoing]
-            .into_iter()
-            .all(|direction| {
-                graph
-                    .edges_directed(node, direction)
-                    .map(|edge| edge.id())
-                    .filter(|edge| !removed.contains(edge))
-                    .is_sorted_by(|left, right| left > right)
-            })
-    });
-    if ordered {
-        for (source, target, edge) in
-            detach_retained_edges(graph, |edge, _, _| !removed.contains(&edge))
-        {
-            graph.add_edge(source, target, edge);
-        }
-    } else {
-        for edge in removed {
-            graph.remove_edge(edge);
-        }
+    for (source, target, edge) in detach_retained_edges(graph, retain) {
+        graph.add_edge(source, target, edge);
     }
 }
 
@@ -1032,21 +1064,10 @@ mod tests {
     use super::*;
     use crate::{InstanceBoundaryOperator, InstanceMeasurement, TemplateInstanceId};
 
-    fn expanded_readout_inputs(
-        bloq: &Bloq,
-        target: BloqNodeId,
-        by_slot: bool,
-    ) -> Vec<(BloqNodeId, ValueRole)> {
+    fn expanded_readout_inputs(bloq: &Bloq, target: BloqNodeId) -> Vec<(BloqNodeId, ValueRole)> {
         let inputs = |node| {
-            let mut inputs = bloq
-                .data_inputs(node)
+            bloq.data_inputs(node)
                 .filter(|input| input.output.is_none())
-                .collect::<Vec<_>>();
-            if by_slot {
-                inputs.sort_unstable_by_key(|input| input.slot);
-            }
-            inputs
-                .into_iter()
                 .map(|input| (input.producer, input.role.clone()))
                 .collect::<Vec<_>>()
         };
@@ -1055,7 +1076,7 @@ mod tests {
         while let Some((node, role)) = pending.pop() {
             if matches!(
                 bloq[node].try_classical(),
-                Some(ClassicalNode::Observable { index: None, measurements, operators }) if measurements.is_empty() && operators.is_empty()
+                Some(ClassicalNode::Observable { recipes,  index: None, measurements, operators }) if recipes.is_empty() && measurements.is_empty() && operators.is_empty()
             ) {
                 assert_eq!(role, ValueRole::Data);
                 pending.extend(inputs(node).into_iter().rev());
@@ -1097,6 +1118,7 @@ mod tests {
         for (index, inputs) in cases.iter().enumerate() {
             let node = bloq.add_node(
                 BloqNode::classical(ClassicalNode::Observable {
+                    recipes: Vec::new(),
                     index: Some(index as u32),
                     measurements: vec![InstanceMeasurement {
                         instance: TemplateInstanceId(0),
@@ -1128,16 +1150,15 @@ mod tests {
             .collect::<Vec<_>>();
         let edges = bloq.edge_count();
         let activated_slots = value_slots_into(&bloq, observables[0]);
-        let adjacency = observables
-            .iter()
-            .map(|&node| expanded_readout_inputs(&bloq, node, false))
-            .collect::<Vec<_>>();
+        for (&node, expected) in observables.iter().zip(&cases) {
+            assert_eq!(expanded_readout_inputs(&bloq, node), *expected);
+        }
         bloq.top_mut().share_readout_recipes();
         assert!(bloq.edge_count() < edges);
         assert!(
             bloq.nodes().any(|(_, node)| matches!(
                 node.try_classical(),
-                Some(ClassicalNode::Observable { index: None, measurements, operators }) if measurements.is_empty() && operators.is_empty()
+                Some(ClassicalNode::Observable { recipes,  index: None, measurements, operators }) if recipes.is_empty() && measurements.is_empty() && operators.is_empty()
             ))
         );
         assert_eq!(bloq[leaves[1]].activation, Some(0));
@@ -1151,11 +1172,7 @@ mod tests {
                     ordinal: index as u32
                 }
             );
-            assert_eq!(expanded_readout_inputs(&bloq, node, true), *expected);
-            assert_eq!(
-                expanded_readout_inputs(&bloq, node, false),
-                adjacency[index]
-            );
+            assert_eq!(expanded_readout_inputs(&bloq, node), *expected);
         }
     }
 
@@ -1189,7 +1206,7 @@ mod tests {
                 bloq.nodes()
                     .filter(|(_, node)| matches!(
                         node.try_classical(),
-                        Some(ClassicalNode::Observable { index: None, measurements, operators }) if measurements.is_empty() && operators.is_empty()
+                        Some(ClassicalNode::Observable { recipes,  index: None, measurements, operators }) if recipes.is_empty() && measurements.is_empty() && operators.is_empty()
                     ))
                     .count(),
                 expected_recipes
@@ -1208,7 +1225,7 @@ mod tests {
             "i0 output Z(0,0), i0 output X(0,0), i0 output Z(0,0)",
         ] {
             let mut program = Bloq::from_text(&format!(
-                "BLOQIR 1\ntemplate t0 {{\ncircuit {{\nR (0,0)\n}}\n}}\ngraph {{\nn0 quantum {{\ninstance i0 t0 @ (0,0)\n}}\nn1 observable 0 operators {operators}\nn0 -> n1 order\n}}"
+                "BLOQIR 2\ntemplate t0 {{\ncircuit {{\nR (0,0)\n}}\n}}\ngraph {{\nn0 quantum {{\ninstance i0 t0 @ (0,0)\n}}\nn1 observable 0 operators {operators}\nn0 -> n1 order\n}}"
             )).unwrap();
             program.validate().unwrap();
             let expected = program[BloqNodeId(1)]
@@ -1258,9 +1275,43 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_compose_slots_survive_optimization() {
+        // Three identical rows would share a new subtree. A single row
+        // with two measurement leaves would instead inline both leaves.
+        for (share, consumers) in [(true, 3), (false, 1)] {
+            let mut bloq = Bloq::new();
+            let leaves = [0, 1].map(|id| {
+                bloq.add_node(BloqNode::classical(if share {
+                    ClassicalNode::observable(id)
+                } else {
+                    ClassicalNode::fragment()
+                }))
+            });
+            for index in 0..consumers {
+                let sink = bloq.add_node(BloqNode::classical(ClassicalNode::observable(index + 2)));
+                for leaf in leaves {
+                    bloq.add_edge(leaf, sink, BloqEdge::compose(7));
+                }
+            }
+            let check = |bloq: &Bloq| {
+                assert!(
+                    matches!(
+                        bloq.validate(),
+                        Err(crate::BloqValidationError::DuplicateValueSlot { slot: 7, .. })
+                    ),
+                    "share={share}"
+                );
+            };
+            check(&bloq);
+            bloq.optimize().unwrap();
+            check(&bloq);
+        }
+    }
+
+    #[test]
     fn gapped_compose_activation_collision_survives_optimization() {
         let mut bloq = Bloq::from_text(
-            r"BLOQIR 1
+            r"BLOQIR 2
 template t0 {
  circuit {
   R (0,0)
@@ -1301,7 +1352,7 @@ graph {
     #[test]
     fn batched_wiring_preserves_mixed_signed_products_activation_and_short_rows() {
         let mut program = Bloq::from_text(
-            r"BLOQIR 1
+            r"BLOQIR 2
 template t0 {
  circuit {
   R (0,0)
@@ -1370,8 +1421,8 @@ graph {
             }
             assert_eq!(actual[BloqNodeId(5)].activation, Some(4));
             assert_eq!(
-                expanded_readout_inputs(&actual, BloqNodeId(6), false),
-                expanded_readout_inputs(&flat, BloqNodeId(6), false)
+                expanded_readout_inputs(&actual, BloqNodeId(6)),
+                expanded_readout_inputs(&flat, BloqNodeId(6))
             );
         }
     }
@@ -1386,7 +1437,7 @@ graph {
                 ""
             };
             let mut program = Bloq::from_text(&format!(
-                "BLOQIR 1\ntemplate t0 {{\ncircuit {{\nR (0,0)\n}}\n}}\ngraph {{
+                "BLOQIR 2\ntemplate t0 {{\ncircuit {{\nR (0,0)\n}}\n}}\ngraph {{
 n0 quantum {{\ninstance i0 t0 @ (0,0)\n}}
 n1 observable fragment operators i0 output X(0,0){when}
 n2 observable fragment operators i0 output Z(0,0){when}
@@ -1427,8 +1478,8 @@ n3 -> n6 compose 2
                     // Adjacency multiplies X*Z*X = -Z. Fusing and sorting
                     // these operands into X*X*Z would produce +Z instead.
                     assert_eq!(
-                        expanded_readout_inputs(&actual, target, false),
-                        expanded_readout_inputs(&before, target, false)
+                        expanded_readout_inputs(&actual, target),
+                        expanded_readout_inputs(&before, target)
                     );
                     for selected in [false, true] {
                         let assignment = crate::ClassicalAssignment::Uniform(selected);
@@ -1453,6 +1504,7 @@ n3 -> n6 compose 2
         .into_iter()
         .map(|pauli| {
             bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: None,
                 measurements: Vec::new(),
                 operators: vec![InstanceBoundaryOperator {
@@ -1471,23 +1523,21 @@ n3 -> n6 compose 2
             }
             observables.push(node);
         }
-        // Adjacency multiplies Z * X * X = Z. Slot-sorted regrouping would
-        // multiply X * Z * X = -Z, so this level must remain untouched.
+        // The slots specify X * Z * X = -Z, even though the last inserted
+        // operand is Z. Sharing must preserve that sign.
         let expected = vec![
+            (leaves[0], ValueRole::Data),
             (leaves[2], ValueRole::Data),
             (leaves[1], ValueRole::Data),
-            (leaves[0], ValueRole::Data),
         ];
-        let before = bloq.to_binary();
         bloq.top_mut().share_readout_recipes();
-        assert_eq!(bloq.to_binary(), before);
         for node in observables {
-            assert_eq!(expanded_readout_inputs(&bloq, node, false), expected);
+            assert_eq!(expanded_readout_inputs(&bloq, node), expected);
         }
     }
 
     #[test]
-    fn readout_sharing_skips_edge_reuse_on_unmodified_consumers() {
+    fn readout_sharing_survives_edge_reuse_on_unmodified_consumers() {
         for activated in [false, true] {
             let mut bloq = Bloq::new();
             let leaves = (0..4)
@@ -1512,7 +1562,7 @@ n3 -> n6 compose 2
             graph.remove_edge(hole);
             let reused = graph.add_edge(index(leaves[1]), index(untouched), BloqEdge::compose(1));
             assert!(reused < first);
-            // These other, canonical observables would otherwise share a recipe.
+            // These other observables can still share a recipe.
             for ordinal in 1..4 {
                 let node = bloq.add_node(BloqNode::classical(ClassicalNode::observable(ordinal)));
                 for (slot, &source) in leaves.iter().enumerate() {
@@ -1528,11 +1578,11 @@ n3 -> n6 compose 2
                     .iter()
                     .map(|input| input.1)
                     .collect::<Vec<_>>(),
-                [1, 0]
+                [0, 1]
             );
-            let before = bloq.to_binary();
+            let before = bloq.edge_count();
             bloq.top_mut().share_readout_recipes();
-            assert_eq!(bloq.to_binary(), before);
+            assert!(bloq.edge_count() < before);
             assert_eq!(
                 bloq.data_inputs(untouched)
                     .map(|input| (input.producer, input.slot))
@@ -1647,7 +1697,7 @@ n3 -> n6 compose 2
         }
         let hole = graph.add_edge(index(nodes[3]), index(nodes[2]), BloqEdge::Order);
         graph.remove_edge(hole);
-        retain_edges_preserving_adjacency(graph, |id, _, _| id != skipped);
+        retain_edges(graph, |id, _, _| id != skipped);
         assert_eq!(graph.edge_bound(), expected.len());
         assert_eq!(
             graph
@@ -1701,7 +1751,7 @@ n3 -> n6 compose 2
         }
 
         let mut bloq = Bloq::from_text(
-            r#"BLOQIR 1
+            r#"BLOQIR 2
 template t0 {
   circuit {
     R (0,0)
@@ -1760,7 +1810,7 @@ graph {
             ("1", "in0 ^ in1", BloqNodeId(1), 1),
         ] {
             let mut bloq = Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
 graph {{
  n0 compute {producer}
  n1 compute {consumer}
@@ -1780,7 +1830,7 @@ graph {{
     #[test]
     fn missing_activation_input_survives_optimization_for_validation() {
         for id in [BloqNodeId(0), BloqNodeId(1)] {
-            let mut bloq = Bloq::from_text("BLOQIR 1\ngraph {\n n0 observable fragment\n n1 observable 0\n n0 -> n1 compose 1\n}").unwrap();
+            let mut bloq = Bloq::from_text("BLOQIR 2\ngraph {\n n0 observable fragment\n n1 observable 0\n n0 -> n1 compose 1\n}").unwrap();
             bloq.node_mut(id).unwrap().activation = Some(0);
             bloq.optimize().unwrap();
             assert!(bloq.validate().is_err());
@@ -1805,7 +1855,7 @@ graph {{
     #[test]
     fn guarded_rewrites_preserve_recipes_effects_and_external_uses() {
         let mut bloq = Bloq::from_text(
-            r#"BLOQIR 1
+            r#"BLOQIR 2
 template t0 {
   circuit {
     R (0,0)
@@ -2006,7 +2056,7 @@ graph {
             "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn3 observable fragment\nn3 -> n1 compose 0\nn0 -> n1 value 0\nn0 -> n2 value 0\nn1 -> n2 compose 1",
             "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn0 -> n1 value 0 readout\nn0 -> n2 value 0\nn1 -> n2 compose 1",
         ] {
-            let mut program = Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{body}\n}}")).unwrap();
+            let mut program = Bloq::from_text(&format!("BLOQIR 2\ngraph {{\n{body}\n}}")).unwrap();
             let error = program.validate().unwrap_err();
             program.optimize().unwrap();
             assert_eq!(program.validate(), Err(error), "{body}");
@@ -2087,7 +2137,7 @@ graph {
                 true,
             ),
         ] {
-            let mut bloq = Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{graph}\n}}")).unwrap();
+            let mut bloq = Bloq::from_text(&format!("BLOQIR 2\ngraph {{\n{graph}\n}}")).unwrap();
             bloq.validate().unwrap();
             bloq.optimize().expect("acyclic test program");
             bloq.validate().unwrap();
@@ -2172,7 +2222,7 @@ graph {
         ] {
             for source in [0, 1] {
                 let mut bloq = Bloq::from_text(&format!(
-                    "BLOQIR 1\ngraph {{\nn0 rus in0 source n{source} {{\nbody {{\n{body}\n}}\n}}\n}}"
+                    "BLOQIR 2\ngraph {{\nn0 rus in0 source n{source} {{\nbody {{\n{body}\n}}\n}}\n}}"
                 ))
                 .unwrap();
                 bloq.validate().unwrap();
@@ -2242,33 +2292,10 @@ graph {
         );
     }
 
-    fn assert_same_ordered_graph(
-        actual: &StableDiGraph<BloqNode, BloqEdge>,
-        expected: &StableDiGraph<BloqNode, BloqEdge>,
-    ) {
-        assert_eq!(actual.edge_count(), expected.edge_count());
-        assert_eq!(
-            actual.node_indices().collect::<Vec<_>>(),
-            expected.node_indices().collect::<Vec<_>>()
-        );
-        for node in expected.node_indices() {
-            assert_eq!(actual[node].try_classical(), expected[node].try_classical());
-            for direction in [Direction::Incoming, Direction::Outgoing] {
-                let edges = |graph: &StableDiGraph<BloqNode, BloqEdge>| {
-                    graph
-                        .edges_directed(node, direction)
-                        .map(|edge| (edge.source(), edge.target(), edge.weight().clone()))
-                        .collect::<Vec<_>>()
-                };
-                assert_eq!(edges(actual), edges(expected), "{node:?} {direction:?}");
-            }
-        }
-    }
-
     #[test]
     fn batch_edge_removal_matches_individual_removal_with_reused_slots() {
         let mut empty = StableDiGraph::default();
-        retain_edges_preserving_adjacency(&mut empty, |_, _, _| true);
+        retain_edges(&mut empty, |_, _, _| true);
         assert_eq!(empty.node_count(), 0);
         for reuse_target in [None, Some(1), Some(4)] {
             let mut graph = StableDiGraph::default();
@@ -2315,10 +2342,14 @@ graph {
                     expected.remove_edge(edge);
                 }
                 let mut actual = graph.clone();
-                retain_edges_preserving_adjacency(&mut actual, |edge, _, _| {
-                    !removed.contains(&edge)
-                });
-                assert_same_ordered_graph(&actual, &expected);
+                retain_edges(&mut actual, |edge, _, _| !removed.contains(&edge));
+                let edges = |graph: &StableDiGraph<BloqNode, BloqEdge>| {
+                    graph
+                        .edge_references()
+                        .map(|edge| (edge.source(), edge.target(), edge.weight().clone()))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(edges(&actual), edges(&expected));
             }
         }
     }
@@ -2330,7 +2361,7 @@ graph {
         let product = |program: &Bloq, observable| {
             let mut paulis = PauliMap::empty();
             let mut phase = 0;
-            for (leaf, _) in expanded_readout_inputs(program, observable, false) {
+            for (leaf, _) in expanded_readout_inputs(program, observable) {
                 for operator in program[leaf].try_classical().unwrap().operators() {
                     phase = (phase + paulis.product_phase(&operator.operator)) % 4;
                     paulis = &paulis ^ &operator.operator;
@@ -2341,7 +2372,7 @@ graph {
         for compute in [false, true] {
             for reused in [false, true] {
                 let mut program = Bloq::from_text(
-                    "BLOQIR 1\ntemplate t0 {\ncircuit {\nR (0,0)\nM (0,0):m0\n}\n}\ngraph {\n\
+                    "BLOQIR 2\ntemplate t0 {\ncircuit {\nR (0,0)\nM (0,0):m0\n}\n}\ngraph {\n\
                  n0 quantum {\ninstance i0 t0 @ (0,0)\n}\n\
                  n1 quantum {\ninstance i1 t0 @ (2,0)\n}\n\
                  n2 observable fragment operators i0 output X(0,0)\n\
@@ -2409,8 +2440,8 @@ graph {
                     edge.source == BloqNodeId(0) && matches!(edge.edge, BloqEdge::Order)
                 }));
                 assert_eq!(
-                    expanded_readout_inputs(&program, observable, false),
-                    expanded_readout_inputs(&before, observable, false),
+                    expanded_readout_inputs(&program, observable),
+                    expanded_readout_inputs(&before, observable),
                 );
                 assert_eq!(product(&program, observable), expected_product);
                 for selected in [false, true] {
@@ -2496,7 +2527,7 @@ graph {
                     ""
                 };
                 let mut program = Bloq::from_text(&format!(
-                    "BLOQIR 1\ntemplate t0 {{\ncircuit {{\nR (0,0)\nM (0,0):m0\nM (0,0):m1\n}}\n}}\ngraph {{\nn0 quantum {{\ninstance i0 t0 @ (0,0)\ninstance i1 t0 @ (2,0)\n}}\nn1 observable fragment {payload}{}\nn2 observable fragment{}\nn3 observable fragment{}\nn4 observable 0{}\nn5 observable 1{}\nn6 observable 2\nn0 -> n1 order\nn1 -> n2 compose 0\nn2 -> n3 compose 0\nn3 -> n4 compose 0\nn3 -> n4 compose 1\nn3 -> n5 compose 0\n{guards}\n}}",
+                    "BLOQIR 2\ntemplate t0 {{\ncircuit {{\nR (0,0)\nM (0,0):m0\nM (0,0):m1\n}}\n}}\ngraph {{\nn0 quantum {{\ninstance i0 t0 @ (0,0)\ninstance i1 t0 @ (2,0)\n}}\nn1 observable fragment {payload}{}\nn2 observable fragment{}\nn3 observable fragment{}\nn4 observable 0{}\nn5 observable 1{}\nn6 observable 2\nn0 -> n1 order\nn1 -> n2 compose 0\nn2 -> n3 compose 0\nn3 -> n4 compose 0\nn3 -> n4 compose 1\nn3 -> n5 compose 0\n{guards}\n}}",
                     when[0], when[1], when[2], when[3], when[4],
                 ))
                 .unwrap();
@@ -2541,7 +2572,7 @@ graph {
                                 .is_empty()
                         );
                         assert_eq!(
-                            expanded_readout_inputs(&optimized, target, true),
+                            expanded_readout_inputs(&optimized, target),
                             vec![(shared, ValueRole::Data); copies]
                         );
                         assert!(optimized.has_path(BloqNodeId(0), target));
@@ -2573,7 +2604,7 @@ graph {
             "",
         ] {
             let mut program = Bloq::from_text(&format!(
-                "BLOQIR 1\ngraph {{\nn1 observable fragment\nn2 observable 0\nn3 observable 1\nn1 -> n2 compose 0\nn1 -> n3 compose 0\n{extra}\n}}"
+                "BLOQIR 2\ngraph {{\nn1 observable fragment\nn2 observable 0\nn3 observable 1\nn1 -> n2 compose 0\nn1 -> n3 compose 0\n{extra}\n}}"
             ))
             .unwrap();
             if extra.contains("value 9") {
@@ -2591,7 +2622,7 @@ graph {
     #[test]
     fn sibling_fragments_merge_recipes_with_matching_activation_and_uses() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
   circuit {
     R (0,0)

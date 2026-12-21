@@ -1,4 +1,4 @@
-BLOQIR 1
+BLOQIR 2
 # Applying even a zero-rate noise model strips the authored flip on an ideal port.
 template t0 {
   circuit {

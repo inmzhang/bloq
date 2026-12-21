@@ -103,6 +103,14 @@ pub enum BloqValidationError {
         /// Duplicated instance.
         instance: TemplateInstanceId,
     },
+    /// A readout references an absent recipe.
+    #[error("WF-6: node {node:?} references unknown readout recipe {recipe:?}")]
+    UnknownRecipe {
+        /// Referencing node.
+        node: BloqNodeId,
+        /// Missing recipe.
+        recipe: crate::RecipeId,
+    },
     /// A node references an absent instance.
     #[error("WF-6: node {node:?} references unknown template instance {instance:?}")]
     UnknownTemplateInstance {
@@ -908,6 +916,7 @@ impl Bloq {
             self.templates(),
             self.detector_bundles(),
             &mut MeasurementChecks {
+                recipes: self.recipes(),
                 instances: &all_instances,
                 templates: &template_measurements,
                 levels: Vec::new(),
@@ -1076,10 +1085,10 @@ impl Bloq {
                 };
                 let guard = node.activation.map(input);
                 if let Some(classical) = node.try_classical() {
-                    for term in classical.measurements() {
+                    for term in classical.readout_measurements(self.recipes()) {
                         check(id, guard.as_slice(), term.instance)?;
                     }
-                    for operator in classical.operators() {
+                    for operator in classical.readout_operators(self.recipes()) {
                         check(id, guard.as_slice(), operator.instance)?;
                     }
                 }
@@ -1376,10 +1385,23 @@ fn validate_graph<'a>(
         if let Some(classical) = node.try_classical() {
             // Complete observables retain the same record and boundary-owner
             // checks as independently shared readout fragments.
+            let recipes = measurements.recipes;
+            work.charge(classical.recipes().len())?;
+            for &recipe in classical.recipes() {
+                let payload = recipes
+                    .get(recipe)
+                    .ok_or(BloqValidationError::UnknownRecipe { node: id, recipe })?;
+                work.charge(
+                    payload
+                        .measurements
+                        .len()
+                        .saturating_add(payload.operators.len()),
+                )?;
+            }
             work.charge(classical.measurements().len())?;
-            measurements.check(path, id, classical.measurements().iter().copied(), work)?;
+            measurements.check(path, id, classical.readout_measurements(recipes), work)?;
             work.charge(classical.operators().len())?;
-            for operator in classical.operators() {
+            for operator in classical.readout_operators(recipes) {
                 if !measurements.instances.contains_key(&operator.instance) {
                     return Err(BloqValidationError::UnknownTemplateInstance {
                         node: id,
@@ -1991,6 +2013,7 @@ fn validate_template_body_ref(
 /// WF-7 checks every read at the lowest level containing both endpoints.
 /// Each recursive descent retains its parent's search scratch for region seams.
 struct MeasurementChecks<'a> {
+    recipes: &'a crate::RecipePool,
     instances: &'a FxMap<TemplateInstanceId, InstanceValidation>,
     templates: &'a [&'a MeasurementSet],
     levels: Vec<ReadOrder<'a>>,
@@ -2224,6 +2247,7 @@ mod tests {
         let selected = bloq.add_node(selected);
         for index in 0..COUNT {
             let read = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: None,
                 operators: Vec::new(),
                 measurements: vec![instance_measurement(0, index)],
@@ -2303,6 +2327,7 @@ mod tests {
             ));
         let measured = bloq.add_node(stage);
         let raw = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(0, 0)],
@@ -2418,6 +2443,7 @@ mod tests {
             Err(BloqValidationError::ConditionalReferenceUnavailable { .. })
         ));
         let mut read = BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(1, 0)],
@@ -2501,6 +2527,7 @@ mod tests {
             let mut complete = bloq.clone();
             complete.node_mut(read).unwrap().kind = BloqNodeKind::Classical(
                 ClassicalNode::Observable {
+                    recipes: Vec::new(),
                     index: Some(0),
                     measurements: if record_terms {
                         vec![instance_measurement(1, 0)]
@@ -2752,7 +2779,7 @@ mod tests {
             "bindings n0 n0",
         ] {
             let program = Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
 graph {{
  n0 rus 0 {{
  body {{
@@ -2785,7 +2812,7 @@ graph {{
     #[test]
     fn independent_outputs_allow_multiple_unused_bits_and_local_consumers() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
  graph {
    n0 rus 0 {
      body {
@@ -3184,6 +3211,7 @@ graph {{
             .push(TemplateInstance::new(TemplateInstanceId(0), template_id, q));
         let producer = bloq.add_node(producer);
         let accumulate = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![InstanceMeasurement {
@@ -3221,6 +3249,7 @@ graph {{
             let measurements = bloq[read].try_classical().unwrap().measurements().to_vec();
             bloq.node_mut(read).unwrap().kind = crate::BloqNodeKind::Classical(
                 ClassicalNode::Observable {
+                    recipes: Vec::new(),
                     index: Some(0),
                     measurements,
                     operators: Vec::new(),
@@ -3298,6 +3327,7 @@ graph {{
             ));
         let producer = bloq.add_node(quantum);
         let consumer = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(0, 9)],
@@ -4095,6 +4125,7 @@ graph {{
 
         // Observable fragment sorts before its producer without an Order edge.
         let accumulate = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(1, 0)],
@@ -4119,6 +4150,7 @@ graph {{
         ));
         graph.node_mut(accumulate).unwrap().kind = crate::BloqNodeKind::Classical(
             ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: Some(0),
                 measurements: vec![instance_measurement(1, 0)],
                 operators: Vec::new(),
@@ -4136,7 +4168,7 @@ graph {{
     #[test]
     fn observable_reads_require_a_path_even_when_ids_sort_after_the_measurement() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0
@@ -4164,7 +4196,7 @@ graph {
     fn cross_region_reads_check_order_and_enclosing_activation() {
         let fixture = |reader: &str, condition: &str, edges: &str| {
             Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
 template t0 {{
  circuit {{
   M (0,0):m0
@@ -4337,6 +4369,7 @@ graph {{
         graph.remove_node(nodes[9]);
         for _ in 0..64 {
             let leaf = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: None,
                 operators: Vec::new(),
                 measurements: Vec::new(),
@@ -4675,6 +4708,7 @@ graph {{
 
         let mut body = SubGraph::new();
         body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             measurements: Vec::new(),
             operators: vec![InstanceBoundaryOperator {
@@ -4684,6 +4718,7 @@ graph {{
             }],
         }));
         body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![],
@@ -4706,11 +4741,13 @@ graph {{
             }];
             for classical in [
                 ClassicalNode::Observable {
+                    recipes: Vec::new(),
                     index: None,
                     measurements: Vec::new(),
                     operators: operators.clone(),
                 },
                 ClassicalNode::Observable {
+                    recipes: Vec::new(),
                     index: Some(0),
                     measurements: Vec::new(),
                     operators,
@@ -4786,6 +4823,7 @@ graph {{
             .push(TemplateInstance::new(TemplateInstanceId(0), template_id, q));
         let producer = body.add_node(inst_node);
         let accumulate = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![instance_measurement(0, 0)],
@@ -4793,6 +4831,7 @@ graph {{
         body.add_edge(producer, accumulate, BloqEdge::Order);
 
         let selector = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![],
@@ -4829,6 +4868,7 @@ graph {{
         });
         body.add_node(inst_node);
         let restart_source = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![],
@@ -5017,6 +5057,7 @@ graph {{
             .push(TemplateInstance::new(TemplateInstanceId(0), template_id, q));
         body.add_node(inst_node);
         let restart_source = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![],
@@ -5211,7 +5252,7 @@ graph {{
     #[test]
     fn shared_readout_recipe_roundtrips_and_rejects_invalid_uses() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
   circuit {
     H (0,0)
@@ -5353,6 +5394,7 @@ graph {
 
             let mut bloq = Bloq::new();
             let include = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: None,
                 measurements: Vec::new(),
                 operators: Vec::new(),
@@ -5502,6 +5544,7 @@ graph {
         // validation; both entry points must reject it identically.
         let (mut bloq, quantum) = single_measure_program();
         let accumulate = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: None,
             operators: Vec::new(),
             measurements: vec![InstanceMeasurement {

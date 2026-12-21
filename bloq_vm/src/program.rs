@@ -274,10 +274,37 @@ struct CompletedShot<'a> {
     top_bindings: FxHashMap<u32, BoundOperators<'a>>,
 }
 
+/// Output factor and its occurrence within the binding node. The same
+/// immutable recipe can be used by several independently gated nodes.
+#[derive(Clone)]
+struct BoundOperator<'a> {
+    scope: LevelPath,
+    node: BloqNodeId,
+    index: usize,
+    operator: &'a InstanceBoundaryOperator,
+}
+
+fn bound_outputs<'a>(
+    scope: &LevelPath,
+    node: BloqNodeId,
+    source: &'a ClassicalNode,
+    recipes: &'a bloq_ir::RecipePool,
+    expanded: &mut usize,
+) -> Result<Vec<BoundOperator<'a>>, ExecError> {
+    Ok(super::checked_outputs(source, recipes, expanded)?
+        .map(|(index, operator)| BoundOperator {
+            scope: scope.clone(),
+            node,
+            index,
+            operator,
+        })
+        .collect())
+}
+
 enum BoundOperators<'a> {
     /// Physical reads retain Output faces; Input faces stay in the IR.
-    Owned(Vec<&'a InstanceBoundaryOperator>),
-    Recipe(Vec<&'a InstanceBoundaryOperator>, Box<[BloqNodeId]>),
+    Owned(Vec<BoundOperator<'a>>),
+    Recipe(Vec<BoundOperator<'a>>, Box<[BloqNodeId]>),
 }
 
 impl BoundOperators<'_> {
@@ -292,7 +319,7 @@ impl BoundOperators<'_> {
 fn collect_bound_operators<'a>(
     bindings: &FxHashMap<u32, BoundOperators<'a>>,
     producer: BloqNodeId,
-    out: &mut Vec<&'a InstanceBoundaryOperator>,
+    out: &mut Vec<BoundOperator<'a>>,
     expanded: &mut usize,
 ) -> Result<(), ExecError> {
     let mut stack = vec![(producer, false, false)];
@@ -310,15 +337,13 @@ fn collect_bound_operators<'a>(
         }
         match bindings.get(&producer.0) {
             Some(BoundOperators::Owned(operators)) => {
-                if nested_recipe {
-                    count_boundary_binding_work(expanded, operators.len())?;
-                }
-                out.extend(operators);
+                count_boundary_binding_work(expanded, operators.len())?;
+                out.extend_from_slice(operators);
                 active.remove(&producer);
             }
             Some(BoundOperators::Recipe(operators, children)) => {
                 count_boundary_binding_work(expanded, operators.len())?;
-                out.extend(operators);
+                out.extend_from_slice(operators);
                 stack.push((producer, true, nested_recipe));
                 stack.extend(children.iter().rev().map(|child| (*child, false, true)));
             }
@@ -1116,7 +1141,7 @@ impl Program {
                             ))?);
                         state.classical_values.insert((scope.clone(), id), value);
                     }
-                    if let ClassicalNode::Observable { operators, .. } = classical {
+                    if let ClassicalNode::Observable { .. } = classical {
                         let children = level
                             .data_inputs(id)
                             .filter(|input| input.output.is_none())
@@ -1130,12 +1155,13 @@ impl Program {
                         bindings.insert(
                             id.0,
                             BoundOperators::Recipe(
-                                operators
-                                    .iter()
-                                    .filter(|operator| {
-                                        operator.face == bloq_ir::BoundaryFace::Output
-                                    })
-                                    .collect(),
+                                bound_outputs(
+                                    scope,
+                                    id,
+                                    classical,
+                                    self.core.bloq.recipes(),
+                                    &mut 0,
+                                )?,
                                 children,
                             ),
                         );
@@ -1298,14 +1324,14 @@ impl Program {
         excluded: &rustc_hash::FxHashSet<TemplateInstanceId>,
     ) -> Result<Option<bool>, ExecError> {
         let mut record_value = false;
-        for im in classical.measurements() {
+        for im in classical.readout_measurements(self.core.bloq.recipes()) {
             if excluded.contains(&im.instance) {
                 continue;
             }
             let gid = *self
                 .core
                 .global_meas
-                .get(im)
+                .get(&im)
                 .ok_or(ExecError::MalformedGraph(
                     "observable names an unknown measurement",
                 ))?;
@@ -1385,14 +1411,16 @@ impl Program {
             return Ok(None);
         };
         let mut terminal_operator = None;
-        let mut output_operators = self.core.bloq.top()[obs]
-            .try_classical()
-            .expect("observable is classical")
-            .operators()
-            .iter()
-            .filter(|operator| operator.face == bloq_ir::BoundaryFace::Output)
-            .collect::<Vec<_>>();
         let mut expanded = 0;
+        let mut output_operators = bound_outputs(
+            &LevelPath::default(),
+            obs,
+            self.core.bloq.top()[obs]
+                .try_classical()
+                .expect("observable is classical"),
+            self.core.bloq.recipes(),
+            &mut expanded,
+        )?;
         for input in self
             .core
             .bloq
@@ -1412,21 +1440,21 @@ impl Program {
             if let Some(bit) = bit
                 && read.observable == obs
                 && read.bindings.iter().all(|binding| {
-                    output_operators
-                        .iter()
-                        .any(|operator| std::ptr::eq(binding.operator(&self.core.bloq), *operator))
+                    output_operators.iter().any(|operator| {
+                        binding.matches(&operator.scope, operator.node, operator.index)
+                    })
                 })
             {
                 value ^= bit;
                 cached_bindings.extend(&read.bindings);
             }
         }
-        for operator in output_operators {
+        for factor in output_operators {
             if !cached_bindings
                 .iter()
-                .any(|binding| std::ptr::eq(binding.operator(&self.core.bloq), operator))
+                .any(|binding| binding.matches(&factor.scope, factor.node, factor.index))
             {
-                let prepared = self.core.boundary_operator(&operator.operator)?;
+                let prepared = self.core.boundary_operator(&factor.operator.operator)?;
                 multiply_boundary(&mut terminal_operator, Cow::Borrowed(prepared));
             }
         }
@@ -2188,7 +2216,7 @@ fn zero_decoder_output(value: Option<bool>, output: Option<ObservableOutput>) ->
 fn bound_body_bindings<'a>(
     body: &'a SubGraph,
     body_bindings: &FxHashMap<u32, BoundOperators<'a>>,
-) -> Result<Vec<&'a InstanceBoundaryOperator>, ExecError> {
+) -> Result<Vec<BoundOperator<'a>>, ExecError> {
     let mut operators = Vec::new();
     let mut expanded = 0;
     for &producer in body.boundary_outputs() {
@@ -2398,7 +2426,7 @@ mod tests {
     #[test]
     fn retry_result_is_independent_of_restart_and_internal_values() {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 rus in0 source n0 {
    body {
@@ -3578,6 +3606,61 @@ graph {
                 result,
                 Err(ExecError::IncompatibleEarlyOutputReads { .. })
             ));
+        }
+    }
+
+    #[test]
+    fn pooled_and_composed_factors_have_identical_signs_in_both_executors() {
+        for (slots, negative) in [([2, 9], true), ([9, 2], false)] {
+            // The inline X is followed by Z,X or X,Z according to the slots.
+            // On |0>, XZX gives -Z and XXZ gives +Z.
+            let mut bloq = Bloq::from_text(
+                "BLOQIR 2
+template t0 {
+ circuit {
+  R (0,0) (1,0)
+  M (1,0):m0
+ }
+}
+recipe r0 {
+ measurements i0:m0
+ operators i0 output X(0,0)
+}
+recipe r1 {
+ operators i0 output Z(0,0)
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment recipes r1
+ n2 observable fragment recipes r0
+ n3 observable 0 operators i0 output X(0,0)
+ n0 -> n1 order
+ n0 -> n2 order
+}",
+            )
+            .unwrap();
+            for (id, slot) in [1, 2].into_iter().zip(slots) {
+                bloq.add_edge(BloqNodeId(id), BloqNodeId(3), BloqEdge::compose(slot));
+            }
+            bloq.optimize().unwrap();
+            for ir in [
+                Bloq::from_text(&bloq.to_text()).unwrap(),
+                Bloq::from_binary(&bloq.to_binary()).unwrap(),
+            ] {
+                ir.validate().unwrap();
+                assert_eq!(
+                    run_bloq(&ir, 4, 0).unwrap().observables[0].per_shot,
+                    [negative; 4]
+                );
+                let config = crate::LoweringConfig::default();
+                let result = crate::lower(&ir, &config)
+                    .unwrap()
+                    .run(config.runtime_config(0))
+                    .unwrap();
+                assert_eq!(result.artifact.observables[0].value, Some(negative));
+            }
         }
     }
 

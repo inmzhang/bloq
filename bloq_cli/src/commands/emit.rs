@@ -64,6 +64,78 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn emit_roundtrips_shared_readouts_and_rejects_old_versions() {
+        let dir = tempdir().unwrap();
+        let artifact = |name: &str| dir.path().join(name);
+        let convert = |input: &str, output: &str, backend| {
+            run(
+                EmitCmd {
+                    input: artifact(input),
+                    backend,
+                    output: Some(artifact(output)),
+                    print: false,
+                    validate: true,
+                    align_moments: false,
+                },
+                true,
+            )
+        };
+        let source = "BLOQIR 2
+template t0 {
+ circuit {
+  M (0,0):m0
+ }
+}
+recipe r0 {
+ measurements i0:m0
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable 0 recipes r0
+ n2 observable 1 recipes r0
+ n0 -> n1 order
+ n0 -> n2 order
+}
+";
+        std::fs::write(artifact("in.bloqir"), source).unwrap();
+        convert("in.bloqir", "out.bloq", BuiltInBackend::IrBinary).unwrap();
+        let bytes = std::fs::read(artifact("out.bloq")).unwrap();
+        assert_eq!(&bytes[..5], b"BLOQ\x02");
+        convert("out.bloq", "out.bloqir", BuiltInBackend::IrText).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(artifact("out.bloqir")).unwrap(),
+            bloq_ir::Bloq::from_text(source).unwrap().to_text()
+        );
+        convert("out.bloqir", "out.stim", BuiltInBackend::Stim).unwrap();
+        let stim = std::fs::read_to_string(artifact("out.stim")).unwrap();
+        for index in [0, 1] {
+            assert!(
+                stim.contains(&format!("OBSERVABLE_INCLUDE({index}) rec[-1]")),
+                "{stim}"
+            );
+        }
+        for (name, header, codec) in [
+            ("old.bloqir", "BLOQIR 1\n", "text"),
+            ("old.bloq", "BLOQ\x01", "binary"),
+            ("renamed.txt", "BLOQIR 1\n", "text"),
+            (
+                "commented.txt",
+                " # comment\n\n# header follows\n BLOQIR 1\n",
+                "text",
+            ),
+            ("tabbed.txt", "BLOQIR\t1\n", "text"),
+            ("renamed.bin", "BLOQ\x01", "binary"),
+        ] {
+            std::fs::write(artifact(name), header).unwrap();
+            let error = convert(name, "invalid.stim", BuiltInBackend::Stim).unwrap_err();
+            assert!(format!("{error:#}").contains(&format!("unsupported bloq {codec} version 1")));
+            assert!(!artifact("invalid.stim").exists());
+        }
+    }
+
+    #[test]
     fn emit_rejects_an_input_alias_before_decoding() {
         let dir = tempdir().unwrap();
         let input = dir.path().join("broken.bloqir");
@@ -126,7 +198,7 @@ mod tests {
     fn ir_exchange_runs_full_validation_only_when_requested() {
         let dir = tempdir().expect("create tempdir");
         let input = dir.path().join("invalid.bloqir");
-        std::fs::write(&input, "BLOQIR 1\ngraph {\n  n0 compute in0\n}\n")
+        std::fs::write(&input, "BLOQIR 2\ngraph {\n  n0 compute in0\n}\n")
             .expect("write structurally invalid IR");
         let options = |validate| EmitCmd {
             input: input.clone(),

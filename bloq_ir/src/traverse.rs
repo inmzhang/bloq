@@ -183,7 +183,7 @@ impl Bloq {
     ///
     /// let program = Bloq::from_text(
     ///     "\
-    /// BLOQIR 1
+    /// BLOQIR 2
     ///
     /// template t0 {
     ///   circuit {
@@ -274,7 +274,7 @@ impl Bloq {
     /// use bloq_ir::{Bloq, BloqNodeKind};
     /// # let program = Bloq::from_text(
     /// #     "\
-    /// # BLOQIR 1
+    /// # BLOQIR 2
     /// #
     /// # template t0 {
     /// #   circuit {

@@ -12,6 +12,7 @@ mod physical;
 mod readouts;
 
 use crate::FxMap as HashMap;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
@@ -58,6 +59,15 @@ pub(super) fn compile_hierarchy(
     compile_native(context, &linked.graph, &linked.sites, Some(&summary), jobs)
 }
 
+/// Forking and joining diagrams can spend additional steps and retain more
+/// intermediates than the serial path. Respect tighter budgets in one arena.
+fn can_fork_diagrams(limits: bloq_graph::ModuleCertificationLimits) -> bool {
+    let defaults = bloq_graph::ModuleCertificationLimits::DEFAULT;
+    limits.max_witness_nodes >= defaults.max_witness_nodes
+        && limits.max_boolean_nodes >= defaults.max_boolean_nodes
+        && limits.max_boolean_steps == usize::MAX
+}
+
 fn compile_native(
     context: &CompileContext,
     source: &BlockGraph,
@@ -74,81 +84,101 @@ fn compile_native(
     // One origin for both arms. Subtracting the origin also handles i32::MIN,
     // whose negation cannot be represented as a translation vector.
     let low = source.spans().map_or(0, |(_, _, z)| *z.start());
-    let graph = source.with_zero_min_z()?.fix_shadowed_faces();
-    let (bloq, interface) = {
-        let sites = source_sites
-            .iter()
-            .map(|(&position, site)| {
-                let z = position
-                    .z
-                    .checked_sub(low)
-                    .ok_or_else(|| assembly("module source site normalization overflows"))?;
-                Ok((IVec3::new(position.x, position.y, z), site.clone()))
-            })
-            .collect::<Result<_, CompileError>>()?;
+    // Linked definitions already have repaired faces. Translation preserves
+    // their incidence and bases. Borrow a normalized root without rebuilding
+    // its graph and qualified site table.
+    let graph = match (low, summary.is_some()) {
+        (0, true) => Cow::Borrowed(source),
+        (_, true) => Cow::Owned(source.with_zero_min_z()?),
+        (0, false) => Cow::Owned(source.fix_shadowed_faces()),
+        (_, false) => Cow::Owned(source.with_zero_min_z()?.fix_shadowed_faces()),
+    };
+    let (bloq, interface, occupancy) = {
+        let sites = if low == 0 {
+            Cow::Borrowed(source_sites)
+        } else {
+            Cow::Owned(
+                source_sites
+                    .iter()
+                    .map(|(&position, site)| {
+                        let z = position.z.checked_sub(low).ok_or_else(|| {
+                            assembly("module source site normalization overflows")
+                        })?;
+                        Ok((IVec3::new(position.x, position.y, z), site.clone()))
+                    })
+                    .collect::<Result<_, CompileError>>()?,
+            )
+        };
         context.report_progress(super::CompileStage::Correlations)?;
         let topology = GuardedTopology::new(&graph, limits)?;
-        let relation = match summary {
-            Some(summary) => summary.compose(topology, &sites)?,
-            None => GuardedSurfaceSpace::new(topology, &sites, limits)?,
+        let solve = |topology| {
+            let relation = match summary {
+                Some(summary) => summary.compose(topology, &sites)?,
+                None => GuardedSurfaceSpace::new(topology, &sites, limits)?,
+            };
+            Ok::<_, CompileError>(relation.plan_readouts()?)
         };
-        let mut readout_plan = relation.plan_readouts()?;
-        context.report_progress(super::CompileStage::Placement)?;
-        let mut family =
-            physical::ScheduledFamily::new(&mut readout_plan.topology, context.config)?;
-        let mut assembly = assembly::Assembly::new();
-        let mut imported = Vec::new();
-        // Physical template compilation follows the existing worker budget. Signed
-        // row composition above ran once; no complete semantic projections are built.
-        context.report_progress(super::CompileStage::Templates)?;
-        for batch in family.cases.chunks(jobs.get()) {
-            // Split the existing worker budget between projections and
-            // signature misses within each projection.
-            let per_case = NonZeroUsize::new(jobs.get() / batch.len()).expect("bounded batch");
-            for result in bloq_graph::map_jobs(batch, jobs, |scheduled| {
-                physical::PhysicalProjection::new(context, scheduled, &family.t_sides, per_case)
-            }) {
-                let (physical, program) = result?;
-                imported.push(assembly.import(physical, program)?);
-            }
-        }
-        drop(family.cases);
-        drop(family.t_sides);
-        let mut profiles = Vec::new();
-        let selectors = readout_plan
-            .topology
-            .resolves
-            .iter()
-            .copied()
-            .collect::<HashMap<_, _>>();
-        for (position, guard, case) in family.sites {
-            profiles.push(assembly.register(
-                &imported[case],
-                position,
-                guard,
-                selectors.get(&position).copied(),
-                &mut readout_plan.topology.diagram,
-            )?);
-        }
-        drop((imported, selectors));
-        assembly.group_walking_choreography(&mut readout_plan.topology)?;
-        let mut boolean = assembly.build(&mut readout_plan.topology)?;
-        assembly.compose_flows(
-            &mut readout_plan.topology,
-            &mut boolean,
-            limits.max_witness_nodes,
-            distance,
-        )?;
+        // Scheduling and flow binding depend on the source topology alone.
+        // Spend one existing module job on the logical frontier. Each side
+        // may collect its own Boolean arena until the two plans meet.
+        let spare_workers = NonZeroUsize::new(jobs.get() - 1).filter(|_| {
+            !cfg!(target_arch = "wasm32") && summary.is_some() && can_fork_diagrams(limits)
+        });
+        let (mut readout_plan, layout) = if let Some(workers) = spare_workers {
+            let initial = topology.diagram.steps();
+            let mut scheduling = topology.clone();
+            let (mut plan, mut layout) = std::thread::scope(|scope| {
+                let worker = scope.spawn(|| context.cancellable(|| solve(topology)));
+                let layout = PhysicalPlan::new(context, &mut scheduling, workers);
+                let plan = worker.join().expect("correlation worker panicked")?;
+                Ok::<_, CompileError>((plan, layout?))
+            })?;
+            layout.import_guards(scheduling.diagram, initial, &mut plan.topology.diagram)?;
+            crate::check_resource(
+                "joined Boolean nodes",
+                plan.topology.diagram.nodes().len(),
+                limits.max_witness_nodes,
+            )?;
+            (plan, layout)
+        } else {
+            let mut plan = solve(topology)?;
+            let layout = PhysicalPlan::new(context, &mut plan.topology, jobs)?;
+            (plan, layout)
+        };
+        let PhysicalPlan {
+            mut profiles,
+            mut assembly,
+            mut boolean,
+            reference,
+        } = layout;
         context.report_progress(super::CompileStage::Readouts)?;
-        readouts::lower(
-            &mut readout_plan,
-            &mut profiles,
-            &mut assembly,
-            &mut boolean,
-            distance,
-            &mut family.anchors,
-            context,
-        )?;
+        let mut bind = |assembly: &mut assembly::Assembly, workers| {
+            readouts::lower(
+                &mut readout_plan,
+                &mut profiles,
+                assembly,
+                &mut boolean,
+                workers,
+                context,
+            )
+        };
+        // A shared snapshot freezes quantum placement and membership slots.
+        // Ordering waits for the corrected readouts and their dependencies.
+        let occupancy = if let Some(workers) = spare_workers {
+            let snapshot = assembly.bloq.clone();
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(move || {
+                    context.cancellable(|| {
+                        crate::lower::OccupancyPlan::prepare(&snapshot, limits.boolean_limits())
+                    })
+                });
+                bind(&mut assembly, workers)?;
+                worker.join().expect("occupancy worker panicked")
+            })?
+        } else {
+            bind(&mut assembly, jobs)?;
+            crate::lower::OccupancyPlan::prepare(&assembly.bloq, limits.boolean_limits())?
+        };
         let interface = {
             // A local projection includes neighboring lookup/emission context.
             // External cuts belong to the registered source site's own instance.
@@ -177,8 +207,7 @@ fn compile_native(
                 .blocks()
                 .filter(|block| block.kind().is_port())
             {
-                let source = if family
-                    .reference
+                let source = if reference
                     .ports
                     .get(&port.pos())
                     .is_some_and(|port| port.is_spatial())
@@ -197,15 +226,127 @@ fn compile_native(
             }
             crate::lower::LogicalInterface::bind(
                 &assembly.bloq,
-                &family.reference.graph,
+                &reference.graph,
                 &instances,
-                &family.reference.ports,
+                &reference.ports,
                 distance,
             )
         };
-        (assembly.bloq, interface)
+        (assembly.bloq, interface, occupancy)
     };
-    finish_native(context, started, &graph, bloq, interface)
+    finish_native(context, started, &graph, bloq, interface, occupancy)
+}
+
+struct PhysicalPlan {
+    profiles: Vec<assembly::Profile>,
+    assembly: assembly::Assembly,
+    boolean: assembly::BooleanProgram,
+    reference: std::sync::Arc<physical::PhysicalGeometry>,
+}
+
+impl PhysicalPlan {
+    fn new(
+        context: &CompileContext,
+        topology: &mut GuardedTopology,
+        jobs: NonZeroUsize,
+    ) -> Result<Self, CompileError> {
+        let distance = context.config.code_distance();
+        let limits = context.config.certification_limits();
+        context.report_progress(super::CompileStage::Placement)?;
+        let family = physical::ScheduledFamily::new(topology, context.config)?;
+        let mut assembly = assembly::Assembly::new();
+        let mut imported = Vec::new();
+        context.report_progress(super::CompileStage::Templates)?;
+        // Amortize scoped worker startup over the local projections. Bound
+        // the number of physical programs awaiting import into the assembly.
+        let batch_size = if jobs.get() == 1 {
+            1
+        } else {
+            jobs.get().saturating_mul(32)
+        };
+        for batch in family.cases.chunks(batch_size) {
+            let per_case = NonZeroUsize::new(jobs.get() / batch.len()).unwrap_or(NonZeroUsize::MIN);
+            for result in bloq_graph::map_jobs(batch, jobs, |scheduled| {
+                physical::PhysicalProjection::new(context, scheduled, &family.t_sides, per_case)
+            }) {
+                let (physical, program) = result?;
+                imported.push(assembly.import(physical, program)?);
+            }
+        }
+        drop(family.cases);
+        drop(family.t_sides);
+        let mut profiles = Vec::new();
+        let selectors = topology.resolves.iter().copied().collect::<HashMap<_, _>>();
+        for (position, guard, case) in family.sites {
+            profiles.push(assembly.register(
+                &imported[case],
+                position,
+                guard,
+                selectors.get(&position).copied(),
+                &mut topology.diagram,
+            )?);
+        }
+        drop((imported, selectors));
+        assembly.group_walking_choreography(topology)?;
+        let mut boolean = assembly.build(topology)?;
+        assembly.compose_flows(topology, &mut boolean, limits.max_witness_nodes, distance)?;
+        Ok(Self {
+            profiles,
+            assembly,
+            boolean,
+            reference: family.reference,
+        })
+    }
+
+    /// Both workers start with the same variable order, but collections can
+    /// renumber all decision handles independently. Import live functions
+    /// bottom up, including both polarities and already emitted predicates.
+    fn import_guards(
+        &mut self,
+        source: bloq_utils::boolean::BooleanDecisionDiagram,
+        initial: usize,
+        target: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+    ) -> Result<(), CompileError> {
+        let mut values = std::mem::take(&mut self.boolean.values)
+            .into_iter()
+            .collect::<Vec<_>>();
+        let roots = values
+            .iter_mut()
+            .map(|(guard, _)| guard)
+            .chain(self.profiles.iter_mut().map(|profile| &mut profile.guard))
+            .chain(self.assembly.decisions_mut())
+            .collect::<Vec<_>>();
+        import_decisions(source, initial, target, roots)?;
+        self.boolean.values = values.into_iter().collect();
+        Ok(())
+    }
+}
+
+/// Each worker inherits the same variable order. Only live signed functions
+/// cross the join. Account for each independent traversal and the common
+/// prefix once, even when either worker collected its arena.
+fn import_decisions(
+    mut source: bloq_utils::boolean::BooleanDecisionDiagram,
+    initial: usize,
+    target: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+    mut roots: Vec<&mut bloq_utils::boolean::DecisionId>,
+) -> Result<(), CompileError> {
+    use bloq_utils::boolean::{DECISION_FALSE, DECISION_TRUE};
+    target.charge(
+        (source.steps() - initial)
+            .saturating_add(source.nodes().len().saturating_mul(2))
+            .saturating_add(roots.len().saturating_mul(2)),
+    )?;
+    source.collect_garbage(roots.iter_mut().map(|guard| &mut **guard));
+    let mut remap = vec![DECISION_FALSE, DECISION_TRUE];
+    for node in source.nodes() {
+        let value = target.make_node(node.variable, remap[node.low.0], remap[node.high.0])?;
+        remap.extend([value, !value]);
+    }
+    for guard in roots {
+        *guard = remap[guard.0];
+    }
+    Ok(())
 }
 
 fn finish_native(
@@ -214,6 +355,7 @@ fn finish_native(
     graph: &BlockGraph,
     mut bloq: Bloq,
     interface: crate::lower::LogicalInterface,
+    occupancy: crate::lower::OccupancyPlan,
 ) -> Result<CompileArtifacts, CompileError> {
     context.report_progress(super::CompileStage::Optimization)?;
     let limits = context.config.certification_limits();
@@ -222,6 +364,7 @@ fn finish_native(
         &mut bloq,
         bloq_ir::lowering::ReadoutWiring::optimize_assembled,
         interface,
+        occupancy,
         limits.boolean_limits(),
     )?;
     bloq.insert_metadata(super::CODE_DISTANCE_METADATA_KEY, distance);
@@ -408,6 +551,106 @@ fn registration(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_allocation_and_worker_count_preserve_binary_ir() {
+        let program = |reversed| {
+            // The two caps share a host. Allocate their guard functions in
+            // opposite orders without changing the branch or outcome order.
+            let mut aliases = ["left = a ^ c", "right = b & c"];
+            if reversed {
+                aliases.reverse();
+            }
+            BlockGraph::from_text(&format!(
+                "BLOG 1.0
+module main {{
+  0: XZX [0,0,0]
+  1: ZXZ [-1,3,-1]
+  2: ZXZ [1,3,-1]
+  3: ZXZ [3,3,-1]
+  4: ZXZ [-1,2,-1]
+  5: ZXZ [1,2,-1]
+  branch west {{
+    false {{
+      6: ZXZ [-1,2,0]
+      4 -> 6
+    }}
+    true {{
+      7: ZXZ [-1,2,0]
+      8: Y [-1,0,0]
+      4 -> 7
+      0 -> 8
+    }}
+  }}
+  branch east {{
+    false {{
+      9: ZXZ [1,2,0]
+      5 -> 9
+    }}
+    true {{
+      10: ZXZ [1,2,0]
+      11: Y [1,0,0]
+      5 -> 10
+      0 -> 11
+    }}
+  }}
+  a = measure 1
+  b = measure 2
+  c = measure 3
+  {}
+  resolve west if left
+  resolve east if right
+}}",
+                aliases.join("\n  ")
+            ))
+            .unwrap()
+        };
+        let forward = program(false);
+        let reverse = program(true);
+        let defaults = bloq_graph::ModuleCertificationLimits::DEFAULT;
+        let guard_order = |program: &BlockGraph| {
+            let topology = GuardedTopology::new(&program.flatten().unwrap(), defaults).unwrap();
+            topology.branches[0].2.cmp(&topology.branches[1].2)
+        };
+        assert_ne!(guard_order(&forward), guard_order(&reverse));
+        let compile = |program, jobs, limits| {
+            let config = crate::CompileConfig::new(3).with_certification_limits(limits);
+            compile_hierarchy(
+                &CompileContext::new(config),
+                program,
+                NonZeroUsize::new(jobs).unwrap(),
+            )
+            .map(|artifacts| artifacts.bloq.to_binary())
+        };
+        let expected = compile(&forward, 1, defaults).unwrap();
+        for (label, graph) in [("forward", &forward), ("reverse", &reverse)] {
+            // Find the serial budget boundary without freezing a particular
+            // implementation's Boolean work count in the fixture.
+            let mut tight = bloq_graph::ModuleCertificationLimits {
+                max_boolean_nodes: 128,
+                max_witness_nodes: 4096,
+                ..defaults
+            };
+            let (mut lo, mut hi) = (0, 100_000);
+            while lo < hi {
+                tight.max_boolean_steps = usize::midpoint(lo, hi);
+                if compile(graph, 1, tight).is_ok() {
+                    hi = tight.max_boolean_steps;
+                } else {
+                    lo = tight.max_boolean_steps + 1;
+                }
+            }
+            tight.max_boolean_steps = lo;
+            for limits in [defaults, tight] {
+                for jobs in [1, 4] {
+                    let actual = compile(graph, jobs, limits).unwrap();
+                    assert!(actual == expected, "{label}, jobs={jobs}, {limits:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn conditional_external_templates_cannot_silently_drop_logical_cuts() {
         let mut source = include_str!("../../docs/fixtures/conditional_cz_strip.blog")

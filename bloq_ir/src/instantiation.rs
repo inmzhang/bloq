@@ -2961,7 +2961,7 @@ mod tests {
     #[test]
     fn noise_does_not_make_incompatible_repeat_shapes_valid() {
         let program = crate::Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
   circuit {
     H (0,0)

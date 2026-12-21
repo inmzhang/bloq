@@ -82,6 +82,7 @@ __all__ = [
     "PlanStim",
     "QuantumGuard",
     "QuantumNode",
+    "ReadoutRecipe",
     "RegionKind",
     "RegionNode",
     "RegionRef",
@@ -1508,6 +1509,11 @@ class Bloq:
         The number of templates in the program's shared pool.
         """
     @property
+    def recipe_count(self) -> builtins.int:
+        r"""
+        Number of shared readout recipes in the program pool.
+        """
+    @property
     def detector_bundle_count(self) -> builtins.int:
         r"""
         Number of shared detector bundles in the program pool.
@@ -1655,6 +1661,10 @@ class Bloq:
 
         Raises:
             InvalidArgumentError: If `id` is not in the pool.
+        """
+    def recipe(self, id: builtins.int) -> ReadoutRecipe:
+        r"""
+        The immutable readout recipe referenced by an observable or fragment.
         """
     def detector_bundle(self, id: builtins.int) -> DetectorBundle:
         r"""
@@ -2941,17 +2951,19 @@ class ClassicalNode:
     @typing.final
     class Observable(ClassicalNode):
         r"""
-        A parity and boundary recipe. `None` identifies an unindexed fragment;
-        an index identifies a complete logical readout and its decoder query.
+        Inline terms followed by the ordered IDs of shared Bloq.recipe() payloads.
+        `None` identifies a fragment. An index identifies a decoder query.
         """
-        __match_args__ = ("index", "measurements", "operators",)
+        __match_args__ = ("index", "measurements", "operators", "recipes",)
         @property
         def index(self) -> typing.Optional[builtins.int]: ...
         @property
         def measurements(self) -> builtins.list[InstanceMeasurement]: ...
         @property
         def operators(self) -> builtins.list[InstanceBoundaryOperator]: ...
-        def __new__(cls, index: typing.Optional[builtins.int], measurements: typing.Sequence[InstanceMeasurement], operators: typing.Sequence[InstanceBoundaryOperator]) -> ClassicalNode.Observable: ...
+        @property
+        def recipes(self) -> builtins.list[builtins.int]: ...
+        def __new__(cls, index: typing.Optional[builtins.int], measurements: typing.Sequence[InstanceMeasurement], operators: typing.Sequence[InstanceBoundaryOperator], recipes: typing.Sequence[builtins.int]) -> ClassicalNode.Observable: ...
 
     @typing.final
     class Discard(ClassicalNode):
@@ -4235,6 +4247,24 @@ class QuantumNode:
     def guards(self) -> builtins.list[QuantumGuard]:
         r"""
         Conditional registrations. Entries absent from these guards are common.
+        """
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class ReadoutRecipe:
+    r"""
+    A shared physical readout payload. Each reference contributes all of its
+    records and ordered Pauli factors with the referencing node's activation.
+    """
+    @property
+    def measurements(self) -> builtins.list[InstanceMeasurement]:
+        r"""
+        Physical records in stored order, including repeated occurrences.
+        """
+    @property
+    def operators(self) -> builtins.list[InstanceBoundaryOperator]:
+        r"""
+        Boundary operators in multiplication order.
         """
     def __repr__(self) -> builtins.str: ...
 

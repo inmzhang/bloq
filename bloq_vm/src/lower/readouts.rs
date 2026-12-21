@@ -19,6 +19,7 @@ impl PacketPlan {
     /// to contracting the packet DAG without expanding its transitive edges.
     pub(super) fn schedule(
         level: &SubGraph,
+        recipes: &bloq_ir::RecipePool,
         path: &LevelPath,
         waits: &DynamicWaits,
         implicit_demands: &FxHashSet<BloqNodeId>,
@@ -40,18 +41,17 @@ impl PacketPlan {
         // the producer's ordinary outgoing edges.
         let exports: FxHashSet<_> = level.boundary_outputs().iter().copied().collect();
         for &id in order.iter() {
-            let Some(ClassicalNode::Observable {
-                index: None,
-                operators,
-                measurements,
-            }) = level[id].try_classical()
+            let Some(classical @ ClassicalNode::Observable { index: None, .. }) =
+                level[id].try_classical()
             else {
                 continue;
             };
-            if !operators.is_empty() || level[id].provenance != NodeProvenance::None {
+            if classical.readout_operators(recipes).next().is_some()
+                || level[id].provenance != NodeProvenance::None
+            {
                 continue;
             }
-            let mut records = !measurements.is_empty();
+            let mut records = classical.readout_measurements(recipes).next().is_some();
             if level.incoming(id).all(|edge| match edge.edge {
                 BloqEdge::Order => level[edge.source].try_quantum().is_some(),
                 BloqEdge::Compose { .. } => {
@@ -173,12 +173,16 @@ impl PacketPlan {
                     bits.push(producer.raw.expect("record packet produces a bit"));
                 }
             }
-            let Some(ClassicalNode::Observable { measurements, .. }) = level[id].try_classical()
+            let Some(classical @ ClassicalNode::Observable { .. }) = level[id].try_classical()
             else {
                 unreachable!()
             };
-            if !measurements.is_empty() {
-                let parity = cx.readout_parity(measurements)?;
+            if classical
+                .readout_measurements(cx.bloq.recipes())
+                .next()
+                .is_some()
+            {
+                let parity = cx.readout_parity(classical)?;
                 let bit = cx.alloc_bit()?;
                 let local = cx.push_task(Task {
                     label: task_label(path, id, "local_packet"),
