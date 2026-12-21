@@ -106,9 +106,7 @@ fn reference_geometry(
 ) -> Result<(Arc<BlockGraph>, Arc<PhysicalGeometry>), CompileError> {
     let source = topology.project(ONE)?;
     let (mut graph, mut ports) = crate::port::expand_port_topology(&source, distance)?;
-    if topology.branches.is_empty() {
-        crate::signature::fold_y_wires(&mut graph, &ports)?;
-    }
+    crate::signature::fold_y_wires(&mut graph, &ports, &topology.source)?;
     crate::port::allocate_private_port_qubits(&topology.source, distance, &mut ports)?;
     let graph = match graph {
         std::borrow::Cow::Borrowed(_) => Arc::clone(&source),

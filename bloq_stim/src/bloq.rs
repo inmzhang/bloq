@@ -236,17 +236,16 @@ fn pad_temporal_hadamard_layers(program: &mut Bloq) -> Result<(), StimEmissionEr
             let BloqEdge::Quantum(quantum) = edge.edge else {
                 return None;
             };
-            let seam = quantum.pipes.first()?;
-            let (lower, upper) = seam.pipe.endpoints_by_z();
-            (!seam.pipe.hadamard
-                && lower.z != upper.z
-                && hadamard_layers.contains(&lower.z)
-                && !is_padding(edge.source)
-                && !is_padding(edge.target))
-            .then(|| MemoryRoundTarget::Edge {
-                path: LevelPath::default(),
-                from: edge.source,
-                to: edge.target,
+            let needs_padding = quantum.pipes.iter().any(|seam| {
+                let (lower, upper) = seam.pipe.endpoints_by_z();
+                !seam.pipe.hadamard && lower.z != upper.z && hadamard_layers.contains(&lower.z)
+            });
+            (needs_padding && !is_padding(edge.source) && !is_padding(edge.target)).then(|| {
+                MemoryRoundTarget::Edge {
+                    path: LevelPath::default(),
+                    from: edge.source,
+                    to: edge.target,
+                }
             })
         })
         .collect();
@@ -1257,6 +1256,14 @@ impl<'a> BloqStimEmitter<'a> {
                     completed.push(entry.node);
                 }
             }
+            // Output Paulis read the state immediately after the final
+            // operations, before the slot boundary and its idle channel.
+            for &node_id in &completed {
+                let emission = nodes.get(&node_id).expect("completed node is prepared");
+                for (index, (_, operator_out)) in &emission.boundary_faces {
+                    self.emit_observable_pauli_line(*index, operator_out)?;
+                }
+            }
             self.output.push_str("TICK\n");
             if let Some(noise) = self.noise {
                 for (qubit, starts) in idle_events.remove(&slot_index).into_iter().flatten() {
@@ -1288,12 +1295,6 @@ impl<'a> BloqStimEmitter<'a> {
             }
             if needs_boundary_tick {
                 self.output.push_str("TICK\n");
-            }
-            for node_id in completed {
-                let emission = nodes.get(&node_id).expect("completed node is prepared");
-                for (index, (_, operator_out)) in &emission.boundary_faces {
-                    self.emit_observable_pauli_line(*index, operator_out)?;
-                }
             }
         }
 
@@ -1469,7 +1470,7 @@ impl<'a> BloqStimEmitter<'a> {
         &mut self,
         circuit: &CoordCircuit,
         annotations: Option<&StimCircuitAnnotations>,
-    ) -> Result<bool, CircuitError> {
+    ) -> Result<bool, StimEmissionError> {
         let mut ctx = StimEmitContext {
             layout: &self.layout,
             frame: &mut self.frame,
@@ -2016,7 +2017,7 @@ impl<'a> BloqStimEmitter<'a> {
             .attempt
             .filter(|attempt| attempt.noises_node(node_id))
             .map(|attempt| {
-                let ideal_qubits = if instance.provenance.is_spatial_port_substitution() {
+                let ideal_qubits = if instance.provenance.is_ideal_boundary() {
                     template.qubits()
                 } else {
                     &[]
@@ -2406,6 +2407,85 @@ mod tests {
                 .expect("append decoder latency");
         }
         program
+    }
+
+    #[test]
+    fn isolated_t_attempt_keeps_ideal_port_adapters_noiseless() {
+        let mut program = compiled_isolated_t(3, 0);
+        let baseline = emit_isolated_t_attempts(&program, 0.001).unwrap();
+        let rus = program
+            .nodes()
+            .find(|(_, n)| n.try_region().is_some())
+            .unwrap()
+            .0;
+        let level = program
+            .level_at(&isolated_rus_path(&program).unwrap())
+            .unwrap();
+        let cultivation = isolated_cultivation_node(&program, level).unwrap();
+        let escape = level
+            .quantum_nodes()
+            .find(|&(id, _)| id != cultivation)
+            .unwrap()
+            .0;
+        let BloqNodeKind::Region(RegionNode::RepeatUntilSuccess { body, .. }) =
+            &mut program.node_mut(rus).unwrap().kind
+        else {
+            unreachable!()
+        };
+        body.node_mut(escape)
+            .unwrap()
+            .expect_quantum_mut()
+            .instances[0]
+            .provenance = bloq_ir::InstanceProvenance::IdealPortAdapter {
+            source: ivec3(0, 0, 0),
+            role: bloq_utils::PortRole::Output,
+        };
+        let adapted = emit_isolated_t_attempts(&program, 0.001).unwrap();
+        assert!(baseline.companion.contains("DEPOLARIZE"));
+        assert!(!adapted.companion.contains("DEPOLARIZE"));
+        assert!(!adapted.companion.contains("_ERROR("));
+        assert!(
+            adapted.physical_t.contains("DEPOLARIZE"),
+            "cultivation remains noisy"
+        );
+    }
+
+    #[test]
+    fn temporal_hadamard_padding_checks_the_entire_seam() {
+        let mut program = Bloq::new();
+        let pipe = bloq_ir::TemporalPipeRef {
+            src: ivec3(0, 0, 0),
+            dst: ivec3(0, 0, 1),
+            hadamard: true,
+        };
+        let from = program.add_node(
+            BloqNode::from_members(vec![]).with_provenance(NodeProvenance::TemporalPipe { pipe }),
+        );
+        let to = program.add_node(BloqNode::from_members(vec![]));
+        let second = bloq_ir::TemporalPipeRef {
+            src: ivec3(1, 0, 0),
+            dst: ivec3(1, 0, 1),
+            hadamard: false,
+        };
+        program.add_edge(
+            from,
+            to,
+            BloqEdge::Quantum(Box::new(bloq_ir::QuantumEdge {
+                pipes: [pipe, second]
+                    .map(|pipe| bloq_ir::PipeSeam {
+                        pipe,
+                        padding: None,
+                    })
+                    .to_vec(),
+                guard: None,
+            })),
+        );
+        assert!(matches!(
+            pad_temporal_hadamard_layers(&mut program),
+            Err(StimEmissionError::AlignMemoryPadding(
+                bloq_ir::EditError::EdgePaddingMissing { .. }
+            ))
+        ));
     }
 
     #[test]
@@ -3373,7 +3453,9 @@ mod tests {
                     );
                 }
             }
-            assert!(aligned.contains("X 0\nTICK\nOBSERVABLE_INCLUDE(0) Z0"));
+            assert!(
+                aligned.contains("X 0\nOBSERVABLE_INCLUDE(0) Z0\nOBSERVABLE_INCLUDE(1) Z0\nTICK\n")
+            );
             if nested {
                 for enabled in [false, true] {
                     let mut guarded = graph.clone();
@@ -3526,6 +3608,79 @@ mod tests {
         # node 3: observable 0 synthetic
         OBSERVABLE_INCLUDE(0) rec[-1]
         ");
+    }
+
+    #[test]
+    fn whole_program_flatten_preserves_merged_repeat_timing_and_idle_channels() {
+        let noise = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        };
+        let options = BloqStimOptions::new().with_noise(&noise);
+        for (body, rounds) in [
+            ("M (0,0):m0", 2),
+            #[cfg(feature = "verify")]
+            ("M (0,0):m0\n TICK", 2),
+            ("M (0,0):m0\n TICK\n R (0,0)", 2),
+            ("M (0,0):m0\n TICK\n R (0,0)", 0),
+            (
+                "REPEAT 3 b2\n }\n body b2 {\n M (0,0):m0\n TICK\n R (0,0)",
+                2,
+            ),
+        ] {
+            for (peer, offset) in [("t1", 2), ("t0", 0)] {
+                let text = format!(
+                    "BLOQIR 1
+template t0 {{
+ circuit {{
+ R (0,0)
+ REPEAT {rounds} b1
+ }}
+ body b1 {{
+ {body}
+ }}
+}}
+template t1 {{
+ circuit {{
+ H (0,0)
+ TICK
+ TICK
+ }}
+}}
+graph {{
+ n0 quantum {{
+ instance i0 t0 @ (0,0)
+ instance i1 {peer} @ ({offset},0)
+ }}
+}}"
+                );
+                let mut program = Bloq::from_text(&text).unwrap();
+                program.validate().unwrap();
+                let expected = emit_bloq_stim_with(&program, &options).unwrap();
+                if peer == "t1" && rounds == 2 && body == "M (0,0):m0\n TICK\n R (0,0)" {
+                    assert_eq!(expected.matches("DEPOLARIZE1(0.125) 1").count(), 3);
+                }
+                let aligned = options.with_align_moments(true);
+                let expected_aligned = emit_bloq_stim_with(&program, &aligned).unwrap();
+                program.flatten().unwrap();
+                program.validate().unwrap();
+                let actual = emit_bloq_stim_with(&program, &options).unwrap();
+                // A repeat ending in a tick may stay compact under idle noise.
+                #[cfg(feature = "verify")]
+                assert_eq!(
+                    actual.parse::<stim::Circuit>().unwrap().flattened(),
+                    expected.parse::<stim::Circuit>().unwrap().flattened(),
+                    "{text}"
+                );
+                #[cfg(not(feature = "verify"))]
+                assert_eq!(actual, expected, "{text}");
+                assert_eq!(
+                    emit_bloq_stim_with(&program, &aligned).unwrap(),
+                    expected_aligned,
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]

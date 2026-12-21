@@ -7,8 +7,8 @@ use rustc_hash::FxHashMap;
 
 use bloq_circuit::{
     BodyId, CircuitError, ConditionalCorrection, CoordCircuit, DetectorParity, DetectorTerm,
-    GateType, LoopCarriedDetectorState, LoopStateId, MeasurementFrameError, Op, PauliBasis,
-    PauliMap, measurement_gate_name,
+    GateType, LoopCarriedDetectorState, LoopStateId, Op, PauliBasis, PauliMap,
+    measurement_gate_name,
 };
 use bloq_ir::lowering::{InstanceMeasurement, TemplateInstanceId};
 use thiserror::Error;
@@ -27,6 +27,14 @@ pub enum StimEmissionError {
     /// A shared detector use has an invalid bundle or owner binding.
     #[error("{0}")]
     DetectorBundle(#[from] bloq_ir::DetectorBundleError),
+    /// Recursive text rendering would exceed the supported nesting depth.
+    #[error("Stim repeat nesting depth {depth} exceeds the limit of {limit}")]
+    RepeatDepthLimit {
+        /// Maximum executed nesting.
+        depth: usize,
+        /// Rendering limit.
+        limit: usize,
+    },
     /// A node annotation names a measurement outside the prepared owner registry.
     #[error("node annotation names unknown measurement {0:?}")]
     UnknownInstanceMeasurement(bloq_ir::lowering::InstanceMeasurement),
@@ -236,7 +244,7 @@ pub(crate) fn emit_standalone_stim(
     annotations: Option<&StimCircuitAnnotations>,
     layout: &QubitLayout,
     enable_clifford_proxy: bool,
-) -> Result<(String, MeasurementFrame), CircuitError> {
+) -> Result<(String, MeasurementFrame), StimEmissionError> {
     let mut output = String::new();
     emit_qubit_coords_lines(
         &mut output,
@@ -268,13 +276,30 @@ pub(crate) fn emit_standalone_stim(
     Ok((output, frame))
 }
 
+/// Check the body DAG before recursive rendering or plan unrolling.
+/// Shared bodies are legal, but cycles and excessive nesting are not.
+pub(crate) fn check_repeat_depth(circuit: &CoordCircuit) -> Result<(), StimEmissionError> {
+    const MAX_REPEAT_DEPTH: usize = 64;
+    if circuit.has_repeats() {
+        let depth = circuit.repeat_depth()?;
+        if depth > MAX_REPEAT_DEPTH {
+            return Err(StimEmissionError::RepeatDepthLimit {
+                depth,
+                limit: MAX_REPEAT_DEPTH,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn emit_stim_circuit(
     circuit: &CoordCircuit,
     annotations: Option<&StimCircuitAnnotations>,
     ctx: &mut StimEmitContext<'_>,
     measurement_ids: MeasurementIds<'_>,
     options: StimEmitOptions,
-) -> Result<bool, CircuitError> {
+) -> Result<bool, StimEmissionError> {
+    check_repeat_depth(circuit)?;
     let base_indent = ctx.indent;
     let mut emitter = StimTextEmitter {
         source: circuit,
@@ -1161,100 +1186,12 @@ fn repeat_body_measurement_offsets(
     body: BodyId,
     measurement_ids: MeasurementIds<'_>,
 ) -> Result<(Vec<(u32, u32)>, u32), CircuitError> {
-    let mut offsets = Vec::new();
-    let mut body_measurements = 0;
-    collect_repeat_body_measurement_offsets(
-        circuit,
-        body,
-        measurement_ids,
-        &mut offsets,
-        &mut body_measurements,
-    )?;
-    Ok((offsets, body_measurements))
-}
-
-fn collect_repeat_body_measurement_offsets(
-    circuit: &CoordCircuit,
-    body: BodyId,
-    measurement_ids: MeasurementIds<'_>,
-    offsets: &mut Vec<(u32, u32)>,
-    next_offset: &mut u32,
-) -> Result<(), CircuitError> {
-    let Some(body) = circuit.body(body) else {
-        return Err(CircuitError::InvalidCircuitBody(body));
-    };
-    for op in body.ops() {
-        match op {
-            Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
-                for &measurement in measurements {
-                    offsets.push((measurement_ids.map_operation(measurement)?, *next_offset));
-                    let Some(next) = next_offset.checked_add(1) else {
-                        return Err(MeasurementFrameError::RepeatMeasurementOffsetOverflow.into());
-                    };
-                    *next_offset = next;
-                }
-            }
-            Op::Repeat {
-                body, repetitions, ..
-            } => {
-                if *repetitions == 0 {
-                    continue;
-                }
-                let mut nested_offsets = Vec::new();
-                let mut nested_body_measurements = 0;
-                collect_repeat_body_measurement_offsets(
-                    circuit,
-                    *body,
-                    measurement_ids,
-                    &mut nested_offsets,
-                    &mut nested_body_measurements,
-                )?;
-                if nested_body_measurements == 0 {
-                    continue;
-                }
-                // Only the nested loop's final iteration can hold a
-                // measurement's last occurrence, so record just that
-                // iteration's offsets (closed-form) rather than expanding all
-                // `repetitions` of them.
-                let Some(last_iteration_offset) =
-                    nested_body_measurements.checked_mul(*repetitions - 1)
-                else {
-                    return Err(MeasurementFrameError::RepeatedMeasurementCountOverflow {
-                        measurements_per_iteration: nested_body_measurements,
-                        repetitions: *repetitions,
-                    }
-                    .into());
-                };
-                for &(measurement, nested_offset) in &nested_offsets {
-                    let Some(offset) = next_offset
-                        .checked_add(last_iteration_offset)
-                        .and_then(|offset| offset.checked_add(nested_offset))
-                    else {
-                        return Err(MeasurementFrameError::RepeatMeasurementOffsetOverflow.into());
-                    };
-                    offsets.push((measurement, offset));
-                }
-                let Some(additional) = nested_body_measurements.checked_mul(*repetitions) else {
-                    return Err(MeasurementFrameError::RepeatedMeasurementCountOverflow {
-                        measurements_per_iteration: nested_body_measurements,
-                        repetitions: *repetitions,
-                    }
-                    .into());
-                };
-                let Some(next) = next_offset.checked_add(additional) else {
-                    return Err(MeasurementFrameError::RepeatMeasurementOffsetOverflow.into());
-                };
-                *next_offset = next;
-            }
-            Op::Gate { .. }
-            | Op::Tick
-            | Op::ConditionalPauli(_)
-            | Op::Depolarize1 { .. }
-            | Op::Depolarize2 { .. }
-            | Op::PauliError { .. } => {}
-        }
-    }
-    Ok(())
+    let columns = circuit.body_measurement_columns(body)?;
+    let offsets = columns
+        .iter()
+        .map(|(measurement, column)| Ok((measurement_ids.map_operation(measurement)?, column)))
+        .collect::<Result<Vec<_>, CircuitError>>()?;
+    Ok((offsets, columns.count()))
 }
 
 #[inline]
@@ -1297,6 +1234,45 @@ mod tests {
         let (output, _frame) =
             emit_standalone_stim(circuit, annotations, &layout, enable_clifford_proxy)?;
         Ok(output)
+    }
+
+    #[test]
+    fn repeat_preflight_rejects_cycles_and_allows_shared_bodies() {
+        for repetitions in [0, 1, 2] {
+            let mut circuit = CoordCircuit::new();
+            let entry = circuit.entry_body();
+            let child = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+                body: entry,
+                repetitions,
+            }]));
+            circuit.push_repeat(child, 2);
+            assert_eq!(
+                emit_stim_text(&circuit, None, FxHashMap::default(), false),
+                Err(StimEmissionError::Circuit(
+                    CircuitError::InvalidCircuitBody(entry)
+                )),
+            );
+        }
+        let mut circuit = CoordCircuit::new();
+        let child = circuit.add_body(CircuitBody::from_ops(vec![Op::Tick]));
+        circuit.push_repeat(child, 1);
+        circuit.push_repeat(child, 1);
+        assert_eq!(
+            emit_stim_text(&circuit, None, FxHashMap::default(), false).unwrap(),
+            "TICK\nTICK\n"
+        );
+        let mut parent = child;
+        for _ in 0..1000 {
+            parent = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+                body: parent,
+                repetitions: 1,
+            }]));
+        }
+        circuit.push_repeat(parent, 1);
+        assert!(matches!(
+            emit_stim_text(&circuit, None, FxHashMap::default(), false),
+            Err(StimEmissionError::RepeatDepthLimit { .. })
+        ));
     }
 
     #[test]

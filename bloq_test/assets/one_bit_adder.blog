@@ -402,9 +402,9 @@ module main {
   9 -> maj.c_k
   10 -> maj.t_k
   maj.c_k_plus_1 -> 11
-  maj.c_k_out -H> uma.c_k
+  maj.c_k_out -> uma.c_k
   maj.c_k_plus_1_duplicate -> uma.c_k_plus_1
   maj.c_k_xor_i_prime_k -> uma.c_k_xor_i_prime_k
-  maj.c_k_xor_t_k -H> uma.c_k_xor_t_k
+  maj.c_k_xor_t_k -> uma.c_k_xor_t_k
   uma.out_k -> 12
 }

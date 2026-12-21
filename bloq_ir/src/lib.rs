@@ -129,7 +129,7 @@ pub mod lowering {
         TemplateDetectorParity, TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
         TemplateRepeatState, TemplateRestart,
     };
-    pub use crate::membership::PredicateAnalysis;
+    pub use crate::membership::{PredicateAnalysis, QuantumGuardIndex};
 }
 
 /// Circuit vocabulary embedded by Bloq IR templates and annotations.

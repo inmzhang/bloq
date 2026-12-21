@@ -176,7 +176,7 @@ impl ModuleRelations {
                 .iter()
                 .map(|&(column, value)| (column_map[&column], imported[&value]))
                 .collect::<Terms>();
-            result.sort_unstable_by_key(|&(column, _)| column);
+            result.sort_unstable();
             result
         };
         let key = RelationKey {

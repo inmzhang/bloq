@@ -431,17 +431,62 @@ fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
 pub(crate) fn fold_y_wires(
     graph: &mut std::borrow::Cow<'_, BlockGraph>,
     ports: &crate::port::PortExpansionMap,
+    source: &BlockGraph,
 ) -> Result<(), CompileError> {
-    // A named cut or a branch can make a wire externally observable.
-    if graph.has_actions() || !graph.branch_definitions().is_empty() {
-        return Ok(());
-    }
+    use bloq_graph::{Action, MeasureTarget};
+
     let mut leaves: Vec<_> = graph
         .positions()
         .filter(|&p| is_spatial_y(graph, p))
         .collect();
+    if leaves.is_empty() {
+        return Ok(());
+    }
+    // A projected reference can omit the branch declarations. Protect both
+    // arms and their cuts in the source, and only their spatial components.
+    let mut pending = Vec::new();
+    for action in source.action_graph().ordered_nodes() {
+        match &action.action {
+            Action::Measure {
+                target: MeasureTarget::Node(pos),
+                ..
+            }
+            | Action::Measure {
+                target: MeasureTarget::Edge { src: pos, .. },
+                ..
+            }
+            | Action::Resolve { target: pos, .. } => pending.push(*pos),
+            Action::Feedback { targets, .. } => pending.extend(targets.iter().map(|t| t.target)),
+            Action::Let { .. } | Action::Branch { .. } | Action::DiscardIf(_) => {}
+        }
+    }
+    for region in source.branch_definitions() {
+        for arm in [false, true] {
+            pending.extend(region.arm(arm).blocks().map(Block::pos));
+            pending.extend(region.arm_incoming(arm).iter().map(|cut| cut.past));
+        }
+    }
+    let mut protected = crate::FxSet::default();
+    while let Some(endpoint) = pending.pop() {
+        let Some(block) = graph.get_endpoint_block(endpoint) else {
+            continue;
+        };
+        let pos = block.pos();
+        if protected.insert(pos) {
+            pending.extend(
+                graph
+                    .neighbors(pos)
+                    .into_iter()
+                    .map(Block::pos)
+                    .filter(|neighbor| neighbor.z == pos.z),
+            );
+        }
+    }
     leaves.sort_unstable_by_key(IVec3::to_array);
     for leaf in leaves {
+        if protected.contains(&leaf) {
+            continue;
+        }
         let host = graph.neighbors(leaf)[0].pos();
         let (mut prev, mut pos) = (leaf, host);
         let mut wire = Vec::new();

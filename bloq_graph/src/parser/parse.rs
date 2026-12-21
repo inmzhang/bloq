@@ -146,8 +146,9 @@ fn simple_ident_body<'src>() -> impl Parser<'src, &'src str, &'src str, ParserEx
     any()
         .filter(|c: &char| is_ident_start(*c))
         .then(
-            any()
-                .filter(|c: &char| is_simple_ident_continue(*c))
+            arrow()
+                .not()
+                .ignore_then(any().filter(|c: &char| is_simple_ident_continue(*c)))
                 .repeated(),
         )
         .to_slice()
@@ -1473,6 +1474,25 @@ module main {\n\
             "import = value",
         ] {
             parse_program(&format!("BLOG 1.0\n{statement}\n")).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn member_arrows_need_no_spaces_and_preserve_hyphenated_names() {
+        for arrow in ["->", "-H>", "-h>"] {
+            let source = format!("BLOG 1.0\nmodule main {{\n a.foo-out{arrow}b.in-bit\n}}\n");
+            let program = parse_program(&source).unwrap();
+            let ConnectStmt::Pipe {
+                hadamard,
+                output,
+                input,
+            } = &program.modules[0].node.connect_stmts[0].node
+            else {
+                panic!("expected a pipe")
+            };
+            assert_eq!(*hadamard, arrow != "->");
+            assert_eq!(output.node, "a.foo-out");
+            assert_eq!(input.node, "b.in-bit");
         }
     }
 

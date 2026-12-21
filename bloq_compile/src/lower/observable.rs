@@ -23,15 +23,12 @@ use bloq_ir::NodeProvenance;
 use super::{BloqLowerContext, ChunkSiteSource};
 
 /// One public generator, including generators with no physical records.
-/// Keep the measurement polarity separate from the transport sign used
-/// when reconstructing the output frame.
 #[derive(Default)]
 pub(super) struct ResolvedObservable {
     groups: Vec<(TemplateInstanceId, Vec<u32>)>,
     operators: Vec<InstanceBoundaryOperator>,
     producers: Vec<NodeIndex>,
     invert: bool,
-    reference_offset: bool,
 }
 
 /// Template-local observable include requested by a graph stabilizer.
@@ -472,7 +469,7 @@ pub(super) fn resolve_observables(
         context.input.port_templates,
         context.input.template_pool,
     )?;
-    let (pipe_insertions, mut reference_offsets) = resolve_pipe_observable_insertions(
+    let pipe_insertions = resolve_pipe_observable_insertions(
         context.input.graph,
         context.input.plan,
         context.input.compiled,
@@ -482,7 +479,7 @@ pub(super) fn resolve_observables(
     )?;
     insertions.extend(pipe_insertions);
     for (index, generator) in generators.iter().enumerate() {
-        let wall_sign = push_wall_observable_insertions(
+        push_wall_observable_insertions(
             context.input.graph,
             context.input.wall_templates,
             context.input.template_pool,
@@ -491,11 +488,6 @@ pub(super) fn resolve_observables(
             index as u32,
             &mut insertions,
         )?;
-        if matches!(generator.kind, StabilizerRowKind::Logical)
-            && (wall_sign ^ port_transpose_sign(&generator.stabilizer, context.input.ports, None))
-        {
-            crate::xor_toggle(&mut reference_offsets, [index as u32]);
-        }
     }
 
     cancel_seam_operators(&mut insertions, context)?;
@@ -506,9 +498,6 @@ pub(super) fn resolve_observables(
         .collect();
     for index in inverted_rows {
         rows[index as usize].invert = true;
-    }
-    for index in reference_offsets {
-        rows[index as usize].reference_offset = true;
     }
     for insertion in insertions {
         let row = &mut rows[insertion.observable_index as usize];
@@ -555,17 +544,11 @@ pub(super) fn port_transpose_sign(
         })
 }
 
-/// A pinned public row and the offset needed when using it in a frame.
-pub(super) struct MaterializedObservable {
-    pub(super) node: BloqNodeId,
-    pub(super) reference_offset: bool,
-}
-
 pub(super) fn materialize_observable_nodes(
     rows: Vec<ResolvedObservable>,
     bloq: &mut Bloq,
     node_map: &[Option<BloqNodeId>],
-) -> Vec<MaterializedObservable> {
+) -> Vec<BloqNodeId> {
     let mut materialized = Vec::with_capacity(rows.len());
     let mut inverted = Vec::new();
     for (index, row) in rows.into_iter().enumerate() {
@@ -591,10 +574,7 @@ pub(super) fn materialize_observable_nodes(
         if row.invert {
             inverted.push(node);
         }
-        materialized.push(MaterializedObservable {
-            node,
-            reference_offset: row.reference_offset,
-        });
+        materialized.push(node);
     }
     if !inverted.is_empty() {
         let one = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
@@ -861,6 +841,31 @@ pub(super) fn cancel_seam_operators_in_plan(
     Ok(())
 }
 
+/// The complete arm determines the H Y H = -Y transport sign, including
+/// crossings without a separate physical pipe node.
+pub(super) fn temporal_hadamard_crossings(
+    graph: &BlockGraph,
+    fixed: &impl SurfaceSupport,
+    positions: Option<&[IVec3]>,
+) -> (Vec<(super::TemporalPipeRef, Pauli)>, bool) {
+    let mut crossings: Vec<(super::TemporalPipeRef, Pauli)> = fixed
+        .owned_edges(positions)
+        .filter_map(|((src, dst), edge_pauli)| {
+            hadamard_temporal_pipe(graph, src, dst).map(|pipe| {
+                let pauli = realignment_observable_pauli(graph, &pipe, fixed, edge_pauli);
+                (pipe, pauli)
+            })
+        })
+        .filter(|(_, pauli)| *pauli != Pauli::I)
+        .collect();
+    crossings.sort_by_key(|(pipe, _)| (pipe.src.to_array(), pipe.dst.to_array()));
+
+    let sign = crossings
+        .iter()
+        .fold(false, |sign, (_, pauli)| sign ^ (*pauli == Pauli::Y));
+    (crossings, sign)
+}
+
 fn resolve_pipe_observable_insertions(
     graph: &BlockGraph,
     plan: &super::LowerPlan,
@@ -868,28 +873,11 @@ fn resolve_pipe_observable_insertions(
     temporal_templates: &crate::FxMap<super::TemplatePlan, crate::block::LoweringTemplateId>,
     template_pool: &LoweringTemplatePool,
     generators: &[StabilizerGenerator],
-) -> Result<(Vec<ObservableChunkInsertion>, crate::FxSet<u32>), CompileError> {
+) -> Result<Vec<ObservableChunkInsertion>, CompileError> {
     let mut insertions = Vec::new();
-    let mut reference_offsets = crate::FxSet::default();
     for (obs_index, stabilizer) in generators.iter().enumerate() {
-        let mut hadamard_edges = stabilizer
-            .stabilizer
-            .interior_edges
-            .iter()
-            .filter_map(|(&(src, dst), &pauli)| {
-                hadamard_temporal_pipe(graph, src, dst).map(|pipe| {
-                    let pauli =
-                        realignment_observable_pauli(graph, &pipe, &stabilizer.stabilizer, pauli);
-                    (pipe, pauli)
-                })
-            })
-            .collect::<Vec<_>>();
-        hadamard_edges.sort_by_key(|(pipe, _)| (pipe.src.to_array(), pipe.dst.to_array()));
-
-        let mut sign = false;
-        for (pipe, pauli) in hadamard_edges {
-            // H Y H = -Y fixes the row's reference even without a pipe plan node.
-            sign ^= pauli == Pauli::Y;
+        let (crossings, _) = temporal_hadamard_crossings(graph, &stabilizer.stabilizer, None);
+        for (pipe, pauli) in crossings {
             let Some(&plan_node) = plan.node_by_temporal_pipe().get(&pipe) else {
                 continue;
             };
@@ -942,11 +930,8 @@ fn resolve_pipe_observable_insertions(
                 ));
             }
         }
-        if matches!(stabilizer.kind, StabilizerRowKind::Logical) && sign {
-            reference_offsets.insert(obs_index as u32);
-        }
     }
-    Ok((insertions, reference_offsets))
+    Ok(insertions)
 }
 
 /// Route logical crossings through the spatial Hadamard walls a row touches.
@@ -1429,7 +1414,7 @@ mod tests {
     }
 
     #[test]
-    fn proxy_temporal_reference_offsets_preserve_y_parity() {
+    fn temporal_hadamard_crossings_preserve_y_parity() {
         let mut graph = BlockGraph::new();
         for z in 0..3 {
             graph.add_block(Block::new(ivec3(0, 0, z), BlockKind::Cube(CubeKind::ZXZ)));
@@ -1459,8 +1444,9 @@ mod tests {
                     StabilizerRowKind::Measurement { name: "m".into() },
                 ),
             ];
-            // Even an omitted pipe plan node retains the pinned row's reference.
-            let (insertions, offsets) = resolve_pipe_observable_insertions(
+            let (_, sign) = temporal_hadamard_crossings(&graph, &generators[0].stabilizer, None);
+            assert_eq!(sign, expected, "{paulis:?}");
+            let insertions = resolve_pipe_observable_insertions(
                 &graph,
                 &super::super::LowerPlan::default(),
                 &CompiledTemplateMap::default(),
@@ -1470,11 +1456,6 @@ mod tests {
             )
             .unwrap();
             assert!(insertions.is_empty());
-            assert_eq!(offsets.contains(&0), expected, "{paulis:?}");
-            assert!(
-                !offsets.contains(&1),
-                "named outcomes retain their physical label"
-            );
         }
     }
 

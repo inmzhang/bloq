@@ -310,7 +310,7 @@ impl TestCase {
     /// Returns whether any alias matches `query`, treating an empty query as a
     /// match-all. Matching is fuzzy: case- and separator-insensitive substring
     /// or subsequence.
-    fn matches_grep(&self, query: &str) -> bool {
+    pub fn matches_grep(&self, query: &str) -> bool {
         if query.trim().is_empty() {
             return true;
         }

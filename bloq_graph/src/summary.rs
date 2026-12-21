@@ -586,8 +586,17 @@ impl BlockGraph {
         cached: impl Fn(&str) -> Option<Arc<PreparedModuleRelations>> + Sync,
     ) -> Result<(Arc<PreparedModuleRelations>, Arc<ModuleSummary>), ModuleCertificationError> {
         let prepared = self.prepare_relations(limits, jobs, &cached, false)?;
-        let summary = summarize_prepared(&prepared, jobs)?;
+        let summary = summarize_prepared(&prepared, jobs, false)?;
         Ok((prepared, summary))
+    }
+
+    /// A signed presentation remains inspectable without causal readouts.
+    /// Full validation also checks the root on the same composed space.
+    pub(crate) fn validate_root_summary(&self) -> Result<(), ModuleCertificationError> {
+        let jobs = default_module_jobs();
+        let prepared =
+            self.prepare_relations(ModuleCertificationLimits::DEFAULT, jobs, &|_| None, false)?;
+        summarize_prepared(&prepared, jobs, true).map(drop)
     }
 
     /// Validates source, or a plain graph's local body, before preparation.
@@ -1095,6 +1104,7 @@ fn prepare_validated_program(
 fn summarize_prepared(
     prepared: &Arc<PreparedModuleRelations>,
     jobs: NonZeroUsize,
+    audit_root: bool,
 ) -> Result<Arc<ModuleSummary>, ModuleCertificationError> {
     let mut pending = vec![(Arc::clone(prepared), false)];
     let mut seen = FxHashSet::default();
@@ -1126,9 +1136,13 @@ fn summarize_prepared(
     for level in levels {
         let results = map_jobs(&level, jobs, |definition| {
             // A parent consuming outputs must not conceal an invalid child interface.
-            let certify =
-                definition.name != prepared.name && definition.interface_certified.get().is_none();
-            summarize_definition(definition, &summaries, certify)
+            let root = definition.name == prepared.name;
+            let certify = if root {
+                audit_root
+            } else {
+                definition.interface_certified.get().is_none()
+            };
+            summarize_definition(definition, &summaries, certify, root)
         });
         for (definition, summary) in level.iter().zip(results) {
             summaries.insert(definition.name.clone(), Arc::new(summary?));
@@ -1141,6 +1155,7 @@ fn summarize_definition(
     prepared: &Arc<PreparedModuleRelations>,
     summaries: &HashMap<String, Arc<ModuleSummary>>,
     certify: bool,
+    root: bool,
 ) -> Result<ModuleSummary, ModuleCertificationError> {
     let module = &prepared.definition;
     let definition = &prepared.linked.graph;
@@ -1159,9 +1174,13 @@ fn summarize_definition(
     if certify {
         // Planning consumes its space; presentation keeps only the relation rows.
         let view = space.relation_view();
-        std::mem::replace(&mut space, view)
+        let mut plan = std::mem::replace(&mut space, view)
             .plan_readouts()
             .map_err(composition_error)?;
+        if root {
+            crate::action_dag::hierarchy::planned_action_graph(&mut plan)
+                .map_err(composition_error)?;
+        }
         prepared.interface_certified.get_or_init(|| ());
     }
     let targets = definition
@@ -1177,12 +1196,12 @@ fn summarize_definition(
             .map_err(graph_error)?,
     );
     let canonical_space;
-    let source_space = if space
+    let (source_space, values) = if let Some(values) = space
         .topology
-        .diagram
-        .evaluate(space.topology.domain, |_| true)
+        .branch_selection_values(&FxHashSet::default())
+        .map_err(|source| graph_error(source.into()))?
     {
-        &space
+        (&space, values)
     } else {
         // An unreachable all-true presentation needs a static, branchless space.
         canonical.replace_local_body(
@@ -1197,9 +1216,11 @@ fn summarize_definition(
                 &prepared.linked.sites,
             )
             .map_err(graph_error)?;
-        &canonical_space
+        let values = vec![false; canonical_space.topology.variables.len()];
+        (&canonical_space, values)
     };
-    let mut summary = summarize_space_view(prepared, module, &canonical, source_space, limits)?;
+    let mut summary =
+        summarize_space_view(prepared, module, &canonical, source_space, &values, limits)?;
     summary.dependencies = prepared
         .dependencies
         .keys()
@@ -1213,6 +1234,7 @@ fn summarize_space_view(
     module: &BlockGraph,
     source: &BlockGraph,
     space: &crate::GuardedSurfaceSpace,
+    values: &[bool],
     limits: ModuleCertificationLimits,
 ) -> Result<ModuleSummary, ModuleCertificationError> {
     let graph_error = |source| ModuleCertificationError::Graph {
@@ -1222,11 +1244,6 @@ fn summarize_space_view(
     let body = source.fix_shadowed_faces();
     let zx = ZXGraph::from_block_graph_for_analysis(&body)
         .map_err(|source| graph_error(source.into()))?;
-    let values = space
-        .topology
-        .branch_selection_values(&FxHashSet::default())
-        .map_err(|source| graph_error(source.into()))?
-        .ok_or_else(|| invalid(&module.name, "presentation selects an unreachable branch"))?;
     let evaluate = |root| space.topology.diagram.evaluate(root, |index| values[index]);
     let columns = module
         .interface
@@ -1545,21 +1562,10 @@ fn geometry_direct_seam(
     hadamard: bool,
     children: &HashMap<&str, (&ModuleInstance, &ModuleGeometry<'_>)>,
     module: &str,
-) -> Result<bool, ModuleCertificationError> {
-    direct_seam_hadamard_parts(
-        validated_port(children, output),
-        validated_port(children, input),
-        hadamard,
-        module,
-    )
-}
-
-fn direct_seam_hadamard_parts(
-    output: PortGeometry<'_>,
-    input: PortGeometry<'_>,
-    hadamard: bool,
-    module: &str,
-) -> Result<bool, ModuleCertificationError> {
+) -> Result<(), ModuleCertificationError> {
+    let output = validated_port(children, output);
+    let input = validated_port(children, input);
+    let hadamard = output.signature.hadamard ^ hadamard ^ input.signature.hadamard;
     let output_pos = exposed_position(output.instance, output.port, output.signature)?;
     let input_pos = exposed_position(input.instance, input.port, input.signature)?;
     let direction = Direction::iter()
@@ -1584,7 +1590,7 @@ fn direct_seam_hadamard_parts(
     ) {
         return Err(invalid(module, "direct pipe face bases are incompatible"));
     }
-    Ok(output.signature.hadamard ^ hadamard ^ input.signature.hadamard)
+    Ok(())
 }
 
 fn validated_port<'a>(
@@ -1918,16 +1924,23 @@ mod certificate_tests {
     #[test]
     fn composed_adder_rejects_unavailable_causal_readout() {
         let program = crate::BlockGraph::from_text(bloq_test::ONE_BIT_ADDER_SOURCE).unwrap();
-        let result = program.stabilizers();
-        assert!(
-            matches!(
-                result,
-                Err(crate::BlockGraphError::Stabilizer(
-                    crate::StabilizerError::UnavailableControlParity { ref mvar, .. }
-                )) if mvar == "uma__m_ikprime"
-            ),
-            "{result:?}"
-        );
+        program.validate_source().unwrap();
+        for result in [
+            program.validate(),
+            program.stabilizers().map(drop),
+            program.analyze_action_graph().map(drop),
+        ] {
+            assert!(
+                matches!(
+                    result,
+                    Err(crate::BlockGraphError::Stabilizer(
+                        crate::StabilizerError::UnavailableControlParity { ref mvar, .. }
+                    )) if mvar == "uma__m_ikprime"
+                ),
+                "{result:?}"
+            );
+        }
+        GalleryItem::ThreeBitAdder.build().validate().unwrap();
     }
 
     #[test]

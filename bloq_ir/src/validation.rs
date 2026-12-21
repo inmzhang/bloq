@@ -796,7 +796,7 @@ impl Bloq {
                     work.charge(use_.instances.len())?;
                 }
                 self.check_detector_bundle_bindings(quantum, |instance| {
-                    all_instances.get(&instance).copied()
+                    all_instances.get(&instance).map(|source| source.template)
                 })?;
             }
         }
@@ -831,8 +831,7 @@ impl Bloq {
             }
         }
 
-        // Cross-region references use program-global instance ids (WF-5), while
-        // read-after-measure order remains graph-local.
+        // Cross-region references use program-global instance ids (WF-5).
         if let Some(input) = self
             .logical_inputs()
             .iter()
@@ -908,8 +907,11 @@ impl Bloq {
             &LevelPath::default(),
             self.templates(),
             self.detector_bundles(),
-            &all_instances,
-            &template_measurements,
+            &mut MeasurementChecks {
+                instances: &all_instances,
+                templates: &template_measurements,
+                levels: Vec::new(),
+            },
             &mut observable_indices,
             *options,
             plans,
@@ -933,32 +935,48 @@ impl Bloq {
         options: InstantiationOptions<'_>,
         work: &mut BooleanDecisionDiagram,
     ) -> Result<(), BloqValidationError> {
-        let external_instances: FxSet<_> = self
-            .logical_inputs()
-            .iter()
-            .map(|input| input.instance)
-            .chain(self.logical_outputs().iter().map(|output| output.instance))
-            .collect();
-        let mut nested_cut_owners = FxMap::default();
-        let mut availability = FxMap::default();
+        let guard_inputs = |level: &SubGraph, id| {
+            level
+                .value_inputs(id)
+                .map(|input| (input.slot, input.value_ref().expect("runtime input")))
+                .collect::<FxMap<_, _>>()
+        };
+        // A member exists only if its registration and all enclosing
+        // activations hold. Region activations live in their parent's scope.
+        let mut availability = FxMap::<_, Vec<_>>::default();
         for (path, level) in self.levels() {
-            for (id, quantum) in level.quantum_nodes() {
-                if !path.is_top_level() {
-                    for instance in &quantum.instances {
-                        if external_instances.contains(&instance.id) {
-                            nested_cut_owners.insert(instance.id, path.clone());
-                        }
-                    }
-                }
-                for guard in &quantum.guards {
-                    let producer = level
-                        .value_inputs(id)
-                        .find(|input| input.slot == guard.input)
-                        .expect("validated registration input")
+            let mut enclosing = Vec::new();
+            let mut parent = LevelPath::default();
+            for segment in path.segments() {
+                let ancestor = self.level_at(&parent).expect("region parent");
+                if let Some(slot) = ancestor[segment.region].activation {
+                    let guard = ancestor
+                        .value_inputs(segment.region)
+                        .find(|input| input.slot == slot)
+                        .expect("validated ancestor activation")
                         .value_ref()
                         .expect("runtime input");
+                    enclosing.push((parent.clone(), guard));
+                }
+                parent = parent.child(segment.region, segment.body);
+            }
+            for (id, quantum) in level.quantum_nodes() {
+                if !enclosing.is_empty() {
+                    for instance in &quantum.instances {
+                        availability.insert(instance.id, enclosing.clone());
+                    }
+                }
+                if quantum.guards.is_empty() {
+                    continue;
+                }
+                let inputs = guard_inputs(level, id);
+                for guard in &quantum.guards {
+                    let producer = inputs[&guard.input];
                     for &instance in &guard.instances {
-                        availability.insert(instance, (path.clone(), producer));
+                        availability
+                            .entry(instance)
+                            .or_default()
+                            .push((path.clone(), producer));
                     }
                 }
             }
@@ -972,47 +990,7 @@ impl Bloq {
             .map(|input| input.instance)
             .chain(self.logical_outputs().iter().map(|output| output.instance))
         {
-            if let Some(owner_path) = nested_cut_owners.get(&instance) {
-                let mut path = LevelPath::default();
-                for segment in owner_path.segments() {
-                    let level = self.level_at(&path).expect("cut owner ancestor");
-                    let node = &level[segment.region];
-                    let relation = predicates.entry(path.clone()).or_insert_with(|| {
-                        crate::membership::PredicateAnalysis::for_membership_references(
-                            level,
-                            options.boolean_limits(),
-                        )
-                    });
-                    let invalid = |source| BloqValidationError::InvalidInstanceMergeStructure {
-                        node: segment.region,
-                        source,
-                    };
-                    let active = if let Some(slot) = node.activation {
-                        let guard = level
-                            .value_inputs(segment.region)
-                            .find(|input| input.slot == slot)
-                            .expect("validated ancestor activation")
-                            .value_ref()
-                            .expect("runtime input");
-                        relation
-                            .using_work(work, |relation| relation.implies_values(None, guard))
-                            .map_err(invalid)?
-                    } else {
-                        true
-                    };
-                    // RUS executes its body at least once on every completed shot.
-                    if !active {
-                        return Err(invalid(NodeTemplateInstanceMergeError::InvalidMembership(
-                            format!(
-                                "external logical cut i{} is not always selected",
-                                instance.0
-                            ),
-                        )));
-                    }
-                    path = path.child(segment.region, segment.body);
-                }
-            }
-            if let Some((path, guard)) = availability.get(&instance) {
+            for (path, guard) in availability.get(&instance).into_iter().flatten() {
                 let relation = predicates.entry(path.clone()).or_insert_with(|| {
                     crate::membership::PredicateAnalysis::for_membership_references(
                         self.level_at(path).expect("owner level"),
@@ -1042,48 +1020,48 @@ impl Bloq {
         for (path, level) in self.levels() {
             let mut check =
                 |node: BloqNodeId, guards: &[crate::ValueRef], instance: TemplateInstanceId| {
-                    let Some((owner_path, required)) = availability.get(&instance) else {
-                        return Ok(());
-                    };
-                    let mut gates = Vec::new();
-                    let compatible = path.segments().starts_with(owner_path.segments());
-                    if compatible {
-                        if *owner_path == path {
-                            gates.extend(guards.iter().copied());
-                        } else {
+                    for (owner_path, required) in availability.get(&instance).into_iter().flatten()
+                    {
+                        // In the same scope the reader's own guard applies.
+                        // Inside a descendant, only its enclosing activation is
+                        // visible here. Outside, the local guard must be tautological.
+                        let enclosing;
+                        let gates = if *owner_path == path {
+                            guards
+                        } else if path.starts_with(owner_path) {
                             let level = self.level_at(owner_path).expect("registered owner level");
                             let region = path.segments()[owner_path.segments().len()].region;
-                            if let Some(slot) = level[region].activation {
-                                gates.push(
-                                    level
-                                        .value_inputs(region)
-                                        .find(|input| input.slot == slot)
-                                        .expect("validated region activation")
-                                        .value_ref()
-                                        .expect("runtime input"),
-                                );
-                            }
-                        }
-                    }
-                    let relation = predicates.entry(owner_path.clone()).or_insert_with(|| {
-                        crate::membership::PredicateAnalysis::for_membership_references(
-                            self.level_at(owner_path).expect("registered owner level"),
-                            options.boolean_limits(),
-                        )
-                    });
-                    let available = compatible
-                        && relation
+                            enclosing = level[region].activation.map(|slot| {
+                                level
+                                    .value_inputs(region)
+                                    .find(|input| input.slot == slot)
+                                    .expect("validated region activation")
+                                    .value_ref()
+                                    .expect("runtime input")
+                            });
+                            enclosing.as_slice()
+                        } else {
+                            &[]
+                        };
+                        let relation = predicates.entry(owner_path.clone()).or_insert_with(|| {
+                            crate::membership::PredicateAnalysis::for_membership_references(
+                                self.level_at(owner_path).expect("registered owner level"),
+                                options.boolean_limits(),
+                            )
+                        });
+                        let available = relation
                             .using_work(work, |relation| {
-                                relation.implies_all_values(&gates, *required)
+                                relation.implies_all_values(gates, *required)
                             })
                             .map_err(|source| {
                                 BloqValidationError::InvalidInstanceMergeStructure { node, source }
                             })?;
-                    if !available {
-                        return Err(BloqValidationError::ConditionalReferenceUnavailable {
-                            node,
-                            instance,
-                        });
+                        if !available {
+                            return Err(BloqValidationError::ConditionalReferenceUnavailable {
+                                node,
+                                instance,
+                            });
+                        }
                     }
                     Ok(())
                 };
@@ -1106,61 +1084,55 @@ impl Bloq {
                     }
                 }
                 if let Some(quantum) = node.try_quantum() {
-                    for (index, detector) in quantum.detectors.iter().enumerate() {
-                        let guard = quantum
-                            .guards
-                            .iter()
-                            .find(|guard| guard.detectors.contains(&(index as u32)))
-                            .map(|guard| input(guard.input));
-                        for term in detector.parity.measurements() {
-                            check(id, guard.as_slice(), term.instance)?;
-                        }
-                    }
-                    for (index, use_) in quantum.detector_bundles.iter().enumerate() {
+                    let index = crate::membership::QuantumGuardIndex::new(quantum);
+                    let inputs = guard_inputs(level, id);
+                    let input = |slot| inputs[&slot];
+                    for (row, use_) in quantum.detector_bundles.iter().enumerate() {
                         let bundle = self
                             .detector_bundles()
                             .get(use_.bundle)
                             .ok_or(crate::DetectorBundleError::UnknownBundle(use_.bundle))?;
-                        let guard = quantum
-                            .guards
-                            .iter()
-                            .find(|guard| guard.detector_bundles.contains(&(index as u32)))
-                            .map(|guard| input(guard.input));
+                        let guard = index.bundle(row as u32).map(input);
                         for &owner in bundle.used_owners()? {
                             check(id, guard.as_slice(), use_.instances[owner as usize])?;
                         }
                     }
-                    for (index, restart) in quantum.restarts.iter().enumerate() {
-                        let guard = quantum
-                            .guards
-                            .iter()
-                            .find(|guard| guard.restarts.contains(&(index as u32)))
-                            .map(|guard| input(guard.input));
-                        for term in restart.parity.measurements() {
-                            check(id, guard.as_slice(), term.instance)?;
-                        }
-                    }
-                    for contribution in &quantum.guards {
-                        for (rows, restart) in [
-                            (&contribution.detector_parities, false),
-                            (&contribution.restart_parities, true),
-                        ] {
-                            for (index, parity) in rows {
-                                let mut guards = vec![input(contribution.input)];
-                                if let Some(guard) = quantum.guards.iter().find(|guard| {
-                                    if restart {
-                                        guard.restarts.contains(index)
-                                    } else {
-                                        guard.detectors.contains(index)
-                                    }
-                                }) {
-                                    guards.push(input(guard.input));
-                                }
-                                for term in parity.measurements() {
-                                    check(id, &guards, term.instance)?;
+                    let mut check_row =
+                        |parity: &crate::NodeDetectorParity,
+                         slot: Option<u32>,
+                         terms: &[(u32, &crate::NodeDetectorParity)]| {
+                            let guard = slot.map(input);
+                            for term in parity.measurements() {
+                                check(id, guard.as_slice(), term.instance)?;
+                            }
+                            // A delta is live only if its row and its own input are both enabled.
+                            for &(slot, contribution) in terms {
+                                let selector = input(slot);
+                                let gates: &[_] = match guard {
+                                    Some(owner) => &[selector, owner],
+                                    None => &[selector],
+                                };
+                                for term in contribution.measurements() {
+                                    check(id, gates, term.instance)?;
                                 }
                             }
-                        }
+                            Ok::<_, BloqValidationError>(())
+                        };
+                    for (row, detector) in quantum.detectors.iter().enumerate() {
+                        let row = row as u32;
+                        check_row(
+                            &detector.parity,
+                            index.detector(row),
+                            index.detector_contributions(row),
+                        )?;
+                    }
+                    for (row, restart) in quantum.restarts.iter().enumerate() {
+                        let row = row as u32;
+                        check_row(
+                            &restart.parity,
+                            index.restart(row),
+                            index.restart_contributions(row),
+                        )?;
                     }
                 }
             }
@@ -1195,14 +1167,21 @@ pub(crate) fn valid_quantum_timeline(
 /// Collects program-global instance ids and rejects duplicates (WF-5).
 fn collect_all_instances(
     bloq: &Bloq,
-) -> Result<FxMap<TemplateInstanceId, TemplateId>, BloqValidationError> {
+) -> Result<FxMap<TemplateInstanceId, InstanceValidation>, BloqValidationError> {
     let mut instances = FxMap::default();
-    for (_, level) in bloq.levels() {
-        for (_, quantum) in level.quantum_nodes() {
+    for (path, level) in bloq.levels() {
+        for (owner, quantum) in level.quantum_nodes() {
             for instance in &quantum.instances {
                 if bloq.templates().get(instance.template_id).is_some()
                     && instances
-                        .insert(instance.id, instance.template_id)
+                        .insert(
+                            instance.id,
+                            InstanceValidation {
+                                template: instance.template_id,
+                                owner,
+                                path: path.clone(),
+                            },
+                        )
                         .is_some()
                 {
                     return Err(BloqValidationError::DuplicateTemplateInstance {
@@ -1287,8 +1266,7 @@ impl MergeProofCache {
                 &templates[instance.template_id].circuit,
             ))?;
         }
-        // Template preflight alone does not prove measurement remapping inside
-        // zero-count REPEAT bodies. Cache only successful full SEM-MERGE proofs.
+        // Cache only successful full SEM-MERGE proofs.
         node.emission_plan_with_options(templates, options)
             .map_err(merge_error)?;
         self.shapes.insert(shape);
@@ -1330,13 +1308,12 @@ fn validate_outputs(graph: &SubGraph) -> Result<(), BloqValidationError> {
     clippy::too_many_arguments,
     reason = "whole-level validation shares scoped registries and bounded-work state"
 )]
-fn validate_graph(
-    graph: &SubGraph,
+fn validate_graph<'a>(
+    graph: &'a SubGraph,
     path: &LevelPath,
     templates: &BloqTemplatePool,
     bundles: &crate::DetectorBundlePool,
-    all_instances: &FxMap<TemplateInstanceId, TemplateId>,
-    template_measurements: &[&MeasurementSet],
+    measurements: &mut MeasurementChecks<'a>,
     observable_indices: &mut FxSet<u32>,
     options: InstantiationOptions<'_>,
     plans: &mut Option<ValidatedPlans>,
@@ -1366,12 +1343,7 @@ fn validate_graph(
         .map(|(index, &id)| (id, index))
         .collect::<FxMap<_, _>>();
 
-    let mut instances = FxMap::default();
-    for &id in &order {
-        let node = &graph[id];
-        let Some(quantum) = node.try_quantum() else {
-            continue; // classical / region nodes carry no template instances
-        };
+    for (id, quantum) in graph.quantum_nodes() {
         for instance in &quantum.instances {
             if templates.get(instance.template_id).is_none() {
                 return Err(BloqValidationError::UnknownTemplate {
@@ -1379,24 +1351,15 @@ fn validate_graph(
                     template: instance.template_id,
                 });
             }
-            assert!(
-                instances
-                    .insert(
-                        instance.id,
-                        InstanceValidation {
-                            template: instance.template_id,
-                            owner: id,
-                            order: order_index[&id],
-                        },
-                    )
-                    .is_none(),
-                "the whole-program instance preflight rejected duplicate ids"
-            );
         }
     }
-
-    let mut path_scratch = graph.path_scratch();
-    let mut verified_paths = FxSet::default();
+    measurements.levels.push(ReadOrder {
+        graph,
+        order_index,
+        reader: None,
+        pending: Vec::new(),
+        visited: FxSet::default(),
+    });
     for (id, node) in graph.nodes() {
         if let Some(slot) = node.activation {
             if node.try_quantum().is_some() {
@@ -1410,22 +1373,14 @@ fn validate_graph(
                 return Err(BloqValidationError::MissingClassicalInput { node: id, slot });
             }
         }
-        let consumer_order = order_index[&id];
         if let Some(classical) = node.try_classical() {
             // Complete observables retain the same record and boundary-owner
             // checks as independently shared readout fragments.
             work.charge(classical.measurements().len())?;
-            validate_instance_measurement_refs(
-                id,
-                classical.measurements().iter().copied(),
-                &instances,
-                all_instances,
-                template_measurements,
-                consumer_order,
-            )?;
+            measurements.check(path, id, classical.measurements().iter().copied(), work)?;
             work.charge(classical.operators().len())?;
             for operator in classical.operators() {
-                if !all_instances.contains_key(&operator.instance) {
+                if !measurements.instances.contains_key(&operator.instance) {
                     return Err(BloqValidationError::UnknownTemplateInstance {
                         node: id,
                         instance: operator.instance,
@@ -1449,17 +1404,13 @@ fn validate_graph(
         };
         for parity in quantum.stored_parities() {
             work.charge(parity.terms().len())?;
-            validate_instance_parity_refs(
-                graph,
-                id,
-                parity,
-                &instances,
-                all_instances,
-                template_measurements,
-                consumer_order,
-                &mut path_scratch,
-                &mut verified_paths,
-            )?;
+            if let Some(state) = parity.terms().iter().find_map(|term| match *term {
+                DetectorTerm::LoopState(state) => Some(state),
+                DetectorTerm::Measurement(_) => None,
+            }) {
+                return Err(BloqValidationError::NodeLoopStateUnsupported { node: id, state });
+            }
+            measurements.check(path, id, parity.measurements(), work)?;
         }
         for use_ in &quantum.detector_bundles {
             work.charge(1)?;
@@ -1469,23 +1420,7 @@ fn validate_graph(
             for &owner in bundle.used_owners()? {
                 work.charge(1)?;
                 let instance = use_.instances[owner as usize];
-                if let Some(source) = instances.get(&instance) {
-                    if source.order > consumer_order
-                        || (source.owner != id
-                            && !verified_paths.contains(&(source.owner, id))
-                            && !graph.has_path_backwards_with_scratch(
-                                source.owner,
-                                id,
-                                &mut path_scratch,
-                            ))
-                    {
-                        return Err(BloqValidationError::UnavailableDetectorBundleOwner {
-                            node: id,
-                            instance,
-                        });
-                    }
-                    verified_paths.insert((source.owner, id));
-                }
+                measurements.check_order(path, id, instance, None, work)?;
             }
         }
         if !ctx.in_rus
@@ -1621,8 +1556,7 @@ fn validate_graph(
                 &path.child(region_id, selector),
                 templates,
                 bundles,
-                all_instances,
-                template_measurements,
+                measurements,
                 observable_indices,
                 options,
                 plans,
@@ -1659,6 +1593,7 @@ fn validate_graph(
         }
     }
 
+    measurements.levels.pop();
     Ok(())
 }
 
@@ -1703,11 +1638,10 @@ fn expression_inputs(
     Ok(read)
 }
 
-#[derive(Debug, Clone, Copy)]
 struct InstanceValidation {
     template: TemplateId,
     owner: BloqNodeId,
-    order: usize,
+    path: LevelPath,
 }
 
 fn validate_template<'a>(
@@ -1805,9 +1739,16 @@ fn validate_template<'a>(
     }
 
     let mut detectors_by_body: FxMap<BodyId, Vec<&crate::TemplateDetector>> = FxMap::default();
+    // Dead repeat bodies have no runtime events, but even their annotations
+    // must name declared states.
+    for state in &template.repeat_states {
+        validate_template_loop_state_refs(template_id, &state.initial, &state_ids)?;
+        validate_template_loop_state_refs(template_id, &state.next, &state_ids)?;
+    }
     for detector in &template.detectors {
         validate_template_measurement_refs(template_id, &detector.parity, produced)?;
         if let TemplateDetectorScope::RepeatBody { body } = detector.scope {
+            validate_template_loop_state_refs(template_id, &detector.parity, &state_ids)?;
             validate_template_body_ref(template_id, body, &analysis.reachable_bodies)?;
             detectors_by_body.entry(body).or_default().push(detector);
         }
@@ -2047,104 +1988,135 @@ fn validate_template_body_ref(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parity validation needs both local and whole-program ownership tables"
-)]
-fn validate_instance_parity_refs(
-    graph: &SubGraph,
-    node: BloqNodeId,
-    parity: &crate::NodeDetectorParity,
-    instances: &FxMap<TemplateInstanceId, InstanceValidation>,
-    all_instances: &FxMap<TemplateInstanceId, TemplateId>,
-    template_measurements: &[&MeasurementSet],
-    consumer_order: usize,
-    path_scratch: &mut crate::PathScratch,
-    verified_paths: &mut FxSet<(BloqNodeId, BloqNodeId)>,
-) -> Result<(), BloqValidationError> {
-    if let Some(state) = parity.terms().iter().find_map(|term| match *term {
-        DetectorTerm::LoopState(state) => Some(state),
-        DetectorTerm::Measurement(_) => None,
-    }) {
-        return Err(BloqValidationError::NodeLoopStateUnsupported { node, state });
-    }
-    validate_instance_measurement_refs(
-        node,
-        parity.measurements(),
-        instances,
-        all_instances,
-        template_measurements,
-        consumer_order,
-    )?;
-    for measurement in parity.measurements() {
-        let Some(instance) = instances.get(&measurement.instance) else {
-            continue;
-        };
-        let pair = (instance.owner, node);
-        if instance.owner != node && !verified_paths.contains(&pair) {
-            if !graph.has_path_backwards_with_scratch(instance.owner, node, path_scratch) {
-                return Err(BloqValidationError::UnorderedNodeMeasurement {
-                    node,
-                    owner: instance.owner,
-                    measurement: measurement.measurement,
-                });
-            }
-            verified_paths.insert(pair);
-        }
-    }
-    Ok(())
+/// WF-7 checks every read at the lowest level containing both endpoints.
+/// Each recursive descent retains its parent's search scratch for region seams.
+struct MeasurementChecks<'a> {
+    instances: &'a FxMap<TemplateInstanceId, InstanceValidation>,
+    templates: &'a [&'a MeasurementSet],
+    levels: Vec<ReadOrder<'a>>,
 }
 
-fn validate_instance_measurement_refs(
-    node: BloqNodeId,
-    measurements: impl IntoIterator<Item = InstanceMeasurement>,
-    instances: &FxMap<TemplateInstanceId, InstanceValidation>,
-    all_instances: &FxMap<TemplateInstanceId, TemplateId>,
-    template_measurements: &[&MeasurementSet],
-    consumer_order: usize,
-) -> Result<(), BloqValidationError> {
-    let mut cached = None;
-    for measurement in measurements {
-        // Canonical parities and compiler observable recipes group an instance's refs.
-        if cached
-            .as_ref()
-            .is_none_or(|(instance, _, _)| *instance != measurement.instance)
-        {
-            // Cross-region refs use global instances; only local refs enforce
-            // read order.
-            let local = instances.get(&measurement.instance);
-            let template = match local {
-                Some(instance) => instance.template,
-                None => all_instances.get(&measurement.instance).copied().ok_or(
-                    BloqValidationError::UnknownTemplateInstance {
-                        node,
-                        instance: measurement.instance,
-                    },
-                )?,
+struct ReadOrder<'a> {
+    graph: &'a SubGraph,
+    order_index: FxMap<BloqNodeId, usize>,
+    reader: Option<BloqNodeId>,
+    pending: Vec<BloqNodeId>,
+    visited: FxSet<BloqNodeId>,
+}
+
+impl ReadOrder<'_> {
+    // Resume one reverse traversal across all the reader's records, including
+    // separate parity rows. Stop as soon as all requested owners are known.
+    fn reaches(
+        &mut self,
+        owner: BloqNodeId,
+        reader: BloqNodeId,
+        work: &mut BooleanDecisionDiagram,
+    ) -> Result<bool, BloqValidationError> {
+        if owner == reader {
+            return Ok(true);
+        }
+        if self.reader != Some(reader) {
+            self.reader = Some(reader);
+            self.visited.clear();
+            self.pending.clear();
+            self.pending.push(reader);
+        }
+        while !self.visited.contains(&owner) {
+            let Some(next) = self.pending.pop() else {
+                return Ok(false);
             };
-            let produced = template_measurements.get(template.0 as usize).copied();
-            let future_owner = local
-                .filter(|instance| instance.order > consumer_order)
-                .map(|instance| instance.owner);
-            cached = Some((measurement.instance, produced, future_owner));
+            for edge in self.graph.incoming(next) {
+                work.charge(1)?;
+                if self.visited.insert(edge.source) {
+                    self.pending.push(edge.source);
+                }
+            }
         }
-        let (_, produced, future_owner) = cached.expect("current instance was resolved");
-        if !produced.is_some_and(|produced| produced.contains(measurement.measurement)) {
-            return Err(BloqValidationError::UnknownInstanceMeasurement {
-                node,
-                instance: measurement.instance,
-                measurement: measurement.measurement,
-            });
-        }
-        if let Some(owner) = future_owner {
-            return Err(BloqValidationError::FutureMeasurement {
-                node,
-                owner,
-                measurement: measurement.measurement,
-            });
-        }
+        Ok(true)
     }
-    Ok(())
+}
+
+impl MeasurementChecks<'_> {
+    fn check_order(
+        &mut self,
+        path: &LevelPath,
+        node: BloqNodeId,
+        instance: TemplateInstanceId,
+        measurement: Option<u32>,
+        work: &mut BooleanDecisionDiagram,
+    ) -> Result<(), BloqValidationError> {
+        let source = self
+            .instances
+            .get(&instance)
+            .ok_or(BloqValidationError::UnknownTemplateInstance { node, instance })?;
+        let depth = path
+            .segments()
+            .iter()
+            .zip(source.path.segments())
+            .take_while(|(reader, owner)| reader == owner)
+            .count();
+        let owner = source
+            .path
+            .segments()
+            .get(depth)
+            .map_or(source.owner, |s| s.region);
+        let reader = path.segments().get(depth).map_or(node, |s| s.region);
+        let level = &mut self.levels[depth];
+        let future = level.order_index[&owner] > level.order_index[&reader];
+        if !future && level.reaches(owner, reader, work)? {
+            return Ok(());
+        }
+        Err(match measurement {
+            None => BloqValidationError::UnavailableDetectorBundleOwner { node, instance },
+            Some(measurement) if future => BloqValidationError::FutureMeasurement {
+                node: reader,
+                owner,
+                measurement,
+            },
+            Some(measurement) => BloqValidationError::UnorderedNodeMeasurement {
+                node: reader,
+                owner,
+                measurement,
+            },
+        })
+    }
+
+    fn check(
+        &mut self,
+        path: &LevelPath,
+        node: BloqNodeId,
+        terms: impl Iterator<Item = InstanceMeasurement>,
+        work: &mut BooleanDecisionDiagram,
+    ) -> Result<(), BloqValidationError> {
+        let mut cached: Option<(TemplateInstanceId, &MeasurementSet)> = None;
+        for term in terms {
+            let instance = term.instance;
+            let first = cached.is_none_or(|(previous, _)| previous != instance);
+            if first {
+                let source = self
+                    .instances
+                    .get(&instance)
+                    .ok_or(BloqValidationError::UnknownTemplateInstance { node, instance })?;
+                cached = Some((instance, self.templates[source.template.0 as usize]));
+            }
+            if !cached
+                .expect("resolved instance")
+                .1
+                .contains(term.measurement)
+            {
+                return Err(BloqValidationError::UnknownInstanceMeasurement {
+                    node,
+                    instance,
+                    measurement: term.measurement,
+                });
+            }
+            if first {
+                self.check_order(path, node, instance, Some(term.measurement), work)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -2389,6 +2361,34 @@ mod tests {
         for (slot, selector) in selectors.into_iter().enumerate() {
             bloq.add_edge(selector, quantum, BloqEdge::value(slot as u32));
         }
+        // The second contribution cannot fire on the first selector's row.
+        // Removing the row guard makes its missing owner reachable.
+        let mut conditional = bloq.clone();
+        conditional
+            .node_mut(quantum)
+            .unwrap()
+            .expect_quantum_mut()
+            .guards[1]
+            .detector_parities
+            .push((
+                0,
+                crate::NodeDetectorParity::from_measurements([instance_measurement(1, 0)]),
+            ));
+        conditional.validate().unwrap();
+        conditional
+            .node_mut(quantum)
+            .unwrap()
+            .expect_quantum_mut()
+            .guards[0]
+            .detectors
+            .clear();
+        assert!(matches!(
+            conditional.validate(),
+            Err(BloqValidationError::ConditionalReferenceUnavailable {
+                instance: TemplateInstanceId(1),
+                ..
+            })
+        ));
         // Whole-use activation must imply its record owner's selection.
         let mut bundled = bloq.clone();
         let owner_template = bundled[quantum].expect_quantum().instances[0].template_id;
@@ -4105,6 +4105,89 @@ graph {{
     }
 
     #[test]
+    fn observable_reads_require_a_path_even_when_ids_sort_after_the_measurement() {
+        let mut program = Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  M (0,0):m0
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 compute 1
+ n2 observable 0 measurements i0:m0 when v0
+ n1 -> n2 value 0
+}",
+        )
+        .unwrap();
+        assert!(matches!(
+            program.validate(),
+            Err(BloqValidationError::UnorderedNodeMeasurement { .. })
+        ));
+        program.add_edge(crate::BloqNodeId(0), crate::BloqNodeId(1), BloqEdge::Order);
+        program.validate().unwrap();
+    }
+
+    #[test]
+    fn cross_region_reads_check_order_and_enclosing_activation() {
+        let fixture = |reader: &str, condition: &str, edges: &str| {
+            Bloq::from_text(&format!(
+                "BLOQIR 1
+template t0 {{
+ circuit {{
+  M (0,0):m0
+ }}
+}}
+graph {{
+ n0 {condition}
+ n1 rus 0 when v0 {{
+  body {{
+   n0 quantum {{
+    instance i0 t0 @ (0,0)
+   }}
+  }}
+ }}
+ n2 {reader}
+ n0 -> n1 value 0
+ {edges}
+}}"
+            ))
+            .unwrap()
+        };
+        for reader in [
+            "observable 0 measurements i0:m0",
+            "quantum {\n detector i0:m0\n }",
+            "rus 0 {\n body {\n n0 observable 0 measurements i0:m0\n }\n }",
+        ] {
+            for edges in ["", "n2 -> n1 order"] {
+                assert!(matches!(
+                    fixture(reader, "compute 1", edges).validate(),
+                    Err(BloqValidationError::FutureMeasurement { .. }
+                        | BloqValidationError::UnorderedNodeMeasurement { .. })
+                ));
+            }
+            fixture(reader, "compute 1", "n1 -> n2 order")
+                .validate()
+                .unwrap();
+            assert!(matches!(
+                fixture(reader, "compute 0", "n1 -> n2 order").validate(),
+                Err(BloqValidationError::ConditionalReferenceUnavailable { .. })
+            ));
+        }
+        for reader in [
+            "observable 1 measurements i0:m0 when v0",
+            "rus 0 when v0 {\n body {\n n0 observable 1 measurements i0:m0\n }\n }",
+        ] {
+            fixture(reader, "observable 0", "n1 -> n2 order\n n0 -> n2 value 0")
+                .validate()
+                .unwrap();
+        }
+    }
+
+    #[test]
     fn node_detector_requires_path_from_cross_node_measurement_owner() {
         let q = ivec2(0, 0);
         let mut circuit = CoordCircuit::new();
@@ -5560,11 +5643,13 @@ graph {
         circuit.measure(PauliBasis::Z, [ivec2(0, 0)]);
         let mut bloq = Bloq::new();
         let template = bloq.add_template(BloqTemplate::new(circuit));
-        assert_eq!(
+        assert!(matches!(
             bloq.validate(),
-            Ok(()),
-            "source preflight skips the zero repeat"
-        );
+            Err(BloqValidationError::InvalidTemplateCircuit {
+                source: NodeTemplateInstanceMergeError::ControlReferencesUnknownMeasurement(0),
+                ..
+            })
+        ));
         let mut quantum = node(ivec3(0, 0, 0));
         quantum
             .expect_quantum_mut()
@@ -5583,7 +5668,7 @@ graph {
         );
         assert!(matches!(
             cached,
-            Err(BloqValidationError::InvalidInstanceMergeStructure {
+            Err(BloqValidationError::InvalidTemplateCircuit {
                 source: NodeTemplateInstanceMergeError::ControlReferencesUnknownMeasurement(0),
                 ..
             })

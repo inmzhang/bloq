@@ -66,6 +66,14 @@ pub(crate) fn validate_bloq_qubit_layout_with_limits(
     Ok(())
 }
 
+/// A timeline records one end per occupied source cell, including cells
+/// containing no circuit rounds. Seam layers lie between these cells.
+pub(super) fn timeline_end(node: &BloqNode) -> Option<i64> {
+    let timeline = node.try_quantum()?.timeline.as_ref()?;
+    let extra = timeline.layer_round_ends.len().checked_sub(1)?;
+    Some(node.layer() + 2 * extra as i64)
+}
+
 /// Runs the same-layer overlap check within a single graph level. When
 /// `skip_sequential` is set (region bodies), pairs joined by a directed path are
 /// exempt because they occupy the shared footprint at different times.
@@ -79,6 +87,7 @@ fn validate_level_qubit_layout(
 ) -> Result<(), CompileError> {
     let mut layers = BTreeMap::<_, Vec<_>>::new();
     let mut guarded = false;
+    let mut spans = Vec::new();
     for (id, node) in level.nodes() {
         if node.try_quantum().is_none() && node.try_region().is_none() {
             continue;
@@ -87,7 +96,29 @@ fn validate_level_qubit_layout(
             || node
                 .try_quantum()
                 .is_some_and(|quantum| !quantum.guards.is_empty());
-        layers.entry(node.layer()).or_default().push((id, node));
+        let start = node.layer();
+        layers.entry(start).or_default().push((id, node));
+        let end =
+            node.block_members()
+                .iter()
+                .fold(timeline_end(node).unwrap_or(start), |end, member| {
+                    let height = source
+                        .get_block(member.pos)
+                        .map_or(1, bloq_graph::Block::height_cells);
+                    end.max(2 * (i64::from(member.pos.z) + i64::from(height) - 1))
+                });
+        if end > start {
+            spans.push((start, end, id, node));
+        }
+    }
+    // Two vertical spans intersect at the later start. Only visit layers
+    // with another start, without expanding tall cubes cell by cell.
+    for (start, end, id, node) in spans {
+        for (&layer, users) in layers.range_mut(start + 1..=end) {
+            if (layer - start) % 2 == 0 {
+                users.push((id, node));
+            }
+        }
     }
     if guarded && !level.is_acyclic() {
         return Err(BloqValidationError::CyclicGraph.into());
@@ -457,6 +488,14 @@ fn walking_soft_corridor_overlap_allowed(source: &BlockGraph, left: IVec3, right
     };
     let left_kind = left_block.kind();
     let right_kind = right_block.kind();
+    // A source Port may occupy a walk's soft corridor. It cannot share an
+    // actual physical qubit with the moving patch. Only parallel walks have
+    // a joint schedule for overlapping physical support.
+    if !matches!(left_kind, bloq_graph::BlockKind::Walking(_))
+        || !matches!(right_kind, bloq_graph::BlockKind::Walking(_))
+    {
+        return false;
+    }
     let right_offsets = right_kind.reserved_offsets();
     let mut has_allowed_overlap = false;
 

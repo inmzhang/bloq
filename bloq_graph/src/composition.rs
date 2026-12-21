@@ -355,7 +355,6 @@ struct OpenPort {
     port: QuantumPort,
     neighbor: IVec3,
     bases: [Option<Basis>; 3],
-    hadamard: bool,
 }
 
 struct PortJoin<'a> {
@@ -409,7 +408,6 @@ fn open_ports(program: &BlockGraph) -> Result<Vec<OpenPort>, BlockGraphError> {
             port: public.clone(),
             neighbor: *neighbor,
             bases: graph.infer_pipe_basis_from_endpoint(pipe, position),
-            hadamard: pipe.is_hadamard(),
         });
     }
     Ok(ports)
@@ -553,7 +551,8 @@ fn translate_and_connect(
                 root.quantum_connections.push(QuantumConnection::Pipe {
                     output: output.endpoint.clone(),
                     input: input.endpoint.clone(),
-                    hadamard: output.hadamard ^ input.hadamard ^ *hadamard,
+                    // The linker accounts for both child Port pipes.
+                    hadamard: *hadamard,
                 });
             } else {
                 let block = join.position;

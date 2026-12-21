@@ -9,6 +9,27 @@ use crate::{
     Action, Block, BlockGraph, BlockGraphError, Expr, InvalidActionError, MeasureTarget, Pipe,
 };
 
+/// Validate supplied identities before callers apply their own omission policy.
+pub(crate) fn branch_values(
+    regions: &[BranchRegion],
+    assignments: impl IntoIterator<Item = (IVec3, bool)>,
+) -> Result<HashMap<IVec3, bool>, InvalidActionError> {
+    let known_targets = regions
+        .iter()
+        .map(|region| region.target)
+        .collect::<HashSet<_>>();
+    let mut values = HashMap::new();
+    for (target, value) in assignments {
+        if !known_targets.contains(&target) {
+            return Err(InvalidActionError::UnknownBranchValue(target));
+        }
+        if values.insert(target, value).is_some() {
+            return Err(InvalidActionError::DuplicateBranchValue(target));
+        }
+    }
+    Ok(values)
+}
+
 /// Blocks and pipes authored as one arm of a named branch region.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BranchArm {
@@ -1595,19 +1616,7 @@ impl BlockGraph {
         context: ProjectionContext,
     ) -> Result<Self, BlockGraphError> {
         let regions = self.branch_regions()?;
-        let known_targets = regions
-            .iter()
-            .map(|region| region.target)
-            .collect::<HashSet<_>>();
-        let mut values = HashMap::new();
-        for (target, value) in assignments {
-            if !known_targets.contains(&target) {
-                return Err(InvalidActionError::UnknownBranchValue(target).into());
-            }
-            if values.insert(target, value).is_some() {
-                return Err(InvalidActionError::DuplicateBranchValue(target).into());
-            }
-        }
+        let values = branch_values(&regions, assignments)?;
         for region in &regions {
             if !values.contains_key(&region.target) {
                 return Err(InvalidActionError::MissingBranchValue(region.target).into());

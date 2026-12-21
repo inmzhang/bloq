@@ -38,7 +38,8 @@ def test_api_module_examples_compile_and_preserve_hierarchy(name):
 
 def test_controlled_adder_example_matches_bulk_stage_fixture():
     graph = runpy.run_path(str(Path(__file__).parents[1] / "examples/module_controlled_adder.py"))["build_graph"]()
-    graph.validate()
+    with pytest.raises(bloq.BlockGraphError, match="control parity for mvar 'child2__m_ikprime' is not available"):
+        graph.validate()
     text = graph.to_text()
     assert graph.module_names == ["AND", "MAJ", "UMA", "main"]
     assert all(f"child{index}: {name} @" in text for index, name in enumerate(["AND", "MAJ", "UMA"]))

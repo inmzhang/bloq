@@ -82,7 +82,7 @@ For example, the first stage connects majority outputs to its uncompute stage:
 ```text
 bit0_maj.c_k_plus_1_duplicate -> bit0_uma.c_k_plus_1
 bit0_maj.c_k_xor_i_prime_k -> bit0_uma.i_prime_k
-bit0_maj.c_k_xor_t_k -H> bit0_uma.t_k
+bit0_maj.c_k_xor_t_k -> bit0_uma.t_k
 ```
 
 The final corrections are structural CZ choices controlled by the erase

@@ -12,7 +12,7 @@
 //! same detector set the looped one did.
 //!
 //! [`Bloq::flatten`] applies this to a whole program: every template an
-//! instance references is flattened once (memoized) and instances are
+//! instance references is flattened once per merge timing and instances are
 //! re-pointed at the flattened copies. Instance-space references stay valid
 //! without any remap because the final unrolled occurrence of each
 //! measurement keeps its original id — exactly the record the emission
@@ -20,13 +20,13 @@
 
 use bloq_circuit::{
     BodyId, CircuitError, DetectorCoords, DetectorParity, DetectorTerm, FlattenEvent,
-    FlattenLimits, LoopStateId,
+    FlattenLimits, LoopStateId, Op,
 };
 use thiserror::Error;
 
 use crate::{
-    Bloq, BloqNodeKind, BloqTemplate, DetectorBundle, DetectorBundleId, FxMap, SubGraph,
-    TemplateDetector, TemplateDetectorParity, TemplateDetectorScope, TemplateId, TemplateRestart,
+    Bloq, BloqNodeKind, BloqTemplate, DetectorBundle, DetectorBundleId, FxMap, TemplateDetector,
+    TemplateDetectorParity, TemplateDetectorScope, TemplateId, TemplateInstanceId, TemplateRestart,
 };
 
 /// Why a template or program could not be flattened. The target is left
@@ -52,6 +52,9 @@ pub enum FlattenError {
     /// before the reference resolves.
     #[error("parity references undefined loop state {0:?}")]
     UnresolvedLoopState(LoopStateId),
+    /// The selected instances have incompatible repeat timing.
+    #[error("cannot align repeats before flattening: {0}")]
+    Merge(Box<crate::NodeTemplateInstanceMergeError>),
     /// An instance references a template missing from the pool.
     #[error("instance references unknown template {0:?}")]
     UnknownTemplate(TemplateId),
@@ -74,7 +77,7 @@ impl FlattenError {
         matches!(
             self,
             Self::Circuit(CircuitError::FlattenResourceLimit { .. })
-        )
+        ) || matches!(self, Self::Merge(error) if error.is_resource_limited())
     }
 }
 
@@ -393,7 +396,8 @@ impl BloqTemplate {
 
 impl Bloq {
     /// Flatten every repeat block in the program (see the module docs):
-    /// each template an instance references is flattened once via
+    /// the merge first supplies isolation ticks and idle spans, then each
+    /// distinct template and timing is flattened via
     /// [`BloqTemplate::flatten`] (flattened copies are appended to the pool —
     /// it is append-only — and instances re-pointed), expanding repeat-scoped
     /// detectors into per-iteration detectors and clearing all loop-carried
@@ -414,8 +418,8 @@ impl Bloq {
     }
 
     /// [`Self::flatten`] with a cumulative allowance across all distinct
-    /// referenced templates and their side tables. Repeated instances share
-    /// one flattened template; an exhausted allowance leaves the Bloq intact.
+    /// referenced templates and their side tables. Instances with the same timing
+    /// share one flattened template; an exhausted allowance leaves the Bloq intact.
     ///
     /// # Errors
     ///
@@ -442,100 +446,17 @@ impl Bloq {
                 }
             }
         }
-        // Phase 1 (read-only): flatten every referenced template that needs it.
-        let mut memo: FxMap<TemplateId, TemplateId> = FxMap::default();
-        let mut referenced = Vec::new();
-        check_and_collect(self.top(), self, &mut memo, &mut referenced, &mut work)?;
-        if let Some(last) = referenced.len().checked_sub(1) {
-            new_template_id(self.templates().len(), last)?;
-        }
-        // Check the aggregate expansion before materializing even the first
-        // template, so a pool cannot evade the limit by splitting its repeats.
-        for &id in &referenced {
-            work.check_circuit(&self.templates()[id].circuit)?;
-        }
-        let pending = referenced
-            .into_iter()
-            .map(|id| {
-                self.templates()[id]
-                    .flatten_with_trace_budget(&mut work)
-                    .map(|(template, _)| (id, template))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if pending.is_empty() {
-            return Ok(());
-        }
-        for (index, (old, _)) in pending.iter().enumerate() {
-            memo.insert(*old, new_template_id(self.templates().len(), index)?);
-        }
-        let mut replacement_bundles = Vec::new();
-        for (old, bundle) in self.detector_bundles().iter() {
-            work.charge(bundle.owner_templates().len())?;
-            let owners = bundle
-                .owner_templates()
-                .iter()
-                .map(|template| memo.get(template).copied().unwrap_or(*template))
-                .collect::<Vec<_>>();
-            if owners != bundle.owner_templates() {
-                work.charge(bundle.detectors().len())?;
-                for row in bundle.detectors() {
-                    work.charge(
-                        row.parity
-                            .terms()
-                            .len()
-                            .saturating_add(row.coords.as_ref().map_or(0, DetectorCoords::len)),
-                    )?;
-                }
-                replacement_bundles.push((
-                    old,
-                    DetectorBundle::new(owners, bundle.detectors().to_vec()),
-                ));
-            }
-        }
-        // Phase 2 (infallible): install only already-budgeted replacements.
-        if let Some(last) = replacement_bundles.len().checked_sub(1) {
-            let index = self
-                .detector_bundles()
-                .len()
-                .checked_add(last)
-                .ok_or(crate::DetectorBundleError::CountOverflow)?;
-            u32::try_from(index).map_err(|_| crate::DetectorBundleError::CountOverflow)?;
-        }
-        for (_, template) in pending {
-            self.add_template(template);
-        }
-        let mut bundle_memo = FxMap::default();
-        for (old, bundle) in replacement_bundles {
-            bundle_memo.insert(old, self.add_detector_bundle(bundle));
-        }
-        rewrite_level(self.graph_mut_internal(), &memo, &bundle_memo);
-        Ok(())
-    }
-}
-
-fn check_and_collect(
-    level: &SubGraph,
-    program: &Bloq,
-    memo: &mut FxMap<TemplateId, TemplateId>,
-    pending: &mut Vec<TemplateId>,
-    work: &mut FlattenWork,
-) -> Result<(), FlattenError> {
-    let mut levels = vec![level.nodes()];
-    while let Some(nodes) = levels.last_mut() {
-        let Some((_, node)) = nodes.next() else {
-            levels.pop();
-            continue;
-        };
-        work.charge(1)?;
-        match &node.kind {
-            BloqNodeKind::Quantum(quantum) => {
+        // Project SEM-MERGE timing onto members before expanding any loop.
+        let mut plan = FlattenPlan::default();
+        for (_, level) in self.levels() {
+            let mut predicates = crate::membership::PredicateAnalysis::new(level);
+            work.charge(level.node_count())?;
+            for (id, quantum) in level.quantum_nodes() {
                 work.charge(quantum.detector_bundles.len())?;
                 for use_ in &quantum.detector_bundles {
                     work.charge(use_.instances.len())?;
                 }
-                program.node_detector_count(quantum)?;
-                // Node-level loop-state terms have no recurrence table and
-                // therefore cannot resolve after template flattening.
+                self.node_detector_count(quantum)?;
                 for parity in quantum.stored_parities() {
                     work.charge(parity.terms().len())?;
                     if let Some(state) = parity.terms().iter().find_map(|term| match term {
@@ -545,39 +466,270 @@ fn check_and_collect(
                         return Err(FlattenError::UnresolvedLoopState(state));
                     }
                 }
-                for instance in &quantum.instances {
-                    work.charge(1)?;
-                    if memo.contains_key(&instance.template_id) {
-                        continue;
-                    }
+                plan.collect(self, id, quantum, &mut predicates, &mut work)?;
+            }
+        }
+        if plan.pending.is_empty() {
+            return Ok(());
+        }
+        // Check cumulative expansion before materializing even the first template.
+        for template in &plan.pending {
+            work.check_circuit(&template.circuit)?;
+        }
+        let pending = plan
+            .pending
+            .into_iter()
+            .map(|template| {
+                template
+                    .flatten_with_trace_budget(&mut work)
+                    .map(|(flat, _)| flat)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        // A shared bundle can have different new signatures at different uses.
+        let mut replacement_bundles = Vec::new();
+        let mut bundle_memo = FxMap::default();
+        for (_, level) in self.levels() {
+            for use_ in level.quantum_nodes().flat_map(|(_, q)| &q.detector_bundles) {
+                let old = use_.bundle;
+                let bundle = self
+                    .detector_bundles()
+                    .get(old)
+                    .ok_or(crate::DetectorBundleError::UnknownBundle(old))?;
+                let owners = use_
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .map(|(owner, &instance)| {
+                        plan.instances.get(&instance).copied().ok_or(
+                            crate::DetectorBundleError::UnknownBoundInstance {
+                                bundle: old,
+                                owner: owner as u32,
+                                instance,
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if owners == bundle.owner_templates() {
+                    continue;
+                }
+                let key = (old, owners);
+                if bundle_memo.contains_key(&key) {
+                    continue;
+                }
+                work.charge(bundle.detectors().len())?;
+                for row in bundle.detectors() {
+                    work.charge(
+                        row.parity
+                            .terms()
+                            .len()
+                            .saturating_add(row.coords.as_ref().map_or(0, DetectorCoords::len)),
+                    )?;
+                }
+                let index = self
+                    .detector_bundles()
+                    .len()
+                    .saturating_add(replacement_bundles.len());
+                let new = DetectorBundleId(
+                    u32::try_from(index).map_err(|_| crate::DetectorBundleError::CountOverflow)?,
+                );
+                replacement_bundles.push(DetectorBundle::new(
+                    key.1.clone(),
+                    bundle.detectors().to_vec(),
+                ));
+                bundle_memo.insert(key, new);
+            }
+        }
+        // Phase 2 (infallible): install only already-budgeted replacements.
+        for template in pending {
+            self.add_template(template);
+        }
+        for bundle in replacement_bundles {
+            self.add_detector_bundle(bundle);
+        }
+        rewrite_level(self.graph_mut_internal(), &plan.instances, &bundle_memo);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FlattenPlan {
+    instances: FxMap<TemplateInstanceId, TemplateId>,
+    pending: Vec<BloqTemplate>,
+    variants: FxMap<(TemplateId, Vec<crate::instantiation::TickInsertion>), TemplateId>,
+    shapes: FxMap<Vec<TemplateId>, Vec<TemplateId>>,
+    needs_flatten: FxMap<TemplateId, bool>,
+}
+
+fn merge_error(error: crate::NodeTemplateInstanceMergeError) -> FlattenError {
+    FlattenError::Merge(Box::new(error))
+}
+
+impl FlattenPlan {
+    fn collect(
+        &mut self,
+        program: &Bloq,
+        id: crate::BloqNodeId,
+        quantum: &crate::QuantumNode,
+        predicates: &mut crate::membership::PredicateAnalysis<'_>,
+        work: &mut FlattenWork,
+    ) -> Result<(), FlattenError> {
+        work.charge(quantum.instances.len())?;
+        let mut needed = false;
+        for instance in &quantum.instances {
+            let old = instance.template_id;
+            let requires = match self.needs_flatten.entry(old) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
                     let template = program
                         .templates()
-                        .get(instance.template_id)
-                        .ok_or(FlattenError::UnknownTemplate(instance.template_id))?;
+                        .get(old)
+                        .ok_or(FlattenError::UnknownTemplate(old))?;
                     work.charge(crate::instantiation::circuit_work(&template.circuit))?;
-                    if template.needs_flatten() {
-                        // The pool id is assigned in phase 2; mark the memo so
-                        // the template is flattened only once.
-                        pending.push(instance.template_id);
-                    }
-                    memo.insert(instance.template_id, instance.template_id);
+                    *entry.insert(template.needs_flatten())
                 }
-            }
-            BloqNodeKind::Region(region) => {
-                for (_, body) in region.bodies().collect::<Vec<_>>().into_iter().rev() {
-                    levels.push(body.nodes());
-                }
-            }
-            BloqNodeKind::Classical(_) => {}
+            };
+            needed |= requires;
         }
+        if !needed {
+            self.instances
+                .extend(quantum.instances.iter().map(|i| (i.id, i.template_id)));
+            return Ok(());
+        }
+
+        let guards = quantum
+            .guards
+            .iter()
+            .filter(|guard| !guard.instances.is_empty())
+            .collect::<Vec<_>>();
+        if quantum.instances.len() > 1 && !guards.is_empty() {
+            let inputs = guards
+                .iter()
+                .map(|guard| predicates.input(id, guard.input))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(merge_error)?;
+            // Only coexisting members share timing. Charge each reachable
+            // selection before expanding it, including the all-off choice.
+            let cost = guards.len().saturating_add(quantum.instances.len());
+            let limit = (work.limits.max_work - work.used) / cost;
+            let choices = predicates
+                .value_tuples_up_to(&inputs, limit + 1)
+                .map_err(merge_error)?;
+            work.charge(cost.saturating_mul(choices.len()))?;
+            for choice in choices {
+                let excluded = guards
+                    .iter()
+                    .zip(choice)
+                    .filter(|(_, active)| !active)
+                    .flat_map(|(guard, _)| &guard.instances)
+                    .copied()
+                    .collect::<crate::FxSet<_>>();
+                let group = quantum
+                    .instances
+                    .iter()
+                    .copied()
+                    .filter(|i| !excluded.contains(&i.id))
+                    .collect::<Vec<_>>();
+                self.group(program, &group, work)?;
+            }
+            // Unreachable registrations still need structurally flat templates.
+            for instance in &quantum.instances {
+                if !self.instances.contains_key(&instance.id) {
+                    self.group(program, std::slice::from_ref(instance), work)?;
+                }
+            }
+            return Ok(());
+        }
+        self.group(program, &quantum.instances, work)
     }
-    Ok(())
+
+    fn group(
+        &mut self,
+        program: &Bloq,
+        group: &[crate::TemplateInstance],
+        work: &mut FlattenWork,
+    ) -> Result<(), FlattenError> {
+        let mut ids = group
+            .iter()
+            .map(|instance| instance.template_id)
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        let multiple = group.len() > 1;
+        // Preserve the distinction between a singleton and multiple placements
+        // of one template. Repeated shapes need only one timing calculation.
+        if multiple && ids.len() == 1 {
+            ids.push(ids[0]);
+        }
+        if !self.shapes.contains_key(&ids) {
+            let insertions = if multiple {
+                let circuits = ids
+                    .iter()
+                    .map(|&id| &program.templates()[id].circuit)
+                    .collect::<Vec<_>>();
+                crate::instantiation::merge_tick_insertions(&circuits).map_err(merge_error)?
+            } else {
+                vec![Vec::new()]
+            };
+            let mut replacements = Vec::new();
+            for (&old, extra) in ids.iter().zip(insertions) {
+                if extra.is_empty() && !self.needs_flatten[&old] {
+                    replacements.push(old);
+                    continue;
+                }
+                let key = (old, extra);
+                if let Some(&replacement) = self.variants.get(&key) {
+                    replacements.push(replacement);
+                    continue;
+                }
+                let mut template = program.templates()[old].clone();
+                for additions in key.1.chunk_by(|a, b| a.body == b.body) {
+                    let ops = template
+                        .circuit
+                        .body_mut(additions[0].body)
+                        .expect("stored body")
+                        .ops_mut();
+                    let mut original = std::mem::take(ops).into_iter();
+                    let mut position = 0;
+                    for addition in additions {
+                        work.charge(addition.count)?;
+                        ops.extend(original.by_ref().take(addition.before - position));
+                        ops.extend(std::iter::repeat_n(Op::Tick, addition.count));
+                        position = addition.before;
+                    }
+                    ops.extend(original);
+                }
+                let replacement = new_template_id(program.templates().len(), self.pending.len())?;
+                self.pending.push(template);
+                self.variants.insert(key, replacement);
+                replacements.push(replacement);
+            }
+            self.shapes.insert(ids.clone(), replacements);
+        }
+        let replacements = &self.shapes[&ids];
+        for instance in group {
+            let index = ids
+                .binary_search(&instance.template_id)
+                .expect("collected template");
+            let replacement = replacements[index];
+            if self
+                .instances
+                .insert(instance.id, replacement)
+                .is_some_and(|old| old != replacement)
+            {
+                return Err(merge_error(
+                    crate::NodeTemplateInstanceMergeError::MembershipSelectionRequired,
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn rewrite_level(
     graph: &mut petgraph::stable_graph::StableDiGraph<crate::BloqNode, crate::BloqEdge>,
-    memo: &FxMap<TemplateId, TemplateId>,
-    bundle_memo: &FxMap<DetectorBundleId, DetectorBundleId>,
+    memo: &FxMap<TemplateInstanceId, TemplateId>,
+    bundle_memo: &FxMap<(DetectorBundleId, Vec<TemplateId>), DetectorBundleId>,
 ) {
     let mut pending = vec![graph];
     while let Some(graph) = pending.pop() {
@@ -586,18 +738,21 @@ fn rewrite_level(
                 let quantum = node.expect_quantum_mut();
                 for instance in &mut quantum.instances {
                     instance.template_id = *memo
-                        .get(&instance.template_id)
+                        .get(&instance.id)
                         .expect("phase 1 visited every instance");
                 }
                 for use_ in &mut quantum.detector_bundles {
-                    if let Some(&new) = bundle_memo.get(&use_.bundle) {
+                    let owners = use_
+                        .instances
+                        .iter()
+                        .map(|instance| memo[instance])
+                        .collect();
+                    if let Some(&new) = bundle_memo.get(&(use_.bundle, owners)) {
                         use_.bundle = new;
                     }
                 }
                 continue;
             }
-            // Walks the same body structure `check_and_collect` checked via
-            // `bodies()`, so the two phases cannot drift.
             if let BloqNodeKind::Region(region) = &mut node.kind {
                 for (_, body) in region.bodies_mut() {
                     pending.push(body.graph_mut());
@@ -623,13 +778,13 @@ mod tests {
             );
         }
     }
-    use bloq_circuit::{CircuitBody, CoordCircuit, Op, PauliBasis};
+    use bloq_circuit::{CircuitBody, CoordCircuit, PauliBasis};
     use glam::ivec2;
 
     use super::*;
     use crate::{
         BloqNode, BundleDetector, BundleMeasurement, DetectorBundleUse, TemplateInstance,
-        TemplateInstanceId, TemplateRepeatState,
+        TemplateRepeatState,
     };
 
     /// A seed measurement, then `REPEAT 3 { M }`, with the loop recurrence
@@ -953,10 +1108,133 @@ mod tests {
     }
 
     #[test]
+    fn merged_repeat_uses_its_final_tick_without_erasing_explicit_idle_time() {
+        for (rounds, extra_tick, expected) in [(2, false, 2), (2, true, 3), (0, false, 1)] {
+            let mut circuit = CoordCircuit::new();
+            let body = circuit.add_body(CircuitBody::from_ops(vec![
+                Op::Gate {
+                    gate: bloq_circuit::GateType::H,
+                    qubits: vec![ivec2(0, 0)],
+                },
+                Op::Tick,
+            ]));
+            circuit.push_repeat(body, rounds);
+            if extra_tick {
+                circuit.tick();
+            }
+            circuit
+                .do_gate(bloq_circuit::GateType::X, [ivec2(0, 0)])
+                .unwrap();
+            let mut program = Bloq::new();
+            let template = program.add_template(BloqTemplate::new(circuit));
+            let mut node = BloqNode::from_members(vec![]);
+            for i in 0..2 {
+                node.expect_quantum_mut()
+                    .instances
+                    .push(TemplateInstance::new(
+                        TemplateInstanceId(i),
+                        template,
+                        ivec2(i as i32, 0),
+                    ));
+            }
+            let id = program.add_node(node);
+            let ops = |p: &Bloq| {
+                p.validate().unwrap();
+                let mut circuit = p[id].emission_plan(p.templates()).unwrap().circuit;
+                circuit.flatten().unwrap();
+                circuit.body(circuit.entry_body()).unwrap().ops().to_vec()
+            };
+            let merged = ops(&program);
+            assert_eq!(
+                merged.iter().filter(|op| matches!(op, Op::Tick)).count(),
+                expected
+            );
+            program.flatten().unwrap();
+            assert_eq!(ops(&program), merged);
+        }
+    }
+
+    #[test]
+    fn flatten_respects_disabled_peer_and_shared_singleton_timing() {
+        let (template, _, _, repeated) = looped_template();
+        let mut bloq = Bloq::new();
+        let id = bloq.add_template(template);
+        let peer = bloq.add_template(BloqTemplate::new(CoordCircuit::new()));
+        let bundle = bloq.add_detector_bundle(DetectorBundle::new(
+            vec![id],
+            vec![BundleDetector {
+                parity: DetectorParity::from_measurements([BundleMeasurement {
+                    owner: 0,
+                    measurement: repeated,
+                }]),
+                coords: None,
+            }],
+        ));
+        let disabled = bloq.add_node(BloqNode::classical(crate::ClassicalNode::Compute {
+            expr: crate::ClassicalExpr::Const(false),
+        }));
+        let mut member = |n, other| {
+            let mut node = BloqNode::from_members(vec![]);
+            let instance = TemplateInstanceId(n);
+            let quantum = node.expect_quantum_mut();
+            quantum.instances = vec![
+                TemplateInstance::new(instance, id, ivec2(0, 0)),
+                TemplateInstance::new(TemplateInstanceId(n + 1), other, ivec2(2, 0)),
+            ];
+            quantum.detector_bundles.push(DetectorBundleUse {
+                bundle,
+                instances: vec![instance],
+                offset: ivec2(0, 0),
+            });
+            if other == peer {
+                quantum.guards.push(crate::QuantumGuard {
+                    input: 0,
+                    instances: vec![TemplateInstanceId(n + 1)],
+                    ..Default::default()
+                });
+            }
+            bloq.add_node(node)
+        };
+        let single = member(0, peer);
+        let multi = member(2, id);
+        bloq.add_edge(disabled, single, crate::BloqEdge::value(0));
+        bloq.add_edge(single, multi, crate::BloqEdge::Order);
+        bloq.validate().unwrap();
+        let before = bloq.to_binary();
+        assert!(matches!(
+            bloq.set_template_repetitions(id, 0),
+            Err(crate::EditError::InvalidRepetitions(_))
+        ));
+        assert_eq!(bloq.to_binary(), before);
+        bloq.flatten().unwrap();
+        bloq.validate().unwrap();
+        for (node, ticks) in [(single, 0), (multi, 2)] {
+            let q = bloq[node].expect_quantum();
+            let template = &bloq.templates()[q.instances[0].template_id];
+            let circuit = &template.circuit;
+            let ops = circuit.body(circuit.entry_body()).unwrap().ops();
+            assert_eq!(
+                ops.iter().filter(|op| matches!(op, Op::Tick)).count(),
+                ticks
+            );
+            assert_eq!(template.detectors.len(), 3);
+            assert_eq!(
+                bloq.detector_bundles()
+                    .get(q.detector_bundles[0].bundle)
+                    .unwrap()
+                    .owner_templates(),
+                &[q.instances[0].template_id]
+            );
+        }
+    }
+
+    #[test]
     fn bloq_flatten_repoints_instances_and_skips_flat_templates() {
         let (template, _, _, repeated) = looped_template();
         let mut flat_circuit = CoordCircuit::new();
         flat_circuit.measure(PauliBasis::Z, [ivec2(5, 0)]);
+        flat_circuit.tick();
+        flat_circuit.tick();
 
         let mut bloq = Bloq::new();
         let looped_id = bloq.add_template(template);

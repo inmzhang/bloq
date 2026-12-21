@@ -60,7 +60,7 @@ fn lower_impl(
     let mut graph = BlockGraph::new();
     let mut all_ids: HashMap<u32, Block> = HashMap::new();
     let mut reversed_selectives: HashSet<IVec3> = HashSet::new();
-    let mut explicit_heights: HashMap<IVec3, Spanned<CubeHeight>> = HashMap::new();
+    let mut explicit_heights = Vec::new();
     let mut branch_targets = HashMap::new();
     let mut lowered_actions = Vec::new();
 
@@ -75,6 +75,9 @@ fn lower_impl(
                 });
             }
             all_ids.insert(def.id.node, lower_block_def(def)?);
+            if let Some(height) = &def.height {
+                explicit_heights.push((def.id.node, height.clone()));
+            }
             Ok(())
         };
         for stmt in &source.data_stmts {
@@ -92,53 +95,29 @@ fn lower_impl(
         }
     }
 
-    // Collect explicit heights before resolving endpoints. Spatial components
-    // can make an unannotated cube tall.
-    for stmt in &source.data_stmts {
-        if let DataStmt::Block(def) = &stmt.node
-            && let Some(height) = &def.height
-        {
-            explicit_heights.insert(all_ids[&def.id.node].pos(), height.clone());
-        }
-    }
-
-    let mut false_heights = explicit_heights.clone();
-    let mut true_heights = explicit_heights.clone();
     let mut branch_names = HashSet::new();
     for stmt in &source.data_stmts {
-        let DataStmt::Branch(def) = &stmt.node else {
-            continue;
-        };
-        if !branch_names.insert(def.name.node.clone()) {
+        if let DataStmt::Branch(def) = &stmt.node
+            && !branch_names.insert(def.name.node.clone())
+        {
             return Err(ParseError::DuplicateBranchName {
                 name: def.name.node.clone(),
                 span: def.name.span,
             });
         }
-        record_arm_heights(&def.on_false, &all_ids, &mut false_heights);
-        record_arm_heights(&def.on_true, &all_ids, &mut true_heights);
     }
-
-    let true_view = id_map_with_inherited_heights(source, &all_ids, &true_heights, true)?;
-    let false_view = if branch_names.is_empty() {
-        None
-    } else {
-        Some(id_map_with_inherited_heights(
-            source,
-            &all_ids,
-            &false_heights,
-            false,
-        )?)
-    };
-    let true_common = common_id_map(source, &true_view);
-    let false_common = false_view
-        .as_ref()
-        .map(|resolved| common_id_map(source, resolved));
+    inherit_heights(
+        source,
+        &mut all_ids,
+        explicit_heights,
+        !branch_names.is_empty(),
+    )?;
+    let common = common_id_map(source, &all_ids);
 
     // Pass 1b: unconditional blocks.
     for stmt in &source.data_stmts {
         if let DataStmt::Block(def) = &stmt.node {
-            let block = true_common[&def.id.node].clone();
+            let block = common[&def.id.node].clone();
             if def.selective_order_reversed {
                 reversed_selectives.insert(block.pos());
             }
@@ -154,19 +133,19 @@ fn lower_impl(
         let DataStmt::Branch(def) = &stmt.node else {
             continue;
         };
-        let false_local = arm_id_map(&def.on_false, false_view.as_ref().unwrap_or(&true_view));
-        let true_local = arm_id_map(&def.on_true, &true_view);
+        let false_local = arm_id_map(&def.on_false, &all_ids);
+        let true_local = arm_id_map(&def.on_true, &all_ids);
         let on_false = lower_branch_arm(
             &def.on_false,
             &BlockScope {
-                common: false_common.as_ref().unwrap_or(&true_common),
+                common: &common,
                 local: Some(&false_local),
             },
         )?;
         let on_true = lower_branch_arm(
             &def.on_true,
             &BlockScope {
-                common: &true_common,
+                common: &common,
                 local: Some(&true_local),
             },
         )?;
@@ -177,7 +156,7 @@ fn lower_impl(
     let mut shared_pipes = Vec::new();
     for stmt in &source.data_stmts {
         if let DataStmt::Pipe(def) = &stmt.node {
-            shared_pipes.push(lower_pipe_def(def, &BlockScope::common(&true_common))?);
+            shared_pipes.push(lower_pipe_def(def, &BlockScope::common(&common))?);
         }
     }
     let names = lowered_branches
@@ -198,7 +177,7 @@ fn lower_impl(
 
     // The ID map hands out endpoints to Pass 3 (`Block::endpoint_for_direction`
     // on a multi-cell cube), so update its unconditional blocks.
-    let mut action_ids = true_common;
+    let mut action_ids = common;
     for stmt in &source.data_stmts {
         if let DataStmt::Block(def) = &stmt.node {
             let position = action_ids[&def.id.node].pos();
@@ -284,20 +263,6 @@ fn lower_branch_arm(
     Ok(BranchArm::new(blocks, pipes))
 }
 
-fn record_arm_heights(
-    stmts: &[Spanned<BranchArmStmt>],
-    id_map: &HashMap<u32, Block>,
-    heights: &mut HashMap<IVec3, Spanned<CubeHeight>>,
-) {
-    for stmt in stmts {
-        if let BranchArmStmt::Block(block) = &stmt.node
-            && let Some(height) = &block.height
-        {
-            heights.insert(id_map[&block.id.node].pos(), height.clone());
-        }
-    }
-}
-
 fn common_id_map(source: &SourceFile, resolved: &HashMap<u32, Block>) -> HashMap<u32, Block> {
     source
         .data_stmts
@@ -321,66 +286,66 @@ fn arm_id_map(
         .collect()
 }
 
-fn id_map_with_inherited_heights(
+/// A common cube has one height, even when only the false arm supplies
+/// its constraint. Join the two views by block ID, never by position:
+/// mutually exclusive arm-local cubes may occupy the same coordinate.
+fn inherit_heights(
     source: &SourceFile,
-    id_map: &HashMap<u32, Block>,
-    explicit: &HashMap<IVec3, Spanned<CubeHeight>>,
-    true_arm: bool,
-) -> Result<HashMap<u32, Block>, ParseError> {
-    let mut resolved = HashMap::new();
-    let mut pipes = Vec::new();
-
-    for stmt in &source.data_stmts {
-        match &stmt.node {
-            DataStmt::Block(def) => {
-                resolved.insert(def.id.node, id_map[&def.id.node].clone());
+    blocks: &mut HashMap<u32, Block>,
+    mut explicit: Vec<(u32, Spanned<CubeHeight>)>,
+    has_branches: bool,
+) -> Result<(), ParseError> {
+    if explicit.is_empty() {
+        return Ok(());
+    }
+    let mut adjacency = HashMap::<u32, Vec<u32>>::new();
+    for true_arm in [true, false]
+        .into_iter()
+        .take(if has_branches { 2 } else { 1 })
+    {
+        let mut anchors = HashMap::new();
+        let mut add = |def: &BlockDef| {
+            let block = &blocks[&def.id.node];
+            if block.kind().is_cube() {
+                anchors.insert(block.pos(), def.id.node);
             }
-            DataStmt::Branch(branch) => {
-                let arm = if true_arm {
-                    &branch.on_true
-                } else {
-                    &branch.on_false
-                };
-                for stmt in arm {
-                    match &stmt.node {
-                        BranchArmStmt::Block(def) => {
-                            resolved.insert(def.id.node, id_map[&def.id.node].clone());
+        };
+        let mut pipes = Vec::new();
+        for stmt in &source.data_stmts {
+            match &stmt.node {
+                DataStmt::Block(def) => add(def),
+                DataStmt::Branch(branch) => {
+                    let arm = if true_arm {
+                        &branch.on_true
+                    } else {
+                        &branch.on_false
+                    };
+                    for stmt in arm {
+                        match &stmt.node {
+                            BranchArmStmt::Block(def) => add(def),
+                            BranchArmStmt::Pipe(def) => pipes.push(def),
                         }
-                        BranchArmStmt::Pipe(def) => pipes.push(def),
                     }
                 }
+                DataStmt::Pipe(def) => pipes.push(def),
             }
-            DataStmt::Pipe(def) => pipes.push(def),
+        }
+        for def in pipes {
+            if let Some((src, dst)) = height_spatial_endpoints(def, blocks)?
+                && let (Some(&a), Some(&b)) = (anchors.get(&src), anchors.get(&dst))
+            {
+                adjacency.entry(a).or_default().push(b);
+                adjacency.entry(b).or_default().push(a);
+            }
         }
     }
-    if explicit.is_empty() {
-        return Ok(resolved);
-    }
-
-    let anchors = resolved
-        .values()
-        .filter(|block| block.kind().is_cube())
-        .map(Block::pos)
-        .collect::<HashSet<_>>();
-    let mut adjacency = HashMap::<IVec3, Vec<IVec3>>::new();
-    for def in pipes {
-        let Some((src, dst)) = height_spatial_endpoints(def, &resolved)? else {
-            continue;
-        };
-        if anchors.contains(&src) && anchors.contains(&dst) {
-            adjacency.entry(src).or_default().push(dst);
-            adjacency.entry(dst).or_default().push(src);
-        }
-    }
-
-    // Flood explicit heights instead of rescanning every pipe after each growth.
-    let mut sources = explicit.iter().collect::<Vec<_>>();
-    sources.sort_by_key(|(pos, _)| pos.to_array());
-    let mut heights = HashMap::<IVec3, (IVec3, &Spanned<CubeHeight>)>::new();
-    for (&source_pos, height) in sources {
-        let mut pending = vec![source_pos];
-        while let Some(pos) = pending.pop() {
-            if let Some((other_pos, other)) = heights.get(&pos) {
+    explicit.sort_by_key(|&(id, _)| (blocks[&id].pos().to_array(), id));
+    let mut heights = HashMap::<u32, (IVec3, &Spanned<CubeHeight>)>::new();
+    for (id, height) in &explicit {
+        let source_pos = blocks[id].pos();
+        let mut pending = vec![*id];
+        while let Some(id) = pending.pop() {
+            if let Some((other_pos, other)) = heights.get(&id) {
                 if other.node != height.node {
                     return Err(ParseError::ConflictingCubeHeights {
                         pos: source_pos,
@@ -392,14 +357,12 @@ fn id_map_with_inherited_heights(
                 }
                 continue;
             }
-            heights.insert(pos, (source_pos, height));
-            pending.extend(adjacency.get(&pos).into_iter().flatten().copied());
+            heights.insert(id, (source_pos, height));
+            pending.extend(adjacency.get(&id).into_iter().flatten().copied());
         }
     }
-    for block in resolved.values_mut().filter(|block| block.kind().is_cube()) {
-        let Some((_, height)) = heights.get(&block.pos()) else {
-            continue;
-        };
+    for (id, (_, height)) in heights {
+        let block = blocks.get_mut(&id).expect("registered block");
         if block.height() != height.node {
             *block =
                 block
@@ -411,7 +374,7 @@ fn id_map_with_inherited_heights(
                     })?;
         }
     }
-    Ok(resolved)
+    Ok(())
 }
 
 fn height_spatial_endpoints(
@@ -1509,6 +1472,40 @@ mod tests {
                 .to_blog_text(),
             graph.to_blog_text()
         );
+    }
+
+    #[test]
+    fn false_arm_spatial_height_propagates_through_common_cube() {
+        let source = "BLOG 1.0
+0: ZXZ [0,0,0]
+9: ZXZ [4,0,0]
+branch b {
+  false {
+    1: ZXZ [1,0,0] height=2d
+    0 -> +X
+  }
+  true {
+    2: ZXZ [1,0,0]
+    0 -> +X
+  }
+}
+m = measure 9
+resolve b if m
+";
+        let graph = parse_blog_to_graph(source).unwrap();
+        assert_eq!(
+            graph.get_block(IVec3::ZERO).unwrap().height(),
+            "2d".parse().unwrap()
+        );
+        assert_eq!(
+            graph.get_block(IVec3::X).unwrap().height(),
+            "2d".parse().unwrap()
+        );
+        let conflict = source.replace("2: ZXZ [1,0,0]", "2: ZXZ [1,0,0] height=3d");
+        assert!(matches!(
+            parse_blog_to_graph(&conflict),
+            Err(ParseError::ConflictingCubeHeights { .. })
+        ));
     }
 
     #[test]

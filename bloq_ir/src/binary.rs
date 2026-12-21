@@ -302,6 +302,61 @@ mod tests {
     }
 
     #[test]
+    fn codecs_preserve_signed_compose_order_after_edge_slot_reuse() {
+        let mut bloq = Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  R (0,0)
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment operators i0 output X(0,0)
+ n2 observable fragment operators i0 output Z(0,0)
+ n3 observable fragment operators i0 output X(0,0)
+ n4 observable 0
+ n5 compute 1
+ n0 -> n1 order
+ n0 -> n2 order
+ n0 -> n3 order
+ n0 -> n5 order
+ n1 -> n4 compose 8
+ n2 -> n4 compose 1
+}",
+        )
+        .unwrap();
+        bloq.remove_node(BloqNodeId(5)).unwrap();
+        bloq.add_edge(BloqNodeId(3), BloqNodeId(4), crate::BloqEdge::compose(2));
+        for restored in [
+            bloq.clone(),
+            Bloq::from_binary(&bloq.to_binary()).unwrap(),
+            Bloq::from_text(&bloq.to_text()).unwrap(),
+        ] {
+            restored.validate().unwrap();
+            let mut product = bloq_circuit::PauliMap::empty();
+            let mut phase = 0;
+            let mut slots = Vec::new();
+            for input in restored.top().data_inputs(BloqNodeId(4)) {
+                slots.push(input.slot);
+                let op = &restored[input.producer]
+                    .try_classical()
+                    .unwrap()
+                    .operators()[0]
+                    .operator;
+                phase = (phase + product.product_phase(op)) % 4;
+                product = &product ^ op;
+            }
+            assert_eq!(slots, [2, 1, 8]);
+            assert_eq!(phase, 2, "XZX = -Z");
+            assert_eq!(restored.to_binary(), bloq.to_binary());
+            assert_eq!(restored.to_text(), bloq.to_text());
+        }
+    }
+
+    #[test]
     fn binary_round_trip_preserves_ids_edges_and_bytes() {
         let bloq = sample_bloq();
         let bytes = bloq.to_binary();

@@ -259,6 +259,15 @@ pub struct ZXEdge {
 }
 
 impl ZXEdge {
+    /// Convert between the smaller endpoint's frame and this directed arm's frame.
+    pub(super) fn source_pauli(&self, axis: Pauli) -> Pauli {
+        if self.hadamard && self.n1 > self.n2 {
+            axis.flip()
+        } else {
+            axis
+        }
+    }
+
     fn sorted_nodes(&self) -> (usize, usize) {
         if self.n1 < self.n2 {
             (self.n1, self.n2)
@@ -864,8 +873,7 @@ impl ZXGraph {
         self.neighbor_edges(node.id)
             .map(|(_, edge)| {
                 let edge = self.edge_by_id(edge);
-                let flip = edge.hadamard && node.id == edge.sorted_nodes().1;
-                (edge.id, if flip { axis.flip() } else { axis })
+                (edge.id, edge.source_pauli(axis))
             })
             .collect()
     }

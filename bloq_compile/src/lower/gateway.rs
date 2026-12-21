@@ -5,9 +5,7 @@ use bloq_ir::lowering::{InstanceBoundaryOperator, InstanceMeasurement, TemplateI
 use bloq_ir::{BoundaryFace, TemporalPipeRef};
 use glam::IVec3;
 
-use super::observable::{
-    ObservableChunkInsertion, hadamard_temporal_pipe, realignment_observable_pauli,
-};
+use super::observable::ObservableChunkInsertion;
 use super::{ChunkSiteSource, SelectiveArmInstances, SpatialPipeRef};
 use crate::block::{LocalStabilizer, LoweringTemplateId, LoweringTemplatePool, ObservableGateway};
 use crate::compile::{CompiledTemplateMap, TemplateRef};
@@ -204,24 +202,10 @@ pub(super) fn pipe_crossing_content(
     positions: &[IVec3],
     index: u32,
 ) -> Result<(Vec<InstanceMeasurement>, bool), CompileError> {
-    let mut crossings: Vec<(TemporalPipeRef, Pauli)> = fixed
-        .owned_edges(Some(positions))
-        .filter_map(|((src, dst), edge_pauli)| {
-            hadamard_temporal_pipe(graph, src, dst).map(|pipe| {
-                let pauli = realignment_observable_pauli(graph, &pipe, fixed, edge_pauli);
-                (pipe, pauli)
-            })
-        })
-        .collect();
-    crossings.sort_by_key(|(pipe, _)| (pipe.src.to_array(), pipe.dst.to_array()));
-
+    let (crossings, sign) =
+        super::observable::temporal_hadamard_crossings(graph, fixed, Some(positions));
     let mut records: crate::FxSet<InstanceMeasurement> = crate::FxSet::default();
-    let mut sign = false;
     for (pipe, pauli) in crossings {
-        if pauli == Pauli::I {
-            continue;
-        }
-        sign ^= pauli == Pauli::Y;
         let template_id = pipe_templates
             .get(&pipe)
             .expect("crossed temporal pipe has a lowered template");

@@ -304,7 +304,22 @@ impl<'c, M> FlowEngine<'c, M> {
             }
         }
         if !self.latent_flows.is_empty() {
-            return self.append_stabilizer_transition(parts, &mut meas_mapper);
+            // An exact relay on unrelated qubits cannot disturb a latent
+            // stabilizer. Leave those stabilizers alone on the exact path.
+            for part in parts {
+                for flow in part.flows {
+                    for (coord, _) in flow.start.iter().chain(flow.end.iter()) {
+                        let absolute = checked_translate_coordinate(*coord, part.offset)?;
+                        if self
+                            .latent_flows
+                            .iter()
+                            .any(|(map, _)| map.get(&absolute).is_some())
+                        {
+                            return self.append_stabilizer_transition(parts, &mut meas_mapper);
+                        }
+                    }
+                }
+            }
         }
 
         // Exact matching is overwhelmingly the common case. Remove each input
@@ -324,22 +339,12 @@ impl<'c, M> FlowEngine<'c, M> {
         matched_inputs.reserve(consumer_count);
         for target in consumer_keys() {
             let Some(open) = self.open_flows.remove(&target) else {
-                let duplicate_consumer = consumer_keys()
-                    .take(matched_inputs.len())
-                    .any(|seen| seen == target);
                 for (key, open) in consumer_keys().zip(matched_inputs.into_iter().flatten()) {
                     self.open_flows.insert(key, open);
                 }
-                if !duplicate_consumer {
-                    return self.append_stabilizer_transition(parts, &mut meas_mapper);
-                }
-                // Let the ordinary path report its usual unmatched-input error.
-                return self.append_group_with_mode(
-                    parts,
-                    meas_mapper,
-                    UnmatchedInputMode::Error,
-                    None,
-                );
+                // A duplicate also misses on its second lookup. Check rank
+                // before a first match can publish a completed detector.
+                return self.append_stabilizer_transition(parts, &mut meas_mapper);
             };
             matched_inputs.push(Some(open));
         }
@@ -658,10 +663,26 @@ impl<'c, M> FlowEngine<'c, M> {
             }
         }
 
-        let mut old: Vec<_> = std::mem::take(&mut self.open_flows)
-            .into_iter()
-            .map(|(key, flow)| (key.translated(), flow))
-            .chain(std::mem::take(&mut self.latent_flows))
+        // A kernel basis for the union can consist entirely of mixed
+        // relations even when the measured generators are dependent.
+        // Build the measured basis separately and reuse it below.
+        let mut basis = FxHashMap::default();
+        for (measured, flow) in &incoming {
+            let mut measured = measured.clone();
+            let mut flow = flow.clone();
+            reduce_pauli_flow(&mut measured, &mut flow, &basis)?;
+            let pivot = pauli_pivot(&measured).ok_or_else(|| {
+                FlowError::Composition(
+                    "incoming flow boundaries are not independent generators".into(),
+                )
+            })?;
+            basis.insert(pivot, (measured, flow));
+        }
+        let mut old: Vec<_> = self
+            .open_flows
+            .iter()
+            .map(|(key, flow)| (key.translated(), flow.clone()))
+            .chain(self.latent_flows.iter().cloned())
             .collect();
         old.sort_by(|(a, _), (b, _)| pauli_map_cmp(a, b));
         let old_len = old.len();
@@ -672,17 +693,16 @@ impl<'c, M> FlowEngine<'c, M> {
             .chain(incoming.iter().map(|(start, _)| start))
             .collect();
         let dependencies = pauli_dependencies(&generators);
-        for (index, mask) in dependencies {
-            if index < old_len {
-                return Err(FlowError::Composition(
-                    "open flow boundaries are not independent generators".into(),
-                ));
-            }
-            if first_set_bit(&mask).is_none_or(|first| first >= old_len) {
-                return Err(FlowError::Composition(
-                    "incoming flow boundaries are not independent generators".into(),
-                ));
-            }
+        // Old generators are the prefix of the elimination order. A pivot
+        // failure in that prefix depends only on the old basis.
+        if dependencies.iter().any(|(index, _)| *index < old_len) {
+            return Err(FlowError::Composition(
+                "open flow boundaries are not independent generators".into(),
+            ));
+        }
+        self.open_flows.clear();
+        self.latent_flows.clear();
+        for (_, mask) in dependencies {
             let mut completed = empty_open_flow();
             let mut product = PauliMap::empty();
             for (index, (map, flow)) in incoming.iter().enumerate() {
@@ -745,15 +765,6 @@ impl<'c, M> FlowEngine<'c, M> {
 
         // Keep only surviving old stabilizers outside the newly measured span.
         // Exact active checks are represented by the creator flows below.
-        let mut basis = FxHashMap::default();
-        for (measured, flow) in &incoming {
-            let mut measured = measured.clone();
-            let mut flow = flow.clone();
-            reduce_pauli_flow(&mut measured, &mut flow, &basis)?;
-            let pivot = pauli_pivot(&measured)
-                .expect("incoming flow boundaries were checked as independent");
-            basis.insert(pivot, (measured, flow));
-        }
         for (mut known, mut flow) in old {
             reduce_pauli_flow(&mut known, &mut flow, &basis)?;
             let Some(pivot) = pauli_pivot(&known) else {
@@ -1581,6 +1592,82 @@ mod tests {
         let completed = engine.finish().unwrap();
         assert_eq!(completed[0].measurements.as_slice(), [2, 1]);
         assert_eq!(completed[1].measurements.as_slice(), [3, 0]);
+    }
+
+    #[test]
+    fn dependent_span_transition_preserves_open_flows_and_publishes_nothing() {
+        let a = x(IVec2::ZERO);
+        let b = x(IVec2::X);
+        let ab = &a ^ &b;
+        let creators = [
+            flow(PauliMap::empty(), a.clone(), Some(0)),
+            flow(PauliMap::empty(), b.clone(), Some(1)),
+            flow(PauliMap::empty(), ab.clone(), Some(2)),
+        ];
+        let consumers = [
+            flow(a, PauliMap::empty(), Some(3)),
+            flow(b, PauliMap::empty(), Some(4)),
+            flow(ab, PauliMap::empty(), Some(5)),
+            flow(x(IVec2::Y), PauliMap::empty(), Some(6)),
+        ];
+        let duplicated = [consumers[0].clone(), consumers[0].clone()];
+        for (old, incoming) in [
+            (1, &duplicated[..]),
+            (2, &consumers[..3]),
+            (3, &consumers[3..]),
+        ] {
+            let mut engine = FlowEngine::<u32>::new();
+            append_flows(&mut engine, &creators[..old], |&m| m).unwrap();
+            let error = engine
+                .append_group_allowing_stabilizer_transition(
+                    &[OffsetFlows::new(incoming, IVec2::ZERO)],
+                    |_, &m| m,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(error, FlowError::Composition(reason) if reason.contains("not independent"))
+            );
+            assert_eq!(engine.drain_completed().count(), 0);
+            assert_eq!(engine.into_residual_flows().len(), old);
+        }
+    }
+
+    #[test]
+    fn latent_product_allows_disjoint_exact_relay() {
+        let a = x(IVec2::ZERO);
+        let b = x(IVec2::X);
+        let c = x(IVec2::Y);
+        let merged = [flow(PauliMap::empty(), &a ^ &b, Some(0))];
+        let split = [
+            flow(a, PauliMap::empty(), Some(1)),
+            flow(PauliMap::empty(), c.clone(), Some(2)),
+        ];
+        let relay = [flow(c.clone(), c.clone(), Some(3))];
+        let close = [
+            flow(b, PauliMap::empty(), Some(4)),
+            flow(c, PauliMap::empty(), Some(5)),
+        ];
+        let mut engine = FlowEngine::<u32>::new();
+        for group in [&merged[..], &split, &relay, &close] {
+            engine
+                .append_group_allowing_stabilizer_transition(
+                    &[OffsetFlows::new(group, IVec2::ZERO)],
+                    |_, &m| m,
+                )
+                .unwrap();
+        }
+        let mut results: Vec<_> = engine
+            .finish()
+            .unwrap()
+            .into_iter()
+            .map(|flow| {
+                let mut terms = flow.measurements.to_vec();
+                terms.sort_unstable();
+                terms
+            })
+            .collect();
+        results.sort();
+        assert_eq!(results, [vec![0, 1, 4], vec![2, 3, 5]]);
     }
 
     #[test]

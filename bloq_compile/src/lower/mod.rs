@@ -207,9 +207,10 @@ pub(crate) fn resolved_port_role(graph: &BlockGraph, position: IVec3) -> PortRol
 pub(crate) fn finish_program(
     bloq: &mut Bloq,
     interface: LogicalInterface,
+    limits: bloq_utils::boolean::BooleanLimits,
 ) -> Result<(), CompileError> {
     // Port-adapter outcomes already enter readouts and frames through their gateways.
-    schedule::induce_occupancy_order_edges(bloq)?;
+    schedule::induce_occupancy_order_edges(bloq, limits)?;
     bloq.optimize()
         .map_err(|_| BloqValidationError::CyclicGraph)?;
     let inputs = logical_boundaries(
@@ -295,7 +296,7 @@ fn private_boundary_pair(
     offset: IVec2,
 ) -> Result<(PauliMap, PauliMap), CompileError> {
     let qubit = bloq_circuit::checked_translate_coordinate(qubit, offset)?;
-    for (_, node) in bloq.quantum_nodes() {
+    for (_, node) in bloq.levels().flat_map(|(_, level)| level.quantum_nodes()) {
         for other in &node.instances {
             if other.id == instance {
                 continue;

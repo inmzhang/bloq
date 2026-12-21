@@ -1088,6 +1088,8 @@ mod tests {
             .unwrap();
             let columns = relation.columns.clone();
             let local = relation.local.clone();
+            // Planning can compact and renumber the diagram owning these guards.
+            let original = relation.topology.diagram.clone();
             let mut plan = relation.plan_readouts().unwrap();
             for surface in 0..plan.surfaces.len() {
                 for position in plan
@@ -1104,7 +1106,11 @@ mod tests {
                         };
                         let variant = local[&position.to_array()]
                             .iter()
-                            .find(|variant| evaluate(variant.guard))
+                            .find(|variant| {
+                                original.evaluate(variant.guard, |variable| {
+                                    witness.get(&variable).copied().unwrap_or(false)
+                                })
+                            })
                             .unwrap();
                         let zx = &variant.zx;
                         let row = &plan.surfaces[surface].row;

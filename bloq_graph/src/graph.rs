@@ -1413,11 +1413,12 @@ impl BlockGraph {
         for block in flipped.inner.node_weights_mut() {
             block.kind = block.kind.flip_xz_basis();
         }
+        let fixed_resource = |pos| {
+            self.get_block(pos)
+                .is_some_and(|block| matches!(block.kind(), BlockKind::T | BlockKind::Y))
+        };
         for pipe in flipped.inner.edge_weights_mut() {
-            flip_pipe_xz_basis(pipe, |pos| {
-                self.get_block(pos)
-                    .is_some_and(|block| matches!(block.kind(), BlockKind::T | BlockKind::Y))
-            });
+            flip_pipe_xz_basis(pipe, fixed_resource);
         }
         flipped.branches = self
             .branches
@@ -1431,6 +1432,11 @@ impl BlockGraph {
             }
             if let Action::Feedback { targets, .. } = action {
                 for target in targets {
+                    // At a fixed T/Y anchor the adjoining pipe already
+                    // implements the basis change.
+                    if fixed_resource(target.target) {
+                        continue;
+                    }
                     target.pauli = match target.pauli {
                         PauliBasis::X => PauliBasis::Z,
                         PauliBasis::Y => PauliBasis::Y,
@@ -1480,29 +1486,10 @@ impl BlockGraph {
     /// Returns an error for unsupported transforms, including spatial Y caps,
     /// or if the flipped graph or its actions are invalid.
     pub fn flip_xz_basis(&self) -> Result<Self, BlockGraphError> {
-        fn is_missing_resolve(err: &BlockGraphError) -> bool {
-            matches!(
-                err,
-                BlockGraphError::InvalidAction(
-                    InvalidActionError::MissingResolveForSelective { .. }
-                )
-            )
-        }
-
         let mut flipped = self.flip_xz_basis_lenient()?;
-        let actions = flipped.actions();
-        match flipped
-            .set_actions(actions)
-            .and_then(|()| flipped.validate())
-        {
-            Ok(()) => Ok(flipped),
-            Err(err) if is_missing_resolve(&err) => {
-                flipped.clear_actions();
-                flipped.validate()?;
-                Ok(flipped)
-            }
-            Err(err) => Err(err),
-        }
+        flipped.set_actions(flipped.actions())?;
+        flipped.validate()?;
+        Ok(flipped)
     }
 
     /// Returns a new [`BlockGraph`] with all blocks shifted in the z-axis
@@ -2374,18 +2361,20 @@ impl BlockGraph {
         if self.has_module_structure() {
             self.validate_source()?;
             if !self.instances.is_empty() {
-                return self
-                    .summarize_root(crate::ModuleCertificationLimits::DEFAULT)
-                    .map(drop)
-                    .map_err(|source| {
-                        BlockGraphError::ModuleSource(Arc::new(
-                            crate::ModuleError::InvalidGeometry {
-                                module: self.name.clone(),
-                                source,
-                                span: None,
-                            },
-                        ))
-                    });
+                return self.validate_root_summary().map_err(|source| match source {
+                    crate::ModuleCertificationError::Graph { module, source }
+                        if module == self.name =>
+                    {
+                        source
+                    }
+                    source => BlockGraphError::ModuleSource(Arc::new(
+                        crate::ModuleError::InvalidGeometry {
+                            module: self.name.clone(),
+                            source,
+                            span: None,
+                        },
+                    )),
+                });
             }
             return crate::validate::validate(&self.copy_local_geometry().fix_shadowed_faces());
         }
@@ -3009,11 +2998,11 @@ fn shown_surfaces(
     assignments: &[(IVec3, bool)],
 ) -> Result<Option<Vec<StabilizerGenerator>>, BlockGraphError> {
     let source = &plan.topology.source;
-    let absent = assignments
-        .iter()
-        .filter(|(_, present)| !present)
-        .map(|&(target, _)| target)
-        .collect();
+    let absent =
+        crate::branch::branch_values(source.branch_definitions(), assignments.iter().copied())?
+            .into_iter()
+            .filter_map(|(target, present)| (!present).then_some(target))
+            .collect();
     let Some(values) = plan.topology.branch_selection_values(&absent)? else {
         return Ok(None);
     };
@@ -4927,6 +4916,28 @@ module main {
                 );
             }
             assert_eq!(flipped.flip_xz_basis_lenient().unwrap().actions(), actions);
+        }
+    }
+
+    #[test]
+    fn basis_flip_keeps_feedback_in_the_fixed_resource_frame() {
+        for kind in ["T", "Y"] {
+            for basis in ["X", "Z"] {
+                let graph = BlockGraph::from_blog_text(&format!(
+                    "BLOG 1.0\n0: {kind} [0,0,0]\n1: XZX [0,0,1]\n2: Port [0,0,2] role=output\n0 -> +Z\n1 -> +Z\nfeedback {basis} 0\n"
+                )).unwrap();
+                let flipped = graph.flip_xz_basis().unwrap();
+                assert_eq!(flipped.actions(), graph.actions());
+                assert!(
+                    flipped
+                        .pipes()
+                        .any(|pipe| pipe.src() == IVec3::ZERO && pipe.hadamard)
+                );
+                assert_eq!(
+                    flipped.flip_xz_basis().unwrap().to_blog_text(),
+                    graph.to_blog_text()
+                );
+            }
         }
     }
 

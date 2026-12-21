@@ -201,6 +201,7 @@ struct Parser<'a> {
     lines: Vec<&'a str>,
     /// Index of the next unread line.
     pos: usize,
+    region_depth: usize,
 }
 
 /// One statement line, pre-split into whitespace tokens. The cursor is a
@@ -217,6 +218,7 @@ impl<'a> Parser<'a> {
         Self {
             lines: text.split('\n').collect(),
             pos: 0,
+            region_depth: 0,
         }
     }
 
@@ -1150,6 +1152,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_region_node(&mut self, stmt: &Stmt<'_>) -> Result<BloqNode> {
+        if self.region_depth >= 16 {
+            return Err(stmt.err("region nesting exceeds 16 levels"));
+        }
+        self.region_depth += 1;
         // Header: `<expr> [source nK] {` — the expression runs until a
         // terminator keyword. `source` binds body-local restart inputs.
         let expr = parse_expr_until(stmt, &["source", "when", "{"])?;
@@ -1187,8 +1193,10 @@ impl<'a> Parser<'a> {
         next.expect("body")?;
         next.expect("{")?;
         next.finish()?;
+        let body = self.parse_level()?;
+        self.region_depth -= 1;
         let region = RegionNode::RepeatUntilSuccess {
-            body: self.parse_level()?,
+            body,
             restart_condition: expr,
             restart_source,
         };
@@ -1639,11 +1647,12 @@ fn parse_opt_detector_coords(stmt: &Stmt<'_>) -> Result<Option<bloq_circuit::Det
     let mut coords = bloq_circuit::DetectorCoords::new();
     if !inner.is_empty() {
         for piece in inner.split(',') {
-            coords.push(
-                piece
-                    .parse()
-                    .map_err(|_| stmt.err(format!("invalid coordinate `{piece}`")))?,
-            );
+            let coordinate = piece
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| stmt.err(format!("invalid coordinate `{piece}`")))?;
+            coords.push(coordinate);
         }
     }
     Ok(Some(coords))
@@ -1735,6 +1744,7 @@ struct ExprParser<'s, 'a> {
     stmt: &'s Stmt<'a>,
     tokens: Vec<ExprToken>,
     next: usize,
+    depth: usize,
 }
 
 fn parse_expr(stmt: &Stmt<'_>, source: &str) -> Result<ClassicalExpr> {
@@ -1742,6 +1752,7 @@ fn parse_expr(stmt: &Stmt<'_>, source: &str) -> Result<ClassicalExpr> {
         stmt,
         tokens: lex_expr(stmt, source)?,
         next: 0,
+        depth: 0,
     };
     let expr = parser.parse_or()?;
     if parser.next != parser.tokens.len() {
@@ -1751,6 +1762,16 @@ fn parse_expr(stmt: &Stmt<'_>, source: &str) -> Result<ClassicalExpr> {
 }
 
 impl ExprParser<'_, '_> {
+    fn nested(&mut self, parse: fn(&mut Self) -> Result<ClassicalExpr>) -> Result<ClassicalExpr> {
+        if self.depth >= 64 {
+            return Err(self.stmt.err("expression nesting exceeds 64 levels"));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
+    }
+
     fn peek(&self) -> Option<ExprToken> {
         self.tokens.get(self.next).copied()
     }
@@ -1789,7 +1810,7 @@ impl ExprParser<'_, '_> {
     fn parse_not(&mut self) -> Result<ClassicalExpr> {
         if self.peek() == Some(ExprToken::Not) {
             self.next += 1;
-            return Ok(ClassicalExpr::Not(Box::new(self.parse_not()?)));
+            return Ok(ClassicalExpr::Not(Box::new(self.nested(Self::parse_not)?)));
         }
         self.parse_atom()
     }
@@ -1814,7 +1835,7 @@ impl ExprParser<'_, '_> {
                 let mut operands = Vec::new();
                 if self.peek() != Some(ExprToken::Close) {
                     loop {
-                        operands.push(self.parse_or()?);
+                        operands.push(self.nested(Self::parse_or)?);
                         if self.peek() != Some(ExprToken::Comma) {
                             break;
                         }
@@ -1851,7 +1872,7 @@ impl ExprParser<'_, '_> {
                 })
             }
             ExprToken::Open => {
-                let expr = self.parse_or()?;
+                let expr = self.nested(Self::parse_or)?;
                 if self.peek() != Some(ExprToken::Close) {
                     return Err(self.stmt.err("unclosed `(` in expression"));
                 }
