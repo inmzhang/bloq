@@ -65,6 +65,16 @@ def test_noiseless_input_state_and_optional_signature():
         bloq.run_noiseless(program, input_state="one")
 
 
+def test_joint_signature_also_supplies_each_output_bloch_vector():
+    program = bloq.compile(bloq.GalleryItem.CNOT.load(), distance=3)
+    joint = bloq.run_noiseless(program, seed=17, include_signature=True)["samples"][0]
+    local = bloq.run_noiseless(program, seed=17)["samples"][0]
+    assert len(joint["logical_signature"]) == 15
+    assert len(local["logical_bloch"]) == 2
+    for actual, expected in zip(joint["logical_bloch"], local["logical_bloch"], strict=True):
+        assert actual == pytest.approx(expected)
+
+
 def test_joint_signature_limit_rejects_before_physical_execution():
     graph = bloq.BlockGraph()
     for wire in range(7):

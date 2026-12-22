@@ -1,13 +1,12 @@
 //! Python surface for noiseless physical checks and dynamic VM shots.
 
-use std::collections::BTreeMap;
+use std::fmt::Display;
 
 use bloq_vm::{
     DEFAULT_DECODER_LATENCY_ROUNDS, DEFAULT_MAX_QUANTUM_VARIANTS, ExecutionArtifact,
-    LogicalInputState, LoweringConfig, Program, RuntimeConfig, RuntimeLimits, SourceRole,
-    SourceTiming, lower, run,
+    LogicalInputState, LoweringConfig, Program, RuntimeConfig, RuntimeLimits, SourceTiming, lower,
+    run,
 };
-use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
@@ -85,13 +84,22 @@ fn noiseless_payload(
                     Ok((output, frame))
                 })
                 .collect::<Result<Vec<_>, bloq_vm::ExecError>>()?;
-            let bloch = corrected
-                .iter()
-                .map(|(output, frame)| bloq_vm::verify::logical_bloch(sim, output, *frame))
-                .collect::<Result<Vec<_>, _>>()?;
             let signature = include_signature
                 .then(|| bloq_vm::verify::logical_signature(sim, &corrected))
                 .transpose()?;
+            let bloch = corrected
+                .iter()
+                .enumerate()
+                .map(|(i, &(output, frame))| {
+                    let Some(values) = &signature else {
+                        return bloq_vm::verify::logical_bloch(sim, output, frame);
+                    };
+                    // Output i is digit i in base four. The signature omits identity.
+                    let stride = 1usize << (2 * i);
+                    let [x, y, z] = [1, 2, 3].map(|digit| values[digit * stride - 1]);
+                    Ok((x, y, z))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             samples.push(Sample {
                 shot: context.shot,
                 logical_bloch: bloch,
@@ -154,7 +162,9 @@ fn noiseless_payload(
 /// Returns:
 ///     A JSON-ready dictionary with ``shots``, ``discarded``, ``peak_rank``,
 ///     ``output_ports``, ``detectors``, ``all_detectors_constant``, and accepted
-///     ``samples``. Each sample contains corrected ``logical_bloch`` vectors,
+///     ``samples``. The ``peak_rank`` field gives the largest number of nonzero
+///     amplitudes in any one simulator component across all shots.
+///     Each sample contains corrected ``logical_bloch`` vectors,
 ///     ``captured_output_ports``, ``named_selectors``, and an optional
 ///     ``logical_signature``. Output order matches ``program.logical_outputs()``.
 ///     Signature index ``k - 1`` is Pauli word ``k`` in base four, with output
@@ -219,13 +229,18 @@ fn parse_input_state(name: &str) -> PyResult<LogicalInputState> {
     }
 }
 
-fn source_role(role: SourceRole) -> &'static str {
-    match role {
-        SourceRole::Factory => "factory",
-        SourceRole::LogicalInput => "logical_input",
-        SourceRole::PreparedY => "prepared_y",
-        SourceRole::Clifford => "clifford",
+fn vm_json<E: Display + Send>(
+    py: Python<'_>,
+    indent: Option<i32>,
+    compact: impl FnOnce() -> Result<String, E> + Send,
+    pretty: impl FnOnce() -> Result<String, E> + Send,
+) -> PyResult<String> {
+    match indent {
+        None => py.detach(compact),
+        Some(2) => py.detach(pretty),
+        Some(_) => return Err(invalid_argument("indent must be None or 2")),
     }
+    .map_err(|error| errors::RuntimeError::new_err(error.to_string()))
 }
 
 /// A Bloq IR program lowered once to the dynamic VM instruction stream.
@@ -269,19 +284,8 @@ impl PyVmProgram {
         gen_stub(override_return_type(type_repr = "list[dict[str, int | float | str]]"))
     )]
     #[getter]
-    fn sources(&self, py: Python<'_>) -> PyResult<Vec<BTreeMap<String, Py<PyAny>>>> {
-        self.program
-            .sources()
-            .into_iter()
-            .map(|source| {
-                Ok(BTreeMap::from([
-                    ("task".to_owned(), source.task.into_py_any(py)?),
-                    ("role".to_owned(), source_role(source.role).into_py_any(py)?),
-                    ("release".to_owned(), source.release.into_py_any(py)?),
-                    ("duration".to_owned(), source.duration.into_py_any(py)?),
-                ]))
-            })
-            .collect()
+    fn sources(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::py_serde::to_object(py, &self.program.sources())
     }
 
     /// Serializes the complete executable instruction stream as JSON.
@@ -298,15 +302,16 @@ impl PyVmProgram {
     ///     RuntimeError: If JSON serialization fails.
     #[pyo3(signature = (*, indent=None))]
     fn to_json(&self, py: Python<'_>, indent: Option<i32>) -> PyResult<String> {
-        let result = match indent {
-            None => py.detach(|| self.program.to_json()),
-            Some(2) => py.detach(|| self.program.to_json_pretty()),
-            Some(_) => return Err(invalid_argument("indent must be None or 2")),
-        };
-        result.map_err(|error| errors::RuntimeError::new_err(error.to_string()))
+        let program = &self.program;
+        vm_json(
+            py,
+            indent,
+            || program.to_json(),
+            || program.to_json_pretty(),
+        )
     }
 
-    /// Runs one dynamic shot with the Ticit tableau backend.
+    /// Runs one dynamic shot with the ``bloq_sim`` tableau simulator.
     ///
     /// Args:
     ///     seed: Root seed for physical noise and mock-decoder draws.
@@ -433,7 +438,7 @@ impl PyVmRunResult {
         self.artifact.finished_at
     }
 
-    /// Highest stabilizer-frame rank reached by the backend.
+    /// Largest number of nonzero amplitudes in any one simulator component during the shot.
     #[getter]
     fn peak_rank(&self) -> usize {
         self.artifact.peak_rank
@@ -449,12 +454,13 @@ impl PyVmRunResult {
     ///     RuntimeError: If JSON serialization fails.
     #[pyo3(signature = (*, indent=None))]
     fn to_json(&self, py: Python<'_>, indent: Option<i32>) -> PyResult<String> {
-        let result = match indent {
-            None => py.detach(|| self.artifact.to_json()),
-            Some(2) => py.detach(|| self.artifact.to_json_pretty()),
-            Some(_) => return Err(invalid_argument("indent must be None or 2")),
-        };
-        result.map_err(|error| errors::RuntimeError::new_err(error.to_string()))
+        let artifact = &self.artifact;
+        vm_json(
+            py,
+            indent,
+            || artifact.to_json(),
+            || artifact.to_json_pretty(),
+        )
     }
 
     /// Terminal ``(X, Y, Z)`` Bloch vector with Pauli-frame corrections.

@@ -54,7 +54,7 @@ commit_preprocessors = [
 commit_parsers = [
   { message = '^chore(?:\([^)]*\))?: (?:release v?\d+\.\d+\.\d+|start development after v\d+\.\d+\.\d+|synchronize release example lockfile)(?: \(.*\))?$', skip = true },
   { message = '^\w+\((python|py)\)!?:', scope = "Python API", continue = true },
-  { message = '^\w+\((rust|graph|compile|ir|stim|vm)\)!?:', scope = "Rust API and compiler", continue = true },
+  { message = '^\w+\((rust|graph|compile|ir|stim|sim|vm)\)!?:', scope = "Rust API and compiler", continue = true },
   { message = '^\w+\(editor\)!?:', scope = "Editor", continue = true },
   { message = '^\w+\(cli\)!?:', scope = "CLI", continue = true },
   { message = '^\w+\((ci|build|workflows|release)\)!?:', scope = "Workflows and packaging", continue = true },

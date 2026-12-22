@@ -1,0 +1,25 @@
+[package]
+name = "bloq_sim"
+version.workspace = true
+description = "Interactive Clifford and near-Clifford quantum simulation with factored active qubits."
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["quantum", "simulation", "clifford", "stabilizer"]
+categories = ["science", "simulation"]
+
+[features]
+# Select dense kernels at runtime in portable x86-64 binaries.
+runtime-simd = ["dep:cpu-dispatch"]
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+cpu-dispatch = { workspace = true, optional = true }
+
+[lints]
+workspace = true

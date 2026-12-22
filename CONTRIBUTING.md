@@ -112,7 +112,7 @@ just py-lint      # Ruff: package, tests, examples, and repository tools
 just py-typecheck # mypy: Python package and generated native stubs
 just ci-python    # Python lint, types, tests, and docs, one extension build
 just ci-site      # Python docs and web editor compilation (requires the WASM target)
-just doc-test     # Rust examples embedded from the README and guides
+just doc-test     # Rust examples from the facade, simulator, and guides
 just ci           # all native CI suites, including MSRV and Python docs
 ```
 
@@ -122,7 +122,7 @@ Root Cargo commands without `-p` or `--workspace`, such as `cargo build` and
 Pass `-p <crate>` or `--workspace` to include them. `just check`, `just lint`,
 and `just test` without a crate name already select the whole workspace.
 
-`ticit` is optimized in dev/test builds to keep physical execution checks fast.
+`bloq_sim` is optimized in dev/test builds to keep physical execution checks fast.
 Debug assertions and integer overflow checks remain enabled. Dev/test builds
 keep only line-table debug information, as in CI; set
 `CARGO_PROFILE_DEV_DEBUG=full` for one command when a debugger needs variable

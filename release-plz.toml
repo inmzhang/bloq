@@ -30,6 +30,7 @@ changelog_include = [
   "bloq_editor_worker",
   "bloq_graph",
   "bloq_ir",
+  "bloq_sim",
   "bloq_stim",
   "bloq_utils",
   "bloq_viz",

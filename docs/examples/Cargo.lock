@@ -28,12 +28,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "autocfg"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
-
-[[package]]
 name = "binar"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -53,6 +47,7 @@ dependencies = [
  "bloq_compile",
  "bloq_graph",
  "bloq_ir",
+ "bloq_sim",
  "bloq_stim",
  "bloq_utils",
  "bloq_vm",
@@ -131,6 +126,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloq_sim"
+version = "0.2.1-dev"
+dependencies = [
+ "cpu-dispatch",
+ "thiserror",
+]
+
+[[package]]
 name = "bloq_stim"
 version = "0.2.1-dev"
 dependencies = [
@@ -162,13 +165,13 @@ name = "bloq_vm"
 version = "0.2.1-dev"
 dependencies = [
  "bloq_ir",
+ "bloq_sim",
  "glam",
  "rand",
  "rustc-hash",
  "serde",
  "serde_json",
  "thiserror",
- "ticit",
 ]
 
 [[package]]
@@ -226,6 +229,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpu-dispatch"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb73bb7c38702f9240b25ef5ce8c9ae72554a8cf835f72a73865795a343f1335"
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -280,12 +289,6 @@ name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
-
-[[package]]
-name = "fearless_simd"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4beca3cb2444e3304ac30843cc091f44ed58932353cd492ce740067bfce6b12"
 
 [[package]]
 name = "fixedbitset"
@@ -429,24 +432,6 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
-
-[[package]]
-name = "num-complex"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
 
 [[package]]
 name = "once_cell"
@@ -700,18 +685,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.7",
-]
-
-[[package]]
-name = "ticit"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "925c3d779798700dce9ac0b6cc7411ed130f5253df69e23ff7594e2958f1e72b"
-dependencies = [
- "fearless_simd",
- "num-complex",
- "rustc-hash",
- "thiserror",
 ]
 
 [[package]]

@@ -1,9 +1,9 @@
 # VM Verification
 
-The Bloq VM is a simple tool for verifying compiled physical IR. It simulates
-non-Clifford gates, classical choices, resource retries, and causal timing
-with `ticit`. Its decoder and timing models are for testing, not practical
-execution. Compile and lower once, then reuse the simulation across shots.
+The Bloq VM verifies compiled physical IR using the `bloq_sim` tableau
+simulator. It handles non-Clifford gates, classical choices, resource retries,
+and causal timing. Its decoder and timing models are for testing only.
+Compile and lower once, then reuse the program across shots.
 
 The [T–H–T–H example](thth.md) combines these features in one small computation.
 
@@ -23,21 +23,21 @@ assert report["discarded"] == 0
 assert report["all_detectors_constant"]
 ```
 
-This mode captures an output on a private simulator qubit before its physical
-patch is reused. Input injection and output capture are ideal boundaries;
-the supplied physical circuits execute as compiled. For ordinary gate and
+Before a patch is reused, the VM saves its output on a private simulator
+qubit. Input injection and output capture are ideal operations. The physical
+circuits execute as compiled. For ordinary gate and
 algorithm checks, compile with `prepare_t_with_mpps=True` to prepare ideal
 logical T sources without cultivation. Output order matches
 `program.logical_outputs()`. A discarded shot has no sample.
 
-Detector reports cover applicable physical checks. Checks spanning an ideal
-input replacement are omitted: their earlier syndrome records describe the
-replaced state. Checks within the physical segments remain active.
+Detector reports omit checks spanning an ideal input replacement because the
+earlier syndrome records describe the replaced state. Checks within each
+physical segment remain active.
 
 This executor adds no noise and has no hardware clock or decoder-latency model.
 Any explicit noise already present in the supplied IR still executes. Use the
-dynamic API below to study simulated timing and waits. Dynamic lowering does
-not yet support reused output cuts.
+dynamic API below to study simulated timing and waits. Programs that reuse
+output patches require noiseless execution.
 
 ## Lower once, run many shots
 
@@ -130,17 +130,28 @@ Earlier factory measurements do not shorten the completion-based GAP hold.
 | Execution trace | Simulated intervals, measurements, detectors, retries, decoder deadlines, waits, and frames | Inspect one simulated shot |
 | Text or binary IR | The compiled program before VM lowering | Save and exchange programs |
 
-Keep trace metadata with timing measurements. The JSON inspection layouts may
-change with the software version; use the [IR codecs](ir.md#bloq-ir-format)
-for program exchange. A completed trace describes one run, rather than a
-schedule that can be replayed for every future measurement outcome.
+`metadata.backend` identifies the simulator as `bloq_sim`. The trace's
+`peak_rank` and the Rust verifier's `max_rank` track the largest number of
+nonzero amplitudes in any one component during execution. A Clifford-only
+shot has rank one. Independent T states each occupy a separate component
+with two amplitudes, so preparing them gives a peak of two. See the
+[simulator diagnostics](../api/rust.md#interactive-simulation) for details.
+
+Each task and retry attempt has its own random stream, including during noisy
+waits. Task zero at epoch zero uses the shot seed directly. The VM derives
+other streams from the task and epoch identifiers. The mock decoder uses a
+separate stream for each solve. To reproduce a shot, keep the same program,
+configuration, seed, and software version.
+
+Keep trace metadata with timing measurements. Each trace describes one run.
+JSON layouts can change between versions. Use the
+[IR codecs](ir.md#bloq-ir-format) for program exchange.
 
 ## Separate modeling from verification
 
 Physical verification uses ideal decoder decisions, supplied logical inputs,
 and exact expectations. It executes explicit noise in the supplied circuit
-but adds none itself. Source
-verification with QuiZX is a separate logical check and does not execute IR.
+but adds none itself. QuiZX checks the logical source graph independently.
 
 Dynamic execution has work and attempt limits. Attempt exhaustion discards
 the shot with its history; other execution failures return errors. Retry

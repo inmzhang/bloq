@@ -61,10 +61,11 @@ pub(crate) fn multiply_boundary<'a>(
     product: &mut Option<Cow<'a, PauliString>>,
     factor: Cow<'a, PauliString>,
 ) {
-    *product = Some(match product.take() {
-        Some(current) => Cow::Owned(current.as_ref() * factor.as_ref()),
-        None => factor,
-    });
+    if let Some(current) = product {
+        *current.to_mut() *= factor.as_ref();
+    } else {
+        *product = Some(factor);
+    }
 }
 
 #[cfg(test)]
@@ -93,10 +94,10 @@ mod tests {
         let mut product = None;
         multiply_boundary(&mut product, Cow::Owned(pair(Pauli::X)));
         multiply_boundary(&mut product, Cow::Owned(pair(Pauli::Z)));
-        assert_eq!(product.as_deref(), Some(&ticit::neg(pair(Pauli::Y))));
+        assert_eq!(product.as_deref(), Some(&"-YY".parse().unwrap()));
 
         multiply_boundary(&mut product, Cow::Owned(pair(Pauli::Y)));
-        assert_eq!(product.as_deref(), Some(&ticit::neg(PauliString::new(2))));
+        assert_eq!(product.as_deref(), Some(&"-II".parse().unwrap()));
     }
 
     #[test]

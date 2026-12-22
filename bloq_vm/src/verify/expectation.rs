@@ -2,8 +2,7 @@
 
 use std::sync::OnceLock;
 
-use crate::backend::{PauliString, Simulator};
-
+use crate::backend::{self, PauliString, Simulator};
 use crate::{ExecError, OutputLogical};
 
 /// Read a logical Bloch vector, corrected by the supplied `(X, Z)` frame bits.
@@ -17,8 +16,23 @@ pub fn logical_bloch(
     output: &OutputLogical,
     frame: (bool, bool),
 ) -> Result<(f64, f64, f64), ExecError> {
-    let signature = logical_signature(sim, &[(output, frame)])?;
-    Ok((signature[0], signature[1], signature[2]))
+    let axes = logical_axes(output, frame, logical_width(output));
+    Ok(backend::logical_bloch(sim, &axes)?)
+}
+
+fn logical_width(output: &OutputLogical) -> usize {
+    output
+        .logical_x
+        .num_qubits()
+        .max(output.logical_z.num_qubits())
+}
+
+fn logical_axes(output: &OutputLogical, frame: (bool, bool), width: usize) -> [PauliString; 3] {
+    backend::framed_logical_axes(
+        output.logical_x.resized(width),
+        output.logical_z.resized(width),
+        frame,
+    )
 }
 
 /// Compute all nonidentity joint Pauli expectations of the live logical outputs.
@@ -28,58 +42,49 @@ pub fn logical_bloch(
 /// the full reduced logical state, including entanglement, without measuring it.
 /// Representatives of different widths are extended with trailing identities.
 /// For `n` outputs, this allocates `4^n - 1` values and makes that many exact
-/// simulator expectation reads; use it only for small output registers.
+/// simulator expectation reads. Use it only for small output registers.
 ///
 /// # Errors
-/// [`ExecError::LogicalSignatureTooLarge`] if `4^n` overflows `usize`;
-/// otherwise propagates engine errors from malformed logical observables.
+/// Returns [`ExecError::LogicalSignatureTooLarge`] if the size overflows or
+/// the result cannot be allocated. Propagates malformed observable errors.
 pub fn logical_signature(
     sim: &Simulator,
     outputs: &[(&OutputLogical, (bool, bool))],
 ) -> Result<Vec<f64>, ExecError> {
+    let too_large = || ExecError::LogicalSignatureTooLarge {
+        outputs: outputs.len(),
+    };
     let cardinality = u32::try_from(outputs.len())
         .ok()
         .and_then(|n| 4usize.checked_pow(n))
-        .ok_or(ExecError::LogicalSignatureTooLarge {
-            outputs: outputs.len(),
-        })?;
+        .ok_or_else(too_large)?;
+    let mut signature = Vec::new();
+    signature
+        .try_reserve_exact(cardinality - 1)
+        .map_err(|_| too_large())?;
     let width = outputs
         .iter()
-        .map(|(out, _)| out.logical_x.nqubits.max(out.logical_z.nqubits))
+        .map(|(out, _)| logical_width(out))
         .max()
         .unwrap_or(0);
     let logicals: Vec<_> = outputs
         .iter()
-        .map(|(out, frame)| {
-            (
-                crate::circuit::widen_pauli(&out.logical_x, width),
-                crate::circuit::widen_pauli(&out.logical_z, width),
-                *frame,
-            )
-        })
+        .map(|&(out, frame)| logical_axes(out, frame, width))
         .collect();
-    (1..cardinality)
-        .map(|mut mask| {
-            let mut product = PauliString::new(width);
-            for (logical_x, logical_z, (x, z)) in &logicals {
-                let digit = mask & 3;
-                if digit == 1 || digit == 2 {
-                    product = &product * logical_x;
-                    product.set_phase(product.phase_exponent() + 2 * i32::from(*z));
-                }
-                if digit == 2 || digit == 3 {
-                    product = &product * logical_z;
-                    product.set_phase(product.phase_exponent() + 2 * i32::from(*x));
-                }
-                if digit == 2 {
-                    product.set_phase(product.phase_exponent() + 1);
-                }
-                mask >>= 2;
+    // Reuse one packed product throughout the exponential readout sweep.
+    let mut product = PauliString::new(width);
+    for mut mask in 1..cardinality {
+        product.clear();
+        for axes in &logicals {
+            let digit = mask & 3;
+            if digit != 0 {
+                product *= &axes[digit - 1];
             }
-            sim.peek_observable_expectation(&product)
-                .map_err(Into::into)
-        })
-        .collect()
+            mask >>= 2;
+        }
+        signature.push(sim.peek_observable_expectation(&product)?);
+    }
+    Ok(signature)
 }
 
 /// Exact Pauli signature of `CCZ|+++⟩`, prepared by the simulator itself.
@@ -181,7 +186,10 @@ mod tests {
                 assert!((x - r * sign(x_sign)).abs() < 1e-9);
                 assert!((y - r * sign(x_sign ^ z_sign)).abs() < 1e-9);
                 assert!(z.abs() < 1e-9);
-                let signature = logical_signature(&sim, &[(&output, (z_sign, x_sign))]).unwrap();
+                let frame = (z_sign, x_sign);
+                let signature = logical_signature(&sim, &[(&output, frame)]).unwrap();
+                let (x, y, z) = logical_bloch(&sim, &output, frame).unwrap();
+                assert!(signatures_match(&signature, &[x, y, z]));
                 assert!(signatures_match(&signature, &[r, r, 0.0]));
             }
         }
@@ -228,12 +236,14 @@ mod tests {
         bell[14] = 1.0; // ZZ
         assert!(signatures_match(&signature, &bell));
 
-        // 4^(word_bits/2) cannot fit in usize; reject before allocation or reads.
-        let count = usize::BITS as usize / 2;
-        assert!(matches!(
-            logical_signature(&sim, &vec![(&first, (false, false)); count]),
-            Err(ExecError::LogicalSignatureTooLarge { outputs }) if outputs == count,
-        ));
+        // The byte size can overflow even when the element count fits.
+        let limit = usize::BITS as usize / 2;
+        for count in [limit - 1, limit] {
+            assert!(matches!(
+                logical_signature(&sim, &vec![(&first, (false, false)); count]),
+                Err(ExecError::LogicalSignatureTooLarge { outputs }) if outputs == count,
+            ));
+        }
     }
 
     #[test]

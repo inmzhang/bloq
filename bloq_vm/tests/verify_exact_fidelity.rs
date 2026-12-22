@@ -350,7 +350,7 @@ fn phase_gradient_k4_frame_stays_evaluable() {
         "phase_gradient_k4: expected one output frame"
     );
 
-    // Sample PGK4's 22 selector bits: eight rank-64 shots across three seeds
+    // Sample PGK4's 22 selector bits: eight shots across three seeds
     // cover 20+ patterns and several terminal byproduct classes.
     let seeds: [u64; 3] = [0x11, 0x22, 0x33];
     let shots = 8usize;

@@ -14,6 +14,22 @@ spec.loader.exec_module(site)
 
 
 class SiteAssemblyTest(unittest.TestCase):
+    def test_vm_reexport_links_to_local_simulator_docs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Cargo.lock").write_text("package = []\n")
+            rustdoc = root / "rustdoc"
+            alias = rustdoc / "bloq_vm" / "struct.Simulator.html"
+            target = rustdoc / "bloq_sim" / "struct.TableauSimulator.html"
+            alias.parent.mkdir(parents=True)
+            target.parent.mkdir()
+            alias.write_text('<a href="bloq_sim::TableauSimulator::measure">Measure</a>')
+            target.write_text('<h1 id="method.measure">Measure</h1>')
+            site.fix_rustdoc_links(root, rustdoc)
+            relative = Path("..") / target.relative_to(rustdoc)
+            self.assertEqual(site.HtmlReferences(alias.read_text()).links, [f"{relative}#method.measure"])
+            site.check_links_and_privacy(rustdoc)
+
     def test_retention_immutable_sources_aliases_and_relative_editor_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "output"

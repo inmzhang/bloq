@@ -1,14 +1,18 @@
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
-use crate::backend::{Instruction as BackendInstruction, PauliString, Simulator};
+use crate::backend::{
+    BatchOutcome, Instruction as BackendInstruction, PauliString, SimRng, Simulator,
+    gate_instruction, measure_product, pauli_error, pauli_product,
+};
 use crate::decoder::{DecodeKey, MockStreamingDecoder};
 use crate::evaluation::{multiply_boundary, readout, signed_parity};
 use crate::instruction::{
     BitId, BoolOp, BoundaryBinding, DecodeRequest, DecodeTiming, Instruction, LogicalInput,
-    MemoryCycle, Moment, Pauli, Program, QuantumAlternative, QuantumOp, QuantumStream, RecordId,
+    MemoryCycle, Moment, Program, QuantumAlternative, QuantumOp, QuantumStream, RecordId,
     RecordParity, SourceRole, Stream, TaskId,
 };
 
@@ -16,7 +20,7 @@ use super::{
     DecoderDecisionRecord, DetectorResult, ExecutionArtifact, ExecutionEvent, LogicalInputState,
     MeasurementRecord, MemoryKind, ObservableResult, RetryRecord, RunMetadata, RunResult,
     RuntimeConfig, RuntimeError, StopReason, TIME_EPSILON, TaskMetadata, TaskTiming, WaitReason,
-    basis, engine_pauli_product, gate1, instruction_kind, max_time, validate_program,
+    instruction_kind, max_time, validate_program,
 };
 
 /// The idle model saturates at the maximally mixing single-qubit channel:
@@ -62,13 +66,13 @@ enum WorkKey {
 }
 
 #[derive(Debug)]
-enum Purpose {
+enum Purpose<'a> {
     Quantum {
-        detectors: Box<[RecordParity]>,
+        choices: Vec<(usize, &'a QuantumAlternative)>,
     },
     StaticMemory {
         rounds: u32,
-        detectors: Box<[RecordParity]>,
+        detectors: &'a [RecordParity],
     },
     TaskIdle,
     Retry {
@@ -79,21 +83,42 @@ enum Purpose {
         cycle: usize,
     },
     WaitIdle {
-        qubits: Box<[u32]>,
+        qubits: &'a [u32],
         wait_reason: WaitReason,
     },
 }
 
 #[derive(Debug)]
-struct PhysicalRun {
+struct PhysicalRun<'a> {
     owner: TaskId,
     epoch: u64,
-    stream: QuantumStream,
+    moments: Cow<'a, [Moment]>,
     next_moment: usize,
     event_end: Option<f64>,
     start: f64,
     last_end: f64,
-    purpose: Purpose,
+    purpose: Purpose<'a>,
+}
+
+impl<'a> PhysicalRun<'a> {
+    fn new(
+        owner: TaskId,
+        epoch: u64,
+        start: f64,
+        moments: Cow<'a, [Moment]>,
+        purpose: Purpose<'a>,
+    ) -> Self {
+        Self {
+            owner,
+            epoch,
+            moments,
+            next_moment: 0,
+            event_end: None,
+            start,
+            last_end: start,
+            purpose,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -109,7 +134,6 @@ enum EventKind {
         key: WorkKey,
         epoch: u64,
         moment: usize,
-        operations: Box<[QuantumOp]>,
     },
     Decoder {
         task: TaskId,
@@ -144,12 +168,12 @@ impl Ord for ScheduledEvent {
     }
 }
 
-#[derive(Debug, Clone)]
-struct EarlyCheck {
+#[derive(Debug, Clone, Copy)]
+struct EarlyCheck<'a> {
     task: TaskId,
     alternative: usize,
     index: usize,
-    parity: RecordParity,
+    parity: &'a RecordParity,
     evaluated: bool,
 }
 
@@ -162,33 +186,33 @@ enum RusPhase {
     Preparing,
 }
 
-#[derive(Debug, Clone)]
-struct RusRun {
+#[derive(Debug)]
+struct RusRun<'a> {
     outer_epoch: u64,
     start: f64,
-    body: Stream,
-    restart: BoolOp,
-    attempt_bits: Box<[BitId]>,
-    attempt_records: Box<[RecordId]>,
-    retry_prepare: QuantumStream,
-    decoder_hold: Box<[MemoryCycle]>,
-    cultivation_exits: Box<[TaskId]>,
+    body: &'a Stream,
+    restart: &'a BoolOp,
+    attempt_bits: &'a [BitId],
+    attempt_records: &'a [RecordId],
+    retry_prepare: &'a QuantumStream,
+    decoder_hold: &'a [MemoryCycle],
+    cultivation_exits: &'a [TaskId],
     attempt: u32,
     epoch: u64,
     attempt_start: f64,
     phase: RusPhase,
-    checks: Vec<EarlyCheck>,
+    checks: Vec<EarlyCheck<'a>>,
     gap_round: u32,
     gap_group: Option<u64>,
     gap_ready: Option<f64>,
 }
 
-#[derive(Debug, Clone)]
-struct WaitRun {
+#[derive(Debug, Clone, Copy)]
+struct WaitRun<'a> {
     epoch: u64,
     start: f64,
-    until: Box<[TaskId]>,
-    memory: Box<[MemoryCycle]>,
+    until: &'a [TaskId],
+    memory: &'a [MemoryCycle],
     round: u32,
     group: Option<u64>,
     idle: bool,
@@ -200,14 +224,14 @@ enum RoundKind {
     Wait { task: TaskId },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Default)]
 struct CycleSnapshot {
     incoming_seam: bool,
     previous: Vec<Option<(RecordId, bool)>>,
 }
 
 #[derive(Debug)]
-struct RoundGroup {
+struct RoundGroup<'a> {
     owner: TaskId,
     epoch: u64,
     kind: RoundKind,
@@ -215,7 +239,7 @@ struct RoundGroup {
     start: f64,
     end: f64,
     remaining: usize,
-    cycles: Box<[MemoryCycle]>,
+    cycles: &'a [MemoryCycle],
     snapshots: Vec<CycleSnapshot>,
     wait_reason: Option<WaitReason>,
 }
@@ -226,20 +250,20 @@ struct CausalBlockers {
     decoder_latency: bool,
 }
 
-enum BoundValues {
-    Owned(Vec<BoundaryBinding>),
-    Recipe(Box<[Arc<BoundValues>]>),
+enum BoundValues<'a> {
+    Bindings(&'a [BoundaryBinding]),
+    Recipe(Box<[Arc<BoundValues<'a>>]>),
 }
 
 fn binding_product(
-    root: &Arc<BoundValues>,
+    root: &Arc<BoundValues<'_>>,
     width: usize,
-    products: &mut HashMap<usize, Option<PauliString>>,
+    products: &mut FxHashMap<usize, Option<PauliString>>,
 ) -> Result<(), RuntimeError> {
-    let mut stack = vec![(root.clone(), false)];
-    let mut active = HashSet::new();
+    let mut stack = vec![(root, false)];
+    let mut active = FxHashSet::default();
     while let Some((binding, finish)) = stack.pop() {
-        let key = Arc::as_ptr(&binding) as usize;
+        let key = Arc::as_ptr(binding) as usize;
         if products.contains_key(&key) {
             continue;
         }
@@ -247,19 +271,19 @@ fn binding_product(
             if !active.insert(key) {
                 return Err(RuntimeError::InvalidProgram("cyclic binding recipe"));
             }
-            stack.push((binding.clone(), true));
+            stack.push((binding, true));
             if let BoundValues::Recipe(children) = binding.as_ref() {
-                stack.extend(children.iter().rev().cloned().map(|child| (child, false)));
+                stack.extend(children.iter().rev().map(|child| (child, false)));
             }
             continue;
         }
         let mut product = None;
         match binding.as_ref() {
-            BoundValues::Owned(values) => {
+            BoundValues::Bindings(values) => {
                 for value in values.iter().filter(|value| !value.input) {
                     multiply_boundary(
                         &mut product,
-                        Cow::Owned(engine_pauli_product(&value.operator, width)?),
+                        Cow::Owned(pauli_product(&value.operator, width)?),
                     );
                 }
             }
@@ -302,7 +326,7 @@ fn filled_register<T: Clone>(
 /// operation invalidates the snapshots. Equal timestamps alone do not
 /// identify a cut when a physical operation intervenes.
 struct BoundarySampler {
-    rng: Simulator,
+    rng: SimRng,
     snapshot: Option<Simulator>,
 }
 
@@ -311,7 +335,7 @@ struct BoundarySampler {
 struct ReadyQueues {
     dependents: Vec<Vec<TaskId>>,
     missing: Vec<usize>,
-    activations: HashMap<BitId, Vec<TaskId>>,
+    activations: FxHashMap<BitId, Vec<TaskId>>,
     // A release is finite and strictly positive when queued, so its bit
     // pattern sorts in time order. Cancellation removes the same pair.
     releases: BTreeSet<(u64, TaskId)>,
@@ -335,7 +359,7 @@ impl ReadyQueues {
 
     fn new(program: &Program) -> Self {
         let mut dependents = vec![Vec::new(); program.tasks.len()];
-        let mut activations = HashMap::<_, Vec<TaskId>>::new();
+        let mut activations = FxHashMap::<_, Vec<TaskId>>::default();
         let mut pending = Vec::new();
         for (i, task) in program.tasks.iter().enumerate() {
             for input in Self::prerequisites(task) {
@@ -418,7 +442,9 @@ struct Machine<'a> {
     program: &'a Program,
     config: RuntimeConfig,
     simulator: Simulator,
-    boundary_samplers: HashMap<u64, BoundarySampler>,
+    batch: BatchOutcome,
+    batch_ops: Vec<BackendInstruction>,
+    boundary_samplers: FxHashMap<u64, BoundarySampler>,
     peak_rank: usize,
     decoder: MockStreamingDecoder,
     now: f64,
@@ -431,17 +457,18 @@ struct Machine<'a> {
     bit_times: Vec<Option<f64>>,
     records: Vec<Option<bool>>,
     record_times: Vec<Option<f64>>,
-    bindings: HashMap<TaskId, Arc<BoundValues>>,
+    bindings: FxHashMap<TaskId, Arc<BoundValues<'a>>>,
     qubit_free: Vec<f64>,
-    actor_rngs: HashMap<(TaskId, u64), Simulator>,
-    physical: HashMap<WorkKey, PhysicalRun>,
-    rus: HashMap<TaskId, RusRun>,
-    waits: HashMap<TaskId, WaitRun>,
-    groups: HashMap<u64, RoundGroup>,
+    moment_qubits: Vec<u32>,
+    actor_rngs: FxHashMap<(TaskId, u64), SimRng>,
+    physical: FxHashMap<WorkKey, PhysicalRun<'a>>,
+    rus: FxHashMap<TaskId, RusRun<'a>>,
+    waits: FxHashMap<TaskId, WaitRun<'a>>,
+    groups: FxHashMap<u64, RoundGroup<'a>>,
     next_group: u64,
     task_rus_owner: Vec<Option<TaskId>>,
-    source_released: HashSet<TaskId>,
-    logged_decodes: HashSet<DecodeKey>,
+    source_released: FxHashSet<TaskId>,
+    logged_decodes: FxHashSet<DecodeKey>,
     artifact: ExecutionArtifact,
     stop_at: Option<f64>,
 }
@@ -473,7 +500,7 @@ impl<'a> Machine<'a> {
         let task_rus_owner = filled_register(program.tasks.len(), None, "task owners")?;
         let artifact = ExecutionArtifact {
             metadata: RunMetadata {
-                backend: "Ticit".into(),
+                backend: "bloq_sim".into(),
                 seed: config.seed,
                 input_state: config.input_state,
                 decoder: config.decoder.clone(),
@@ -505,7 +532,9 @@ impl<'a> Machine<'a> {
         let mut machine = Self {
             program,
             simulator,
-            boundary_samplers: HashMap::new(),
+            batch: BatchOutcome::default(),
+            batch_ops: Vec::new(),
+            boundary_samplers: FxHashMap::default(),
             peak_rank,
             config,
             decoder,
@@ -519,17 +548,18 @@ impl<'a> Machine<'a> {
             bit_times,
             records,
             record_times,
-            bindings: HashMap::new(),
+            bindings: FxHashMap::default(),
+            moment_qubits: Vec::new(),
             qubit_free,
-            actor_rngs: HashMap::new(),
-            physical: HashMap::new(),
-            rus: HashMap::new(),
-            waits: HashMap::new(),
-            groups: HashMap::new(),
+            actor_rngs: FxHashMap::default(),
+            physical: FxHashMap::default(),
+            rus: FxHashMap::default(),
+            waits: FxHashMap::default(),
+            groups: FxHashMap::default(),
             next_group: 0,
             task_rus_owner,
-            source_released: HashSet::new(),
-            logged_decodes: HashSet::new(),
+            source_released: FxHashSet::default(),
+            logged_decodes: FxHashSet::default(),
             artifact,
             stop_at: None,
         };
@@ -739,16 +769,25 @@ impl<'a> Machine<'a> {
             .boundary_samplers
             .entry(epoch)
             .or_insert_with(|| BoundarySampler {
-                rng: Simulator::with_seed(0, actor_seed(self.config.seed, TaskId::MAX, epoch)),
+                rng: SimRng::new(actor_seed(self.config.seed, TaskId::MAX, epoch)),
                 snapshot: None,
             });
+        // Only a stabilizer expectation is exact. A rounded ±1 on a live
+        // magic component can hide a small branch and still needs projection.
+        if sampler.snapshot.is_none() && self.simulator.active_qubits() == 0 {
+            let expectation = self.simulator.peek_observable_expectation(product)?;
+            if expectation.abs() == 1.0 {
+                sampler.rng.next_u64();
+                return Ok(expectation < 0.0);
+            }
+        }
         let snapshot = sampler.snapshot.get_or_insert_with(|| {
             let mut snapshot = self.simulator.clone();
-            snapshot.restore_rng_from(&sampler.rng);
+            snapshot.set_rng_state(sampler.rng);
             snapshot
         });
         let value = snapshot.measure_observable(product)?.outcome;
-        sampler.rng.restore_rng_from(snapshot);
+        sampler.rng = snapshot.rng_state();
         Ok(value)
     }
 
@@ -760,7 +799,7 @@ impl<'a> Machine<'a> {
 
     fn start_classical(&mut self, task: TaskId) -> Result<(), RuntimeError> {
         self.step()?;
-        let value = self.program.tasks[task as usize].clone();
+        let value = &self.program.tasks[task as usize];
         let epoch = self.states[task as usize]
             .epoch()
             .ok_or(RuntimeError::MissingTask(task))?;
@@ -772,7 +811,7 @@ impl<'a> Machine<'a> {
                         self.write_bit(output, Some(false), self.bit_times[activation as usize])?;
                     }
                     self.bindings
-                        .insert(task, Arc::new(BoundValues::Owned(Vec::new())));
+                        .insert(task, Arc::new(BoundValues::Bindings(&[])));
                     self.complete_task(task, epoch, start, start);
                     return Ok(());
                 }
@@ -781,17 +820,17 @@ impl<'a> Machine<'a> {
             }
         }
         self.emit_source(task, start)?;
-        match value.instruction {
+        match &value.instruction {
             Instruction::Eval(expression) => {
-                let (result, measured) = self.eval_bool(&expression)?;
+                let (result, measured) = self.eval_bool(expression)?;
                 if let Some(output) = value.output {
                     self.write_bit(output, result, measured)?;
                 }
                 self.complete_task(task, epoch, start, start);
             }
             Instruction::Accumulate(parity) => {
-                let result = self.parity(&parity)?;
-                let measured = self.parity_time(&parity)?;
+                let result = self.parity(parity)?;
+                let measured = self.parity_time(parity)?;
                 if let Some(output) = value.output {
                     self.write_bit(output, Some(result), measured)?;
                 }
@@ -799,7 +838,7 @@ impl<'a> Machine<'a> {
             }
             Instruction::Bind(boundaries) => {
                 self.bindings
-                    .insert(task, Arc::new(BoundValues::Owned(boundaries.into_vec())));
+                    .insert(task, Arc::new(BoundValues::Bindings(boundaries)));
                 self.complete_task(task, epoch, start, start);
             }
             Instruction::ReadoutRecipe { bits, bindings } => {
@@ -807,7 +846,7 @@ impl<'a> Machine<'a> {
                 if let Some(output) = value.output {
                     self.write_bit(output, parity, measured)?;
                 }
-                let children = self.binding_sources(&bindings)?;
+                let children = self.binding_sources(bindings)?;
                 self.bindings
                     .insert(task, Arc::new(BoundValues::Recipe(children)));
                 self.complete_task(task, epoch, start, start);
@@ -818,8 +857,8 @@ impl<'a> Machine<'a> {
                 bindings,
             } => {
                 let (raw, measured) = self.readout_parity(bits);
-                let children = self.binding_sources(&bindings)?;
-                let mut products = HashMap::new();
+                let children = self.binding_sources(bindings)?;
+                let mut products = FxHashMap::default();
                 for root in &children {
                     binding_product(root, self.program.qubit_count as usize, &mut products)?;
                 }
@@ -841,7 +880,7 @@ impl<'a> Machine<'a> {
                     raw
                 };
                 self.artifact.observables.push(ObservableResult {
-                    index,
+                    index: *index,
                     task,
                     raw,
                     value: report,
@@ -852,10 +891,10 @@ impl<'a> Machine<'a> {
                 self.complete_task(task, epoch, start, start);
             }
             Instruction::Decode(request) => {
-                self.start_decode(task, epoch, start, &request)?;
+                self.start_decode(task, epoch, start, request)?;
             }
             Instruction::Discard(condition) => {
-                if self.eval_bool(&condition)?.0 == Some(true) {
+                if self.eval_bool(condition)?.0 == Some(true) {
                     self.discard(task, StopReason::Discard, start);
                 } else {
                     self.complete_task(task, epoch, start, start);
@@ -872,22 +911,34 @@ impl<'a> Machine<'a> {
                 decoder_hold,
                 cultivation_exits,
             } => {
-                self.start_rus(
+                self.states[task as usize] = TaskState::Running { epoch, start };
+                self.rus.insert(
                     task,
-                    epoch,
-                    start,
-                    body,
-                    restart,
-                    attempt_bits,
-                    attempt_records,
-                    retry_prepare,
-                    decoder_hold,
-                    cultivation_exits,
-                )?;
+                    RusRun {
+                        outer_epoch: epoch,
+                        start,
+                        body,
+                        restart,
+                        attempt_bits,
+                        attempt_records,
+                        retry_prepare,
+                        decoder_hold,
+                        cultivation_exits,
+                        attempt: 0,
+                        epoch: attempt_epoch(task, 0),
+                        attempt_start: start,
+                        phase: RusPhase::Attempt,
+                        checks: Vec::new(),
+                        gap_round: 0,
+                        gap_group: None,
+                        gap_ready: None,
+                    },
+                );
+                self.begin_rus_attempt(task, start)?;
             }
             Instruction::SignalReady { resource } => {
                 self.artifact.events.push(ExecutionEvent::FactoryReady {
-                    resource,
+                    resource: *resource,
                     time: start,
                 });
                 self.complete_task(task, epoch, start, start);
@@ -966,62 +1017,6 @@ impl<'a> Machine<'a> {
         Ok(())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one lowered RUS instruction contract"
-    )]
-    fn start_rus(
-        &mut self,
-        task: TaskId,
-        outer_epoch: u64,
-        start: f64,
-        body: Stream,
-        restart: BoolOp,
-        attempt_bits: Box<[BitId]>,
-        attempt_records: Box<[RecordId]>,
-        retry_prepare: QuantumStream,
-        decoder_hold: Box<[MemoryCycle]>,
-        cultivation_exits: Box<[TaskId]>,
-    ) -> Result<(), RuntimeError> {
-        self.states[task as usize] = TaskState::Running {
-            epoch: outer_epoch,
-            start,
-        };
-        let epoch = attempt_epoch(task, 0);
-        self.activate_stream(&body, epoch)?;
-        self.artifact
-            .events
-            .push(ExecutionEvent::RusAttemptStarted {
-                task,
-                attempt: 0,
-                epoch,
-                time: start,
-            });
-        self.rus.insert(
-            task,
-            RusRun {
-                outer_epoch,
-                start,
-                body,
-                restart,
-                attempt_bits,
-                attempt_records,
-                retry_prepare,
-                decoder_hold,
-                cultivation_exits,
-                attempt: 0,
-                epoch,
-                attempt_start: start,
-                phase: RusPhase::Attempt,
-                checks: Vec::new(),
-                gap_round: 0,
-                gap_group: None,
-                gap_ready: None,
-            },
-        );
-        Ok(())
-    }
-
     fn start_ready_physical_tasks(&mut self) -> Result<bool, RuntimeError> {
         let ready = std::mem::take(&mut self.queues.physical)
             .into_iter()
@@ -1052,7 +1047,7 @@ impl<'a> Machine<'a> {
 
     fn start_physical_task(&mut self, task: TaskId) -> Result<bool, RuntimeError> {
         self.step()?;
-        let value = self.program.tasks[task as usize].clone();
+        let value = &self.program.tasks[task as usize];
         let epoch = self.states[task as usize]
             .epoch()
             .ok_or(RuntimeError::MissingTask(task))?;
@@ -1071,13 +1066,12 @@ impl<'a> Machine<'a> {
             }
         }
         self.emit_source(task, start)?;
-        match value.instruction {
+        self.states[task as usize] = TaskState::Running { epoch, start };
+        let (moments, purpose) = match &value.instruction {
             Instruction::Quantum(quantum) => {
-                let choices = self.select_alternatives(&quantum)?;
-                let stream = merge_choices(&choices)?;
-                let mut detectors = Vec::new();
-                for (alternative, selected) in choices {
-                    detectors.extend_from_slice(&selected.detectors);
+                let choices = self.select_alternatives(quantum)?;
+                let moments = merge_choices(&choices)?;
+                for &(alternative, selected) in &choices {
                     for &record in selected
                         .selected_records
                         .iter()
@@ -1094,7 +1088,7 @@ impl<'a> Machine<'a> {
                                 task,
                                 alternative,
                                 index,
-                                parity: parity.clone(),
+                                parity,
                                 evaluated: false,
                             },
                         ));
@@ -1109,72 +1103,32 @@ impl<'a> Machine<'a> {
                             time: start,
                         });
                 }
-                self.states[task as usize] = TaskState::Running { epoch, start };
-                self.physical.insert(
-                    WorkKey::Task(task),
-                    PhysicalRun {
-                        owner: task,
-                        epoch,
-                        stream,
-                        next_moment: 0,
-                        event_end: None,
-                        start,
-                        last_end: start,
-                        purpose: Purpose::Quantum {
-                            detectors: detectors.into_boxed_slice(),
-                        },
-                    },
-                );
+                (moments, Purpose::Quantum { choices })
             }
             Instruction::MemoryRounds {
                 rounds,
                 stream,
                 detectors,
-            } => {
-                self.states[task as usize] = TaskState::Running { epoch, start };
-                self.physical.insert(
-                    WorkKey::Task(task),
-                    PhysicalRun {
-                        owner: task,
-                        epoch,
-                        stream,
-                        next_moment: 0,
-                        event_end: None,
-                        start,
-                        last_end: start,
-                        purpose: Purpose::StaticMemory { rounds, detectors },
-                    },
-                );
-            }
+            } => (
+                Cow::Borrowed(stream.moments.as_ref()),
+                Purpose::StaticMemory {
+                    rounds: *rounds,
+                    detectors,
+                },
+            ),
             Instruction::Idle {
                 duration,
                 operations,
                 ..
-            } => {
-                self.states[task as usize] = TaskState::Running { epoch, start };
-                self.physical.insert(
-                    WorkKey::Task(task),
-                    PhysicalRun {
-                        owner: task,
-                        epoch,
-                        stream: QuantumStream {
-                            moments: vec![Moment {
-                                kind: None,
-                                duration,
-                                operations,
-                            }]
-                            .into_boxed_slice(),
-                        },
-                        next_moment: 0,
-                        event_end: None,
-                        start,
-                        last_end: start,
-                        purpose: Purpose::TaskIdle,
-                    },
-                );
-            }
+            } => (
+                Cow::Owned(vec![Moment {
+                    kind: None,
+                    duration: *duration,
+                    operations: operations.clone(),
+                }]),
+                Purpose::TaskIdle,
+            ),
             Instruction::WaitFor { until, memory } => {
-                self.states[task as usize] = TaskState::Running { epoch, start };
                 self.waits.insert(
                     task,
                     WaitRun {
@@ -1187,9 +1141,14 @@ impl<'a> Machine<'a> {
                         idle: false,
                     },
                 );
+                return Ok(true);
             }
             _ => unreachable!("physical task match"),
-        }
+        };
+        self.physical.insert(
+            WorkKey::Task(task),
+            PhysicalRun::new(task, epoch, start, moments, purpose),
+        );
         Ok(true)
     }
 
@@ -1233,7 +1192,7 @@ impl<'a> Machine<'a> {
                     complete.push(key);
                     continue;
                 }
-                if run.next_moment >= run.stream.moments.len() {
+                if run.next_moment >= run.moments.len() {
                     complete.push(key);
                     continue;
                 }
@@ -1241,19 +1200,17 @@ impl<'a> Machine<'a> {
                     run.owner,
                     run.epoch,
                     run.next_moment,
-                    run.stream.moments[run.next_moment].clone(),
+                    &run.moments[run.next_moment],
                 )
             };
-            let mut qubits = moment
-                .operations
-                .iter()
-                .flat_map(QuantumOp::qubits)
-                .collect::<Vec<_>>();
+            // Repeated operands reserve the same end time, so we can
+            // reuse the buffer without sorting or deduplicating.
+            let qubits = &mut self.moment_qubits;
+            qubits.clear();
+            qubits.extend(moment.operations.iter().flat_map(QuantumOp::qubits));
             if qubits.is_empty() {
                 qubits.extend(&self.program.tasks[owner as usize].qubits);
             }
-            qubits.sort_unstable();
-            qubits.dedup();
             if qubits
                 .iter()
                 .any(|qubit| self.qubit_free[*qubit as usize] > self.now + TIME_EPSILON)
@@ -1264,7 +1221,7 @@ impl<'a> Machine<'a> {
             if !end.is_finite() {
                 return Err(RuntimeError::InvalidTiming);
             }
-            for &qubit in &qubits {
+            for &qubit in qubits.iter() {
                 self.qubit_free[qubit as usize] = end;
             }
             let run = self.physical.get_mut(&key).expect("key retained");
@@ -1284,7 +1241,6 @@ impl<'a> Machine<'a> {
                     key,
                     epoch,
                     moment: next_moment,
-                    operations: moment.operations.clone(),
                 },
             );
             progress = true;
@@ -1309,20 +1265,22 @@ impl<'a> Machine<'a> {
             return Ok(());
         }
         match run.purpose {
-            Purpose::Quantum { detectors } => {
+            Purpose::Quantum { choices } => {
                 // An empty stream has no moment event to settle constant or
                 // already available restart checks at this attempt's exit.
-                if run.stream.moments.is_empty() && self.task_rus_owner[task as usize].is_some() {
+                if run.moments.is_empty() && self.task_rus_owner[task as usize].is_some() {
                     self.scan_early_restarts()?;
                     if self.epoch_inactive(task, run.epoch) {
                         return Ok(());
                     }
                 }
-                self.evaluate_detectors(task, &detectors, end)?;
+                for (_, selected) in choices {
+                    self.evaluate_detectors(task, &selected.detectors, end)?;
+                }
                 self.complete_task(task, run.epoch, run.start, end);
             }
             Purpose::StaticMemory { rounds, detectors } => {
-                self.evaluate_detectors(task, &detectors, end)?;
+                self.evaluate_detectors(task, detectors, end)?;
                 if rounds > 0 {
                     let duration = (end - run.start) / f64::from(rounds);
                     for round in 0..rounds {
@@ -1361,7 +1319,7 @@ impl<'a> Machine<'a> {
                 qubits,
                 wait_reason,
             } => {
-                self.apply_idle_noise(&qubits, end - run.start)?;
+                self.apply_idle_noise(self.rng_key(task, run.epoch), qubits, end - run.start)?;
                 self.artifact.events.push(ExecutionEvent::Idle {
                     task,
                     wait_reason: Some(wait_reason),
@@ -1390,12 +1348,9 @@ impl<'a> Machine<'a> {
         for event in batch {
             self.step()?;
             match event.kind {
-                EventKind::Moment {
-                    key,
-                    epoch,
-                    moment,
-                    operations,
-                } => self.complete_moment(key, epoch, moment, &operations)?,
+                EventKind::Moment { key, epoch, moment } => {
+                    self.complete_moment(key, epoch, moment)?
+                }
                 EventKind::Decoder {
                     task,
                     epoch,
@@ -1421,28 +1376,25 @@ impl<'a> Machine<'a> {
         key: WorkKey,
         epoch: u64,
         moment: usize,
-        operations: &[QuantumOp],
     ) -> Result<(), RuntimeError> {
-        let Some(run) = self.physical.get(&key) else {
+        let Some(run) = self.physical.get_mut(&key) else {
             return Ok(());
         };
         if run.epoch != epoch || run.next_moment != moment || run.event_end.is_none() {
             return Ok(());
         }
         let owner = run.owner;
-        let rng_key = self.rng_key(owner, epoch);
-        let mut actor_rng = self.actor_rngs.remove(&rng_key).unwrap_or_else(|| {
-            Simulator::with_seed(0, actor_seed(self.config.seed, rng_key.0, rng_key.1))
-        });
+        let moments = std::mem::take(&mut run.moments);
+        let operations = &moments[moment].operations;
         if !operations.is_empty() {
-            self.advance_boundary();
+            let rng_key = self.rng_key(owner, epoch);
+            self.with_actor_rng(rng_key, |machine| {
+                for operation in operations {
+                    machine.execute_quantum_op(owner, epoch, operation, machine.now)?;
+                }
+                machine.flush_batch()
+            })?;
         }
-        self.simulator.restore_rng_from(&actor_rng);
-        for operation in operations {
-            self.execute_quantum_op(owner, epoch, operation, self.now)?;
-        }
-        actor_rng.restore_rng_from(&self.simulator);
-        self.actor_rngs.insert(rng_key, actor_rng);
         self.artifact.events.push(ExecutionEvent::MomentCompleted {
             task: owner,
             attempt: self.attempt_of(owner, epoch),
@@ -1450,6 +1402,7 @@ impl<'a> Machine<'a> {
             time: self.now,
         });
         let run = self.physical.get_mut(&key).expect("run retained");
+        run.moments = moments;
         run.event_end = None;
         run.next_moment += 1;
         run.last_end = self.now;
@@ -1514,7 +1467,7 @@ impl<'a> Machine<'a> {
     }
 
     fn poll_rus(&mut self, task: TaskId) -> Result<bool, RuntimeError> {
-        let Some(run) = self.rus.get(&task).cloned() else {
+        let Some(run) = self.rus.get(&task) else {
             return Ok(false);
         };
         match run.phase {
@@ -1543,9 +1496,9 @@ impl<'a> Machine<'a> {
                 }
             }
             RusPhase::AwaitBody => {
-                if self.stream_done(&run.body, run.epoch) {
+                if self.stream_done(run.body, run.epoch) {
                     let restart =
-                        self.eval_bool(&run.restart)?
+                        self.eval_bool(run.restart)?
                             .0
                             .ok_or(RuntimeError::InvalidProgram(
                                 "RUS restart condition is unavailable",
@@ -1575,17 +1528,15 @@ impl<'a> Machine<'a> {
             {
                 continue;
             }
-            let checks = run.checks.clone();
-            for (position, check) in checks.iter().enumerate() {
+            for position in 0..run.checks.len() {
+                let check = self.rus[&task].checks[position];
                 if check.evaluated {
                     continue;
                 }
-                let Ok(value) = self.parity(&check.parity) else {
+                let Ok(value) = self.parity(check.parity) else {
                     continue;
                 };
-                if let Some(run) = self.rus.get_mut(&task) {
-                    run.checks[position].evaluated = true;
-                }
+                self.rus.get_mut(&task).expect("live attempt").checks[position].evaluated = true;
                 if value {
                     let reason = format!(
                         "task {} alternative {} restart {}",
@@ -1612,9 +1563,9 @@ impl<'a> Machine<'a> {
                 .get_mut(&task)
                 .ok_or(RuntimeError::MissingTask(task))?;
             run.phase = RusPhase::Aborting;
-            (run.body.clone(), run.epoch)
+            (run.body, run.epoch)
         };
-        self.cancel_stream(&body, epoch);
+        self.cancel_stream(body, epoch);
         Ok(())
     }
 
@@ -1684,7 +1635,7 @@ impl<'a> Machine<'a> {
                 return Ok(());
             }
             run.phase = RusPhase::Gap;
-            (run.epoch, run.decoder_hold.clone())
+            (run.epoch, run.decoder_hold)
         };
         let group = self.start_round_group(task, epoch, RoundKind::Gap { rus: task }, 0, cycles)?;
         self.rus.get_mut(&task).expect("RUS retained").gap_group = Some(group);
@@ -1696,7 +1647,7 @@ impl<'a> Machine<'a> {
         tasks.sort_unstable();
         let mut progress = false;
         for task in tasks {
-            let run = self.rus[&task].clone();
+            let run = &self.rus[&task];
             if run.phase != RusPhase::Gap
                 || run.gap_group.is_some()
                 || run.gap_round >= self.program.decoder_latency_rounds
@@ -1716,20 +1667,31 @@ impl<'a> Machine<'a> {
         Ok(progress)
     }
 
-    fn reject_rus(&mut self, task: TaskId, at: f64) -> Result<(), RuntimeError> {
+    fn finish_attempt(
+        &mut self,
+        task: TaskId,
+        at: f64,
+        accepted: bool,
+    ) -> Result<RusRun<'a>, RuntimeError> {
         let run = self
             .rus
-            .get(&task)
-            .cloned()
+            .remove(&task)
             .ok_or(RuntimeError::MissingTask(task))?;
+        self.boundary_samplers.remove(&run.epoch);
+        self.actor_rngs.remove(&(task, run.epoch));
         self.artifact.retries.push(RetryRecord {
             task,
             attempt: run.attempt,
             epoch: run.epoch,
             start: run.attempt_start,
             end: at,
-            accepted: false,
+            accepted,
         });
+        Ok(run)
+    }
+
+    fn reject_rus(&mut self, task: TaskId, at: f64) -> Result<(), RuntimeError> {
+        let mut run = self.finish_attempt(task, at, false)?;
         self.artifact
             .events
             .push(ExecutionEvent::RusAttemptRejected {
@@ -1745,32 +1707,28 @@ impl<'a> Machine<'a> {
         self.clear_attempt(&run)?;
         let next_attempt = run.attempt + 1;
         let epoch = attempt_epoch(task, next_attempt);
-        let has_retry_prepare = !run.retry_prepare.moments.is_empty();
-        if let Some(current) = self.rus.get_mut(&task) {
-            current.attempt = next_attempt;
-            current.epoch = epoch;
-            current.attempt_start = at;
-            current.phase = RusPhase::Preparing;
-            current.checks.clear();
-            current.gap_round = 0;
-            current.gap_group = None;
-            current.gap_ready = None;
-        }
-        if has_retry_prepare {
+        let retry_prepare = &run.retry_prepare.moments;
+        run.attempt = next_attempt;
+        run.epoch = epoch;
+        run.attempt_start = at;
+        run.phase = RusPhase::Preparing;
+        run.checks.clear();
+        run.gap_round = 0;
+        run.gap_group = None;
+        run.gap_ready = None;
+        self.rus.insert(task, run);
+        if !retry_prepare.is_empty() {
             self.physical.insert(
                 WorkKey::Retry(task),
-                PhysicalRun {
-                    owner: task,
+                PhysicalRun::new(
+                    task,
                     epoch,
-                    stream: run.retry_prepare,
-                    next_moment: 0,
-                    event_end: None,
-                    start: at,
-                    last_end: at,
-                    purpose: Purpose::Retry {
+                    at,
+                    Cow::Borrowed(retry_prepare),
+                    Purpose::Retry {
                         attempt: next_attempt,
                     },
-                },
+                ),
             );
         } else {
             self.begin_rus_attempt(task, at)?;
@@ -1785,9 +1743,9 @@ impl<'a> Machine<'a> {
                 .get_mut(&task)
                 .ok_or(RuntimeError::MissingTask(task))?;
             run.phase = RusPhase::Attempt;
-            (run.body.clone(), run.epoch, run.attempt)
+            (run.body, run.epoch, run.attempt)
         };
-        self.activate_stream(&body, epoch)?;
+        self.activate_stream(body, epoch)?;
         self.artifact
             .events
             .push(ExecutionEvent::RusAttemptStarted {
@@ -1800,20 +1758,7 @@ impl<'a> Machine<'a> {
     }
 
     fn accept_rus(&mut self, task: TaskId, at: f64) -> Result<(), RuntimeError> {
-        let run = self
-            .rus
-            .get(&task)
-            .cloned()
-            .ok_or(RuntimeError::MissingTask(task))?;
-        self.boundary_samplers.remove(&run.epoch);
-        self.artifact.retries.push(RetryRecord {
-            task,
-            attempt: run.attempt,
-            epoch: run.epoch,
-            start: run.attempt_start,
-            end: at,
-            accepted: true,
-        });
+        let run = self.finish_attempt(task, at, true)?;
         self.artifact
             .events
             .push(ExecutionEvent::RusAttemptAccepted {
@@ -1823,7 +1768,7 @@ impl<'a> Machine<'a> {
                 time: at,
             });
         if let Some(output) = self.program.tasks[task as usize].output {
-            let value = self.stream_value(&run.body)?;
+            let value = self.stream_value(run.body)?;
             let measured = run.body.value.and_then(|bit| self.bit_times[bit as usize]);
             self.write_bit(output, value, measured)?;
         }
@@ -1831,26 +1776,24 @@ impl<'a> Machine<'a> {
         self.bindings
             .insert(task, Arc::new(BoundValues::Recipe(children)));
         self.complete_task(task, run.outer_epoch, run.start, at);
-        self.rus.remove(&task);
         Ok(())
     }
 
-    fn clear_attempt(&mut self, run: &RusRun) -> Result<(), RuntimeError> {
-        self.boundary_samplers.remove(&run.epoch);
-        for &bit in &run.attempt_bits {
+    fn clear_attempt(&mut self, run: &RusRun<'_>) -> Result<(), RuntimeError> {
+        for &bit in run.attempt_bits {
             self.write_bit(bit, None, None)?;
         }
-        for &record in &run.attempt_records {
+        for &record in run.attempt_records {
             self.records[record as usize] = None;
             self.record_times[record as usize] = None;
         }
-        for cycle in &run.decoder_hold {
+        for cycle in run.decoder_hold {
             for initializer in &cycle.initializers {
                 self.records[initializer.record as usize] = None;
                 self.record_times[initializer.record as usize] = None;
             }
         }
-        self.cancel_stream(&run.body, run.epoch);
+        self.cancel_stream(run.body, run.epoch);
         Ok(())
     }
 
@@ -1859,7 +1802,7 @@ impl<'a> Machine<'a> {
         tasks.sort_unstable();
         let mut progress = false;
         for task in tasks {
-            let run = self.waits[&task].clone();
+            let run = self.waits[&task];
             if run.group.is_some() || run.idle {
                 continue;
             }
@@ -1871,7 +1814,7 @@ impl<'a> Machine<'a> {
                 // A zero-round wait must still supply the downstream seam
                 // with the value it would have had without the padding node.
                 if run.round == 0 {
-                    for cycle in &run.memory {
+                    for cycle in run.memory {
                         self.initialize_cycle(cycle)?;
                     }
                 }
@@ -1912,7 +1855,7 @@ impl<'a> Machine<'a> {
                 run.epoch,
                 RoundKind::Wait { task },
                 run.round,
-                run.memory.clone(),
+                run.memory,
             )?;
             self.waits.get_mut(&task).expect("wait retained").group = Some(group);
             progress = true;
@@ -1921,7 +1864,7 @@ impl<'a> Machine<'a> {
     }
 
     fn known_completion(&self, task: TaskId) -> Option<f64> {
-        self.known_completion_inner(task, &mut HashSet::new())
+        self.known_completion_inner(task, &mut FxHashSet::default())
     }
 
     fn classify_wait(&self, task: TaskId) -> WaitReason {
@@ -1941,7 +1884,7 @@ impl<'a> Machine<'a> {
             return WaitReason::Synchronization;
         }
         let mut blockers = CausalBlockers::default();
-        let mut visiting = HashSet::new();
+        let mut visiting = FxHashSet::default();
         for blocker in unresolved {
             self.collect_causal_blockers(blocker, &mut visiting, &mut blockers);
         }
@@ -1969,7 +1912,7 @@ impl<'a> Machine<'a> {
     fn collect_causal_blockers(
         &self,
         task: TaskId,
-        visiting: &mut HashSet<TaskId>,
+        visiting: &mut FxHashSet<TaskId>,
         blockers: &mut CausalBlockers,
     ) {
         if self.states[task as usize].end().is_some() || !visiting.insert(task) {
@@ -2016,7 +1959,11 @@ impl<'a> Machine<'a> {
             .min_by(f64::total_cmp)
     }
 
-    fn known_completion_inner(&self, task: TaskId, visiting: &mut HashSet<TaskId>) -> Option<f64> {
+    fn known_completion_inner(
+        &self,
+        task: TaskId,
+        visiting: &mut FxHashSet<TaskId>,
+    ) -> Option<f64> {
         if !visiting.insert(task) {
             return None;
         }
@@ -2029,7 +1976,7 @@ impl<'a> Machine<'a> {
                 && let Some(current) = run.event_end
             {
                 return Some(
-                    run.stream.moments[run.next_moment + 1..]
+                    run.moments[run.next_moment + 1..]
                         .iter()
                         .map(|moment| moment.duration)
                         .sum::<f64>()
@@ -2090,29 +2037,22 @@ impl<'a> Machine<'a> {
         duration: f64,
         wait_reason: WaitReason,
     ) {
-        let qubits = self.program.tasks[task as usize].qubits.clone();
+        let qubits = &self.program.tasks[task as usize].qubits;
         self.physical.insert(
             WorkKey::WaitIdle(task),
-            PhysicalRun {
-                owner: task,
+            PhysicalRun::new(
+                task,
                 epoch,
-                stream: QuantumStream {
-                    moments: vec![Moment {
-                        kind: None,
-                        duration,
-                        operations: Box::default(),
-                    }]
-                    .into_boxed_slice(),
-                },
-                next_moment: 0,
-                event_end: None,
-                start: self.now,
-                last_end: self.now,
-                purpose: Purpose::WaitIdle {
+                self.now,
+                Cow::Owned(vec![Moment {
+                    duration,
+                    ..Default::default()
+                }]),
+                Purpose::WaitIdle {
                     qubits,
                     wait_reason,
                 },
-            },
+            ),
         );
     }
 
@@ -2122,7 +2062,7 @@ impl<'a> Machine<'a> {
         epoch: u64,
         kind: RoundKind,
         round: u32,
-        cycles: Box<[MemoryCycle]>,
+        cycles: &'a [MemoryCycle],
     ) -> Result<u64, RuntimeError> {
         if cycles.is_empty() {
             return Err(RuntimeError::InvalidProgram("memory round has no cycle"));
@@ -2130,7 +2070,7 @@ impl<'a> Machine<'a> {
         let id = self.next_group;
         self.next_group += 1;
         let mut snapshots = Vec::with_capacity(cycles.len());
-        for cycle in &cycles {
+        for cycle in cycles {
             // A hoisted wait can resume the accepted factory gap's frontier
             // even though its own local round counter starts at zero.
             let incoming_seam = round == 0
@@ -2169,7 +2109,7 @@ impl<'a> Machine<'a> {
             start: self.now,
             end: self.now,
             remaining: cycles.len(),
-            cycles: cycles.clone(),
+            cycles,
             snapshots,
             wait_reason: match kind {
                 RoundKind::Gap { .. } => None,
@@ -2177,19 +2117,16 @@ impl<'a> Machine<'a> {
             },
         };
         self.groups.insert(id, group);
-        for (cycle, memory) in cycles.into_vec().into_iter().enumerate() {
+        for (cycle, memory) in cycles.iter().enumerate() {
             self.physical.insert(
                 WorkKey::Cycle(id, cycle),
-                PhysicalRun {
+                PhysicalRun::new(
                     owner,
                     epoch,
-                    stream: memory.stream,
-                    next_moment: 0,
-                    event_end: None,
-                    start: self.now,
-                    last_end: self.now,
-                    purpose: Purpose::Cycle { group: id, cycle },
-                },
+                    self.now,
+                    Cow::Borrowed(&memory.stream.moments),
+                    Purpose::Cycle { group: id, cycle },
+                ),
             );
         }
         Ok(id)
@@ -2199,16 +2136,16 @@ impl<'a> Machine<'a> {
         let (owner, epoch, memory, snapshot) = {
             let value = self
                 .groups
-                .get(&group)
+                .get_mut(&group)
                 .ok_or(RuntimeError::InvalidProgram("memory group completed twice"))?;
             (
                 value.owner,
                 value.epoch,
-                value.cycles[cycle].clone(),
-                value.snapshots[cycle].clone(),
+                &value.cycles[cycle],
+                std::mem::take(&mut value.snapshots[cycle]),
             )
         };
-        let mut incoming = HashSet::new();
+        let mut incoming = FxHashSet::default();
         if snapshot.incoming_seam {
             self.evaluate_detectors(owner, &memory.detectors, end)?;
             incoming.extend(
@@ -2338,45 +2275,35 @@ impl<'a> Machine<'a> {
     }
 
     fn prepare_task_input(&mut self, task: TaskId, time: f64) -> Result<(), RuntimeError> {
-        let input = self
-            .program
-            .inputs
-            .iter()
-            .find(|input| input.task == task)
-            .cloned();
+        let input = self.program.inputs.iter().find(|input| input.task == task);
         if let Some(input) = input {
-            self.prepare_input(&input, time)?;
+            self.prepare_input(input, time)?;
         }
         Ok(())
     }
 
     fn prepare_input(&mut self, input: &LogicalInput, time: f64) -> Result<(), RuntimeError> {
-        self.advance_boundary();
-        let rng_key = (input.task, 0);
-        let mut actor_rng = self.actor_rngs.remove(&rng_key).unwrap_or_else(|| {
-            Simulator::with_seed(0, actor_seed(self.config.seed, rng_key.0, rng_key.1))
-        });
-        self.simulator.restore_rng_from(&actor_rng);
-        for &qubit in &input.data_qubits {
-            self.simulator.reset(qubit as usize)?;
-        }
-        for stabilizer in &input.stabilizers {
-            self.simulator.postselect_observable(
-                &engine_pauli_product(stabilizer, self.program.qubit_count as usize)?,
+        self.with_actor_rng((input.task, 0), |machine| {
+            for &qubit in &input.data_qubits {
+                machine.simulator.reset(qubit as usize)?;
+            }
+            for stabilizer in &input.stabilizers {
+                machine.simulator.postselect_observable(
+                    &pauli_product(stabilizer, machine.program.qubit_count as usize)?,
+                    false,
+                )?;
+            }
+            let logical = match machine.config.input_state {
+                LogicalInputState::Plus => &input.x,
+                LogicalInputState::Zero => &input.z,
+            };
+            machine.simulator.postselect_observable(
+                &pauli_product(logical, machine.program.qubit_count as usize)?,
                 false,
             )?;
-        }
-        let logical = match self.config.input_state {
-            LogicalInputState::Plus => &input.x,
-            LogicalInputState::Zero => &input.z,
-        };
-        self.simulator.postselect_observable(
-            &engine_pauli_product(logical, self.program.qubit_count as usize)?,
-            false,
-        )?;
-        actor_rng.restore_rng_from(&self.simulator);
-        self.actor_rngs.insert(rng_key, actor_rng);
-        self.peak_rank = self.peak_rank.max(self.simulator.rank());
+            machine.peak_rank = machine.peak_rank.max(machine.simulator.rank());
+            Ok(())
+        })?;
         self.artifact.events.push(ExecutionEvent::InputArrival {
             task: input.task,
             port: input.port,
@@ -2394,53 +2321,27 @@ impl<'a> Machine<'a> {
         time: f64,
     ) -> Result<(), RuntimeError> {
         match operation {
-            QuantumOp::Gate1 { gate, qubit } => self.apply(&BackendInstruction::Gate1 {
-                gate: gate1(*gate),
-                qubit: *qubit as usize,
-            })?,
-            QuantumOp::Gate2 {
-                control_basis,
-                target_basis,
-                control,
-                target,
-            } => self.apply(&BackendInstruction::Gate2 {
-                control: basis(*control_basis),
-                target: basis(*target_basis),
-                control_qubit: *control as usize,
-                target_qubit: *target as usize,
-            })?,
-            QuantumOp::Pauli { basis: axis, qubit } => self.apply(&BackendInstruction::Pauli {
-                basis: basis(*axis),
-                qubit: *qubit as usize,
-            })?,
-            QuantumOp::T {
-                basis: axis,
-                qubit,
-                adjoint,
-            } => self.apply(&BackendInstruction::T {
-                basis: basis(*axis),
-                qubit: *qubit as usize,
-                adjoint: *adjoint,
-            })?,
+            QuantumOp::Gate1 { .. } | QuantumOp::Gate2 { .. } | QuantumOp::Pauli { .. } => {
+                self.batch_ops.push(gate_instruction(operation));
+            }
+            QuantumOp::T { .. } | QuantumOp::Reset { .. } => {
+                self.flush_batch()?;
+                self.apply(&gate_instruction(operation))?;
+            }
             QuantumOp::Measure {
                 observable,
                 records,
                 flip_probability,
             } => {
-                let outcome =
-                    self.simulator
-                        .apply_batch(&[BackendInstruction::MeasureWithReadoutError {
-                            observable: engine_pauli_product(
-                                observable,
-                                self.program.qubit_count as usize,
-                            )?,
-                            probability: *flip_probability,
-                        }])?;
-                self.peak_rank = self
-                    .peak_rank
-                    .max(outcome.max_rank)
-                    .max(self.simulator.rank());
-                let value = outcome.records[0].outcome;
+                self.flush_batch()?;
+                let measurement = measure_product(
+                    observable,
+                    self.program.qubit_count as usize,
+                    *flip_probability,
+                )?;
+                self.apply(&measurement)?;
+                let value = self.batch.records[0].outcome;
+                let attempt = self.attempt_of(task, epoch);
                 for &record in records {
                     self.records[record as usize] = Some(value);
                     self.record_times[record as usize] = Some(time);
@@ -2448,25 +2349,22 @@ impl<'a> Machine<'a> {
                         record,
                         value,
                         task,
-                        attempt: self.attempt_of(task, epoch),
+                        attempt,
                         time,
-                        committed: self.attempt_of(task, epoch).is_none(),
+                        committed: attempt.is_none(),
                     });
                 }
             }
-            QuantumOp::Reset { basis: axis, qubit } => self.apply(&BackendInstruction::Reset {
-                basis: basis(*axis),
-                qubit: *qubit as usize,
-            })?,
             QuantumOp::ConditionalPauli {
                 basis: axis,
                 qubit,
                 control,
             } => {
+                self.flush_batch()?;
                 let applied = self.record(*control)?;
                 if applied {
                     self.apply(&BackendInstruction::Pauli {
-                        basis: basis(*axis),
+                        basis: (*axis).into(),
                         qubit: *qubit as usize,
                     })?;
                 }
@@ -2485,12 +2383,19 @@ impl<'a> Machine<'a> {
                 qubits,
             } => {
                 for &qubit in qubits {
-                    self.random_single(qubit, *probability, &[Pauli::X, Pauli::Y, Pauli::Z])?;
+                    self.batch_ops.push(BackendInstruction::Depolarize1 {
+                        qubit: qubit as usize,
+                        probability: *probability,
+                    });
                 }
             }
             QuantumOp::Depolarize2 { probability, pairs } => {
                 for &(first, second) in pairs {
-                    self.random_two(first, second, *probability)?;
+                    self.batch_ops.push(BackendInstruction::Depolarize2 {
+                        first: first as usize,
+                        second: second as usize,
+                        probability: *probability,
+                    });
                 }
             }
             QuantumOp::PauliError {
@@ -2499,86 +2404,54 @@ impl<'a> Machine<'a> {
                 qubits,
             } => {
                 for &qubit in qubits {
-                    self.random_single(qubit, *probability, &[*axis])?;
+                    self.batch_ops
+                        .push(pauli_error((*axis).into(), qubit as usize, *probability));
                 }
             }
+        }
+        Ok(())
+    }
+
+    // A multi-op batch containing T, reset or measurement may require
+    // staging a full simulator clone. Only group Clifford gates and noise.
+    fn flush_batch(&mut self) -> Result<(), RuntimeError> {
+        if !self.batch_ops.is_empty() {
+            self.simulator
+                .apply_batch_into(&self.batch_ops, &mut self.batch)?;
+            self.batch_ops.clear();
+            self.peak_rank = self.peak_rank.max(self.batch.max_rank);
         }
         Ok(())
     }
 
     fn apply(&mut self, operation: &BackendInstruction) -> Result<(), RuntimeError> {
-        let outcome = self
-            .simulator
-            .apply_batch(std::slice::from_ref(operation))?;
-        self.peak_rank = self
-            .peak_rank
-            .max(outcome.max_rank)
-            .max(self.simulator.rank());
+        self.simulator
+            .apply_batch_into(std::slice::from_ref(operation), &mut self.batch)?;
+        self.peak_rank = self.peak_rank.max(self.batch.max_rank);
         Ok(())
     }
 
-    fn random_single(
+    fn apply_idle_noise(
         &mut self,
-        qubit: u32,
-        probability: f64,
-        axes: &[Pauli],
+        rng_key: (TaskId, u64),
+        qubits: &[u32],
+        ratio: f64,
     ) -> Result<(), RuntimeError> {
-        let alternatives = axes
-            .iter()
-            .map(|axis| {
-                crate::backend::PauliString::single(
-                    self.program.qubit_count as usize,
-                    qubit as usize,
-                    super::backend_pauli(*axis),
-                )
-            })
-            .collect::<Vec<_>>();
-        self.apply(&BackendInstruction::RandomPauli {
-            probabilities: vec![probability / axes.len() as f64; axes.len()],
-            alternatives,
-            heralded: false,
-        })
-    }
-
-    fn random_two(
-        &mut self,
-        first: u32,
-        second: u32,
-        probability: f64,
-    ) -> Result<(), RuntimeError> {
-        let axes = [None, Some(Pauli::X), Some(Pauli::Y), Some(Pauli::Z)];
-        let mut alternatives = Vec::with_capacity(15);
-        for left in axes {
-            for right in axes {
-                if left.is_none() && right.is_none() {
-                    continue;
-                }
-                let mut product = PauliString::new(self.program.qubit_count as usize);
-                if let Some(axis) = left {
-                    product.set(first as usize, super::backend_pauli(axis));
-                }
-                if let Some(axis) = right {
-                    product.set(second as usize, super::backend_pauli(axis));
-                }
-                alternatives.push(product);
-            }
-        }
-        self.apply(&BackendInstruction::RandomPauli {
-            probabilities: vec![probability / 15.0; 15],
-            alternatives,
-            heralded: false,
-        })
-    }
-
-    fn apply_idle_noise(&mut self, qubits: &[u32], ratio: f64) -> Result<(), RuntimeError> {
         let probability = (ratio * self.config.idle_error_rate).min(MAX_DEPOLARIZE1_PROBABILITY);
-        if probability > 0.0 && !qubits.is_empty() {
-            self.advance_boundary();
+        if probability == 0.0 || qubits.is_empty() {
+            return Ok(());
         }
-        for &qubit in qubits {
-            self.random_single(qubit, probability, &[Pauli::X, Pauli::Y, Pauli::Z])?;
-        }
-        Ok(())
+        // Waits settle after the entire event batch, possibly after another
+        // actor has used the simulator at the same timestamp.
+        self.with_actor_rng(rng_key, |machine| {
+            machine
+                .batch_ops
+                .extend(qubits.iter().map(|&qubit| BackendInstruction::Depolarize1 {
+                    qubit: qubit as usize,
+                    probability,
+                }));
+            machine.flush_batch()
+        })
     }
 
     fn evaluate_detectors(
@@ -2588,6 +2461,7 @@ impl<'a> Machine<'a> {
         time: f64,
     ) -> Result<(), RuntimeError> {
         let epoch = self.states[task as usize].epoch().unwrap_or(0);
+        let attempt = self.attempt_of(task, epoch);
         for detector in detectors {
             let value = self.parity(detector)?;
             self.artifact.detectors.push(DetectorResult {
@@ -2595,9 +2469,9 @@ impl<'a> Machine<'a> {
                     .map_err(|_| RuntimeError::IdOverflow("detector"))?,
                 task,
                 value,
-                attempt: self.attempt_of(task, epoch),
+                attempt,
                 time,
-                committed: self.attempt_of(task, epoch).is_none(),
+                committed: attempt.is_none(),
             });
         }
         Ok(())
@@ -2620,11 +2494,11 @@ impl<'a> Machine<'a> {
         Ok(time)
     }
 
-    fn readout_parity(&self, bits: Box<[BitId]>) -> (Option<bool>, Option<f64>) {
+    fn readout_parity(&self, bits: &[BitId]) -> (Option<bool>, Option<f64>) {
         let mut measured = None;
         let parity = readout(
             false,
-            bits.into_iter().map(|bit| {
+            bits.iter().map(|&bit| {
                 measured = max_time(measured, self.bit_times[bit as usize]);
                 self.bits[bit as usize]
             }),
@@ -2768,6 +2642,23 @@ impl<'a> Machine<'a> {
         (self.attempt_owner(task, epoch).unwrap_or(task), epoch)
     }
 
+    fn with_actor_rng(
+        &mut self,
+        key: (TaskId, u64),
+        execute: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        self.advance_boundary();
+        let rng = self
+            .actor_rngs
+            .get(&key)
+            .copied()
+            .unwrap_or_else(|| SimRng::new(actor_seed(self.config.seed, key.0, key.1)));
+        self.simulator.set_rng_state(rng);
+        execute(self)?;
+        self.actor_rngs.insert(key, self.simulator.rng_state());
+        Ok(())
+    }
+
     fn attempt_owner(&self, task: TaskId, epoch: u64) -> Option<TaskId> {
         self.task_rus_owner[task as usize].or_else(|| {
             self.rus
@@ -2799,7 +2690,10 @@ impl<'a> Machine<'a> {
         stream.value.map_or(Ok(Some(false)), |bit| self.bit(bit))
     }
 
-    fn binding_sources(&self, tasks: &[TaskId]) -> Result<Box<[Arc<BoundValues>]>, RuntimeError> {
+    fn binding_sources(
+        &self,
+        tasks: &[TaskId],
+    ) -> Result<Box<[Arc<BoundValues<'a>>]>, RuntimeError> {
         tasks
             .iter()
             .map(|task| {
@@ -2844,7 +2738,7 @@ impl<'a> Machine<'a> {
         // them. Resolve the commit flags once at publication.
         let discarded = self.artifact.discarded;
         if discarded || !self.artifact.retries.is_empty() {
-            let accepted: HashSet<_> = self
+            let accepted: FxHashSet<_> = self
                 .artifact
                 .retries
                 .iter()
@@ -2878,9 +2772,11 @@ impl<'a> Machine<'a> {
 
 /// Disjoint member groups share one actor, one record epoch and one clock.
 /// A completely deselected group contributes no operations or duration.
-fn merge_choices(choices: &[(usize, &QuantumAlternative)]) -> Result<QuantumStream, RuntimeError> {
+fn merge_choices<'a>(
+    choices: &[(usize, &'a QuantumAlternative)],
+) -> Result<Cow<'a, [Moment]>, RuntimeError> {
     if let [(_, choice)] = choices {
-        return Ok(choice.stream.clone());
+        return Ok(Cow::Borrowed(&choice.stream.moments));
     }
     let streams = choices
         .iter()
@@ -2888,7 +2784,7 @@ fn merge_choices(choices: &[(usize, &QuantumAlternative)]) -> Result<QuantumStre
         .filter(|stream| !stream.moments.is_empty())
         .collect::<Vec<_>>();
     let Some(first) = streams.first() else {
-        return Ok(QuantumStream::default());
+        return Ok(Cow::Borrowed(&[]));
     };
     let incompatible = RuntimeError::InvalidProgram("incompatible quantum group clocks");
     if streams
@@ -2963,9 +2859,7 @@ fn merge_choices(choices: &[(usize, &QuantumAlternative)]) -> Result<QuantumStre
             ..Moment::default()
         });
     }
-    Ok(QuantumStream {
-        moments: QuantumStream::compact_noise(merged).into_boxed_slice(),
-    })
+    Ok(Cow::Owned(QuantumStream::compact_noise(merged)))
 }
 
 fn completes_without_duration(instruction: &Instruction) -> bool {
@@ -2985,13 +2879,115 @@ fn attempt_epoch(task: TaskId, attempt: u32) -> u64 {
 }
 
 fn actor_seed(seed: u64, actor: TaskId, epoch: u64) -> u64 {
-    seed ^ u64::from(actor).wrapping_mul(0x9e37_79b9_7f4a_7c15)
-        ^ epoch.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+    // Keep the first task aligned with a flat circuit using the root seed.
+    if actor == 0 && epoch == 0 {
+        return seed;
+    }
+    // Mix the key before using it as a stream state. The actor stride is
+    // also SplitMix64's increment, so adjacent actors would otherwise replay
+    // each other's draws one step apart at seed zero.
+    let key = u64::from(actor).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ epoch.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    SimRng::new(seed ^ key).next_u64()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instruction::Pauli;
+
+    #[test]
+    fn fixed_boundary_reports_preserve_the_joint_sampling_stream() {
+        let program = Program {
+            qubit_count: 1,
+            ..Default::default()
+        };
+        let mut minus_z = PauliString::new(1);
+        minus_z.set(0, crate::backend::Pauli::Z);
+        minus_z.phase_shift(2);
+        let mut x = PauliString::new(1);
+        x.set(0, crate::backend::Pauli::X);
+        for seed in 0..16 {
+            let mut machine = Machine::new(
+                &program,
+                RuntimeConfig {
+                    seed,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let mut reference = Simulator::with_seed(1, actor_seed(seed, TaskId::MAX, 0));
+            // The last Z report must use the state projected by X.
+            for axis in [&minus_z, &x, &x, &minus_z] {
+                assert_eq!(
+                    machine.sample_boundary(0, axis).unwrap(),
+                    reference.measure_observable(axis).unwrap().outcome
+                );
+            }
+            assert_eq!(machine.simulator.peek_z(0).unwrap(), 1.0);
+        }
+    }
+
+    #[test]
+    fn simultaneous_waits_resume_distinct_idle_noise_streams() {
+        let wait = |start| crate::instruction::Task {
+            label: format!("wait {start}"),
+            release: 0.0,
+            source: None,
+            dependencies: Box::default(),
+            activation: None,
+            output: None,
+            qubits: (start..start + 32).collect(),
+            duration: 0.0,
+            instruction: Instruction::WaitFor {
+                until: Box::default(),
+                memory: Box::default(),
+            },
+        };
+        let program = Program {
+            qubit_count: 64,
+            tasks: vec![wait(0), wait(32)],
+            ..Default::default()
+        };
+        let config = RuntimeConfig {
+            idle_error_rate: 0.75,
+            ..Default::default()
+        };
+        let mut reference = Simulator::with_seed(32, config.seed);
+        let mut sibling = Simulator::with_seed(32, actor_seed(config.seed, 1, 0));
+        let mut machine = Machine::new(&program, config).unwrap();
+        let noise = (0..32)
+            .map(|qubit| BackendInstruction::Depolarize1 {
+                qubit,
+                probability: 0.75,
+            })
+            .collect::<Vec<_>>();
+
+        // Both holds finish in the same event batch. A second interval tests
+        // that each actor also saved its draws after the first one.
+        for _ in 0..2 {
+            for task in 0..2 {
+                machine.start_wait_idle(task, 0, 1.0, WaitReason::Synchronization);
+            }
+            assert!(machine.progress_physical().unwrap());
+            machine.now += 1.0;
+            machine.complete_event_batch().unwrap();
+            assert!(machine.progress_physical().unwrap());
+            reference.apply_batch(&noise).unwrap();
+            sibling.apply_batch(&noise).unwrap();
+            let read = |sim: &Simulator, start| {
+                (start..start + 32)
+                    .map(|q| sim.peek_z(q).unwrap())
+                    .collect::<Vec<_>>()
+            };
+            let first = read(&machine.simulator, 0);
+            let second = read(&machine.simulator, 32);
+            assert_eq!(first, read(&reference, 0));
+            assert_eq!(second, read(&sibling, 0));
+            assert_ne!(first, second, "identical streams");
+            assert_ne!(first[1..], second[..31], "one-draw overlap");
+        }
+    }
 
     #[test]
     fn leading_idle_channels_execute_with_the_first_gate_after_padding() {
@@ -3022,12 +3018,9 @@ mod tests {
         active.stream.moments = Box::new([padding.clone(), tick.clone(), tick, gate]);
         let disabled = QuantumAlternative::default();
         let merged = merge_choices(&[(0, &active), (1, &disabled)]).unwrap();
-        assert_eq!(merged.moments.len(), 2);
-        assert_eq!(merged.moments[0], padding);
-        assert_eq!(
-            &*merged.moments[1].operations,
-            &[channel.clone(), channel, x]
-        );
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0], padding);
+        assert_eq!(&*merged[1].operations, &[channel.clone(), channel, x]);
     }
 
     #[test]
@@ -3388,13 +3381,14 @@ graph {
             ..Default::default()
         };
         let mut machine = Machine::new(&program, RuntimeConfig::default()).unwrap();
+        let cycles = [MemoryCycle::default()];
         machine.waits.insert(
             0,
             WaitRun {
                 epoch: 0,
                 start: 0.0,
-                until: Box::default(),
-                memory: Box::default(),
+                until: &[],
+                memory: &[],
                 round: u32::MAX,
                 group: Some(0),
                 idle: false,
@@ -3410,7 +3404,7 @@ graph {
                 start: 0.0,
                 end: 0.0,
                 remaining: 1,
-                cycles: vec![MemoryCycle::default()].into_boxed_slice(),
+                cycles: &cycles,
                 snapshots: vec![CycleSnapshot {
                     incoming_seam: false,
                     previous: Vec::new(),
@@ -3441,18 +3435,19 @@ graph {
 
     #[test]
     fn input_only_diamond_has_no_wide_identity_products() {
-        let input = Arc::new(BoundValues::Owned(vec![BoundaryBinding {
+        let bindings = [BoundaryBinding {
             input: true,
             operator: Default::default(),
-        }]));
-        let empty = Arc::new(BoundValues::Owned(Vec::new()));
+        }];
+        let input = Arc::new(BoundValues::Bindings(&bindings));
+        let empty = Arc::new(BoundValues::Bindings(&[]));
         let mut root = Arc::new(BoundValues::Recipe(vec![input, empty].into_boxed_slice()));
         for _ in 0..24 {
             root = Arc::new(BoundValues::Recipe(
                 vec![root.clone(), root].into_boxed_slice(),
             ));
         }
-        let mut products = HashMap::new();
+        let mut products = FxHashMap::default();
         binding_product(&root, 4096, &mut products).unwrap();
         assert_eq!(products.len(), 27);
         assert!(products.values().all(Option::is_none));

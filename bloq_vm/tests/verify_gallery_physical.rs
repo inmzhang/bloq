@@ -165,7 +165,7 @@ fn verify_fixture(fixture: TestFixture) -> Result<(), String> {
 }
 
 /// The invariants that must hold for any noiseless physical run: zero discards,
-/// a non-vacuous detector check, and the expected stabilizer-rank profile.
+/// a non-vacuous detector check, and the expected component rank.
 /// Sampled resource positions receive an ideal CCZ state; no case
 /// receives a detector or rank exemption.
 fn assert_physical_invariants(report: &VerifyReport) -> Result<(), String> {
