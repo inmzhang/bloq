@@ -2,8 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
-use std::fmt::Write as _;
-use std::str::FromStr;
 
 use bloq_circuit::NoiseModel;
 use bloq_compile::{
@@ -13,7 +11,6 @@ use bloq_compile::{
 use pyo3::prelude::*;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
-use stim::{Circuit, CircuitItem, GateTarget};
 
 use crate::errors;
 use crate::graph::PyBlockGraph;
@@ -848,183 +845,6 @@ pub(crate) fn optional_uniform_noise(noise: Option<f64>) -> PyResult<Option<Nois
     Ok((noise != 0.0).then(|| NoiseModel::uniform_depolarizing(noise)))
 }
 
-fn remap_target(
-    target: GateTarget,
-    qubit_map: &HashMap<u32, u32>,
-    measurement_map: Option<&HashMap<i64, i64>>,
-    source_measurements: i64,
-    destination_measurements: i64,
-) -> Result<GateTarget, String> {
-    if target.is_measurement_record_target() {
-        let Some(measurement_map) = measurement_map else {
-            return Ok(target);
-        };
-        let source_record = source_measurements
-            .checked_add(i64::from(target.value()))
-            .ok_or_else(|| "source measurement index overflowed".to_owned())?;
-        let destination_record = measurement_map
-            .get(&source_record)
-            .ok_or_else(|| format!("unmapped measurement record {source_record}"))?;
-        let lookback = destination_record
-            .checked_sub(destination_measurements)
-            .ok_or_else(|| "destination measurement lookback overflowed".to_owned())?;
-        let lookback = i32::try_from(lookback)
-            .map_err(|_| "destination measurement lookback does not fit i32".to_owned())?;
-        return GateTarget::rec(lookback).map_err(|error| error.to_string());
-    }
-    let Some(qubit) = target.qubit_value() else {
-        return Ok(target);
-    };
-    let mapped = *qubit_map
-        .get(&qubit)
-        .ok_or_else(|| format!("unmapped qubit {qubit}"))?;
-    GateTarget::pauli(
-        mapped,
-        target.pauli_type(),
-        target.is_inverted_result_target(),
-    )
-    .map_err(|error| error.to_string())
-}
-
-fn write_stim_instruction(
-    output: &mut String,
-    instruction: &stim::CircuitInstruction,
-    targets: &[GateTarget],
-    observable: Option<u64>,
-    honest_t: bool,
-) {
-    if !output.is_empty() {
-        output.push('\n');
-    }
-    output.push_str(instruction.name());
-    let tag = if honest_t && matches!(instruction.name(), "S" | "S_DAG") {
-        "HONEST_T"
-    } else {
-        instruction.tag()
-    };
-    if !tag.is_empty() {
-        bloq_stim::write_stim_tag(output, tag);
-    }
-    let gate_args = instruction.gate_args();
-    if observable.is_some() || !gate_args.is_empty() {
-        output.push('(');
-        if let Some(observable) = observable {
-            write!(output, "{observable}").expect("writing to a String is infallible");
-        } else {
-            for (index, argument) in gate_args.iter().enumerate() {
-                if index != 0 {
-                    output.push(',');
-                }
-                write!(output, "{argument}").expect("writing to a String is infallible");
-            }
-        }
-        output.push(')');
-    }
-    let mut after_combiner = false;
-    for target in targets {
-        if !target.is_combiner() && !after_combiner {
-            output.push(' ');
-        }
-        write!(output, "{target}").expect("writing to a String is infallible");
-        after_combiner = target.is_combiner();
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the remapping inputs are independent parts of the public operation"
-)]
-fn remap_stim_circuit_impl(
-    text: &str,
-    qubit_map: &HashMap<u32, u32>,
-    skip: &HashSet<String>,
-    honest_t: bool,
-    observable_map: Option<&HashMap<u64, Vec<u64>>>,
-    mut measurement_map: Option<HashMap<i64, i64>>,
-    source_measurement_start: i64,
-    destination_measurement_start: i64,
-) -> Result<(String, HashMap<i64, i64>), String> {
-    let circuit = Circuit::from_str(text)
-        .map_err(|error| error.to_string())?
-        .flattened();
-    let mut output = String::with_capacity(text.len());
-    let mut updates = HashMap::new();
-    let mut source_measurements = source_measurement_start;
-    let mut destination_measurements = destination_measurement_start;
-    for item in circuit {
-        let CircuitItem::Instruction(instruction) = item else {
-            return Err("flattened Stim circuit retained a REPEAT block".to_owned());
-        };
-        let produced = i64::try_from(instruction.num_measurements())
-            .map_err(|_| "instruction measurement count does not fit i64".to_owned())?;
-        let source_end = source_measurements
-            .checked_add(produced)
-            .ok_or_else(|| "source measurement index overflowed".to_owned())?;
-        if skip.contains(instruction.name()) {
-            source_measurements = source_end;
-            continue;
-        }
-        let targets = instruction
-            .targets()
-            .iter()
-            .copied()
-            .map(|target| {
-                remap_target(
-                    target,
-                    qubit_map,
-                    measurement_map.as_ref(),
-                    source_measurements,
-                    destination_measurements,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if instruction.name() == "OBSERVABLE_INCLUDE"
-            && let Some(observable_map) = observable_map
-        {
-            let source = instruction
-                .gate_args()
-                .first()
-                .copied()
-                .filter(|value| {
-                    value.is_finite()
-                        && *value >= 0.0
-                        // u64::MAX rounds up to 2^64 in f64, so equality is out of range.
-                        && *value < u64::MAX as f64
-                        && value.fract() == 0.0
-                })
-                .ok_or_else(|| {
-                    "OBSERVABLE_INCLUDE needs a non-negative integer index fitting u64".to_owned()
-                })? as u64;
-            for &destination in observable_map.get(&source).into_iter().flatten() {
-                write_stim_instruction(
-                    &mut output,
-                    &instruction,
-                    &targets,
-                    Some(destination),
-                    honest_t,
-                );
-            }
-            source_measurements = source_end;
-            continue;
-        }
-        let destination_end = destination_measurements
-            .checked_add(produced)
-            .ok_or_else(|| "destination measurement index overflowed".to_owned())?;
-        write_stim_instruction(&mut output, &instruction, &targets, None, honest_t);
-        if let Some(measurement_map) = measurement_map.as_mut() {
-            for (source, destination) in
-                (source_measurements..source_end).zip(destination_measurements..destination_end)
-            {
-                measurement_map.insert(source, destination);
-                updates.insert(source, destination);
-            }
-        }
-        source_measurements = source_end;
-        destination_measurements = destination_end;
-    }
-    Ok((output, updates))
-}
-
 /// Flattens and remaps Stim circuit text without constructing Python target
 /// objects.
 ///
@@ -1074,21 +894,19 @@ fn remap_stim_circuit(
     source_measurement_start: i64,
     destination_measurement_start: i64,
 ) -> PyResult<(String, HashMap<i64, i64>)> {
-    let text = text.to_owned();
-    let skip = skip.unwrap_or_default();
     py.detach(move || {
-        remap_stim_circuit_impl(
-            &text,
-            &qubit_map,
-            &skip,
+        let options = bloq_stim::StimRemapOptions {
+            skip: skip.as_ref(),
             honest_t,
-            observable_map.as_ref(),
-            measurement_map,
+            observable_map: observable_map.as_ref(),
+            measurement_map: measurement_map.as_ref(),
             source_measurement_start,
             destination_measurement_start,
-        )
+            ..Default::default()
+        };
+        bloq_stim::remap_stim_circuit(text, &qubit_map, &options)
     })
-    .map_err(errors::invalid_argument)
+    .map_err(|error| errors::invalid_argument(error.to_string()))
 }
 
 /// Emits the physical S/honest-T circuits and shared causal GAP companions for
@@ -1232,72 +1050,4 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(remap_stim_circuit, m)?)?;
     m.add_function(wrap_pyfunction!(emit_isolated_t_attempts, m)?)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn remapping_preserves_escaped_instruction_tags() {
-        for text in [r"H[a\Cb] 0", r"H[a\Bb] 0", r"H[a\nb\rc] 0", "H[λ] 0"] {
-            let (remapped, _) = remap_stim_circuit_impl(
-                text,
-                &HashMap::from([(0, 0)]),
-                &HashSet::new(),
-                false,
-                None,
-                None,
-                0,
-                0,
-            )
-            .unwrap();
-            assert_eq!(remapped, text);
-            assert_eq!(
-                Circuit::from_str(&remapped).unwrap(),
-                Circuit::from_str(text).unwrap()
-            );
-        }
-    }
-
-    #[test]
-    fn remap_stim_circuit_maps_targets_records_observables_and_tags() {
-        let text = "\
-QUBIT_COORDS(0, 0) 0
-REPEAT 2 {
-    M 0
-    DETECTOR rec[-1]
-}
-S[old] 0
-MPP !X0*Y1
-OBSERVABLE_INCLUDE(3) rec[-1]";
-        let qubit_map = HashMap::from([(0, 4), (1, 5)]);
-        let skip = HashSet::from(["QUBIT_COORDS".to_owned()]);
-        let observable_map = HashMap::from([(3, vec![7, 8])]);
-        let (remapped, updates) = remap_stim_circuit_impl(
-            text,
-            &qubit_map,
-            &skip,
-            true,
-            Some(&observable_map),
-            Some(HashMap::new()),
-            10,
-            20,
-        )
-        .expect("valid remap");
-
-        assert_eq!(
-            remapped,
-            "\
-M 4
-DETECTOR rec[-1]
-M 4
-DETECTOR rec[-1]
-S[HONEST_T] 4
-MPP !X4*Y5
-OBSERVABLE_INCLUDE(7) rec[-1]
-OBSERVABLE_INCLUDE(8) rec[-1]"
-        );
-        assert_eq!(updates, HashMap::from([(10, 20), (11, 21), (12, 22)]));
-    }
 }

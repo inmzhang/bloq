@@ -1339,6 +1339,81 @@ def test_remap_stim_observable_index_does_not_saturate_to_u64_max():
     assert remapped == "OBSERVABLE_INCLUDE(3)"
 
 
+def test_remap_stim_circuit_tracks_records_across_repeats_and_skip():
+    seed = {9: 19}
+    text = r"""# remapped inside a larger circuit
+REPEAT 2 {
+    M 2
+    MPP !X0*Y1
+    S[old] 1
+    SHIFT_COORDS(0.5)
+    DETECTOR[λ\C\B\n\r](0) rec[-1]
+}
+CX rec[-5] 0
+OBSERVABLE_INCLUDE(3) rec[-1]
+"""
+    out, updates = bloq.remap_stim_circuit(
+        text,
+        {0: 4, 1: 5},
+        skip={"M"},
+        honest_t=True,
+        observable_map={3: [7, 8]},
+        measurement_map=seed,
+        source_measurement_start=10,
+        destination_measurement_start=20,
+    )
+    assert seed == {9: 19}
+    assert updates == {11: 20, 13: 21}
+    assert out == r"""MPP !X4*Y5
+S[HONEST_T] 5
+DETECTOR[λ\C\B\n\r](0.5) rec[-1]
+MPP !X4*Y5
+S[HONEST_T] 5
+DETECTOR[λ\C\B\n\r](1) rec[-1]
+CX rec[-3] 4
+OBSERVABLE_INCLUDE(7) rec[-1]
+OBSERVABLE_INCLUDE(8) rec[-1]"""
+
+
+@pytest.mark.parametrize("qubits", [{0: 4, 1: 5, 2: 7}, {0: 1, 1: 0, 2: 7}, {2: 7}])
+def test_remap_stim_circuit_preserves_padding_bits(qubits):
+    text, updates = bloq.remap_stim_circuit(
+        "MPAD 0 1\nH 2\nDETECTOR rec[-1]", qubits, measurement_map={}
+    )
+    assert text == "MPAD 0 1\nH 7\nDETECTOR rec[-1]"
+    assert updates == {0: 0, 1: 1}
+    assert stim.Circuit(text).num_measurements == 2
+
+
+@pytest.mark.parametrize("measurement_map", [None, {0: -1}])
+def test_remap_stim_circuit_rejects_zero_lookback(measurement_map):
+    with pytest.raises(bloq.InvalidArgumentError, match="lookback"):
+        bloq.remap_stim_circuit("DETECTOR rec[-0]", {}, measurement_map=measurement_map)
+
+
+def test_remap_stim_circuit_handles_extreme_coordinates():
+    text, _ = bloq.remap_stim_circuit("SHIFT_COORDS(1e300)\nDETECTOR(1e300,5e-324)", {})
+    assert stim.Circuit(text) == stim.Circuit("DETECTOR(2e300,5e-324)")
+    with pytest.raises(bloq.InvalidArgumentError, match="overflow"):
+        bloq.remap_stim_circuit("SHIFT_COORDS(1e308)\nDETECTOR(1e308)", {})
+
+
+def test_remap_stim_circuit_zero_repeat_and_extended_measurement_names():
+    text = "REPEAT 0 {\n M 99\n}\nmeasure 0\nM_X 1"
+    out, updates = bloq.remap_stim_circuit(text, {0: 3, 1: 4}, measurement_map={})
+    assert out == "M 3\nMX 4"
+    assert updates == {0: 0, 1: 1}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["REPEAT 2 {\nM 0", "MPP X0**Z1", "not_a_gate 0", "H[unclosed", "M(1.2) 0"],
+)
+def test_remap_stim_circuit_reports_invalid_input(text):
+    with pytest.raises(bloq.InvalidArgumentError):
+        bloq.remap_stim_circuit(text, {0: 0, 1: 1})
+
+
 def test_remap_stim_circuit_skips_nothing_by_default():
     text = "QUBIT_COORDS(0, 0) 0\nM 0"
     remapped, _ = bloq.remap_stim_circuit(text, {0: 1})

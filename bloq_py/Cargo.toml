@@ -50,4 +50,3 @@ cfg_eval = { version = "0.1.2", optional = true, features = ["items"] }
 rand.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
-stim.workspace = true

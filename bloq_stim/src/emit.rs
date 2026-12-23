@@ -298,7 +298,7 @@ pub(crate) fn emit_standalone_stim(
 /// Check the body DAG before recursive rendering or plan unrolling.
 /// Shared bodies are legal, but cycles and excessive nesting are not.
 fn check_repeat_depth(circuit: &CoordCircuit) -> Result<(), StimEmissionError> {
-    const MAX_REPEAT_DEPTH: usize = 64;
+    use crate::MAX_REPEAT_DEPTH;
     if circuit.has_repeats() {
         let depth = circuit.repeat_depth()?;
         if depth > MAX_REPEAT_DEPTH {

@@ -136,9 +136,11 @@ Expand-Archive -Path bloq-editor.zip -DestinationPath bloq-editor
 
 ### Prerequisites
 
-Depending on your platform, source builds may require a C/C++ toolchain and
-system libraries, including display/audio libraries for the desktop editor.
-The development workspace requires Rust 1.98.0 or newer.
+The development workspace requires Rust 1.98.0 or newer. Python wheels use
+the Rust Stim emitter and remapper. Building the extension does not compile
+Stim C++. The optional Rust `verify` feature and native Stim comparison tests
+require a C++ toolchain. Depending on the platform, the desktop editor may
+require additional system libraries.
 
 ### Checkout and development tools
 

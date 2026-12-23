@@ -344,7 +344,10 @@ uv run --no-project python tools/third_party_licenses.py --check
 ```
 
 After changing dependencies, run the script without `--check` and review both
-generated copies. It collects license files from the locked Cargo sources,
+generated inventories. The root notice covers the entire workspace, including
+optional verification and test dependencies. The wheel notice covers normal
+and build dependencies of `bloq_py` across Cargo targets. The script collects
+license files from the locked Cargo sources,
 including vendored native libraries and fonts. Crates that omit those files use
 version-specific upstream notices and declared license texts recorded in
 `tools/third_party_licenses.json`; review that file when updating those crates.

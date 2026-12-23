@@ -115,6 +115,7 @@ impl_from! {
     bloq_ir::MomentAlignmentError,
     bloq_ir::ProgramSliceError,
     bloq_stim::StimEmissionError,
+    bloq_stim::StimRemapError,
     bloq_utils::DirectionParseError,
     bloq_utils::PauliError,
     bloq_utils::boolean::BooleanResourceError,

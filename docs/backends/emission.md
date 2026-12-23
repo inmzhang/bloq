@@ -110,6 +110,44 @@ Aligned emission (`align_moments=True`) merges compatible moments in whole-progr
 emission.
 :::
 
+### Remap an existing Stim circuit
+
+Python's `bloq.remap_stim_circuit` and Rust's `bloq::stim::remap_stim_circuit`
+use the same Rust parser. They expand repeats, apply coordinate shifts and
+merge compatible neighboring instructions before filtering. Pass canonical
+uppercase names in `skip`. A skipped measurement still advances the source
+record number. Each `MPAD` bit contributes one measurement and keeps its
+literal value regardless of the qubit map. Record references must point
+to the past, so `rec[-0]` is invalid.
+
+```python
+import bloq
+
+text, updates = bloq.remap_stim_circuit(
+    "M 0\nMX 1\nDETECTOR rec[-1]",
+    {1: 4},
+    skip={"M"},
+    measurement_map={},
+    source_measurement_start=10,
+    destination_measurement_start=20,
+)
+assert text == "MX 4\nDETECTOR rec[-1]"
+assert updates == {11: 20}
+```
+
+Omitting `measurement_map` keeps relative lookbacks unchanged. Passing a map
+enables absolute record tracking and returns only newly emitted records.
+An `observable_map` can send one observable to several indices or drop it
+by omitting its index. With `honest_t=True`, both S gates and their adjoints
+receive the `HONEST_T` tag.
+
+The parser accepts up to 64 nested repeats. It counts instructions, numeric
+arguments, targets and tag bytes after expansion, including observable fanout.
+The default limit is 2^26 items. Rust callers can set
+`StimRemapOptions::max_expanded_items`. Bloq also accepts a zero repeat
+count for a well-formed body and normalizes `MEASURE` and the underscored
+`M_X`, `M_Y`, `M_Z`, `MR_X`, `MR_Y` and `MR_Z` spellings.
+
 ## Bloq VM
 
 Bloq VM simulates the execution of compiled Clifford and non-Clifford programs
