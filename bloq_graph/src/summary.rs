@@ -73,7 +73,12 @@ pub struct PreparedModuleRelations {
     interface_certified: OnceLock<()>,
     dependencies: HashMap<String, Arc<PreparedModuleRelations>>,
     definition: BlockGraph,
-    linked: crate::LinkedModuleDefinition,
+    // An empty identity wrapper adds only a path component. Materialize
+    // its qualified records only when an actual consumer asks for them.
+    linked: OnceLock<crate::LinkedModuleDefinition>,
+    namespace_only: bool,
+    // Parent rotations must see authored bases before shadowed-face repair.
+    unnormalized: Option<BlockGraph>,
 }
 
 impl PreparedModuleRelations {
@@ -121,6 +126,12 @@ impl PreparedModuleRelations {
         while let Some((path, summary)) = pending.pop() {
             // The entry module is never instantiated; its seams belong to
             // global composition rather than the reusable definition inventory.
+            let mut path = path;
+            let mut summary = summary;
+            while let Some(instance) = summary.definition.namespace_instance() {
+                crate::program::append_name(&mut path, &instance.name);
+                summary = &summary.dependencies[&instance.definition];
+            }
             if summary.name != BlockGraph::ENTRY_MODULE {
                 result.insert(path.clone(), Arc::clone(&summary.relation));
             }
@@ -157,7 +168,39 @@ impl PreparedModuleRelations {
     /// parent consumes its public ports. Shared by planning and physical preparation.
     #[doc(hidden)]
     pub fn linked(&self) -> &crate::LinkedModuleDefinition {
-        &self.linked
+        self.linked.get_or_init(|| {
+            let (source, prefix) = self.source_definition("");
+            let linked = source
+                .linked
+                .get()
+                .expect("a concrete definition is prepared");
+            // Only wrappers around action-free, unbranched definitions defer
+            // linking. There are no classical names to validate here.
+            let mut result = linked.clone();
+            result.bit_outputs.clear();
+            for site in result.sites.values_mut() {
+                site.instance_path = if site.instance_path.is_empty() {
+                    prefix.clone()
+                } else {
+                    qualified_name(&prefix, &site.instance_path)
+                };
+            }
+            result
+        })
+    }
+
+    fn source_definition(&self, prefix: &str) -> (&Self, String) {
+        let mut source = self;
+        let mut scope = prefix.to_owned();
+        while source.namespace_only {
+            let instance = source
+                .definition
+                .namespace_instance()
+                .expect("only identity wrappers defer linking");
+            crate::program::append_name(&mut scope, &instance.name);
+            source = &source.dependencies[&instance.definition];
+        }
+        (source, scope)
     }
 
     /// Returns the summarized module definition name.
@@ -165,7 +208,7 @@ impl PreparedModuleRelations {
         &self.name
     }
 
-    /// Exact implementation key used when preparing this definition.
+    /// Lookup key for preparation. Child identities are checked separately.
     #[doc(hidden)]
     pub fn implementation_key(&self) -> &str {
         &self.implementation_key
@@ -538,8 +581,8 @@ impl BlockGraph {
     }
 
     /// Prepare reusable factored relations without constructing dense signed presentations.
-    /// Source is validated before `cached` is consulted by exact implementation key;
-    /// reused definitions must use the same limits. Lookups may run concurrently.
+    /// Source is validated before `cached` is consulted by structural key,
+    /// and reuse requires matching child objects and limits. Lookups may run concurrently.
     ///
     /// # Errors
     ///
@@ -850,7 +893,10 @@ pub(crate) fn validate_program_geometry(
     program: &BlockGraph,
     ordered: &[&BlockGraph],
 ) -> Result<(), ModuleError> {
-    for module in ordered.iter().filter(|module| !module.instances.is_empty()) {
+    for module in ordered
+        .iter()
+        .filter(|module| !module.instances.is_empty() && module.namespace_instance().is_none())
+    {
         validate_composite_geometry(program, module)
             .map_err(|error| program_geometry_error(&module.name, error))?;
     }
@@ -1043,7 +1089,9 @@ fn prepare_validated_program(
 ) -> Result<Arc<PreparedModuleRelations>, ModuleCertificationError> {
     let mut depths = HashMap::new();
     let mut levels: Vec<Vec<&BlockGraph>> = Vec::new();
-    for module in module_postorder_from(program, [program.root().name.as_str()]) {
+    let ordered = module_postorder_from(program, [program.root().name.as_str()]);
+    let keys = crate::program::definition_keys(&ordered);
+    for module in ordered {
         let depth = module
             .instances
             .iter()
@@ -1054,19 +1102,64 @@ fn prepare_validated_program(
         levels[depth].push(module);
         depths.insert(module.name.as_str(), depth);
     }
-    let keys = program.module_definition_cache_keys();
-    let mut prepared = HashMap::new();
+    let mut prepared = HashMap::<String, Arc<PreparedModuleRelations>>::new();
     for level in levels {
         let results = map_jobs(&level, jobs, |&module| {
             if let Some(summary) = cached(&keys[&module.name]).filter(|summary| {
-                summary.limits == limits && summary.implementation_key == keys[&module.name]
+                // Fingerprints only locate candidates. Local source is exact
+                // and every child must match the already checked object, so
+                // even a transitive fingerprint collision is a cache miss.
+                summary.limits == limits
+                    && summary.implementation_key == keys[&module.name]
+                    && (!certify || summary.interface_certified.get().is_some())
+                    && module.instances.iter().all(|instance| {
+                        summary
+                            .dependencies
+                            .get(&instance.definition)
+                            .is_some_and(|cached| {
+                                Arc::ptr_eq(cached, &prepared[&instance.definition])
+                            })
+                    })
             }) {
                 return Ok(summary);
             }
             let graph_error = |source| certification_error(&module.name, source);
-            let mut linked =
-                crate::flatten_module_definition(program, module, "").map_err(graph_error)?;
-            linked.graph = linked.graph.fix_shadowed_faces();
+            let linked = OnceLock::new();
+            let mut unnormalized = None;
+            let defer = module.namespace_instance().is_some_and(|instance| {
+                let child = &prepared[&instance.definition];
+                child.linked.get().is_none_or(|linked| {
+                    !linked.graph.has_actions() && linked.graph.branch_definitions().is_empty()
+                })
+            });
+            if !defer {
+                let mut record =
+                    crate::program::link_module_definition_with(module, "", |instance, prefix| {
+                        let child = &prepared[&instance.definition];
+                        let (source, prefix) = child.source_definition(prefix);
+                        let linked = source.linked.get().expect("child has been prepared");
+                        let mut record = linked.in_scope(
+                            &prefix,
+                            source.unnormalized.as_ref().unwrap_or(&linked.graph),
+                            &source.definition.interface,
+                        )?;
+                        if child.namespace_only {
+                            record.bit_outputs.clear();
+                        }
+                        Ok(record)
+                    })
+                    .map_err(graph_error)?;
+                let fixed = record.graph.fix_shadowed_faces();
+                if record
+                    .graph
+                    .blocks()
+                    .zip(fixed.blocks())
+                    .any(|(lhs, rhs)| lhs.kind() != rhs.kind())
+                {
+                    unnormalized = Some(std::mem::replace(&mut record.graph, fixed));
+                }
+                linked.set(record).expect("newly linked definition");
+            }
             let summary = Arc::new(PreparedModuleRelations {
                 name: module.name.clone(),
                 implementation_key: keys[&module.name].clone(),
@@ -1086,10 +1179,15 @@ fn prepare_validated_program(
                     .collect(),
                 definition: module.clone_local_definition(),
                 linked,
+                namespace_only: defer,
+                unnormalized,
             });
             // A parent consuming outputs must not conceal an invalid child interface.
             if certify && module.name != program.root().name {
-                summary.certify_interface(&summary.linked.graph, &summary.linked.sites)?;
+                if !defer {
+                    let linked = summary.linked();
+                    summary.certify_interface(&linked.graph, &linked.sites)?;
+                }
                 summary.interface_certified.get_or_init(|| ());
             }
             Ok(summary)
@@ -1158,7 +1256,7 @@ fn summarize_definition(
     root: bool,
 ) -> Result<ModuleSummary, ModuleCertificationError> {
     let module = &prepared.definition;
-    let definition = &prepared.linked.graph;
+    let definition = &prepared.linked().graph;
     let limits = prepared.limits;
     let graph_error = |source| ModuleCertificationError::Graph {
         module: module.name.clone(),
@@ -1168,7 +1266,7 @@ fn summarize_definition(
     let mut space = prepared
         .compose(
             crate::GuardedTopology::new(definition, limits).map_err(composition_error)?,
-            &prepared.linked.sites,
+            &prepared.linked().sites,
         )
         .map_err(composition_error)?;
     if certify {
@@ -1213,7 +1311,7 @@ fn summarize_definition(
         canonical_space = prepared
             .compose(
                 crate::GuardedTopology::new(&canonical, limits).map_err(graph_error)?,
-                &prepared.linked.sites,
+                &prepared.linked().sites,
             )
             .map_err(graph_error)?;
         let values = vec![false; canonical_space.topology.variables.len()];
@@ -1991,6 +2089,104 @@ mod certificate_tests {
             .summarize_root(ModuleCertificationLimits::DEFAULT)
             .unwrap();
         assert!(summary.boundary_rows().len() > 0);
+    }
+
+    #[test]
+    fn equal_parent_fingerprints_cannot_reuse_a_different_child() {
+        let source = "BLOG 1.0
+module Leaf {
+  0: ZXZ [0,0,0]
+}
+module Wrapper {
+  leaf: Leaf @ [0,0,0]
+}
+module main {
+  nested: Wrapper @ [0,0,0]
+}";
+        let limits = ModuleCertificationLimits::DEFAULT;
+        let old = BlockGraph::from_text(source)
+            .unwrap()
+            .prepare_module_relations_with_cache(limits, NonZeroUsize::MIN, |_| None)
+            .unwrap();
+        let changed = BlockGraph::from_text(&source.replace("ZXZ", "XZX")).unwrap();
+        let keys = changed.module_definition_cache_keys();
+        // Force a hit in the fingerprint index without changing the old
+        // parent's dependency. Only exact child identity can reject it.
+        let mut wrapper = Arc::try_unwrap(old)
+            .unwrap()
+            .dependencies
+            .remove("Wrapper")
+            .unwrap();
+        let key = &keys["Wrapper"];
+        Arc::get_mut(&mut wrapper)
+            .unwrap()
+            .implementation_key
+            .clone_from(key);
+        let fresh = changed
+            .prepare_module_relations_with_cache(limits, NonZeroUsize::MIN, |candidate| {
+                (candidate == key).then(|| Arc::clone(&wrapper))
+            })
+            .unwrap();
+        assert!(!Arc::ptr_eq(&fresh.dependencies["Wrapper"], &wrapper));
+        let direct = crate::flatten_module_definition(&changed, changed.root(), "").unwrap();
+        assert_eq!(
+            fresh.linked().graph.to_blog_text(),
+            direct.graph.to_blog_text()
+        );
+        assert_eq!(fresh.linked().sites, direct.sites);
+        assert_eq!(
+            fresh.linked().sites[&IVec3::ZERO].instance_path,
+            "nested__leaf"
+        );
+    }
+
+    #[test]
+    fn postorder_linking_preserves_scoped_bindings_and_hidden_exports() {
+        let graph = BlockGraph::from_text(
+            "BLOG 1.0
+module Producer {
+  out fire = t
+  0: ZXZ [0,0,0]
+  m = measure 0
+  t = !m
+}
+module Consumer {
+  in enable
+  discard if enable
+}
+module Pair {
+  out fire = p.fire
+  p: Producer @ [0,0,0]
+  c: Consumer @ [0,0,0]
+  p.fire => c.enable
+}
+module Wrapper {
+  hidden: Pair @ [0,0,0]
+}
+module main {
+  a: Wrapper @ [0,0,0]
+  b: Wrapper @ [3,0,0] rotate Z 90
+}",
+        )
+        .unwrap();
+        let direct = crate::flatten_module_definition(&graph, graph.root(), "").unwrap();
+        let prepared = graph
+            .prepare_module_relations_with_cache(
+                ModuleCertificationLimits::DEFAULT,
+                NonZeroUsize::MIN,
+                |_| None,
+            )
+            .unwrap();
+        let linked = prepared.linked();
+        assert_eq!(linked.graph.to_blog_text(), direct.graph.to_blog_text());
+        assert_eq!(linked.action_scopes, direct.action_scopes);
+        assert_eq!(linked.sites, direct.sites);
+        assert!(
+            prepared.dependencies["Wrapper"]
+                .linked()
+                .bit_outputs
+                .is_empty()
+        );
     }
 
     #[test]

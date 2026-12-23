@@ -89,19 +89,19 @@ an oversized source before spending memory on it.
 
 ## 2. Certification
 
-Bloq computes a canonical key from the source's resolved BLOG text. If the
-compile cache already holds a finished artifact for that key and
-configuration, compilation reuses it.
+A reusable compile context can look up a finished hierarchical artifact by
+configuration and resolved BLOG text. The one-shot `compile` path skips that
+lookup and returns the freshly assembled IR directly.
 
 On a cache miss, a hierarchical graph is prepared definition by definition:
 
-1. **Reuse.** Logical definition relations are shared independently of physical
-   configuration; their keys include transitive definitions and certification
-   limits. Physical definition variants are shared within their configuration
-   and orientation. Both can be reused across different root programs.
-2. **Link.** Each prepared definition retains its linked graph and qualified
-   instance names. Certification, DAG inspection, and physical preparation reuse
-   that graph. Each instance still owns its outcome names and physical records.
+1. **Reuse logical relations.** Bloq visits children before parents. The local
+   declaration and ordered child fingerprints locate a cache candidate.
+   Reuse requires the same certification limits, the same local declaration
+   and the same prepared children, so a fingerprint collision is harmless.
+2. **Link.** A parent places each prepared child and qualifies its names.
+   Empty identity wrappers contribute only a path prefix. Each instance owns
+   its outcome names and physical records.
 3. **Certify.** Each child definition's public interface is checked: every
    named readout must close before its live outputs. The root is checked again
    after composition, because a new connection can make a locally valid
@@ -186,12 +186,12 @@ blocks Bloq caches one **template** per distinct signature. A template holds:
 A selective cap has one template per basis. A T block has cultivation and
 escape templates, or the configured ideal preparation.
 
-Hierarchies without continuing branches retain an inventory of independent
-templates per definition, keyed by local position and signature. A selective
-cap includes both arms. Linking derives the signature and temporal Hadamard
-flags from the connected graph. Each instance binds its selector and receives
-its own measurement records. Continuing branches keep their local guarded
-physical contexts.
+Bloq derives signatures from the linked geometry, including Hadamards at
+module seams and any wire folding that crosses those seams. Native workers
+compile the distinct signatures required by the local guarded cases.
+Concurrent requests for the same signature share one build. Each program
+assigns template IDs in lowering order, so worker completion order leaves the
+IR unchanged.
 
 **Bind spatial Hadamards after linking.** A parent can extend a wall or
 turn an end into a shared corner. Bloq computes the clock on the connected
@@ -261,6 +261,10 @@ The source's classical behavior becomes IR nodes:
 | Shot rejection | `Discard` effect |
 | Retried T preparation | `RepeatUntilSuccess` region with accepted exports |
 
+A shared record parity can appear once in an unindexed observable fragment.
+Ordered `Compose` edges refer to that fragment at each use. Record sharing
+keeps the order of boundary Pauli products, including repeated operands.
+
 A record in an alternative that was not taken is unavailable, and only an
 accepted retry attempt exports its records and resource patch. The
 compiler additionally checks that the emitted dependency graph is
@@ -307,8 +311,8 @@ relations or `--samples 3` to repeat planning. Definition preparation is timed
 separately; the reference excludes certification and is not a cold-compiler
 baseline.
 
-The selective inventory benchmark compares cold compilation, warm block
-templates, and reused definitions under changed parent bindings:
+The selective cap benchmark compares cold compilation, warm block
+templates, and reused definitions under changed parent bindings.
 
 ```sh
 cargo bench --locked -p bloq_compile --bench bench -- selective-definition-inventory

@@ -19,7 +19,7 @@ use crate::lower::{PhysicalInput, lower_clifford_proxy};
 use crate::port::PortExpansionMap;
 use crate::signature::{
     BlockSignature, BlockSignatureMap, LayerSchedule, block_signatures,
-    join_component_layer_schedules, relocatable_block_signatures,
+    join_component_layer_schedules,
 };
 use crate::{Bloq, CompileError, Connectivity};
 
@@ -176,132 +176,6 @@ impl PreparedTemplates {
     }
 }
 
-/// Selector-free physical inventory. Selective entries retain both measurement
-/// templates; Boolean bindings and record identities belong to linked instances.
-pub(crate) struct PreparedDefinitionObject {
-    name: String,
-    dependencies: Vec<Arc<PreparedDefinitionObject>>,
-    variants: CompiledDefinitionVariants,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct DefinitionVariantKey {
-    local_position: IVec3,
-    signature: BlockSignature,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct DefinitionObjectCacheKey {
-    implementation: String,
-    orientations: Vec<bloq_graph::ModuleOrientation>,
-}
-
-#[derive(Debug, Clone)]
-struct PreparedSiteRelocation {
-    position: IVec3,
-    definition: usize,
-    local_position: IVec3,
-}
-
-/// Only independently compiled templates live here. The linker derives temporal
-/// Hadamard flags from the linked graph and binds wall clocks component by component.
-type CompiledDefinitionVariants = crate::FxMap<DefinitionVariantKey, TemplateRef>;
-
-fn build_definition_objects(
-    cache: &crate::cache::TemplateCacheShard,
-    names: &[String],
-    mut parts_by_name: std::collections::HashMap<String, CompiledDefinitionVariants>,
-    mut built: std::collections::HashMap<String, Arc<PreparedDefinitionObject>>,
-    definition_keys: &std::collections::HashMap<String, String>,
-    orientations_by_name: &std::collections::HashMap<String, Vec<bloq_graph::ModuleOrientation>>,
-    program: &BlockGraph,
-) -> Vec<Arc<PreparedDefinitionObject>> {
-    while built.len() < names.len() {
-        let before = built.len();
-        for name in names {
-            if built.contains_key(name) {
-                continue;
-            }
-            let definition = program
-                .module(name)
-                .expect("reachable cache keys name validated definitions");
-            let mut dependency_names = definition
-                .instances
-                .iter()
-                .map(|instance| instance.definition.as_str())
-                .collect::<Vec<_>>();
-            dependency_names.sort_unstable();
-            dependency_names.dedup();
-            if dependency_names
-                .iter()
-                .any(|dependency| !built.contains_key(*dependency))
-            {
-                continue;
-            }
-            let dependencies = dependency_names
-                .into_iter()
-                .map(|dependency| Arc::clone(&built[dependency]))
-                .collect();
-            let variants = parts_by_name
-                .remove(name)
-                .expect("every definition has a retained object or compiled parts");
-            let object = PreparedDefinitionObject {
-                name: name.clone(),
-                dependencies,
-                variants,
-            };
-            let object = cache.insert_definition_object(
-                DefinitionObjectCacheKey {
-                    implementation: definition_keys[name].clone(),
-                    orientations: orientations_by_name[name].clone(),
-                },
-                Arc::new(object),
-            );
-            built.insert(name.clone(), object);
-        }
-        assert!(
-            built.len() > before,
-            "validated module dependencies are acyclic"
-        );
-    }
-    let definitions = names
-        .iter()
-        .map(|name| Arc::clone(&built[name]))
-        .collect::<Vec<_>>();
-    debug_assert!(definitions.iter().all(|object| {
-        object
-            .dependencies
-            .windows(2)
-            .all(|pair| pair[0].name < pair[1].name)
-    }));
-    definitions
-}
-
-fn relocate_definition_sites(
-    definitions: &[Arc<PreparedDefinitionObject>],
-    linked_positions: impl IntoIterator<Item = IVec3>,
-    module_sites: &std::collections::HashMap<IVec3, bloq_graph::MaterializedModuleSite>,
-) -> Vec<PreparedSiteRelocation> {
-    let definition_by_name = definitions
-        .iter()
-        .enumerate()
-        .map(|(index, definition)| (definition.name.as_str(), index))
-        .collect::<std::collections::HashMap<_, _>>();
-    let mut relocations = linked_positions
-        .into_iter()
-        .map(|position| {
-            let site = &module_sites[&position];
-            PreparedSiteRelocation {
-                position,
-                definition: definition_by_name[site.definition.as_str()],
-                local_position: site.local_position,
-            }
-        })
-        .collect::<Vec<_>>();
-    relocations.sort_unstable_by_key(|site| site.position.to_array());
-    relocations
-}
-
 /// Use the same effective connectivity for emitted sites and lookup neighbors.
 fn linked_block_signature(
     graph: &BlockGraph,
@@ -345,78 +219,6 @@ fn select_link_signatures(
         validate_fixed_bulk(signature)?;
     }
     Ok(signatures)
-}
-
-fn select_module_link_templates_with_schedule(
-    context: &CompileContext,
-    graph: &BlockGraph,
-    ports: &PortExpansionMap,
-    definitions: &[Arc<PreparedDefinitionObject>],
-    sites: &[PreparedSiteRelocation],
-    signatures: &BlockSignatureMap,
-) -> Result<CompiledTemplateMap, CompileError> {
-    let mut compiled = CompiledTemplateMap::default();
-    for site in sites {
-        let linked_signature = signatures[&site.position];
-        validate_fixed_bulk(linked_signature)?;
-        if linked_signature.wall_schedule().is_some() {
-            // The wall clock is only known after the parent connects its sites.
-            continue;
-        }
-        let definition = &definitions[site.definition];
-        let block = graph
-            .get_block(site.position)
-            .expect("module relocation names a linked block");
-        let mut graph_connectivity = BlockSignature::graph_connectivity(block, graph);
-        if let Some(dir) = ports
-            .get(&site.position)
-            .and_then(|port| port.cube_pipe_dir())
-        {
-            graph_connectivity = graph_connectivity.with_pipe(dir);
-        }
-        let variant = DefinitionVariantKey {
-            local_position: site.local_position,
-            signature: linked_signature,
-        };
-        let template = if let Some(&template) = definition.variants.get(&variant) {
-            template
-        } else {
-            // A cap can arrive through a port. Its host needs a padded seed.
-            // Folding a wall across that port can also exchange the cube's
-            // X/Z frame and the boundary basis inherited by its Y endpoint.
-            let mut seed = variant;
-            if matches!(
-                linked_signature.layer_schedule,
-                Some(LayerSchedule::SpatialY(_))
-            ) {
-                seed.signature.layer_schedule = Some(LayerSchedule::Padded);
-                if !definition.variants.contains_key(&seed) {
-                    seed.signature.kind = linked_signature.kind.flip_xz_basis();
-                }
-            } else if linked_signature.spatial_y_host.is_some() {
-                seed.signature.boundary_basis = linked_signature.boundary_basis.map(Basis::flip);
-            }
-            if !definition.variants.contains_key(&seed) {
-                return Err(CompileError::MissingModulePhysicalVariant {
-                    module: definition.name.clone(),
-                    local_position: site.local_position,
-                    linked_position: site.position,
-                    signature: format!(
-                        "signature={linked_signature:?}, graph={graph_connectivity:?}"
-                    ),
-                });
-            }
-            context.compile_block_signature(linked_signature)?
-        };
-        compiled.insert(
-            site.position,
-            CompiledTemplateInfo {
-                graph_connectivity,
-                template,
-            },
-        );
-    }
-    Ok(compiled)
 }
 
 /// Compile `graph` at `distance`, returning the lowered program.
@@ -469,7 +271,18 @@ pub fn compile_with(
     graph: &BlockGraph,
     config: CompileConfig,
 ) -> Result<CompileArtifacts, CompileError> {
-    CompileContext::new(config).compile(graph)
+    let context = CompileContext::new(config);
+    // A fresh context cannot reuse a finished object. Return the owned
+    // artifact directly, without serializing the source or copying its IR.
+    if graph.has_module_structure() {
+        let started_at = Instant::now();
+        graph.validate_with_limits(config.certification_limits())?;
+        let mut artifacts = registry::compile_hierarchy(&context, graph, default_module_jobs())?;
+        artifacts.compile_duration = started_at.elapsed();
+        Ok(artifacts)
+    } else {
+        registry::compile_graph(&context, graph)
+    }
 }
 
 /// The code distance `bloq` was compiled at, or `None` if it carries no
@@ -961,7 +774,7 @@ impl CompileContext {
 
     /// Compile a target-specific block-graph object for repeated linking.
     /// Both fixed and symbolic inputs cache their finished IR. Exact
-    /// definition variants remain reusable across different root programs.
+    /// linked block signatures remain reusable across different root programs.
     ///
     /// # Errors
     ///
@@ -1134,54 +947,40 @@ impl CompileContext {
         })
     }
 
-    fn prepare_module_definitions(
+    /// Authored child interfaces have already passed C0. A rotation can
+    /// change the time direction, so certify those views before linking.
+    fn certify_rotations(
         &self,
         program: &BlockGraph,
         summary: &Arc<bloq_graph::PreparedModuleRelations>,
         jobs: NonZeroUsize,
-    ) -> Result<Vec<Arc<PreparedDefinitionObject>>, CompileError> {
-        let prepared_definitions = summary.definitions();
-        let definition_keys = prepared_definitions
-            .iter()
-            .map(|definition| {
-                (
-                    definition.name().to_owned(),
-                    definition.implementation_key().to_owned(),
-                )
-            })
-            .collect::<std::collections::HashMap<_, _>>();
-        let prepared_by_name = prepared_definitions
-            .iter()
-            .map(|definition| (definition.name(), definition))
-            .collect::<crate::FxMap<_, _>>();
-        let seam_faces = program.module_public_seam_faces();
-        let orientations_by_name = program.definition_orientations();
-        let mut names = definition_keys.keys().cloned().collect::<Vec<_>>();
-        names.sort_unstable();
-        // Retain hits until assembly: another context may clear the shared
-        // cache while missing definitions are compiled.
-        let mut cached = std::collections::HashMap::new();
-        let mut missing_names = Vec::new();
-        for name in &names {
-            let key = DefinitionObjectCacheKey {
-                implementation: definition_keys[name].clone(),
-                orientations: orientations_by_name[name].clone(),
-            };
-            if let Some(object) = self.cache.definition_object(&key) {
-                cached.insert(name.clone(), object);
-            } else {
-                missing_names.push(name);
-            }
+    ) -> Result<(), CompileError> {
+        if !program
+            .modules()
+            .flat_map(|module| &module.instances)
+            .any(|instance| instance.rotation != bloq_graph::ModuleRotation::IDENTITY)
+        {
+            return Ok(());
         }
-        let compile_one = |name: &String| -> Result<CompiledDefinitionVariants, CompileError> {
-            self.check_cancellation()?;
-            let definition = prepared_by_name[name.as_str()];
-            let linked = definition.linked();
-            let mut variants = crate::FxMap::default();
-            for &orientation in &orientations_by_name[name] {
+        let orientations = program.definition_orientations();
+        let definitions = summary.definitions();
+        let views = definitions
+            .iter()
+            .flat_map(|definition| {
+                orientations[definition.name()]
+                    .iter()
+                    .filter(|&&orientation| orientation != bloq_graph::ModuleOrientation::IDENTITY)
+                    .map(move |&orientation| (definition, orientation))
+            })
+            .collect::<Vec<_>>();
+        for result in bloq_graph::map_jobs(
+            &views,
+            jobs,
+            |&(definition, orientation)| -> Result<(), CompileError> {
                 self.check_cancellation()?;
-                let oriented_graph = linked.graph.with_orientation_lenient(orientation)?;
-                let oriented_sites = linked
+                let linked = definition.linked();
+                let graph = linked.graph.with_orientation_lenient(orientation)?;
+                let sites = linked
                     .sites
                     .iter()
                     .map(|(&position, site)| {
@@ -1191,79 +990,14 @@ impl CompileContext {
                             .try_rotate_position(position)
                             .map(|position| (position, site))
                     })
-                    .collect::<Result<std::collections::HashMap<_, _>, _>>()?;
-                // Preparation proves each child's authored interface. Rotated
-                // time directions still need their own C0 check before linking.
-                if name != BlockGraph::ENTRY_MODULE
-                    && orientation != bloq_graph::ModuleOrientation::IDENTITY
-                {
-                    definition.certify_interface(&oriented_graph, &oriented_sites)?;
-                }
-                let graph = oriented_graph.canonical_true_branch_view()?;
-                let graph = graph.fix_shadowed_faces();
-                let (mut graph, ports) =
-                    crate::port::expand_port_topology(&graph, self.config.code_distance())?;
-                crate::signature::fold_y_wires(&mut graph, &ports, &oriented_graph)?;
-                let local_positions = oriented_sites
-                    .iter()
-                    .filter(|(_, site)| site.definition == *name && site.instance_path.is_empty())
-                    .map(|(&position, _)| position)
-                    .collect::<crate::FxSet<_>>();
-                // This is the linked definition, including its descendants. A spatial
-                // public port can later join a rotation in any parent. Both projections
-                // of a branch must also support the common component schedule.
-                let may_join_planar = graph.branch_definitions().iter().any(|region| {
-                    region
-                        .arm(!region.shown_true())
-                        .blocks()
-                        .any(|b| b.kind().is_planar_rotation())
-                }) || ports.values().any(|port| port.is_spatial())
-                    || graph
-                        .blocks()
-                        .any(|block| block.kind().is_planar_rotation());
-                let mut compile_view = |view: &BlockGraph| {
-                    let signatures = relocatable_block_signatures(
-                        view,
-                        &local_positions,
-                        self.config.code_distance(),
-                    )?;
-                    self.compile_definition_variants(
-                        &signatures,
-                        &oriented_sites,
-                        &seam_faces,
-                        &ports,
-                        may_join_planar,
-                        &mut variants,
-                    )
-                };
-                compile_view(&graph)?;
-                let regions = graph.branch_regions()?;
-                if !regions.is_empty() {
-                    let projected = graph.project_branches_deferred(
-                        regions.iter().map(|region| (region.target, false)),
-                    )?;
-                    compile_view(&projected)?;
-                }
-            }
-            Ok(variants)
-        };
-
-        let results = bloq_graph::map_jobs(&missing_names, jobs, |&name| compile_one(name));
-        let parts_by_name = missing_names
-            .into_iter()
-            .zip(results)
-            .map(|(name, result)| result.map(|parts| (name.clone(), parts)))
-            .collect::<Result<_, _>>()?;
-
-        Ok(build_definition_objects(
-            &self.cache,
-            &names,
-            parts_by_name,
-            cached,
-            &definition_keys,
-            &orientations_by_name,
-            program,
-        ))
+                    .collect::<Result<_, _>>()?;
+                definition.certify_interface(&graph, &sites)?;
+                Ok(())
+            },
+        ) {
+            result?;
+        }
+        Ok(())
     }
 
     fn prepare_proxy(&self) -> Result<PreparedProxy, CompileError> {
@@ -1274,7 +1008,12 @@ impl CompileContext {
             ports,
         } = self.preflight_proxy()?;
         self.report_progress(CompileStage::Templates)?;
-        let compiled = self.compile_blocks(&graph, &ordered_blocks(&graph), &signatures)?;
+        let compiled = self.compile_blocks(
+            &graph,
+            &ordered_blocks(&graph),
+            &signatures,
+            NonZeroUsize::MIN,
+        )?;
         let plan = crate::lower::LinkedPlanInput::from_module_graph(
             &graph,
             &ports,
@@ -1336,92 +1075,38 @@ impl CompileContext {
         })
     }
 
-    fn compile_definition_variants(
-        &self,
-        signatures: &BlockSignatureMap,
-        module_sites: &std::collections::HashMap<IVec3, bloq_graph::MaterializedModuleSite>,
-        seam_faces: &std::collections::HashMap<(String, IVec3), Vec<bloq_graph::Direction>>,
-        ports: &PortExpansionMap,
-        may_join_planar: bool,
-        variants: &mut CompiledDefinitionVariants,
-    ) -> Result<(), CompileError> {
-        for (&position, &signature) in signatures {
-            self.check_cancellation()?;
-            let site = &module_sites[&position];
-            debug_assert!(site.instance_path.is_empty());
-            let mut signature = signature;
-            if let Some(dir) = ports.get(&position).and_then(|port| port.cube_pipe_dir()) {
-                signature.connectivity = signature.connectivity.with_pipe(dir);
-            }
-            validate_fixed_bulk(signature)?;
-            let mut register = |candidate: BlockSignature| -> Result<(), CompileError> {
-                if candidate.wall_schedule().is_some() {
-                    return Ok(());
-                }
-                let key = DefinitionVariantKey {
-                    local_position: site.local_position,
-                    signature: candidate,
-                };
-                if let std::collections::hash_map::Entry::Vacant(entry) = variants.entry(key) {
-                    entry.insert(self.compile_block_signature(candidate)?);
-                }
-                Ok(())
-            };
-            register(signature)?;
-
-            // A public spatial seam needs only its plain form here. Spatial H
-            // is bound at link time. Temporal H can change the boundary basis.
-            let mut candidate = signature;
-            let mut temporal_seam = false;
-            for &face in seam_faces
-                .get(&(site.definition.clone(), site.local_position))
-                .into_iter()
-                .flatten()
-            {
-                let direction = site.orientation.rotate_direction(face);
-                if direction.is_spatial() {
-                    candidate.connectivity = candidate.connectivity.with_plain_pipe(direction);
-                } else {
-                    temporal_seam = true;
-                }
-            }
-            if signature.layer_schedule.is_some() {
-                for schedule in crate::signature::definition_layer_schedules(
-                    signature.kind,
-                    candidate.connectivity,
-                    may_join_planar,
-                ) {
-                    candidate.layer_schedule = Some(schedule);
-                    register(candidate)?;
-                }
-                continue;
-            }
-            let bases: &[Option<Basis>] = if temporal_seam && signature.boundary_basis.is_some() {
-                &[Some(Basis::X), Some(Basis::Z)]
-            } else {
-                std::slice::from_ref(&signature.boundary_basis)
-            };
-            for &basis in bases {
-                candidate.boundary_basis = basis;
-                if candidate.kind == BlockKind::T && !self.config.prepare_t_with_mpps() {
-                    for side in crate::block::fixed_bulk::t::SurgeryLayout::SIDE_PRIORITY {
-                        candidate.surgery_side = Some(side);
-                        register(candidate)?;
-                    }
-                } else {
-                    register(candidate)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn compile_blocks(
         &self,
         graph: &BlockGraph,
         blocks: &[&Block],
         signatures: &BlockSignatureMap,
+        jobs: NonZeroUsize,
     ) -> Result<CompiledTemplateMap, CompileError> {
+        // The linked geometry already accounts for rotation, folded wires,
+        // both seam frames, and the final component clock. Compile exactly
+        // these signatures in first-use order. Lowering assigns local ids in
+        // that order regardless of the order in which workers finish.
+        let mut indices = crate::FxMap::default();
+        let mut unique = Vec::new();
+        if self.clifford_proxy.is_none() {
+            for block in blocks {
+                let signature = signatures[&block.pos()];
+                if signature.wall_schedule().is_some() {
+                    validate_fixed_bulk(signature)?;
+                    continue;
+                }
+                indices.entry(signature).or_insert_with(|| {
+                    let index = unique.len();
+                    unique.push(signature);
+                    index
+                });
+            }
+        }
+        let templates = bloq_graph::map_jobs(&unique, jobs, |&signature| {
+            self.compile_block_signature(signature)
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
         let mut compiled = crate::FxMap::with_capacity_and_hasher(blocks.len(), Default::default());
         let mut proxy_pins = self
             .clifford_proxy
@@ -1449,7 +1134,7 @@ impl CompileContext {
                 });
                 self.proxy_template_ref(signature, pin)?
             } else {
-                self.compile_block_signature(signature)?
+                templates[indices[&signature]]
             };
             compiled.insert(
                 block.pos(),
@@ -3087,7 +2772,7 @@ out q3: data = 8
             block_signatures(graph, &join_component_layer_schedules(graph), ctx.config)
                 .expect("valid graph");
         let blocks = ordered_blocks(graph);
-        ctx.compile_blocks(graph, &blocks, &signatures)
+        ctx.compile_blocks(graph, &blocks, &signatures, NonZeroUsize::MIN)
             .expect("compile blocks");
         ctx.cache.pool_len()
     }
@@ -4558,27 +4243,6 @@ module main {{
         assert_eq!(compiled_distance(&Bloq::default()), None);
     }
 
-    fn cached_module_definitions(
-        context: &CompileContext,
-        program: &BlockGraph,
-    ) -> std::collections::HashMap<String, Arc<PreparedDefinitionObject>> {
-        let orientations = program.definition_orientations();
-        program
-            .module_definition_cache_keys()
-            .into_iter()
-            .map(|(name, implementation)| {
-                let object = context
-                    .cache
-                    .definition_object(&DefinitionObjectCacheKey {
-                        implementation,
-                        orientations: orientations[&name].clone(),
-                    })
-                    .expect("compiled definition is cached");
-                (name, object)
-            })
-            .collect()
-    }
-
     #[test]
     fn shared_cache_reuses_the_compiled_module_object() {
         let cache = crate::SharedCompileCache::new();
@@ -4633,33 +4297,69 @@ module main {{
     }
 
     #[test]
-    fn selective_definition_inventory_matches_guarded_physical_selection() {
+    fn linked_selectives_compile_only_the_requested_boundary_bases() {
+        let single = BlockGraph::from_text(
+            "BLOG 1.0
+module Cap {
+  in q: data = 0
+  in basis
+  out result = m
+  0: Port [0,0,0] role=input
+  1: XZ [0,0,1]
+  0 -> +Z
+  resolve 1 if basis
+  m = measure 1
+}
+module main {
+  in qa: data = 0
+  out x = mx
+  0: Port [0,0,-1] role=input
+  1: ZXZ [0,0,0]
+  2: ZXZ [3,0,-1]
+  0 -> +Z
+  a: Cap @ [0,0,0]
+  1 -> a.q
+  mx = measure 2
+  x => a.basis
+}",
+        )
+        .unwrap();
+        let context = CompileContext::new(CompileConfig::default());
+        let linked = context.compile_and_validate(&single).unwrap().bloq;
+        let bases = context
+            .cache
+            .compiled_blocks()
+            .keys()
+            .filter(|signature| signature.kind.is_selective())
+            .map(|signature| signature.boundary_basis.unwrap())
+            .collect::<crate::FxSet<_>>();
+        assert_eq!(bases.len(), 1);
+        let flat = compile_with(&single.flatten().unwrap(), context.config)
+            .unwrap()
+            .bloq;
+        assert!(linked.to_binary() == flat.to_binary());
+
         for kind in ["XY", "XZ", "YZ"] {
             for boundary in ["ZXZ", "XZX"] {
                 let program = selective_module_program(kind, boundary, "y");
                 let context = CompileContext::new(CompileConfig::default());
                 let prepared = context.compile(&program).unwrap().bloq;
-                let definitions = cached_module_definitions(&context, &program);
-                let cap = &definitions["Cap"];
-                let bases = cap
-                    .variants
-                    .iter()
-                    .filter(|(key, _)| key.local_position == IVec3::Z)
-                    .map(|(key, template)| {
-                        assert!(matches!(template, TemplateRef::Selective { .. }));
-                        key.signature.boundary_basis.unwrap()
+                let bases = context
+                    .cache
+                    .compiled_blocks()
+                    .into_iter()
+                    .filter(|(signature, _)| signature.kind.is_selective())
+                    .map(|(signature, template)| {
+                        assert!(template.is_selective());
+                        signature.boundary_basis.unwrap()
                     })
                     .collect::<crate::FxSet<_>>();
                 assert_eq!(bases, crate::FxSet::from_iter([Basis::X, Basis::Z]));
-                let reference = registry::compile_hierarchy_without_inventory(
-                    &CompileContext::new(CompileConfig::default()),
-                    &program,
-                )
-                .unwrap()
-                .bloq;
-                assert_eq!(
-                    prepared.to_binary(),
-                    reference.to_binary(),
+                let reference = compile_with(&program.flatten().unwrap(), context.config)
+                    .unwrap()
+                    .bloq;
+                assert!(
+                    prepared.to_binary() == reference.to_binary(),
                     "{kind} {boundary}"
                 );
                 for a in [false, true] {
@@ -4679,24 +4379,24 @@ module main {{
     }
 
     #[test]
-    fn selective_definition_inventory_reuses_across_parent_bindings() {
+    fn linked_selectives_reuse_signatures_across_parent_bindings() {
         let cache = crate::SharedCompileCache::new();
         let config = CompileConfig::default();
         let independent = selective_module_program("XZ", "ZXZ", "y");
         let shared = selective_module_program("XZ", "XZX", "x");
         let first_context = CompileContext::with_shared_cache(config, &cache);
         let first = first_context.compile_object(&independent).unwrap();
-        let first_definition = cached_module_definitions(&first_context, &independent)
-            .remove("Cap")
-            .unwrap();
+        let first_templates = first_context.cache.compiled_blocks();
         let second_context = CompileContext::with_shared_cache(config, &cache);
         let second = second_context.compile_object(&shared).unwrap();
-        let second_definition = cached_module_definitions(&second_context, &shared)
-            .remove("Cap")
-            .unwrap();
-
+        let second_templates = second_context.cache.compiled_blocks();
         assert!(!Arc::ptr_eq(&first.artifacts, &second.artifacts));
-        assert!(Arc::ptr_eq(&first_definition, &second_definition));
+        assert!(
+            first_templates
+                .iter()
+                .filter(|(_, template)| template.is_selective())
+                .all(|(signature, template)| second_templates.get(signature) == Some(template))
+        );
         let first_relations = first_context
             .prepare_relations(&independent, default_module_jobs())
             .unwrap();
@@ -4754,7 +4454,7 @@ module main {{
     }
 
     #[test]
-    fn selective_definition_inventory_preserves_feedback_and_output_frames() {
+    fn linked_selectives_preserve_feedback_and_output_frames() {
         for (label, graph) in [
             ("T", GalleryItem::T.build()),
             ("phase gradient", GalleryItem::PhaseGradientK4.build()),
@@ -4763,54 +4463,64 @@ module main {{
             let program = graph.with_inferred_interface().unwrap();
             let context = CompileContext::new(CompileConfig::default());
             let prepared = context.compile(&program).unwrap().bloq;
-            let reference = registry::compile_hierarchy_without_inventory(
-                &CompileContext::new(CompileConfig::default()),
-                &program,
-            )
-            .unwrap()
-            .bloq;
-            assert_eq!(prepared.to_binary(), reference.to_binary(), "{label}");
+            let reference = compile_with(&program.flatten().unwrap(), context.config)
+                .unwrap()
+                .bloq;
+            prepared.validate().unwrap();
+            assert_eq!(
+                prepared.output_frames(),
+                reference.output_frames(),
+                "{label}"
+            );
+            assert!(prepared.to_binary() == reference.to_binary(), "{label}");
             assert!(!prepared.output_frames().is_empty());
             assert!(
-                cached_module_definitions(&context, &program)
+                context
+                    .cache
+                    .compiled_blocks()
                     .values()
-                    .any(|definition| {
-                        definition
-                            .variants
-                            .values()
-                            .any(|template| template.is_selective())
-                    }),
-                "{label} needs selective inventory coverage"
+                    .any(|template| template.is_selective()),
+                "{label} uses a selective block"
             );
         }
     }
 
     #[test]
-    fn module_link_reports_a_missing_physical_variant() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        let definitions = [Arc::new(PreparedDefinitionObject {
-            name: "Leaf".into(),
-            dependencies: Vec::new(),
-            variants: crate::FxMap::default(),
-        })];
-        let sites = [PreparedSiteRelocation {
-            position: IVec3::ZERO,
-            definition: 0,
-            local_position: IVec3::ZERO,
-        }];
-
-        assert!(matches!(
-            select_module_link_templates_with_schedule(
-                &CompileContext::new(CompileConfig::default()),
-                &graph,
-                &PortExpansionMap::default(),
-                &definitions,
-                &sites,
-                &block_signatures(&graph, &Default::default(), CompileConfig::default()).unwrap(),
-            ),
-            Err(CompileError::MissingModulePhysicalVariant { .. })
-        ));
+    fn multi_cube_y_wire_folds_across_a_hadamard_module_seam() {
+        let graph = BlockGraph::from_text(
+            "BLOG 1.0
+module Cap {
+    out q: data = 2
+    0: ZXZ [0,0,0]
+    1: ZXZ [1,0,0]
+    2: Port [2,0,0] role=output
+    3: Y [-1,0,0]
+    3 -> 0
+    0 -> 1
+    1 -> 2
+}
+module main {
+    out r: data = 2
+    cap: Cap @ [0,0,0]
+    1: XZX [2,0,0]
+    2: Port [2,0,1] role=output
+    cap.q -H> 1
+    1 -> 2
+}",
+        )
+        .unwrap();
+        let context = CompileContext::new(CompileConfig::new(3));
+        let linked = context.compile_and_validate(&graph).unwrap().bloq;
+        let flat = context
+            .compile_and_validate(&graph.flatten().unwrap())
+            .unwrap()
+            .bloq;
+        assert_eq!(linked.to_binary(), flat.to_binary());
+        assert!(
+            bloq_vm::run_bloq(&linked, 8, 7)
+                .unwrap()
+                .all_detectors_constant()
+        );
     }
 
     #[test]
@@ -4835,7 +4545,13 @@ module main {{
         let oracle = context.compile_object(&flat).unwrap();
         let hierarchy = context.compile_object(&structured).unwrap();
         assert!(!Arc::ptr_eq(&oracle.artifacts, &hierarchy.artifacts));
-        assert!(!cached_module_definitions(&context, &structured).is_empty());
+        assert_eq!(
+            hierarchy.artifacts.bloq.to_binary(),
+            compile_with(&structured, context.config)
+                .unwrap()
+                .bloq
+                .to_binary()
+        );
     }
 
     #[test]
@@ -4914,37 +4630,17 @@ module main {{
         .unwrap();
         let cache = crate::SharedCompileCache::new();
         let context = CompileContext::with_shared_cache(CompileConfig::default(), &cache);
-        context.compile_object(&program).unwrap();
-        let mut retained = cached_module_definitions(&context, &program);
-        let root = retained.remove(BlockGraph::ENTRY_MODULE).unwrap();
-        let parts = std::collections::HashMap::from([(root.name.clone(), root.variants.clone())]);
-        let mut names = program
-            .module_definition_cache_keys()
-            .into_keys()
-            .collect::<Vec<_>>();
-        names.sort_unstable();
-
-        // A deterministic interleaving: eviction after lookups but before
-        // assembling a new root from a cached child and newly compiled parts.
+        let first = context.compile_object(&program).unwrap();
+        let templates = context.cache.compiled_blocks();
+        assert_eq!(templates.len(), 1);
         cache.clear();
-        let definitions = build_definition_objects(
-            &context.cache,
-            &names,
-            parts,
-            retained,
-            &program.module_definition_cache_keys(),
-            &program.definition_orientations(),
-            &program,
+        let rebuilt = context.compile_object(&program).unwrap();
+        assert!(!Arc::ptr_eq(&first.artifacts, &rebuilt.artifacts));
+        assert_eq!(templates, context.cache.compiled_blocks());
+        assert_eq!(
+            first.artifacts.bloq.to_binary(),
+            rebuilt.artifacts.bloq.to_binary()
         );
-
-        let rebuilt_root = definitions
-            .iter()
-            .find(|definition| definition.name == "main")
-            .unwrap();
-        assert!(Arc::ptr_eq(
-            &rebuilt_root.dependencies[0],
-            &root.dependencies[0]
-        ));
     }
 
     #[test]
@@ -4994,28 +4690,22 @@ module main {
                 parallel.bloq.to_binary(),
                 "{label}"
             );
-            if program.has_continuing_branches() {
-                let orientations = program.definition_orientations();
-                for (name, implementation) in program.module_definition_cache_keys() {
-                    assert!(
-                        serial_context
-                            .cache
-                            .definition_object(&DefinitionObjectCacheKey {
-                                implementation,
-                                orientations: orientations[&name].clone(),
-                            })
-                            .is_none(),
-                        "continuing hierarchies retain guarded physical contexts"
-                    );
-                }
-            } else {
-                assert!(!cached_module_definitions(&serial_context, &program).is_empty());
-            }
+            let serial_signatures = serial_context
+                .cache
+                .compiled_blocks()
+                .into_keys()
+                .collect::<crate::FxSet<_>>();
+            let parallel_signatures = parallel_context
+                .cache
+                .compiled_blocks()
+                .into_keys()
+                .collect::<crate::FxSet<_>>();
+            assert_eq!(serial_signatures, parallel_signatures);
         }
     }
 
     #[test]
-    fn definition_objects_survive_a_different_root_archive_key() {
+    fn linked_templates_survive_a_different_root_archive_key() {
         let cache = crate::SharedCompileCache::new();
         let config = CompileConfig::default();
         let program = BlockGraph::from_text(
@@ -5025,7 +4715,8 @@ module main {
         .unwrap();
         let first_context = CompileContext::with_shared_cache(config, &cache);
         let first = first_context.compile_object(&program).unwrap();
-        let first_definitions = cached_module_definitions(&first_context, &program);
+        let first_templates = first_context.cache.compiled_blocks();
+        assert_eq!(first_templates.len(), 1);
 
         let mut modules = program
             .modules()
@@ -5042,16 +4733,12 @@ module main {
             .expect("unused definition keeps the root valid");
         let second_context = CompileContext::with_shared_cache(config, &cache);
         let second = second_context.compile_object(&with_unused).unwrap();
-        let second_definitions = cached_module_definitions(&second_context, &with_unused);
-
         assert!(!Arc::ptr_eq(&first.artifacts, &second.artifacts));
-        assert_eq!(first_definitions.len(), second_definitions.len());
-        for (name, left) in first_definitions {
-            assert!(
-                Arc::ptr_eq(&left, &second_definitions[&name]),
-                "{name} was rebuilt"
-            );
-        }
+        assert_eq!(first_templates, second_context.cache.compiled_blocks());
+        assert_eq!(
+            first.artifacts.bloq.to_binary(),
+            second.artifacts.bloq.to_binary()
+        );
     }
 
     #[test]
@@ -5133,30 +4820,26 @@ module main {
         let wall_program = pair("-H>", "XZX");
         let compact_context = CompileContext::with_shared_cache(config, &cache);
         let compact = compact_context.compile(&compact_program).unwrap();
-        let compact_definition = cached_module_definitions(&compact_context, &compact_program)
-            .remove("A")
-            .unwrap();
+        let schedules = || {
+            compact_context
+                .cache
+                .compiled_blocks()
+                .keys()
+                .filter_map(|signature| signature.layer_schedule)
+                .collect::<crate::FxSet<_>>()
+        };
+        assert_eq!(
+            schedules(),
+            crate::FxSet::from_iter([LayerSchedule::Compact])
+        );
         let padded_context = CompileContext::with_shared_cache(config, &cache);
         let padded = padded_context.compile(&padded_program).unwrap();
-        let padded_definition = cached_module_definitions(&padded_context, &padded_program)
-            .remove("A")
-            .unwrap();
-
+        assert_eq!(
+            schedules(),
+            crate::FxSet::from_iter([LayerSchedule::Compact, LayerSchedule::Padded])
+        );
         let wall_context = CompileContext::with_shared_cache(config, &cache);
         let wall = wall_context.compile(&wall_program).unwrap();
-        let wall_definition = cached_module_definitions(&wall_context, &wall_program)
-            .remove("A")
-            .unwrap();
-        assert!(Arc::ptr_eq(&compact_definition, &padded_definition));
-        assert!(Arc::ptr_eq(&compact_definition, &wall_definition));
-        let schedules = compact_definition
-            .variants
-            .keys()
-            .filter(|variant| variant.local_position == IVec3::ZERO)
-            .filter_map(|variant| variant.signature.layer_schedule)
-            .collect::<crate::FxSet<_>>();
-        assert!(schedules.contains(&LayerSchedule::Compact));
-        assert!(schedules.contains(&LayerSchedule::Padded));
         let selected = |program: &BlockGraph| {
             let context = CompileContext::new(config);
             let graph = program.flatten().unwrap().fix_shadowed_faces();
@@ -5173,11 +4856,7 @@ module main {
         assert_eq!(selected(&compact_program), LayerSchedule::Compact);
         assert_eq!(selected(&padded_program), LayerSchedule::Padded);
         assert_eq!(selected(&wall_program), LayerSchedule::WALL);
-        let reference = registry::compile_hierarchy_without_inventory(
-            &CompileContext::new(config),
-            &wall_program,
-        )
-        .unwrap();
+        let reference = compile_with(&wall_program, config).unwrap();
         assert_eq!(wall.bloq.to_binary(), reference.bloq.to_binary());
         compact.bloq.validate().unwrap();
         padded.bloq.validate().unwrap();
@@ -5234,7 +4913,7 @@ module main {
     }
 
     #[test]
-    fn reusable_spatial_y_module_links_via_definition_inventory() {
+    fn reusable_spatial_y_module_uses_linked_templates() {
         let program = BlockGraph::from_text(
             "BLOG 1.0
 module SpatialS {

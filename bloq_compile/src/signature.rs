@@ -45,12 +45,6 @@ impl Connectivity {
         Self(self.0 | (1 << (dir.index() * 2)))
     }
 
-    /// Set a plain pipe and clear any Hadamard bit on the face.
-    pub(crate) const fn with_plain_pipe(self, dir: Direction) -> Self {
-        let shift = dir.index() * 2;
-        Self((self.0 & !(0b11 << shift)) | (1 << shift))
-    }
-
     pub(crate) fn has_spatial_hadamard(self) -> bool {
         self.spatial_pipes().any(|dir| self.has_hadamard(dir))
     }
@@ -177,42 +171,6 @@ impl PlanarFrames {
             (Self::Mixed, _) => LayerSchedule::Planar,
         }
     }
-}
-
-/// Standalone schedules worth retaining before linking a definition.
-pub(crate) fn definition_layer_schedules(
-    kind: BlockKind,
-    connectivity: Connectivity,
-    may_join_planar: bool,
-) -> Vec<LayerSchedule> {
-    use LayerSchedule::{Compact, Padded};
-    if connectivity.has_spatial_hadamard() {
-        return Vec::new();
-    }
-    let mut schedules = if kind.is_planar_rotation() {
-        Vec::new()
-    } else {
-        vec![Compact, Padded]
-    };
-    if !may_join_planar {
-        return schedules;
-    }
-    schedules.push(LayerSchedule::Planar);
-    for padded in [false, true] {
-        if !padded && needs_padded_schedule(kind) {
-            continue;
-        }
-        if let BlockKind::PatchRotation(rotation) = kind {
-            schedules.push(LayerSchedule::planar_hooks(rotation.movement(), padded));
-        } else {
-            for x in [-1, 1] {
-                for y in [-1, 1] {
-                    schedules.push(LayerSchedule::planar_hooks(IVec2::new(x, y), padded));
-                }
-            }
-        }
-    }
-    schedules
 }
 
 /// Local template cache key. Wall components are rescheduled after linking.
@@ -658,34 +616,6 @@ pub(crate) fn block_signatures(
                 config.code_distance(),
                 layer_schedule_at(layer_schedules, block.pos()),
                 t_surgery_sides.get(&block.pos()).copied(),
-            )?;
-            Ok((block.pos(), signature))
-        })
-        .collect()
-}
-
-/// Per-site signatures used to build relocatable definition objects before global
-/// component schedules and T-spill allocation are known. The module compiler
-/// retains standalone variants. Spatial walls take their clock from the
-/// connected geometry after linking.
-pub(crate) fn relocatable_block_signatures(
-    graph: &BlockGraph,
-    positions: &crate::FxSet<IVec3>,
-    distance: u32,
-) -> Result<BlockSignatureMap, CompileError> {
-    let schedules = join_component_layer_schedules(graph);
-    graph
-        .blocks()
-        .filter(|block| positions.contains(&block.pos()))
-        .map(|block| {
-            let kind = block.kind();
-            let signature = derive_block_signature(
-                graph,
-                block,
-                distance,
-                layer_schedule_at(&schedules, block.pos()),
-                (kind == BlockKind::T)
-                    .then_some(crate::block::fixed_bulk::t::SurgeryLayout::SIDE_PRIORITY[0]),
             )?;
             Ok((block.pos(), signature))
         })

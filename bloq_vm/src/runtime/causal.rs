@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::backend::{Instruction as BackendInstruction, PauliString, Simulator};
@@ -308,6 +308,114 @@ struct BoundarySampler {
     snapshot: Option<Simulator>,
 }
 
+/// Dependency edges are immutable across attempts. Only a stream's
+/// outstanding counts and release times are reset when it is activated.
+struct ReadyQueues {
+    dependents: Vec<Vec<TaskId>>,
+    missing: Vec<usize>,
+    activations: HashMap<BitId, Vec<TaskId>>,
+    // A release is finite and strictly positive when queued, so its bit
+    // pattern sorts in time order. Cancellation removes the same pair.
+    releases: BTreeSet<(u64, TaskId)>,
+    packet: Vec<bool>,
+    packets: BTreeSet<TaskId>,
+    classical: BTreeSet<TaskId>,
+    physical: BTreeSet<TaskId>,
+    entry_cursor: usize,
+}
+
+impl ReadyQueues {
+    fn prerequisites(task: &crate::instruction::Task) -> impl Iterator<Item = TaskId> + '_ {
+        let bindings: &[TaskId] = match &task.instruction {
+            Instruction::ReadoutRecipe { bindings, .. }
+            | Instruction::Observable { bindings, .. } => bindings,
+            _ => &[],
+        };
+        // Keep the same multiplicity in the initial count and wake list.
+        task.dependencies.iter().chain(bindings).copied()
+    }
+
+    fn new(program: &Program) -> Self {
+        let mut dependents = vec![Vec::new(); program.tasks.len()];
+        let mut activations = HashMap::<_, Vec<TaskId>>::new();
+        let mut pending = Vec::new();
+        for (i, task) in program.tasks.iter().enumerate() {
+            for input in Self::prerequisites(task) {
+                dependents[input as usize].push(i as TaskId);
+            }
+            if let Some(bit) = task.activation {
+                activations.entry(bit).or_default().push(i as TaskId);
+            }
+            if matches!(&task.instruction, Instruction::ReadoutRecipe { bindings, .. } if bindings.is_empty())
+            {
+                pending.extend(
+                    task.dependencies
+                        .iter()
+                        .copied()
+                        .filter(|&dep| dep as usize > i),
+                );
+            }
+        }
+        // Forward references from a local accumulation name out-of-line
+        // packet tasks. Their common subexpressions must all settle before
+        // the next classical snapshot, irrespective of the recipe depth.
+        let mut packet = vec![false; program.tasks.len()];
+        while let Some(id) = pending.pop() {
+            let task = &program.tasks[id as usize];
+            if packet[id as usize] || task.activation.is_some() {
+                continue;
+            }
+            match &task.instruction {
+                Instruction::Accumulate(_) => {}
+                Instruction::ReadoutRecipe { bindings, .. } if bindings.is_empty() => {
+                    pending.extend(&task.dependencies);
+                }
+                _ => continue,
+            }
+            packet[id as usize] = true;
+        }
+        Self {
+            dependents,
+            missing: vec![0; program.tasks.len()],
+            activations,
+            releases: BTreeSet::new(),
+            packet,
+            packets: BTreeSet::new(),
+            classical: BTreeSet::new(),
+            physical: BTreeSet::new(),
+            entry_cursor: 0,
+        }
+    }
+
+    fn enqueue(&mut self, program: &Program, states: &[TaskState], task: TaskId) {
+        let index = task as usize;
+        if !matches!(states[index], TaskState::Pending { .. }) || self.missing[index] != 0 {
+            return;
+        }
+        match program.tasks[index].instruction {
+            _ if self.packet[index] => self.packets.insert(task),
+            Instruction::Quantum(_)
+            | Instruction::WaitFor { .. }
+            | Instruction::MemoryRounds { .. }
+            | Instruction::Idle { .. } => self.physical.insert(task),
+            _ => self.classical.insert(task),
+        };
+    }
+
+    fn completed(&mut self, program: &Program, states: &[TaskState], task: TaskId) {
+        for i in 0..self.dependents[task as usize].len() {
+            let next = self.dependents[task as usize][i];
+            if matches!(states[next as usize], TaskState::Pending { .. }) {
+                let missing = &mut self.missing[next as usize];
+                *missing = missing.saturating_sub(1);
+                if *missing == 0 {
+                    self.enqueue(program, states, next);
+                }
+            }
+        }
+    }
+}
+
 struct Machine<'a> {
     program: &'a Program,
     config: RuntimeConfig,
@@ -320,6 +428,7 @@ struct Machine<'a> {
     steps: u64,
     events: BinaryHeap<ScheduledEvent>,
     states: Vec<TaskState>,
+    queues: ReadyQueues,
     bits: Vec<Option<bool>>,
     bit_times: Vec<Option<f64>>,
     records: Vec<Option<bool>>,
@@ -407,6 +516,7 @@ impl<'a> Machine<'a> {
             steps: 0,
             events: BinaryHeap::new(),
             states,
+            queues: ReadyQueues::new(program),
             bits,
             bit_times,
             records,
@@ -508,10 +618,30 @@ impl<'a> Machine<'a> {
             *state = TaskState::Pending { epoch };
             self.bindings.remove(&task);
         }
+        // Reset the whole stream before counting so a prior attempt's
+        // completed peers cannot satisfy this attempt's dependencies.
+        for &task in &stream.tasks {
+            let value = &self.program.tasks[task as usize];
+            self.queues.missing[task as usize] = ReadyQueues::prerequisites(value)
+                .filter(|&source| self.states[source as usize].end().is_none())
+                .count();
+            if value.release > self.now + TIME_EPSILON {
+                self.queues.releases.insert((value.release.to_bits(), task));
+            } else {
+                self.queues.enqueue(self.program, &self.states, task);
+            }
+        }
         Ok(())
     }
 
     fn settle(&mut self) -> Result<(), RuntimeError> {
+        while let Some(&(time, task)) = self.queues.releases.first() {
+            if f64::from_bits(time) > self.now + TIME_EPSILON {
+                break;
+            }
+            self.queues.releases.pop_first();
+            self.queues.enqueue(self.program, &self.states, task);
+        }
         loop {
             if self.artifact.discarded {
                 return Ok(());
@@ -541,14 +671,21 @@ impl<'a> Machine<'a> {
     }
 
     fn start_ready_classical(&mut self) -> Result<bool, RuntimeError> {
-        let ready = (0..self.program.tasks.len())
-            .filter_map(|index| {
-                let task = index as TaskId;
-                self.classical_ready(task).then_some(task)
-            })
+        let mut progressed = false;
+        while let Some(task) = self.queues.packets.pop_first() {
+            if self.classical_ready(task) {
+                self.start_classical(task)?;
+                progressed = true;
+            }
+        }
+        // Preserve the old scheduler's ascending, snapshot-at-a-time
+        // ordering. A just-completed dependency wakes the next batch.
+        let ready = std::mem::take(&mut self.queues.classical)
+            .into_iter()
+            .filter(|&task| self.classical_ready(task))
             .collect::<Vec<_>>();
         if ready.is_empty() {
-            return Ok(false);
+            return Ok(progressed);
         }
         for task in ready {
             self.start_classical(task)?;
@@ -892,11 +1029,9 @@ impl<'a> Machine<'a> {
     }
 
     fn start_ready_physical_tasks(&mut self) -> Result<bool, RuntimeError> {
-        let ready = (0..self.program.tasks.len())
-            .filter_map(|index| {
-                let task = index as TaskId;
-                self.physical_task_ready(task).then_some(task)
-            })
+        let ready = std::mem::take(&mut self.queues.physical)
+            .into_iter()
+            .filter(|&task| self.physical_task_ready(task))
             .collect::<Vec<_>>();
         let mut progress = false;
         for task in ready {
@@ -944,50 +1079,55 @@ impl<'a> Machine<'a> {
         self.emit_source(task, start)?;
         match value.instruction {
             Instruction::Quantum(quantum) => {
-                let (alternative, selected) = self.select_alternative(&quantum.alternatives)?;
-                for &record in selected
-                    .selected_records
-                    .iter()
-                    .chain(selected.excluded_records.iter())
-                {
-                    self.records[record as usize] = None;
-                    self.record_times[record as usize] = None;
-                }
-                if let Some(rus) = self.task_rus_owner[task as usize]
-                    && let Some(run) = self.rus.get_mut(&rus)
-                {
-                    run.checks.extend(selected.restarts.iter().enumerate().map(
-                        |(index, parity)| EarlyCheck {
+                let choices = self.select_alternatives(&quantum)?;
+                let stream = merge_choices(&choices)?;
+                let mut detectors = Vec::new();
+                for (alternative, selected) in choices {
+                    detectors.extend_from_slice(&selected.detectors);
+                    for &record in selected
+                        .selected_records
+                        .iter()
+                        .chain(selected.excluded_records.iter())
+                    {
+                        self.records[record as usize] = None;
+                        self.record_times[record as usize] = None;
+                    }
+                    if let Some(rus) = self.task_rus_owner[task as usize]
+                        && let Some(run) = self.rus.get_mut(&rus)
+                    {
+                        run.checks.extend(selected.restarts.iter().enumerate().map(
+                            |(index, parity)| EarlyCheck {
+                                task,
+                                alternative,
+                                index,
+                                parity: parity.clone(),
+                                evaluated: false,
+                            },
+                        ));
+                    }
+                    self.artifact
+                        .events
+                        .push(ExecutionEvent::QuantumAlternative {
                             task,
-                            alternative,
-                            index,
-                            parity: parity.clone(),
-                            evaluated: false,
-                        },
-                    ));
+                            alternative: u32::try_from(alternative)
+                                .map_err(|_| RuntimeError::IdOverflow("alternative"))?,
+                            operations: super::quantum_operation_names(&selected.stream),
+                            time: start,
+                        });
                 }
-                self.artifact
-                    .events
-                    .push(ExecutionEvent::QuantumAlternative {
-                        task,
-                        alternative: u32::try_from(alternative)
-                            .map_err(|_| RuntimeError::IdOverflow("alternative"))?,
-                        operations: super::quantum_operation_names(&selected.stream),
-                        time: start,
-                    });
                 self.states[task as usize] = TaskState::Running { epoch, start };
                 self.physical.insert(
                     WorkKey::Task(task),
                     PhysicalRun {
                         owner: task,
                         epoch,
-                        stream: selected.stream.clone(),
+                        stream,
                         next_moment: 0,
                         event_end: None,
                         start,
                         last_end: start,
                         purpose: Purpose::Quantum {
-                            detectors: selected.detectors.clone(),
+                            detectors: detectors.into_boxed_slice(),
                         },
                     },
                 );
@@ -1059,20 +1199,27 @@ impl<'a> Machine<'a> {
         Ok(true)
     }
 
-    fn select_alternative<'b>(
+    fn select_alternatives<'b>(
         &self,
-        alternatives: &'b [QuantumAlternative],
-    ) -> Result<(usize, &'b QuantumAlternative), RuntimeError> {
-        alternatives
-            .iter()
-            .enumerate()
-            .find(|(_, alternative)| {
-                alternative
-                    .when
-                    .iter()
-                    .all(|&(bit, expected)| self.bits[bit as usize] == Some(expected))
-            })
-            .ok_or(RuntimeError::NoQuantumAlternative)
+        quantum: &'b crate::instruction::QuantumTask,
+    ) -> Result<Vec<(usize, &'b QuantumAlternative)>, RuntimeError> {
+        let mut offset = 0;
+        let mut selected = Vec::new();
+        for table in quantum.tables() {
+            let (index, choice) = table
+                .iter()
+                .enumerate()
+                .find(|(_, alternative)| {
+                    alternative
+                        .when
+                        .iter()
+                        .all(|&(bit, expected)| self.bits[bit as usize] == Some(expected))
+                })
+                .ok_or(RuntimeError::NoQuantumAlternative)?;
+            selected.push((offset + index, choice));
+            offset += table.len();
+        }
+        Ok(selected)
     }
 
     fn progress_physical(&mut self) -> Result<bool, RuntimeError> {
@@ -1394,6 +1541,7 @@ impl<'a> Machine<'a> {
                         let run = self.rus.get_mut(&task).expect("RUS retained");
                         run.phase = RusPhase::AwaitBody;
                         run.gap_ready = Some(self.now);
+                        self.wake_factory_decoders(task);
                     } else {
                         self.start_gap(task)?;
                     }
@@ -1481,6 +1629,8 @@ impl<'a> Machine<'a> {
             match self.states[task as usize] {
                 TaskState::Pending { epoch: current } if current == epoch => {
                     self.states[task as usize] = TaskState::Canceled { epoch };
+                    let release = self.program.tasks[task as usize].release;
+                    self.queues.releases.remove(&(release.to_bits(), task));
                 }
                 TaskState::Running { epoch: current, .. }
                     if current == epoch && !self.physical.contains_key(&WorkKey::Task(task)) =>
@@ -1512,6 +1662,16 @@ impl<'a> Machine<'a> {
         });
     }
 
+    fn wake_factory_decoders(&mut self, owner: TaskId) {
+        for &task in &self.rus[&owner].body.tasks {
+            if matches!(&self.program.tasks[task as usize].instruction,
+                Instruction::Decode(request) if request.timing == DecodeTiming::FactoryCompletion)
+            {
+                self.queues.enqueue(self.program, &self.states, task);
+            }
+        }
+    }
+
     fn start_gap(&mut self, task: TaskId) -> Result<(), RuntimeError> {
         let (epoch, cycles) = {
             let run = self
@@ -1526,6 +1686,7 @@ impl<'a> Machine<'a> {
             if self.program.decoder_latency_rounds == 0 {
                 run.gap_ready = Some(self.now);
                 run.phase = RusPhase::AwaitBody;
+                self.wake_factory_decoders(task);
                 return Ok(());
             }
             run.phase = RusPhase::Gap;
@@ -1650,7 +1811,7 @@ impl<'a> Machine<'a> {
             .get(&task)
             .cloned()
             .ok_or(RuntimeError::MissingTask(task))?;
-        self.commit_attempt(run.epoch);
+        self.boundary_samplers.remove(&run.epoch);
         self.artifact.retries.push(RetryRecord {
             task,
             attempt: run.attempt,
@@ -1903,14 +2064,18 @@ impl<'a> Machine<'a> {
             }
             let duration = match &value.instruction {
                 Instruction::Quantum(quantum) => self
-                    .select_alternative(&quantum.alternatives)
+                    .select_alternatives(quantum)
                     .ok()?
-                    .1
-                    .stream
-                    .moments
                     .iter()
-                    .map(|moment| moment.duration)
-                    .sum(),
+                    .map(|(_, choice)| {
+                        choice
+                            .stream
+                            .moments
+                            .iter()
+                            .map(|moment| moment.duration)
+                            .sum::<f64>()
+                    })
+                    .fold(0.0, f64::max),
                 Instruction::MemoryRounds { stream, .. } => {
                     stream.moments.iter().map(|moment| moment.duration).sum()
                 }
@@ -2113,6 +2278,7 @@ impl<'a> Machine<'a> {
                     if run.gap_round == self.program.decoder_latency_rounds {
                         run.gap_ready = Some(value.end);
                         run.phase = RusPhase::AwaitBody;
+                        self.wake_factory_decoders(rus);
                     }
                 }
                 RoundKind::Wait { task } => {
@@ -2148,6 +2314,7 @@ impl<'a> Machine<'a> {
 
     fn complete_task(&mut self, task: TaskId, epoch: u64, start: f64, end: f64) {
         self.states[task as usize] = TaskState::Done { epoch, end };
+        self.queues.completed(self.program, &self.states, task);
         self.artifact.timing.push(TaskTiming {
             task,
             label: self.program.tasks[task as usize].label.clone(),
@@ -2586,6 +2753,14 @@ impl<'a> Machine<'a> {
             .get_mut(bit as usize)
             .ok_or(RuntimeError::MissingBit(bit))? = value;
         self.bit_times[bit as usize] = time;
+        if value.is_some()
+            && let Some(tasks) = self.queues.activations.get(&bit)
+        {
+            for i in 0..tasks.len() {
+                let task = self.queues.activations[&bit][i];
+                self.queues.enqueue(self.program, &self.states, task);
+            }
+        }
         Ok(())
     }
 
@@ -2649,48 +2824,20 @@ impl<'a> Machine<'a> {
     }
 
     fn next_ready_release(&self) -> Option<f64> {
-        self.program
-            .tasks
-            .iter()
-            .enumerate()
-            .filter_map(|(index, task)| {
-                matches!(self.states[index], TaskState::Pending { .. })
-                    .then_some(task.release)
-                    .filter(|release| *release > self.now + TIME_EPSILON)
-            })
-            .min_by(f64::total_cmp)
+        self.queues
+            .releases
+            .first()
+            .map(|&(time, _)| f64::from_bits(time))
     }
 
-    fn all_entry_done(&self) -> bool {
-        self.program
-            .entry
-            .tasks
-            .iter()
-            .all(|task| self.states[*task as usize].end().is_some())
-    }
-
-    fn commit_attempt(&mut self, epoch: u64) {
-        self.boundary_samplers.remove(&epoch);
-        for value in &mut self.artifact.measurements {
-            if value.attempt == Some(epoch) {
-                value.committed = true;
+    fn all_entry_done(&mut self) -> bool {
+        while let Some(&task) = self.program.entry.tasks.get(self.queues.entry_cursor) {
+            if self.states[task as usize].end().is_none() {
+                return false;
             }
+            self.queues.entry_cursor += 1;
         }
-        for value in &mut self.artifact.detectors {
-            if value.attempt == Some(epoch) {
-                value.committed = true;
-            }
-        }
-        for value in &mut self.artifact.observables {
-            if value.attempt == Some(epoch) {
-                value.committed = true;
-            }
-        }
-        for value in &mut self.artifact.decoder_decisions {
-            if value.decision.key.attempt == epoch {
-                value.committed = true;
-            }
-        }
+        true
     }
 
     fn discard(&mut self, task: TaskId, reason: StopReason, time: f64) {
@@ -2705,24 +2852,132 @@ impl<'a> Machine<'a> {
     fn finish_reports(&mut self) {
         self.artifact.finished_at = self.stop_at.unwrap_or(self.now);
         self.artifact.peak_rank = self.peak_rank;
-        if self.artifact.discarded {
-            self.artifact.final_bits = vec![None; self.bits.len()];
+        // Attempts can interleave, and a later discard revokes all of
+        // them. Resolve the commit flags once at publication.
+        let discarded = self.artifact.discarded;
+        if discarded || !self.artifact.retries.is_empty() {
+            let accepted: HashSet<_> = self
+                .artifact
+                .retries
+                .iter()
+                .filter(|attempt| attempt.accepted)
+                .map(|attempt| attempt.epoch)
+                .collect();
+            let committed = |attempt: Option<u64>| {
+                !discarded && attempt.is_none_or(|epoch| accepted.contains(&epoch))
+            };
             for value in &mut self.artifact.measurements {
-                value.committed = false;
+                value.committed = committed(value.attempt);
             }
             for value in &mut self.artifact.detectors {
-                value.committed = false;
+                value.committed = committed(value.attempt);
             }
             for value in &mut self.artifact.observables {
-                value.committed = false;
+                value.committed = committed(value.attempt);
             }
             for value in &mut self.artifact.decoder_decisions {
-                value.committed = false;
+                value.committed = !discarded
+                    && (value.committed || accepted.contains(&value.decision.key.attempt));
             }
+        }
+        if discarded {
+            self.artifact.final_bits = vec![None; self.bits.len()];
             return;
         }
         self.artifact.final_bits.clone_from(&self.bits);
     }
+}
+
+/// Disjoint member groups share one actor, one record epoch and one clock.
+/// A completely deselected group contributes no operations or duration.
+fn merge_choices(choices: &[(usize, &QuantumAlternative)]) -> Result<QuantumStream, RuntimeError> {
+    if let [(_, choice)] = choices {
+        return Ok(choice.stream.clone());
+    }
+    let streams = choices
+        .iter()
+        .map(|(_, row)| &row.stream)
+        .filter(|stream| !stream.moments.is_empty())
+        .collect::<Vec<_>>();
+    let Some(first) = streams.first() else {
+        return Ok(QuantumStream::default());
+    };
+    let incompatible = RuntimeError::InvalidProgram("incompatible quantum group clocks");
+    if streams
+        .iter()
+        .any(|s| s.moments.len() != first.moments.len())
+    {
+        return Err(incompatible);
+    }
+    let mut merged = Vec::with_capacity(first.moments.len());
+    let mut ops = Vec::new();
+    let mut after_gate = false;
+    for (index, moment) in first.moments.iter().enumerate() {
+        let parts = streams.iter().map(|stream| &stream.moments[index]);
+        if parts
+            .clone()
+            .any(|m| m.kind != moment.kind || m.duration != moment.duration)
+        {
+            return Err(incompatible);
+        }
+        // A new tick or alignment slot closes a noise-only interval on
+        // the preceding gate. Leading channels stay pending through any
+        // initial padding until the first gate consumes them.
+        if moment.kind.is_none() && after_gate && !ops.is_empty() {
+            merged.push(Moment {
+                operations: std::mem::take(&mut ops).into_boxed_slice(),
+                ..Moment::default()
+            });
+        }
+        if moment.is_untimed_noise() {
+            let mut idle = Vec::new();
+            let mut rate = None;
+            for op in parts.flat_map(|part| &part.operations) {
+                let QuantumOp::Depolarize1 {
+                    probability,
+                    qubits,
+                } = op
+                else {
+                    return Err(incompatible);
+                };
+                if *rate.get_or_insert(*probability) != *probability {
+                    return Err(incompatible);
+                }
+                idle.extend_from_slice(qubits);
+            }
+            if let Some(probability) = rate {
+                // Dense qubit ids use the same (x,y) order as idle_error.
+                idle.sort_unstable();
+                ops.push(QuantumOp::Depolarize1 {
+                    probability,
+                    qubits: idle.into_boxed_slice(),
+                });
+            }
+        } else if moment.kind.is_none() {
+            // Alignment padding already covers the entire task footprint.
+            merged.push(moment.clone());
+            after_gate = false;
+        } else {
+            after_gate = true;
+            for part in parts {
+                ops.extend_from_slice(&part.operations);
+            }
+            merged.push(Moment {
+                kind: moment.kind,
+                duration: moment.duration,
+                operations: std::mem::take(&mut ops).into_boxed_slice(),
+            });
+        }
+    }
+    if !ops.is_empty() {
+        merged.push(Moment {
+            operations: ops.into_boxed_slice(),
+            ..Moment::default()
+        });
+    }
+    Ok(QuantumStream {
+        moments: QuantumStream::compact_noise(merged).into_boxed_slice(),
+    })
 }
 
 fn completes_without_duration(instruction: &Instruction) -> bool {
@@ -2759,6 +3014,102 @@ fn first_missing_record(parity: &RecordParity, records: &[Option<bool>]) -> Runt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leading_idle_channels_execute_with_the_first_gate_after_padding() {
+        // Moving a channel onto the padding can preserve the order of the
+        // random draws, so compare the actual timed operations as well.
+        let channel = QuantumOp::Depolarize1 {
+            probability: 0.35,
+            qubits: Box::new([0]),
+        };
+        let tick = Moment {
+            operations: Box::new([channel.clone()]),
+            ..Moment::default()
+        };
+        let padding = Moment {
+            duration: 1.0,
+            ..tick.clone()
+        };
+        let x = QuantumOp::Pauli {
+            basis: Pauli::X,
+            qubit: 0,
+        };
+        let gate = Moment {
+            kind: Some(crate::instruction::MomentKind::Rotation),
+            duration: 1.0,
+            operations: Box::new([x.clone()]),
+        };
+        let mut active = QuantumAlternative::default();
+        active.stream.moments = Box::new([padding.clone(), tick.clone(), tick, gate]);
+        let disabled = QuantumAlternative::default();
+        let merged = merge_choices(&[(0, &active), (1, &disabled)]).unwrap();
+        assert_eq!(merged.moments.len(), 2);
+        assert_eq!(merged.moments[0], padding);
+        assert_eq!(
+            &*merged.moments[1].operations,
+            &[channel.clone(), channel, x]
+        );
+    }
+
+    #[test]
+    fn shared_packet_scheduling_keeps_mixed_uses_in_line() {
+        // n1 also feeds a compute, so n3 cannot move out of line even
+        // though both of its consumers are complete observables. The
+        // unrelated n6 packet is still eligible for both of its uses.
+        let ir = bloq_ir::Bloq::from_text(
+            r"BLOQIR 1
+template t0 {
+ circuit {
+  M (0,0):m0 (1,0):m1
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment measurements i0:m0
+ n2 compute in0
+ n3 observable fragment
+ n4 observable 0
+ n5 observable 1
+ n6 observable fragment measurements i0:m1
+ n7 observable 2
+ n8 observable 3
+ n0 -> n1 order
+ n1 -> n2 value 0
+ n1 -> n3 compose 0
+ n3 -> n4 compose 0
+ n3 -> n5 compose 0
+ n0 -> n6 order
+ n6 -> n7 compose 0
+ n6 -> n8 compose 0
+}
+",
+        )
+        .unwrap();
+        ir.validate().unwrap();
+        let program = crate::lower(&ir, &Default::default()).unwrap();
+        let queues = ReadyQueues::new(&program);
+        let mut deferred = Vec::new();
+        for (index, task) in program.tasks.iter().enumerate() {
+            for &input in &task.dependencies {
+                if input as usize > index {
+                    assert!(
+                        queues.packet[input as usize],
+                        "unclassified forward input of {}",
+                        task.label
+                    );
+                    deferred.push(input);
+                }
+            }
+        }
+        assert_eq!(deferred.len(), 2);
+        assert_eq!(deferred[0], deferred[1]);
+        let result = program.run(RuntimeConfig::default()).unwrap();
+        assert_eq!(result.artifact.stop_reason, None);
+        assert_eq!(result.artifact.observables.len(), 4);
+    }
 
     #[test]
     fn shared_boolean_calls_keep_strict_inputs_timestamps_and_fresh_values() {
@@ -2819,6 +3170,208 @@ mod tests {
         assert_eq!(
             machine.eval_bool(&unused).unwrap(),
             (Some(false), Some(2.0))
+        );
+    }
+
+    #[test]
+    fn retry_requeues_released_work_and_commits_only_until_discard() {
+        use crate::instruction::{PauliProduct, QuantumTask, Task};
+
+        let task = |instruction, release, output, dependencies: &[TaskId]| Task {
+            label: String::new(),
+            release,
+            source: None,
+            dependencies: Box::from(dependencies),
+            activation: None,
+            output,
+            qubits: Box::default(),
+            duration: 0.0,
+            instruction,
+        };
+        let stream = |operations| QuantumStream {
+            moments: Box::new([Moment {
+                duration: 1.0,
+                operations,
+                ..Default::default()
+            }]),
+        };
+        // The first Z measurement triggers an early restart. Flip the qubit
+        // on retry so the second attempt reaches its two factory GAP rounds.
+        let physical = Instruction::Quantum(QuantumTask {
+            alternatives: Box::new([QuantumAlternative {
+                stream: stream(Box::new([QuantumOp::Measure {
+                    observable: PauliProduct {
+                        negative: false,
+                        terms: Box::new([(0, Pauli::Z)]),
+                    },
+                    records: Box::new([0]),
+                    flip_probability: 0.0,
+                }])),
+                selected_records: Box::new([0]),
+                restarts: Box::new([RecordParity {
+                    records: vec![0].into(),
+                    constant: true,
+                }]),
+                detectors: Box::new([RecordParity::default()]),
+                ..Default::default()
+            }]),
+        });
+        let observable = Instruction::Observable {
+            index: 0,
+            bits: Box::default(),
+            bindings: Box::default(),
+        };
+        let decode = Instruction::Decode(DecodeRequest {
+            observable: 1,
+            index: 0,
+            raw: 0,
+            output: bloq_ir::ObservableOutput::Corrected,
+            round_duration: 1.0,
+            timing: DecodeTiming::FactoryCompletion,
+        });
+        let owner = Instruction::Rus {
+            body: Stream {
+                tasks: Box::new([0, 1, 2, 3]),
+                ..Default::default()
+            },
+            restart: BoolOp::Const(false),
+            owned_qubits: Box::new([0]),
+            attempt_bits: Box::new([0, 1, 2]),
+            attempt_records: Box::new([0]),
+            resource: 0,
+            retry_prepare: stream(Box::new([QuantumOp::Pauli {
+                basis: Pauli::X,
+                qubit: 0,
+            }])),
+            decoder_hold: Box::new([MemoryCycle {
+                stream: stream(Box::default()),
+                round_duration: 1.0,
+                ..Default::default()
+            }]),
+            cultivation_exits: Box::new([0]),
+        };
+        for discard in [false, true] {
+            let program = Program {
+                qubit_count: 1,
+                bit_count: 3,
+                record_count: 1,
+                decoder_latency_rounds: 2,
+                tasks: vec![
+                    task(physical.clone(), 2.0, None, &[]),
+                    task(observable.clone(), 0.0, Some(0), &[]),
+                    task(decode.clone(), 0.0, Some(1), &[1]),
+                    task(Instruction::Eval(BoolOp::Const(true)), 4.5, Some(2), &[]),
+                    task(owner.clone(), 0.0, None, &[]),
+                    task(
+                        Instruction::Discard(BoolOp::Const(discard)),
+                        8.0,
+                        None,
+                        &[4],
+                    ),
+                ],
+                entry: Stream {
+                    tasks: Box::new([4, 5]),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let artifact = program.run(RuntimeConfig::default()).unwrap().artifact;
+            assert_eq!(artifact.stop_reason, discard.then_some(StopReason::Discard));
+            assert_eq!(artifact.finished_at, 8.0);
+            assert_eq!(
+                artifact
+                    .retries
+                    .iter()
+                    .map(|r| (r.accepted, r.end))
+                    .collect::<Vec<_>>(),
+                [(false, 3.0), (true, 7.0)]
+            );
+            assert!(
+                artifact
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, ExecutionEvent::EarlyRestart { attempt: 0, .. }))
+            );
+            assert_eq!(
+                artifact
+                    .timing
+                    .iter()
+                    .filter(|t| t.task == 3)
+                    .map(|t| t.start)
+                    .collect::<Vec<_>>(),
+                [4.5]
+            );
+            assert_eq!(artifact.decoder_decisions.len(), 1);
+            let solve = &artifact.decoder_decisions[0];
+            assert_eq!(solve.decision.ready_at, 7.0);
+            assert_eq!(solve.decision.key.attempt, artifact.retries[1].epoch);
+            assert_eq!(solve.committed, !discard);
+            assert_eq!(
+                artifact
+                    .measurements
+                    .iter()
+                    .map(|m| m.committed)
+                    .collect::<Vec<_>>(),
+                [false, !discard]
+            );
+            assert_eq!(
+                artifact
+                    .observables
+                    .iter()
+                    .map(|o| o.committed)
+                    .collect::<Vec<_>>(),
+                [false, !discard]
+            );
+            assert_eq!(
+                artifact
+                    .detectors
+                    .iter()
+                    .map(|d| d.committed)
+                    .collect::<Vec<_>>(),
+                [!discard]
+            );
+            assert_eq!(artifact.final_bits[2], (!discard).then_some(true));
+        }
+    }
+
+    #[test]
+    fn ready_queues_wake_once_after_dependencies_activation_and_release() {
+        let task =
+            |output, release, dependencies: &[TaskId], activation| crate::instruction::Task {
+                label: format!("bit {output}"),
+                release,
+                source: None,
+                dependencies: Box::from(dependencies),
+                activation,
+                output: Some(output),
+                qubits: Box::default(),
+                duration: 0.0,
+                instruction: Instruction::Eval(BoolOp::Const(true)),
+            };
+        let program = Program {
+            bit_count: 5,
+            tasks: vec![
+                task(0, 3.0, &[], None),
+                task(1, 0.0, &[0, 0], None),
+                task(2, 1.0, &[], Some(1)),
+                task(3, 5.0, &[0, 1], None),
+                task(4, 0.0, &[2, 3], Some(0)),
+            ],
+            entry: Stream {
+                tasks: Box::new([4, 3, 2, 1, 0]),
+                ..Default::default()
+            },
+            ..Program::default()
+        };
+        let result = program.run(RuntimeConfig::default()).unwrap().artifact;
+        assert_eq!(result.final_bits, vec![Some(true); 5]);
+        assert_eq!(
+            result
+                .timing
+                .iter()
+                .map(|t| (t.task, t.start))
+                .collect::<Vec<_>>(),
+            [(0, 3.0), (1, 3.0), (2, 3.0), (3, 5.0), (4, 5.0)]
         );
     }
 

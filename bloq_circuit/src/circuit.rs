@@ -967,7 +967,14 @@ impl CoordCircuit {
         }
     }
 
-    pub(crate) fn executed_qubits(&self) -> Result<FxHashSet<IVec2>, CircuitError> {
+    /// Coordinates touched by executed operations. Unlike [`Self::qubits`],
+    /// this skips unused bodies, zero-count repeats and registry-only entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CircuitError::InvalidCircuitBody`] for missing or cyclic
+    /// references reached during execution.
+    pub fn executed_qubits(&self) -> Result<FxHashSet<IVec2>, CircuitError> {
         let mut qubits = FxHashSet::default();
         for (_, body) in self.executed_body_order()? {
             Self::visit_body_qubits(body, |coord| {

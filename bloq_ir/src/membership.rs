@@ -1088,6 +1088,55 @@ impl PredicateAnalysis<'_> {
         Ok(self.diagram.values_up_to(&roots, limit)?)
     }
 
+    /// The first reachable tuple and the first tuple enabling each predicate,
+    /// in truth-table order (slot zero varies fastest). Each tuple lists its
+    /// true slots in decreasing order, so ordinary slice comparison suffices.
+    /// This preserves first-use record numbering without a Cartesian table.
+    ///
+    /// # Errors
+    /// Returns malformed predicate dataflow or exhausted Boolean resources.
+    pub fn first_value_cover(&mut self, predicates: &[ValueRef]) -> Result<Vec<Vec<usize>>, Error> {
+        self.charge(predicates.len())?;
+        let roots = predicates
+            .iter()
+            .map(|&value| self.guard(Some(value)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut variables = crate::FxSet::default();
+        if roots.iter().all(|&root| {
+            self.diagram.node(root).is_some_and(|node| {
+                self.diagram.node(node.low).is_none()
+                    && self.diagram.node(node.high).is_none()
+                    && variables.insert(node.variable)
+            })
+        }) {
+            // Independent literals have a linear sparse cover.
+            return Ok(std::iter::once(Vec::new())
+                .chain((0..roots.len()).map(|i| vec![i]))
+                .collect());
+        }
+
+        // Minimize the outputs, not the primitive inputs. BDD variable order
+        // need not agree with the consumer's slot order.
+        let mut cover = std::collections::BTreeSet::new();
+        for mut domain in std::iter::once(DECISION_TRUE).chain(roots.iter().copied()) {
+            if domain == DECISION_FALSE {
+                continue;
+            }
+            self.charge(roots.len())?;
+            let mut selected = Vec::new();
+            for (i, &root) in roots.iter().enumerate().rev() {
+                let low = self.diagram.apply(BooleanOp::And, domain, !root)?;
+                if low == DECISION_FALSE {
+                    selected.push(i);
+                } else {
+                    domain = low;
+                }
+            }
+            cover.insert(selected);
+        }
+        Ok(cover.into_iter().collect())
+    }
+
     /// Whether a joint assignment is consistent with the Boolean dataflow.
     ///
     /// # Errors
@@ -1258,6 +1307,27 @@ mod tests {
             graph.add_edge(inputs[slot as usize], node, BloqEdge::value(slot));
         }
         node
+    }
+
+    #[test]
+    fn first_value_cover_orders_correlated_and_independent_outputs() {
+        use ClassicalExpr::{In, Not};
+        let mut graph = SubGraph::new();
+        let [a, b, c] = std::array::from_fn(|_| input_node(&mut graph));
+        let inverse = compute_node(&mut graph, Not(Box::new(In(0))), &[a]);
+        let mut analysis = PredicateAnalysis::new(&graph);
+        assert_eq!(
+            analysis
+                .first_value_cover(&[a, b, c].map(ValueRef::from))
+                .unwrap(),
+            [vec![], vec![0], vec![1], vec![2]]
+        );
+        assert_eq!(
+            analysis
+                .first_value_cover(&[a, b, inverse, a, c].map(ValueRef::from))
+                .unwrap(),
+            [vec![2], vec![2, 1], vec![3, 0], vec![4, 2]]
+        );
     }
 
     #[test]

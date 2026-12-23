@@ -527,18 +527,14 @@ pub(super) fn resolve_observables(
 pub(super) fn port_transpose_sign(
     surface: &impl SurfaceSupport,
     ports: &PortExpansionMap,
-    positions: Option<&[IVec3]>,
+    positions: &[IVec3],
 ) -> bool {
-    ports
-        .values()
-        .filter(|port| {
-            !port.is_spatial()
-                && positions.is_none_or(|positions| {
-                    positions
-                        .binary_search_by_key(&port.source.to_array(), IVec3::to_array)
-                        .is_ok()
-                })
-        })
+    // Local queries usually contain a single site. Count each source
+    // once, even when the ordered support visits it more than once.
+    positions
+        .chunk_by(|a, b| a == b)
+        .filter_map(|run| ports.get(&run[0]))
+        .filter(|port| !port.is_spatial())
         .fold(false, |sign, port| {
             sign ^ (surface.port_pauli(port.source) == Pauli::Y)
         })

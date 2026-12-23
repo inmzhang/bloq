@@ -338,15 +338,63 @@ fn compose_seam_detectors(
     Ok([append_layer(lower)?, append_layer(upper)?])
 }
 
-/// Find the stored multiset entries replaced by a recomposed seam.
-fn removal_mask<T: PartialEq>(stored: &[T], seam: &[T]) -> Option<Vec<bool>> {
+trait SeamRow: PartialEq {
+    fn parity(&self) -> &crate::NodeDetectorParity;
+}
+
+impl SeamRow for NodeDetector {
+    fn parity(&self) -> &crate::NodeDetectorParity {
+        &self.parity
+    }
+}
+
+impl SeamRow for NodeRestart {
+    fn parity(&self) -> &crate::NodeDetectorParity {
+        &self.parity
+    }
+}
+
+/// Find the first matching stored occurrence of each row. Wide seams can
+/// replace thousands of checks. Index by record parity and still compare
+/// the complete row (including detector coordinates) within that bucket.
+fn removal_mask<T: SeamRow>(stored: &[T], seam: &[T]) -> Option<Vec<bool>> {
+    if seam.len() > stored.len() {
+        return None;
+    }
     let mut remove = vec![false; stored.len()];
-    for expected in seam {
-        let index = stored
-            .iter()
-            .enumerate()
-            .find_map(|(index, item)| (!remove[index] && item == expected).then_some(index))?;
-        remove[index] = true;
+    if seam.len() <= 16 {
+        for expected in seam {
+            let index = stored
+                .iter()
+                .enumerate()
+                .find_map(|(index, item)| (!remove[index] && item == expected).then_some(index))?;
+            remove[index] = true;
+        }
+    } else {
+        let mut required = FxMap::<_, Vec<&T>>::default();
+        required.reserve(seam.len());
+        for expected in seam {
+            required
+                .entry(expected.parity())
+                .or_default()
+                .push(expected);
+        }
+        let mut remaining = seam.len();
+        for (index, item) in stored.iter().enumerate() {
+            if let Some(bucket) = required.get_mut(item.parity())
+                && let Some(position) = bucket.iter().position(|&row| row == item)
+            {
+                bucket.swap_remove(position);
+                remove[index] = true;
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
+        }
+        if remaining != 0 {
+            return None;
+        }
     }
     Some(remove)
 }
@@ -382,6 +430,7 @@ fn padding_sources(
             }
         }
     }
+    let mut placements = None;
     padding
         .iter()
         .map(|item| {
@@ -394,13 +443,22 @@ fn padding_sources(
                 }
             }
             if sources.is_empty() {
-                let mut placed = instances
-                    .iter()
-                    .filter(|instance| instance.offset == item.offset);
-                return Ok(match (placed.next(), placed.next()) {
-                    (Some(&only), None) => vec![only],
-                    _ => Vec::new(),
+                let placed = placements.get_or_insert_with(|| {
+                    let mut by_offset = FxMap::default();
+                    for &instance in instances {
+                        by_offset
+                            .entry(instance.offset)
+                            .and_modify(|owner| *owner = None)
+                            .or_insert(Some(instance));
+                    }
+                    by_offset
                 });
+                return Ok(placed
+                    .get(&item.offset)
+                    .copied()
+                    .flatten()
+                    .into_iter()
+                    .collect());
             }
             Ok(sources.into_iter().map(|index| instances[index]).collect())
         })
@@ -563,6 +621,69 @@ pub fn drain_composed_chains(
     (detectors, restarts)
 }
 
+/// Padding only appends instances. Find the largest occupied id once,
+/// then reserve disjoint ranges in target order across all nested levels.
+struct PaddingBatch {
+    rounds: u32,
+    last: Option<TemplateInstanceId>,
+    replacements: Vec<(TemplateInstanceId, TemplateInstanceId)>,
+}
+
+impl PaddingBatch {
+    fn new(bloq: &Bloq, rounds: u32) -> Self {
+        let last = bloq
+            .levels()
+            .flat_map(|(_, level)| level.quantum_nodes())
+            .flat_map(|(_, quantum)| quantum.instances.iter().map(|i| i.id))
+            .max();
+        Self {
+            rounds,
+            last,
+            replacements: Vec::new(),
+        }
+    }
+
+    /// Seam checks only inspect quantum nodes. Defer the whole-program
+    /// observable walk until the batch succeeds. Compose in reverse so
+    /// padding an earlier replacement also moves its original output.
+    fn finish(self, bloq: &mut Bloq) {
+        if self.replacements.is_empty() {
+            return;
+        }
+        let mut owners = FxMap::default();
+        for (from, to) in self.replacements.into_iter().rev() {
+            let owner = owners.get(&to).copied().unwrap_or(to);
+            owners.insert(from, owner);
+        }
+        retarget_outputs(bloq, &owners);
+    }
+
+    fn allocate(
+        &mut self,
+        padding: &[PaddingInstance],
+    ) -> Result<Vec<TemplateInstance>, EditError> {
+        let base = match self.last {
+            Some(id) => {
+                id.0.checked_add(1)
+                    .ok_or(EditError::TemplateInstanceIdExhausted)?
+            }
+            None => 0,
+        };
+        let last_index =
+            u32::try_from(padding.len() - 1).map_err(|_| EditError::TemplateInstanceIdExhausted)?;
+        let last = base
+            .checked_add(last_index)
+            .ok_or(EditError::TemplateInstanceIdExhausted)?;
+        self.last = Some(TemplateInstanceId(last));
+        Ok((base..=last)
+            .zip(padding)
+            .map(|(id, instance)| {
+                TemplateInstance::new(TemplateInstanceId(id), instance.template, instance.offset)
+            })
+            .collect())
+    }
+}
+
 impl Bloq {
     /// Insert physical memory rounds at a level-qualified quantum edge or
     /// after a region body's terminal quantum node.
@@ -586,20 +707,14 @@ impl Bloq {
     fn insert_memory_rounds_in_place(
         &mut self,
         target: &MemoryRoundTarget,
-        rounds: u32,
+        batch: &mut PaddingBatch,
     ) -> Result<BloqNodeId, EditError> {
-        if self.timing_requires_pins()? {
-            return Err(EditError::MembershipSelectionRequired);
-        }
-        if rounds == 0 {
-            return Err(EditError::EmptyPadding);
-        }
         match target {
             MemoryRoundTarget::Edge { path, from, to } => {
-                self.splice_seam_node_at(path, *from, *to, rounds)
+                self.splice_seam_node_at(path, *from, *to, batch)
             }
             MemoryRoundTarget::After { path, node } => {
-                self.append_memory_rounds_at(path, *node, rounds)
+                self.append_memory_rounds_at(path, *node, batch)
             }
         }
     }
@@ -611,7 +726,7 @@ impl Bloq {
         path: &LevelPath,
         from: BloqNodeId,
         to: BloqNodeId,
-        rounds: u32,
+        batch: &mut PaddingBatch,
     ) -> Result<BloqNodeId, EditError> {
         let level = self
             .level_at(path)
@@ -629,8 +744,8 @@ impl Bloq {
         let padding_refs = padding_refs
             .filter(|refs| !refs.is_empty())
             .ok_or(EditError::EdgePaddingMissing { from, to })?;
-        let padding = self.padding_for_refs(&padding_refs, rounds)?;
-        self.subdivide_quantum_edge_at(path, from, to, &padding, rounds)
+        let padding = self.padding_for_refs(&padding_refs, batch.rounds)?;
+        self.subdivide_quantum_edge_at(path, from, to, &padding, batch)
     }
 
     /// Retune a template's bulk duration: rewrite the repetition count of its
@@ -711,11 +826,14 @@ impl Bloq {
         if self.timing_requires_pins()? {
             return Err(EditError::MembershipSelectionRequired);
         }
+        // Padding adds no guards. Membership stays fixed throughout the edit.
+        let mut batch = PaddingBatch::new(self, rounds);
         let mut edited = self.clone();
         let padding = targets
             .iter()
-            .map(|target| edited.insert_memory_rounds_in_place(target, rounds))
+            .map(|target| edited.insert_memory_rounds_in_place(target, &mut batch))
             .collect::<Result<Vec<_>, _>>()?;
+        batch.finish(&mut edited);
         *self = edited;
         Ok(padding)
     }
@@ -805,7 +923,17 @@ impl Bloq {
         padding: &[PaddingInstance],
         rounds: u32,
     ) -> Result<BloqNodeId, EditError> {
-        self.subdivide_quantum_edge_at(&LevelPath::default(), from, to, padding, rounds)
+        if self.timing_requires_pins()? {
+            return Err(EditError::MembershipSelectionRequired);
+        }
+        if rounds == 0 || padding.is_empty() {
+            return Err(EditError::EmptyPadding);
+        }
+        let mut batch = PaddingBatch::new(self, rounds);
+        let id =
+            self.subdivide_quantum_edge_at(&LevelPath::default(), from, to, padding, &mut batch)?;
+        batch.finish(self);
+        Ok(id)
     }
 
     fn subdivide_quantum_edge_at(
@@ -814,15 +942,8 @@ impl Bloq {
         from: BloqNodeId,
         to: BloqNodeId,
         padding: &[PaddingInstance],
-        rounds: u32,
+        batch: &mut PaddingBatch,
     ) -> Result<BloqNodeId, EditError> {
-        if self.timing_requires_pins()? {
-            return Err(EditError::MembershipSelectionRequired);
-        }
-        if rounds == 0 || padding.is_empty() {
-            return Err(EditError::EmptyPadding);
-        }
-
         // Verify before mutation.
         let (from_index, to_index) = (
             NodeIndex::new(from.0 as usize),
@@ -900,7 +1021,7 @@ impl Bloq {
                 from,
                 to,
                 padding,
-                rounds,
+                batch,
                 quantum_edge,
                 lower_quantum,
                 entries,
@@ -920,7 +1041,7 @@ impl Bloq {
                 from,
                 to,
                 padding,
-                rounds,
+                batch,
                 quantum_edge,
                 lower_quantum,
                 entries,
@@ -937,6 +1058,7 @@ impl Bloq {
             (lower_detectors, lower_restarts),
             (original_detectors, original_restarts),
         ] = compose_seam_detectors(self.templates(), &lower_before, &upper_quantum.instances)?;
+        let offsets: FxSet<_> = padding.iter().map(|item| item.offset).collect();
         let touched = lower_before
             .iter()
             .map(|instance| instance.id)
@@ -944,7 +1066,7 @@ impl Bloq {
                 upper_quantum
                     .instances
                     .iter()
-                    .filter(|instance| padding.iter().any(|item| item.offset == instance.offset))
+                    .filter(|instance| offsets.contains(&instance.offset))
                     .map(|instance| instance.id),
             )
             .collect::<FxSet<_>>();
@@ -962,7 +1084,7 @@ impl Bloq {
         let restart_remove = removal_mask(&upper_quantum.restarts, &original_restarts)
             .ok_or(EditError::InvalidStoredSeam)?;
 
-        let padding_instances = self.allocate_padding_instances(padding)?;
+        let padding_instances = batch.allocate(padding)?;
         let replacements = padding_replacements(&sources, &padding_instances)
             .ok_or(EditError::InvalidQuantumEdge { from, to })?;
 
@@ -996,7 +1118,7 @@ impl Bloq {
         let partial_seam = replacements.len() < lower_quantum.instances.len();
 
         // Apply only after all checks pass. Any pipe gives the shared seam layer.
-        let mut node = BloqNode::memory_padding(quantum_edge.pipes[0].pipe, rounds);
+        let mut node = BloqNode::memory_padding(quantum_edge.pipes[0].pipe, batch.rounds);
         {
             let quantum = node.expect_quantum_mut();
             quantum.instances = padding_instances;
@@ -1021,11 +1143,11 @@ impl Bloq {
         level.add_edge(from, mid, BloqEdge::Quantum(quantum_edge.clone()));
         level.add_edge(mid, to, BloqEdge::Quantum(quantum_edge));
         if partial_seam {
-            let output_replacements = replacements
-                .into_iter()
-                .map(|(source, padding)| (source, padding.id))
-                .collect();
-            retarget_outputs(self, &output_replacements);
+            batch.replacements.extend(
+                replacements
+                    .into_iter()
+                    .map(|(source, padding)| (source, padding.id)),
+            );
         }
         Ok(mid)
     }
@@ -1040,14 +1162,14 @@ impl Bloq {
         from: BloqNodeId,
         to: BloqNodeId,
         padding: &[PaddingInstance],
-        rounds: u32,
+        batch: &mut PaddingBatch,
         quantum_edge: Box<QuantumEdge>,
         mut source: crate::QuantumNode,
         entries: Vec<QuantumBoundaryEntry>,
     ) -> Result<BloqNodeId, EditError> {
         let sources = padding_sources(self.templates(), &source.instances, padding)?;
         let source_before: Vec<_> = sources.iter().flatten().copied().collect();
-        let padding_instances = self.allocate_padding_instances(padding)?;
+        let padding_instances = batch.allocate(padding)?;
         padding_replacements(&sources, &padding_instances)
             .ok_or(EditError::InvalidQuantumEdge { from, to })?;
 
@@ -1087,7 +1209,7 @@ impl Bloq {
                 .expect_quantum_mut() = rewrite.quantum;
         }
 
-        let mut node = BloqNode::memory_padding(quantum_edge.pipes[0].pipe, rounds);
+        let mut node = BloqNode::memory_padding(quantum_edge.pipes[0].pipe, batch.rounds);
         {
             let quantum = node.expect_quantum_mut();
             quantum.instances = padding_instances;
@@ -1221,7 +1343,7 @@ impl Bloq {
         &mut self,
         path: &LevelPath,
         source: BloqNodeId,
-        rounds: u32,
+        batch: &mut PaddingBatch,
     ) -> Result<BloqNodeId, EditError> {
         let level = self
             .level_at(path)
@@ -1336,8 +1458,8 @@ impl Bloq {
         }
 
         let refs: Vec<_> = members.iter().map(|member| member.padding).collect();
-        let padding = self.padding_for_refs(&refs, rounds)?;
-        let padding_instances = self.allocate_padding_instances(&padding)?;
+        let padding = self.padding_for_refs(&refs, batch.rounds)?;
+        let padding_instances = batch.allocate(&padding)?;
         let replacements: FxMap<_, _> = members
             .iter()
             .zip(&padding_instances)
@@ -1397,7 +1519,7 @@ impl Bloq {
             }
         }
 
-        let mut padding_node = BloqNode::memory_padding(members[0].pipe, rounds);
+        let mut padding_node = BloqNode::memory_padding(members[0].pipe, batch.rounds);
         {
             let quantum = padding_node.expect_quantum_mut();
             quantum.instances = padding_instances;
@@ -1442,44 +1564,12 @@ impl Bloq {
             padding_node
         };
 
-        let output_replacements: FxMap<_, _> = replacements
-            .into_iter()
-            .map(|(source, padding)| (source, padding.id))
-            .collect();
-        retarget_outputs(self, &output_replacements);
+        batch.replacements.extend(
+            replacements
+                .into_iter()
+                .map(|(source, padding)| (source, padding.id)),
+        );
         Ok(padding_node)
-    }
-
-    fn allocate_padding_instances(
-        &self,
-        padding: &[PaddingInstance],
-    ) -> Result<Vec<TemplateInstance>, EditError> {
-        let base = match self.max_template_instance_id() {
-            Some(id) => {
-                id.0.checked_add(1)
-                    .ok_or(EditError::TemplateInstanceIdExhausted)?
-            }
-            None => 0,
-        };
-        let last_index =
-            u32::try_from(padding.len() - 1).map_err(|_| EditError::TemplateInstanceIdExhausted)?;
-        let last = base
-            .checked_add(last_index)
-            .ok_or(EditError::TemplateInstanceIdExhausted)?;
-        Ok((base..=last)
-            .zip(padding)
-            .map(|(id, instance)| {
-                TemplateInstance::new(TemplateInstanceId(id), instance.template, instance.offset)
-            })
-            .collect())
-    }
-
-    /// Largest template-instance id across all nested regions.
-    fn max_template_instance_id(&self) -> Option<TemplateInstanceId> {
-        self.levels()
-            .flat_map(|(_, level)| level.quantum_nodes())
-            .flat_map(|(_, quantum)| quantum.instances.iter().map(|i| i.id))
-            .max()
     }
 }
 
@@ -1563,6 +1653,29 @@ mod tests {
         );
         assert_eq!(snapshot.detector_bundles.len(), 2);
         assert!(snapshot.detectors.is_empty());
+    }
+
+    #[test]
+    fn wide_seam_removes_exact_rows_in_stored_order() {
+        let rows: Vec<_> = (0..64)
+            .map(|i| centered(Some([f64::from(i % 32), 0.0])))
+            .collect();
+        let mut seam = rows[7..23].to_vec();
+        seam.extend([rows[26].clone(), rows[5].clone(), rows[26].clone()]);
+        let removed = removal_mask(&rows, &seam).unwrap();
+        assert_eq!(
+            removed
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &v)| v.then_some(i))
+                .collect::<Vec<_>>(),
+            [5].into_iter()
+                .chain(7..23)
+                .chain([26, 58])
+                .collect::<Vec<_>>()
+        );
+        seam.push(rows[26].clone());
+        assert_eq!(removal_mask(&rows, &seam), None);
     }
 
     /// The seam check compares center *multisets*: a replacement that keeps
@@ -2178,6 +2291,23 @@ graph {
             original.logical_outputs()[0].instance,
             TemplateInstanceId(0)
         );
+
+        // A second edit can name the terminal introduced by the first.
+        // Moving the cut once at the end must match both sequential edits.
+        let first = MemoryRoundTarget::After {
+            path: path.clone(),
+            node: source,
+        };
+        let second = MemoryRoundTarget::After {
+            path,
+            node: padding,
+        };
+        bloq.insert_memory_rounds(second.clone(), 2).unwrap();
+        let mut batched = original;
+        batched
+            .insert_memory_rounds_batch(&[first, second], 2)
+            .unwrap();
+        assert_eq!(batched.to_binary(), bloq.to_binary());
     }
 
     #[test]

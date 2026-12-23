@@ -469,8 +469,8 @@ impl PyVmRunResult {
 ///     input_release_time: External-input release epoch; defaults to
 ///         ``source_release_time``.
 ///     factory_release_time: Release epoch for resource factories.
-///     max_quantum_variants: Maximum jointly reachable guard tuples for one
-///         quantum stage. Defaults to 4096.
+///     max_quantum_variants: Maximum reachable choices per interacting group
+///         of guards in a quantum stage. Defaults to 4096.
 ///
 /// Returns:
 ///     A reusable ``VmProgram``. Prepared-Y release offsets follow the emitted

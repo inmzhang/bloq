@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bloq_utils::boolean::{BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId};
 use glam::IVec3;
+use smallvec::SmallVec;
 
 use super::guarded_surfaces::{
     GuardedSurface, GuardedSurfaceKind, SurfaceColumn, SurfaceCoordinates,
@@ -16,8 +17,10 @@ use super::guarded_surfaces::{
 use super::{NodeKind, Stabilizer, StabilizerGenerator, StabilizerRowKind, ZXGraph};
 use crate::{BlockGraphError, GuardedTopology, Pauli, StabilizerError};
 
-pub(super) type LocalQueryCache =
-    crate::FxHashMap<(DecisionId, DecisionId, Vec<DecisionId>), Arc<[(Vec<bool>, DecisionId)]>>;
+pub(super) type LocalQueryCache = crate::FxHashMap<
+    (DecisionId, DecisionId, SmallVec<[DecisionId; 2]>),
+    Arc<[(Vec<bool>, DecisionId)]>,
+>;
 
 #[derive(Clone, Copy)]
 enum LocalBit {
@@ -54,10 +57,27 @@ impl GuardedReadoutPlan {
                 _ => None,
             })
             .collect::<BTreeMap<_, _>>();
-        let branches = self.topology.branches.iter().filter_map(|(name, target, _)| {
-            actions.iter().position(|action| matches!(action, Action::Branch { target: site, .. } if site == target))
-                .map(|ordinal| (name.clone(), ordinal))
-        }).collect::<BTreeMap<_, _>>();
+        let targets = actions
+            .iter()
+            .enumerate()
+            .filter_map(|(ordinal, action)| {
+                if let Action::Branch { target, .. } = action {
+                    Some((target.to_array(), ordinal))
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeMap<_, _>>();
+        let branches = self
+            .topology
+            .branches
+            .iter()
+            .filter_map(|(name, target, _)| {
+                targets
+                    .get(&target.to_array())
+                    .map(|&ordinal| (name.clone(), ordinal))
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut edges = Vec::new();
         for index in 0..self.surfaces.len() {
             let GuardedSurfaceKind::Readout { name, folds } = self.surfaces[index].kind.clone()
@@ -291,12 +311,23 @@ impl GuardedReadoutPlan {
             && module_sites
                 .values()
                 .all(|owner| Some(owner) == first_owner);
+        // A small slab amortizes each fixed-parity Compose edge over several
+        // neighboring sites. Adaptive rows keep x-level boundaries so that a
+        // change of selector at one site does not invalidate its neighbors.
+        let slab_width = if self.topology.variables.is_empty() {
+            8
+        } else {
+            1
+        };
         let column_groups = self
             .columns
             .iter()
             .map(|column| {
                 let position = column.source_position();
-                (module_sites[&position], split_owner.then_some(position[0]))
+                (
+                    module_sites[&position],
+                    split_owner.then_some(position[0].div_euclid(slab_width)),
+                )
             })
             .collect::<Vec<_>>();
         let mut coordinate_groups =
@@ -510,9 +541,8 @@ impl GuardedReadoutPlan {
                 .diagram
                 .charge(2 * column_count + usize::from(variant.selector.is_some()))?;
             let mut support = ZERO;
-            let mut roots = Vec::new();
-            let mut coordinates =
-                Vec::with_capacity(2 * column_count + usize::from(variant.selector.is_some()));
+            let mut roots = SmallVec::<[DecisionId; 2]>::new();
+            let mut coordinates = SmallVec::<[LocalBit; 12]>::new();
             let mut push_root = |root| {
                 let bit = match root {
                     ZERO => LocalBit::Constant(false),

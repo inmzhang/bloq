@@ -139,16 +139,20 @@ impl ModuleRelations {
                     continue;
                 }
                 diagram.charge(1)?;
+                // Import each regular edge once. Both polarities refer to
+                // the same local arena entry, even when the first use is negative.
+                let root = root.min(!root);
                 let node = diagram.node(root).expect("live relation coefficient");
                 if visited {
                     variables.insert(node.variable);
-                    let value = DecisionId(nodes.len() + 2);
+                    let value = DecisionId::from_node_index(nodes.len());
                     nodes.push(DecisionNode {
                         variable: node.variable,
                         low: imported[&node.low],
                         high: imported[&node.high],
                     });
                     imported.insert(root, value);
+                    imported.insert(!root, !value);
                 } else {
                     pending.extend([(root, true), (node.high, false), (node.low, false)]);
                 }
@@ -238,11 +242,12 @@ impl ModuleRelations {
             // Canonical variables are a sorted subset of caller variables;
             // this injection preserves ordering even across distinct arenas.
             diagram.charge(1)?;
-            decisions.push(diagram.make_node(
+            let value = diagram.make_node(
                 variables[node.variable],
                 decisions[node.low.0],
                 decisions[node.high.0],
-            )?);
+            )?;
+            decisions.extend([value, !value]);
         }
         diagram.charge(reduced.aliases.len().saturating_mul(3))?;
         let mut representatives = vec![usize::MAX; columns.len()];

@@ -1216,52 +1216,44 @@ impl BlockGraph {
         out
     }
 
-    /// Collision-free implementation keys for independently cacheable
-    /// definitions. Each key includes every transitive dependency once in
-    /// canonical order, so changing a child invalidates its parents without
-    /// expanding shared definitions into an exponential tree of strings.
+    /// Compact lookup keys for reachable definitions. A key includes the
+    /// canonical local source and ordered fingerprints of its children. The
+    /// preparation cache also checks the actual child objects before reuse.
     #[doc(hidden)]
     pub fn module_definition_cache_keys(&self) -> HashMap<String, String> {
-        fn collect<'a>(program: &'a BlockGraph, name: &'a str, names: &mut BTreeSet<&'a str>) {
-            let mut pending = vec![name];
-            while let Some(name) = pending.pop() {
-                if names.insert(name) {
-                    let module = program
-                        .module(name)
-                        .expect("validated instance names a definition");
-                    pending.extend(
-                        module
-                            .instances
-                            .iter()
-                            .map(|instance| instance.definition.as_str()),
-                    );
-                }
-            }
-        }
+        let definitions = self
+            .modules()
+            .map(|m| (m.name.as_str(), m))
+            .collect::<HashMap<_, _>>();
+        let ordered =
+            module_postorder([self], &definitions).expect("validated hierarchy is acyclic");
+        definition_keys(&ordered)
+    }
 
-        let mut reachable = BTreeSet::new();
-        collect(self, Self::ENTRY_MODULE, &mut reachable);
-        reachable
-            .into_iter()
-            .map(|name| {
-                let mut definitions = BTreeSet::new();
-                collect(self, name, &mut definitions);
-                let mut key = format!("root {name}\n");
-                for definition in definitions {
-                    write_definition(
-                        &mut key,
-                        self.module(definition)
-                            .expect("reachable definition exists"),
-                    );
-                }
-                (name.to_string(), key)
-            })
-            .collect()
+    /// An identity instance with no bindings or local geometry adds just a
+    /// namespace. Its child's footprint is already checked in these coordinates.
+    pub(crate) fn namespace_instance(&self) -> Option<&ModuleInstance> {
+        let [child] = self.instances.as_slice() else {
+            return None;
+        };
+        (child.rotation == ModuleRotation::IDENTITY
+            && child.translation == IVec3::ZERO
+            && self.interface == ModuleInterface::default()
+            && self.bit_bindings.is_empty()
+            && self.quantum_connections.is_empty()
+            && self.blocks().next().is_none()
+            && self.branch_definitions().is_empty()
+            && !self.has_actions())
+        .then_some(child)
     }
 
     /// Global orientations in which each reachable definition is instantiated.
     #[doc(hidden)]
     pub fn definition_orientations(&self) -> HashMap<String, Vec<ModuleOrientation>> {
+        let definitions = self
+            .modules()
+            .map(|m| (m.name.as_str(), m))
+            .collect::<HashMap<_, _>>();
         let mut seen = HashSet::new();
         let mut orientations = HashMap::<String, Vec<ModuleOrientation>>::new();
         let mut pending = vec![(Self::ENTRY_MODULE, ModuleOrientation::IDENTITY)];
@@ -1271,9 +1263,7 @@ impl BlockGraph {
                     .entry(name.to_string())
                     .or_default()
                     .push(orientation);
-                let module = self
-                    .module(name)
-                    .expect("validated instance names a definition");
+                let module = definitions[name];
                 pending.extend(module.instances.iter().rev().map(|instance| {
                     (
                         instance.definition.as_str(),
@@ -1322,6 +1312,31 @@ impl BlockGraph {
     }
 }
 
+/// Each local declaration is written and hashed exactly once. Child keys
+/// have already been finalized and are never copied into ancestor strings.
+pub(crate) fn definition_keys(ordered: &[&BlockGraph]) -> HashMap<String, String> {
+    use std::hash::{Hash, Hasher};
+    let mut fingerprints = HashMap::<&str, u64>::new();
+    let mut keys = HashMap::with_capacity(ordered.len());
+    for &module in ordered {
+        let mut key = String::new();
+        write_definition(&mut key, module);
+        for instance in &module.instances {
+            write!(
+                &mut key,
+                "{:016x}",
+                fingerprints[instance.definition.as_str()]
+            )
+            .expect("writing a string cannot fail");
+        }
+        let mut hash = rustc_hash::FxHasher::default();
+        key.hash(&mut hash);
+        fingerprints.insert(&module.name, hash.finish());
+        keys.insert(module.name.clone(), key);
+    }
+    keys
+}
+
 fn write_definition(out: &mut String, module: &BlockGraph) {
     let ids = module.local_body().blog_block_ids().into_iter().collect();
     writeln!(out, "module {} {{", module.name).expect("writing to a String cannot fail");
@@ -1346,6 +1361,57 @@ pub struct LinkedModuleDefinition {
     pub quantum_ports: Vec<QuantumPort>,
 }
 
+impl LinkedModuleDefinition {
+    /// Rebase a child prepared in its own namespace. Its internal bit bindings
+    /// and action order were resolved once at preparation time.
+    pub(crate) fn in_scope(
+        &self,
+        prefix: &str,
+        source: &BlockGraph,
+        interface: &ModuleInterface,
+    ) -> Result<Self, crate::BlockGraphError> {
+        let scope = |path: &str| {
+            if path.is_empty() {
+                prefix.to_owned()
+            } else {
+                qualified_name(prefix, path)
+            }
+        };
+        let mut graph = source.clone();
+        for branch in &mut graph.branches {
+            branch.name = scope(&branch.name);
+        }
+        let resolved = HashMap::new();
+        if graph.has_actions() || !interface.bit_inputs.is_empty() {
+            let actions = rename_module_actions(graph.actions(), prefix, &resolved);
+            graph.set_actions_deferred_with_inputs(
+                actions,
+                interface.bit_inputs.iter().map(|name| scope(name)),
+            )?;
+        }
+        let mut sites = self.sites.clone();
+        for site in sites.values_mut() {
+            site.instance_path = scope(&site.instance_path);
+        }
+        Ok(Self {
+            graph,
+            sites,
+            action_scopes: self.action_scopes.iter().map(|path| scope(path)).collect(),
+            bit_outputs: self
+                .bit_outputs
+                .iter()
+                .map(|(bit, expr)| {
+                    (
+                        bit.clone(),
+                        resolve_module_expr(expr.clone(), prefix, &resolved),
+                    )
+                })
+                .collect(),
+            quantum_ports: self.quantum_ports.clone(),
+        })
+    }
+}
+
 /// Links `module` and every descendant instance into one flat
 /// graph, qualifying names under `prefix`.
 #[doc(hidden)]
@@ -1356,38 +1422,50 @@ pub fn flatten_module_definition(
 ) -> Result<LinkedModuleDefinition, crate::BlockGraphError> {
     struct Frame<'a> {
         module: &'a BlockGraph,
-        prefix: String,
+        prefix_len: usize,
         children: Vec<LinkedModuleDefinition>,
     }
     let definitions = program
         .modules()
         .map(|module| (module.name.as_str(), module))
         .collect::<HashMap<_, _>>();
+    let mut prefix = prefix.to_owned();
     let mut pending = vec![Frame {
         module,
-        prefix: prefix.to_string(),
+        prefix_len: prefix.len(),
         children: Vec::new(),
     }];
     loop {
         let frame = pending.last_mut().expect("root remains until returned");
         if let Some(instance) = frame.module.instances.get(frame.children.len()) {
-            let prefix = qualified_name(&frame.prefix, &instance.name);
+            append_name(&mut prefix, &instance.name);
             pending.push(Frame {
                 module: definitions[instance.definition.as_str()],
-                prefix,
+                prefix_len: prefix.len(),
                 children: Vec::new(),
             });
             continue;
         }
         let frame = pending.pop().expect("finished frame exists");
         let mut children = frame.children.into_iter();
-        let linked = link_module_definition_with(frame.module, &frame.prefix, |_, _| {
-            Ok(children
-                .next()
-                .expect("each child was linked in instance order"))
-        })?;
+        let linked = if frame.module.namespace_instance().is_some() {
+            // No bindings, rotations, or connections: the existing child
+            // already carries the entire path. A private export stops here.
+            let mut child = children.next().expect("one namespace child");
+            child.bit_outputs.clear();
+            child
+        } else {
+            link_module_definition_with(frame.module, &prefix, |_, _| {
+                Ok(children
+                    .next()
+                    .expect("each child was linked in instance order"))
+            })?
+        };
         match pending.last_mut() {
-            Some(parent) => parent.children.push(linked),
+            Some(parent) => {
+                prefix.truncate(parent.prefix_len);
+                parent.children.push(linked);
+            }
             None => return Ok(linked),
         }
     }
@@ -1458,7 +1536,7 @@ fn add_link_pipe(
 
 /// Deterministically link one definition from resolved child object records.
 /// No stabilizer solve, signature discovery, or template compilation occurs.
-fn link_module_definition_with(
+pub(crate) fn link_module_definition_with(
     module: &BlockGraph,
     prefix: &str,
     mut link_child: impl FnMut(
@@ -1869,6 +1947,14 @@ fn resolve_bit_source(
         .find(|output| output.name == source.bit)
         .expect("validated bit source names a local export");
     resolve_module_expr(output.expr.clone(), prefix, child_outputs)
+}
+
+/// Append to a traversal's shared path buffer without copying its ancestry.
+pub(crate) fn append_name(prefix: &mut String, name: &str) {
+    if !prefix.is_empty() {
+        prefix.push_str("__");
+    }
+    prefix.push_str(name);
 }
 
 /// Joins a module instance prefix and a local name with the `__` separator
@@ -3342,8 +3428,12 @@ module main {
         let program = BlockGraph::from_definitions(modules).unwrap();
         let before = program.module_definition_cache_keys();
         assert_eq!(before.len(), 21);
-        assert_eq!(before["main"].matches("module m0 {").count(), 1);
-        assert!(before["main"].len() <= program.to_blog_text().len() + 20);
+        assert!(!before["main"].contains("module m0 {"));
+        let edges = program.modules().map(|m| m.instances.len()).sum::<usize>();
+        assert!(
+            before.values().map(String::len).sum::<usize>()
+                <= program.to_blog_text().len() + 16 * edges
+        );
 
         let mut changed = program;
         changed.module_mut("m1").unwrap().instances[0].rotation =

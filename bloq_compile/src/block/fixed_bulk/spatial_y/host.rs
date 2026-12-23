@@ -112,8 +112,8 @@ pub(in crate::block::fixed_bulk) fn cube(
     } else {
         build_cube_patch(kind, conn, d, LayerSchedule::Padded)
     };
-    // Every cube shares the moving seam's explicit round boundaries.
-    let mut chunks = Vec::with_capacity(d as usize);
+    // Only consecutive rounds on exactly the same clock may share a body.
+    let mut chunks;
     let mut measurements = crate::FxMap::default();
     let mut clocks: SmallVec<[_; 2]> = caps
         .spatial_pipes()
@@ -163,17 +163,24 @@ pub(in crate::block::fixed_bulk) fn cube(
                     .collect(),
             )
         };
-        for k in (1..=face.d).rev() {
-            let (chunk, ids) = make_indexed_surface_code_chunk(
-                &patch(k),
-                (k == face.d).then_some(&init),
-                (k == 1).then_some(&meas),
-            )?;
-            if k == face.d || k == 1 {
-                measurements.insert(chunks.len(), ids);
+        let (first, init_ids) = make_indexed_surface_code_chunk(&patch(face.d), Some(&init), None)?;
+        measurements.insert(0, init_ids);
+        chunks = vec![ChunkOrLoop::Single(Box::new(first))];
+        let mut bulk = (2..face.d).rev().map(patch).peekable();
+        while let Some(round) = bulk.next() {
+            let mut repetitions = 1;
+            while bulk.next_if_eq(&round).is_some() {
+                repetitions += 1;
             }
-            chunks.push(ChunkOrLoop::Single(Box::new(chunk)));
+            let (chunk, _) = make_indexed_surface_code_chunk(&round, None, None)?;
+            chunks.push(ChunkOrLoop::Loop {
+                body: vec![chunk],
+                repetitions,
+            });
         }
+        let (last, meas_ids) = make_indexed_surface_code_chunk(&patch(1), None, Some(&meas))?;
+        measurements.insert(chunks.len(), meas_ids);
+        chunks.push(ChunkOrLoop::Single(Box::new(last)));
         if host.closed_memory() {
             opposed_gateway(face, conn, &regular)
         } else {
@@ -185,15 +192,15 @@ pub(in crate::block::fixed_bulk) fn cube(
         let cube = make_surface_code_cube_chunks(&regular, Some(&init), &meas)?;
         let (first, first_ids) = cube.init.expect("cube initialization was requested");
         measurements.insert(0, first_ids);
-        chunks.push(ChunkOrLoop::Single(Box::new(first)));
-        chunks.extend((2..d).map(|_| ChunkOrLoop::Single(Box::new(cube.bulk.clone()))));
-        measurements.insert(chunks.len(), cube.meas_ids);
-        chunks.push(ChunkOrLoop::Single(Box::new(cube.meas)));
+        chunks = super::super::syndrome_chunks(d, first, || Ok(cube.bulk), cube.meas)?;
+        measurements.insert(chunks.len() - 1, cube.meas_ids);
         build_gateway_from_patch(kind, conn, d, &regular)
     };
     let gateway =
         resolve_gateway_measurements_at(selected, &chunks, chunks.len() - 1, measurements, |key| {
             cube_operator_faces(kind, d, key)
         });
-    Ok(Arc::new(LoweringTemplate::from_chunks(chunks, gateway)?))
+    Ok(Arc::new(LoweringTemplate::from_synchronized_chunks(
+        chunks, gateway,
+    )?))
 }

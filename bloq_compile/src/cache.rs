@@ -68,7 +68,7 @@ impl SharedCompileCache {
         Arc::clone(&self.summaries)
     }
 
-    /// Clears module artifacts, definition objects, and logical summaries,
+    /// Clears module artifacts and logical summaries,
     /// then detaches every template shard from this cache.
     ///
     /// The cache is append-only — nothing is ever evicted — so it grows with
@@ -89,7 +89,8 @@ impl SharedCompileCache {
 
 #[derive(Debug, Default)]
 pub(crate) struct ModuleSummaryCache {
-    // ponytail: keep collision-free text keys; hash only if key memory profiles hot.
+    // Whole-program summaries use exact source text. Compact definition keys
+    // nominate candidates whose dependencies are checked during preparation.
     entries: Mutex<crate::FxMap<(String, ModuleCertificationLimits), Arc<ModuleSummary>>>,
     definitions:
         Mutex<crate::FxMap<(String, ModuleCertificationLimits), Arc<PreparedModuleRelations>>>,
@@ -165,19 +166,16 @@ impl ModuleSummaryCache {
 
 /// Templates and artifacts for one [`CompileConfig`].
 ///
-/// The signature map and pool share one mutex: a published reference must resolve
-/// every template it names. Compilation happens outside that lock. Padding has
-/// its own cache because it is prepared in a separate pass.
+/// A per-signature slot serializes only requests for the same template.
+/// Publish a slot after every referenced template has entered the pool.
+/// Padding has its own cache because it is prepared in a separate pass.
 #[derive(Debug, Default)]
 pub(crate) struct TemplateCacheShard {
-    templates: Mutex<ShardTemplates>,
+    templates: Mutex<crate::FxMap<Signature, Arc<Mutex<Option<TemplateRef>>>>>,
+    pool: Mutex<LoweringTemplatePool>,
     wall_patches: ObjectCache<PatchClock, LoweringTemplate>,
     pub(crate) padding: crate::padding::PaddingTemplateCache,
     module_objects: ObjectCache<(bool, String), crate::CompileArtifacts>,
-    definition_objects: ObjectCache<
-        crate::compile::DefinitionObjectCacheKey,
-        crate::compile::PreparedDefinitionObject,
-    >,
 }
 
 /// Append-only immutable objects. Racing inserts retain the first object.
@@ -238,7 +236,6 @@ impl TemplateCacheShard {
     fn clear_objects(&self) {
         self.wall_patches.clear();
         self.module_objects.clear();
-        self.definition_objects.clear();
     }
 
     pub(crate) fn module_object(
@@ -256,26 +253,21 @@ impl TemplateCacheShard {
         self.module_objects.insert(key, object)
     }
 
-    pub(crate) fn insert_definition_object(
+    #[cfg(test)]
+    pub(crate) fn compiled_blocks(
         &self,
-        key: crate::compile::DefinitionObjectCacheKey,
-        object: Arc<crate::compile::PreparedDefinitionObject>,
-    ) -> Arc<crate::compile::PreparedDefinitionObject> {
-        self.definition_objects.insert(key, object)
+    ) -> crate::FxMap<crate::signature::BlockSignature, TemplateRef> {
+        lock(&self.templates)
+            .iter()
+            .filter_map(|(&key, slot)| {
+                if let Signature::Block(signature) = key {
+                    Some((signature, (*lock(slot))?))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
-
-    pub(crate) fn definition_object(
-        &self,
-        key: &crate::compile::DefinitionObjectCacheKey,
-    ) -> Option<Arc<crate::compile::PreparedDefinitionObject>> {
-        self.definition_objects.get(key)
-    }
-}
-
-#[derive(Debug, Default)]
-struct ShardTemplates {
-    sig_to_template: crate::FxMap<Signature, TemplateRef>,
-    pool: LoweringTemplatePool,
 }
 
 /// Freshly compiled templates on their way into the pool: the shape of a
@@ -296,22 +288,20 @@ pub(crate) enum CompiledTemplates {
 impl TemplateCacheShard {
     /// The reference for `key`, compiling it with `compile` on a miss.
     ///
-    /// Compile misses outside the lock. Racing inserts adopt the first reference,
-    /// preserving pool ids for existing readers.
+    /// Wait for in-flight work without holding the index or pool lock. A
+    /// failed or cancelled build leaves the slot empty for the next caller.
     pub(crate) fn get_or_compile(
         &self,
         key: Signature,
         compile: impl FnOnce() -> Result<CompiledTemplates, CompileError>,
     ) -> Result<TemplateRef, CompileError> {
-        if let Some(&template) = lock(&self.templates).sig_to_template.get(&key) {
+        let slot = Arc::clone(lock(&self.templates).entry(key).or_default());
+        let mut entry = lock(&slot);
+        if let Some(template) = *entry {
             return Ok(template);
         }
         let compiled = compile()?;
-        let mut templates = lock(&self.templates);
-        if let Some(&template) = templates.sig_to_template.get(&key) {
-            return Ok(template);
-        }
-        let pool = &mut templates.pool;
+        let mut pool = lock(&self.pool);
         let template = match compiled {
             CompiledTemplates::Fixed(template) => TemplateRef::Fixed(pool.insert(template)),
             CompiledTemplates::Selective {
@@ -329,7 +319,7 @@ impl TemplateCacheShard {
                 escape: pool.insert(escape),
             },
         };
-        templates.sig_to_template.insert(key, template);
+        *entry = Some(template);
         Ok(template)
     }
 
@@ -353,19 +343,19 @@ impl TemplateCacheShard {
     /// Take the snapshot after this compilation's last insertion so every held
     /// id resolves. Later insertions cannot invalidate those entries.
     pub(crate) fn pool_snapshot(&self) -> LoweringTemplatePool {
-        lock(&self.templates).pool.clone()
+        lock(&self.pool).clone()
     }
 
     #[cfg(test)]
     pub(crate) fn pool_len(&self) -> usize {
-        lock(&self.templates).pool.len()
+        lock(&self.pool).len()
     }
 }
 
 /// Lock `mutex`, recovering from poisoning.
 ///
-/// Keys are inserted last, so an interrupted insertion may leave an unreferenced
-/// template but never a key naming a missing template.
+/// Slots are filled last. An interrupted insertion may leave an unreferenced
+/// template but never a slot naming a missing template.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -374,6 +364,47 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use crate::CompileContext;
+
+    #[test]
+    fn concurrent_misses_share_one_successful_build_after_a_failure() {
+        use bloq_graph::Basis;
+        use std::sync::{
+            Barrier,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        let cache = TemplateCacheShard::default();
+        let key = Signature::Realignment {
+            top_basis: Basis::X,
+        };
+        assert!(matches!(
+            cache.get_or_compile_fixed(key, || Err(CompileError::InvalidDistance(2))),
+            Err(CompileError::InvalidDistance(2))
+        ));
+        let builds = AtomicUsize::new(0);
+        let start = Barrier::new(8);
+        std::thread::scope(|scope| {
+            let workers = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        cache
+                            .get_or_compile_fixed(key, || {
+                                builds.fetch_add(1, Ordering::Relaxed);
+                                std::thread::yield_now();
+                                crate::block::compile_realignment(3, Basis::X)
+                            })
+                            .unwrap()
+                    })
+                })
+                .collect::<Vec<_>>();
+            let mut ids = workers.into_iter().map(|worker| worker.join().unwrap());
+            let first = ids.next().unwrap();
+            assert!(ids.all(|id| id == first));
+        });
+        assert_eq!(builds.load(Ordering::Relaxed), 1);
+        assert_eq!(cache.pool_len(), 1);
+    }
 
     #[test]
     fn preparation_retains_children_without_retaining_expanded_roots() {

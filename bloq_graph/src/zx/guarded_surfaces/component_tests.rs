@@ -1,5 +1,22 @@
 use super::*;
 
+fn selected_rows(
+    space: &mut GuardedSurfaceSpace,
+    rows: &BooleanRowSpace,
+    names: &[(String, usize)],
+) -> Result<Vec<usize>, BooleanResourceError> {
+    let width = rows
+        .columns()
+        .chain(names.iter().map(|(_, c)| *c))
+        .max()
+        .unwrap()
+        + 1;
+    let unknown = names.iter().collect::<Vec<_>>();
+    space
+        .named_component_rows(rows, &BooleanRowSpace::default(), &unknown, width)
+        .map(|(rows, _)| rows)
+}
+
 fn empty_space() -> GuardedSurfaceSpace {
     let limits = ModuleCertificationLimits::DEFAULT;
     GuardedSurfaceSpace::new(
@@ -24,9 +41,66 @@ fn named_row_from_ids(
     )
     .unwrap();
     let reduced = space
-        .reduce_named_rows(rows, [column].into_iter(), &[], true)
+        .reduce_named_rows(rows, [column].into_iter(), &[], true, &[], &mut Vec::new())
         .unwrap();
     space.named_row(&reduced, column).unwrap()
+}
+
+#[test]
+fn transposed_kernel_matches_full_guarded_elimination_across_waves() {
+    use rand::{RngExt, SeedableRng, rngs::StdRng};
+    let mut space = empty_space();
+    let diagram = &mut space.topology.diagram;
+    let x = diagram.make_node(0, ZERO, ONE).unwrap();
+    let y = diagram.make_node(1, ZERO, ONE).unwrap();
+    let z = diagram.make_node(2, ZERO, ONE).unwrap();
+    let xy = diagram.apply(BooleanOp::Xor, x, y).unwrap();
+    let guards = [ONE, ONE, x, !x, y, !y, z, !z, xy, !xy];
+    let mut rng = StdRng::seed_from_u64(0xba51_5002);
+    let mut equations = Vec::new();
+    for case in 0..160 {
+        let timing = (0..10)
+            .map(|c| (rng.random_range(0..4), std::cmp::Reverse(c)))
+            .collect::<Vec<_>>();
+        let mut generate = |count, width| {
+            (0..count)
+                .map(|_| {
+                    let active = guards[rng.random_range(0..guards.len())];
+                    BooleanRow::from_terms(
+                        active,
+                        (0..width).map(|c| {
+                            let g = rng.random_range(0..guards.len() * 2);
+                            (c, guards.get(g).copied().unwrap_or(ZERO))
+                        }),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let new = generate(2 + case % 4, 10);
+        let kernel = generate(1 + case % 7, 8);
+        let full = BooleanRowSpace::new(
+            new.iter().chain(&kernel).cloned().collect(),
+            &mut space.topology.diagram,
+        )
+        .unwrap();
+        let expected = space
+            .reduce_named_rows(full, 8..10, &timing, true, &[], &mut Vec::new())
+            .unwrap();
+        let available = BooleanRowSpace::new(new, &mut space.topology.diagram).unwrap();
+        let accepted = kernel.iter().collect::<Vec<_>>();
+        let actual = space
+            .reduce_named_rows(available, 8..10, &timing, true, &accepted, &mut equations)
+            .unwrap();
+        for column in 8..10 {
+            let a = space.named_row(&actual, column).unwrap();
+            let b = space.named_row(&expected, column).unwrap();
+            assert_eq!(
+                (a.active, a.terms()),
+                (b.active, b.terms()),
+                "case {case}, name {column}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -44,7 +118,7 @@ fn unrelated_kernel_does_not_reject_an_injective_named_component() {
         &mut space.topology.diagram,
     )
     .unwrap();
-    let selected = space.named_component_rows(&rows, &unknown).unwrap();
+    let selected = selected_rows(&mut space, &rows, &names).unwrap();
     assert_eq!(selected, [1]);
     let nodes = space.topology.diagram.nodes().len();
     space.collect_readout_roots(rows.decisions_mut()).unwrap();
@@ -89,9 +163,7 @@ fn component_walk_follows_physical_support_and_known_name_aliases_in_source_orde
     )
     .unwrap();
     assert_eq!(
-        space
-            .named_component_rows(&rows, &names.iter().collect::<Vec<_>>())
-            .unwrap(),
+        selected_rows(&mut space, &rows, &names).unwrap(),
         [1, 2, 3, 4]
     );
 }
@@ -100,7 +172,6 @@ fn component_walk_follows_physical_support_and_known_name_aliases_in_source_orde
 fn feedback_parity_couples_disconnected_source_rows_before_selection() {
     let mut space = empty_space();
     let names = [("m".to_owned(), 10)];
-    let unknown = names.iter().collect::<Vec<_>>();
     let (_, rows) = GuardedAvailability::new(
         vec![
             BooleanRow::from_terms(ONE, [(0, ONE), (10, ONE)]),
@@ -113,7 +184,7 @@ fn feedback_parity_couples_disconnected_source_rows_before_selection() {
         &mut space.topology.diagram,
     )
     .unwrap();
-    let selected = space.named_component_rows(&rows, &unknown).unwrap();
+    let selected = selected_rows(&mut space, &rows, &names).unwrap();
     assert_eq!(selected.len(), 1);
     let candidate = named_row_from_ids(&mut space, &rows, &selected, 10);
     let all = rows.indexed_rows().map(|(id, _)| id).collect::<Vec<_>>();
@@ -147,7 +218,7 @@ fn removed_inactive_postings_preserve_raw_rows_on_a_restricted_domain() {
     assert_eq!(rows.row_ids_with_column(0).count(), 0);
     assert_eq!(rows.row(0).unwrap().get(0), x);
     assert_eq!(rows.row(1).unwrap().get(0), x);
-    let selected = space.named_component_rows(&rows, &unknown).unwrap();
+    let selected = selected_rows(&mut space, &rows, &names).unwrap();
     assert_eq!(selected, [0]);
     assert!(
         space
@@ -178,7 +249,7 @@ fn component_discovery_obeys_the_boolean_work_budget() {
     space.topology.diagram.charge(remaining - 1).unwrap();
     let before = space.topology.diagram.steps();
     assert!(matches!(
-        space.named_component_rows(&rows, &names.iter().collect::<Vec<_>>()),
+        selected_rows(&mut space, &rows, &names),
         Err(BooleanResourceError {
             resource: "Boolean work steps",
             ..

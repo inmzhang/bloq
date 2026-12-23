@@ -21,10 +21,17 @@ impl Bloq {
     /// Returns [`CycleDetected`] without rewriting anything if any level has
     /// a cycle.
     pub fn optimize(&mut self) -> Result<(), CycleDetected> {
+        self.optimize_with_recipes(true)
+    }
+
+    fn optimize_with_recipes(&mut self, share: bool) -> Result<(), CycleDetected> {
         if !self.levels().all(|(_, level)| level.is_acyclic()) {
             return Err(CycleDetected);
         }
         self.top_mut().optimize_level(None);
+        if share {
+            self.top_mut().share_readout_recipes();
+        }
         self.top_mut().share_classical_data();
         Ok(())
     }
@@ -105,19 +112,23 @@ impl SubGraph {
                 let restart_source = restart_source.map(|source| source.node);
                 for (_, body) in region.bodies_mut() {
                     body.optimize_level(restart_source);
+                    body.share_readout_recipes();
                 }
             }
         }
-        self.share_readout_recipes();
+    }
+
+    // Allocating a new fragment after a discard can move earlier consumers
+    // past its implicit execution barrier, even without a dependency edge.
+    fn has_discard(&self) -> bool {
+        self.nodes()
+            .any(|(_, node)| matches!(node.try_classical(), Some(ClassicalNode::Discard { .. })))
     }
 
     /// Share ordered readout inputs after payload merging has selected the
     /// final leaves. Discard levels retain their implicit execution barriers.
     fn share_readout_recipes(&mut self) {
-        if self
-            .nodes()
-            .any(|(_, node)| matches!(node.try_classical(), Some(ClassicalNode::Discard { .. })))
-        {
+        if self.has_discard() {
             return;
         }
         let graph = self.graph();
@@ -146,13 +157,7 @@ impl SubGraph {
         let mut recipes = ReadoutRecipes::default();
         for target in graph.node_indices() {
             let node = &graph[target];
-            if node.activation.is_some()
-                || !matches!(node.try_classical(), Some(ClassicalNode::Observable { .. }))
-                // Composition slots share a namespace with value operands.
-                // Leave mixed consumers intact, including selected output ports.
-                || graph.edges_directed(target, Direction::Incoming)
-                    .any(|edge| matches!(edge.weight(), BloqEdge::Value { .. }))
-            {
+            if !matches!(node.try_classical(), Some(ClassicalNode::Observable { .. })) {
                 continue;
             }
             let mut inputs = graph
@@ -167,8 +172,27 @@ impl SubGraph {
             if inputs.len() < 2 || u32::try_from(inputs.len()).is_err() {
                 continue;
             }
+            // Rewrites number Compose slots from zero and only reduce arity.
+            // Permit a trailing activation. Leave mixed data operands,
+            // including explicit observable output ports, untouched.
+            if node.activation.is_some_and(|slot| {
+                (slot as usize) < inputs.len() || inputs.iter().any(|(s, ..)| *s == slot)
+            }) || graph
+                .edges_directed(target, Direction::Incoming)
+                .any(|edge| {
+                    matches!(edge.weight(), BloqEdge::Value {slot, ..}
+                            if Some(*slot) != node.activation)
+                })
+            {
+                continue;
+            }
             inputs.reverse();
-            recipes.add(target, inputs);
+            let edges = inputs.iter().map(|input| input.3).collect();
+            let row = inputs
+                .into_iter()
+                .map(|(_, node, role, _)| ReadoutOperand::Leaf(node, role))
+                .collect();
+            recipes.add(self, target, row, edges);
         }
         recipes.rewrite(self);
     }
@@ -177,23 +201,35 @@ impl SubGraph {
     /// with identical activation and composition uses. Boundary products retain
     /// their packet order: even X*Z*X and X*X*Z have different signs.
     fn fuse_local_observable_fragments(&mut self, pinned: &crate::FxSet<BloqNodeId>) {
-        let activation = |level: &Self, id| match level[id].activation {
-            None => Some(None),
-            Some(slot) => {
-                let mut inputs = level.incoming(id).filter(|edge| match edge.edge {
-                    BloqEdge::Value { slot: target, .. }
-                    | BloqEdge::Compose { slot: target, .. } => *target == slot,
-                    _ => false,
-                });
-                let edge = inputs.next()?;
-                let BloqEdge::Value { output, .. } = edge.edge else {
-                    return None;
-                };
-                inputs.next().is_none().then_some(Some(crate::ValueRef {
-                    node: edge.source,
-                    output: *output,
-                }))
-            }
+        // A single guarded readout can consume thousands of fragments. Find
+        // its selector once instead of rescanning its Compose edges per leaf.
+        let mut activations = crate::FxMap::default();
+        let mut activation = |id| {
+            *activations
+                .entry(id)
+                .or_insert_with(|| match self[id].activation {
+                    None => Some(None),
+                    Some(slot) => {
+                        let mut inputs = self.incoming(id).filter(|edge| match edge.edge {
+                            BloqEdge::Value { slot: target, .. }
+                            | BloqEdge::Compose { slot: target, .. } => *target == slot,
+                            _ => false,
+                        });
+                        let edge = inputs.next()?;
+                        let BloqEdge::Value {
+                            role: ValueRole::Data,
+                            output,
+                            ..
+                        } = edge.edge
+                        else {
+                            return None;
+                        };
+                        inputs.next().is_none().then_some(Some(crate::ValueRef {
+                            node: edge.source,
+                            output: *output,
+                        }))
+                    }
+                })
         };
         let mut siblings = crate::FxMap::default();
         let candidates = self
@@ -229,17 +265,13 @@ impl SubGraph {
                     return None;
                 }
                 // Leave malformed activations for validation to diagnose.
-                let active = activation(self, source)?;
-                if targets
-                    .iter()
-                    .any(|&target| activation(self, target).is_none())
-                {
+                let active = activation(source)?;
+                if targets.iter().any(|&target| activation(target).is_none()) {
                     return None;
                 }
-                if targets
-                    .iter()
-                    .all(|&target| activation(self, target) == Some(active))
-                {
+                // Inlining a measurement leaf at multiple Compose sites
+                // duplicates its entire packet, even for a repeated target.
+                if targets.len() == 1 && activation(targets[0]) == Some(active) {
                     return Some((source, targets));
                 }
                 // Stamped recipes retain their source identity. Siblings may
@@ -608,30 +640,129 @@ impl SubGraph {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum ReadoutOperand {
     Leaf(NodeIndex, ValueRole),
     Pair(usize),
+}
+
+impl ReadoutOperand {
+    fn is_boundary_leaf(&self, graph: &StableDiGraph<BloqNode, BloqEdge>) -> bool {
+        matches!(self, Self::Leaf(id, _) if graph[*id].try_classical()
+            .is_some_and(|data| !data.operators().is_empty()))
+    }
 }
 
 /// Virtual balanced trees have at most one pair per original input edge.
 /// Only subtrees that save edges become shared, zero-duration IR recipes.
 // ponytail: balanced pairs miss shifted overlaps; broaden matching only when
 // measured savings justify the extra compilation work.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct ReadoutRecipes {
     pairs: Vec<([ReadoutOperand; 2], usize)>,
     interned: crate::FxMap<[ReadoutOperand; 2], usize>,
     readouts: Vec<(NodeIndex, usize, Vec<EdgeIndex>)>,
 }
 
-impl ReadoutRecipes {
-    fn add(&mut self, target: NodeIndex, inputs: Vec<(u32, NodeIndex, ValueRole, EdgeIndex)>) {
-        let edges = inputs.iter().map(|input| input.3).collect();
-        let mut row = inputs
+/// Batch new, data-only Compose lists before allocating graph edges.
+///
+/// Reuse the optimizer's ordered subtree interner. Unlike optimization of
+/// an existing graph, this can discard a row's input list immediately.
+#[derive(Debug, Default)]
+#[must_use = "call finish to wire queued readouts"]
+pub struct ReadoutWiring(ReadoutRecipes);
+
+impl ReadoutWiring {
+    /// Optimize an assembled graph whose top-level compositions have
+    /// already been balanced by a batch of [`Self::finish`].
+    ///
+    /// # Errors
+    /// Returns [`CycleDetected`] if any level contains a cycle.
+    pub fn optimize_assembled(bloq: &mut Bloq) -> Result<(), CycleDetected> {
+        bloq.optimize_with_recipes(false)
+    }
+
+    /// Supply all data inputs of a new observable as unindexed fragments
+    /// in increasing Compose slot order. A trailing activation is separate.
+    ///
+    /// # Errors
+    /// Returns an error if the unfactored row exceeds the Compose slot limit.
+    pub fn add(
+        &mut self,
+        level: &mut SubGraph,
+        target: BloqNodeId,
+        inputs: impl IntoIterator<Item = BloqNodeId>,
+    ) -> Result<(), bloq_utils::boolean::BooleanResourceError> {
+        let mut inputs = inputs.into_iter();
+        let Some(first) = inputs.next() else {
+            return Ok(());
+        };
+        let Some(second) = inputs.next() else {
+            level.add_edge(first, target, BloqEdge::compose(0));
+            return Ok(());
+        };
+        let row = [first, second]
             .into_iter()
-            .map(|(_, node, role, _)| ReadoutOperand::Leaf(node, role))
+            .chain(inputs)
+            .map(|id| ReadoutOperand::Leaf(NodeIndex::new(id.0 as usize), ValueRole::Data))
             .collect::<Vec<_>>();
+        // Discard barriers can force direct wiring without rewrite's arity checks.
+        u32::try_from(row.len()).map_err(|_| bloq_utils::boolean::BooleanResourceError {
+            resource: "readout input slots",
+            observed: row.len(),
+            limit: u32::MAX as usize,
+        })?;
+        self.0
+            .add(level, NodeIndex::new(target.0 as usize), row, Vec::new());
+        Ok(())
+    }
+
+    /// Wire every queued row in its original order. If factoring cannot
+    /// save edges, expand the virtual tree directly into the destination.
+    pub fn finish(mut self, level: &mut SubGraph) {
+        if self.0.readouts.is_empty() {
+            return;
+        }
+        if level.has_discard() || !self.0.rewrite(level) {
+            let emitted = vec![None; self.0.pairs.len()];
+            for (target, root, _) in &self.0.readouts {
+                self.0.wire(
+                    level.graph_mut(),
+                    *target,
+                    &[ReadoutOperand::Pair(*root)],
+                    &emitted,
+                );
+            }
+        }
+    }
+}
+
+impl ReadoutRecipes {
+    fn add(
+        &mut self,
+        level: &SubGraph,
+        target: NodeIndex,
+        mut row: Vec<ReadoutOperand>,
+        edges: Vec<EdgeIndex>,
+    ) {
+        // Factor a contiguous boundary product separately from a leading
+        // record parity. Sharing records must not rebalance the Paulis.
+        let split = row
+            .iter()
+            .rposition(|input| !input.is_boundary_leaf(level.graph()))
+            .map_or(0, |i| i + 1);
+        if split > 0 && split < row.len() {
+            let operators = row.split_off(split);
+            row = vec![self.balance(row), self.balance(operators)];
+        }
+        let ReadoutOperand::Pair(root) = self.balance(row) else {
+            unreachable!("at least two input edges form a pair");
+        };
+        self.pairs[root].1 += 1;
+        self.readouts.push((target, root, edges));
+    }
+
+    fn balance(&mut self, mut row: Vec<ReadoutOperand>) -> ReadoutOperand {
         while row.len() > 1 {
             let mut next = Vec::with_capacity(row.len().div_ceil(2));
             for chunk in row.chunks(2) {
@@ -657,14 +788,10 @@ impl ReadoutRecipes {
             }
             row = next;
         }
-        let Some(ReadoutOperand::Pair(root)) = row.pop() else {
-            unreachable!("at least two input edges form a pair");
-        };
-        self.pairs[root].1 += 1;
-        self.readouts.push((target, root, edges));
+        row.pop().expect("nonempty recipe")
     }
 
-    fn rewrite(mut self, level: &mut SubGraph) {
+    fn rewrite(&mut self, level: &mut SubGraph) -> bool {
         drop(std::mem::take(&mut self.interned));
         let mut arities = Vec::<usize>::with_capacity(self.pairs.len());
         let mut kept = Vec::<bool>::with_capacity(self.pairs.len());
@@ -675,10 +802,10 @@ impl ReadoutRecipes {
                     _ => 1,
                 })
             }) else {
-                return;
+                return false;
             };
             if u32::try_from(arity).is_err() {
-                return;
+                return false;
             }
             // Flattening a parent can increase a child's actual uses. Direct
             // DAG uses therefore retain only conservative, proven savings.
@@ -693,7 +820,7 @@ impl ReadoutRecipes {
                 .checked_add(new_nodes)
                 .is_none_or(|bound| bound > u32::MAX as usize)
         {
-            return;
+            return false;
         }
         let rewritten = self
             .readouts
@@ -701,7 +828,7 @@ impl ReadoutRecipes {
             .enumerate()
             .filter_map(|(index, (_, root, edges))| {
                 let arity = if kept[*root] { 1 } else { arities[*root] };
-                (arity < edges.len()).then_some((index, arity))
+                (edges.is_empty() || arity < edges.len()).then_some((index, arity))
             })
             .collect::<Vec<_>>();
         let Some(new_edges) = arities
@@ -712,23 +839,36 @@ impl ReadoutRecipes {
             .chain(rewritten.iter().map(|(_, arity)| *arity))
             .try_fold(0usize, usize::checked_add)
         else {
-            return;
+            return false;
         };
         let removed = rewritten
             .iter()
             .flat_map(|(index, _)| self.readouts[*index].2.iter().copied())
             .collect::<crate::FxSet<_>>();
-        if new_edges >= removed.len() {
-            return;
+        if !removed.is_empty() && new_edges >= removed.len() {
+            return false;
         }
         let graph = level.graph_mut();
         let mut emitted = vec![None; self.pairs.len()];
-        for (id, &keep) in kept.iter().enumerate() {
-            if keep {
-                emitted[id] = Some(graph.add_node(BloqNode::classical(ClassicalNode::fragment())));
+        let mut has_boundary = Vec::new();
+        for (children, _) in &self.pairs {
+            let has = children.iter().any(|child| match child {
+                ReadoutOperand::Leaf(..) => child.is_boundary_leaf(graph),
+                ReadoutOperand::Pair(id) => has_boundary[*id],
+            });
+            has_boundary.push(has);
+        }
+        for boundary in [false, true] {
+            for (id, &keep) in kept.iter().enumerate() {
+                if keep && has_boundary[id] == boundary {
+                    emitted[id] =
+                        Some(graph.add_node(BloqNode::classical(ClassicalNode::fragment())));
+                }
             }
         }
-        retain_edges_preserving_adjacency(graph, |edge, _, _| !removed.contains(&edge));
+        if !removed.is_empty() {
+            retain_edges_preserving_adjacency(graph, |edge, _, _| !removed.contains(&edge));
+        }
         for (id, (children, _)) in self.pairs.iter().enumerate() {
             if let Some(target) = emitted[id] {
                 self.wire(graph, target, children, &emitted);
@@ -738,6 +878,7 @@ impl ReadoutRecipes {
             let (target, root, _) = &self.readouts[index];
             self.wire(graph, *target, &[ReadoutOperand::Pair(*root)], &emitted);
         }
+        true
     }
 
     fn wire(
@@ -1089,6 +1230,149 @@ mod tests {
                     expected
                 );
             }
+        }
+    }
+
+    #[test]
+    fn batched_readouts_stay_before_the_discard_barrier() {
+        let mut bloq = Bloq::new();
+        let leaves = [(); 2].map(|_| bloq.add_node(BloqNode::classical(ClassicalNode::fragment())));
+        let mut wiring = ReadoutWiring::default();
+        let targets = [0, 1, 2].map(|index| {
+            let target = bloq.add_node(BloqNode::classical(ClassicalNode::observable(index)));
+            wiring.add(bloq.top_mut(), target, leaves).unwrap();
+            target
+        });
+        let discard = bloq.add_node(BloqNode::classical(ClassicalNode::Discard {
+            condition: ClassicalExpr::Const(true),
+        }));
+        wiring.finish(bloq.top_mut());
+        bloq.validate().unwrap();
+        assert_eq!(
+            bloq.deterministic_emit_order().unwrap().last(),
+            Some(&discard)
+        );
+        for target in targets {
+            assert_eq!(bloq.data_inputs(target).count(), 2);
+        }
+    }
+
+    #[test]
+    fn gapped_compose_activation_collision_survives_optimization() {
+        let mut bloq = Bloq::from_text(
+            r"BLOQIR 1
+template t0 {
+ circuit {
+  R (0,0)
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment operators i0 output X(0,0)
+ n2 observable fragment operators i0 output Z(0,0)
+ n3 compute 1
+ n0 -> n1 order
+ n0 -> n2 order
+}
+",
+        )
+        .unwrap();
+        for index in 0..3 {
+            let mut sink = BloqNode::classical(ClassicalNode::observable(index));
+            sink.activation = Some(2);
+            let sink = bloq.add_node(sink);
+            bloq.add_edge(BloqNodeId(1), sink, BloqEdge::compose(1));
+            bloq.add_edge(BloqNodeId(2), sink, BloqEdge::compose(2));
+            bloq.add_edge(BloqNodeId(3), sink, BloqEdge::value(2));
+        }
+        let check = |bloq: &Bloq| {
+            assert!(matches!(
+                bloq.validate(),
+                Err(crate::BloqValidationError::DuplicateValueSlot { slot: 2, .. })
+            ))
+        };
+        check(&bloq);
+        bloq.optimize().unwrap();
+        check(&bloq);
+    }
+
+    #[test]
+    fn batched_wiring_preserves_mixed_signed_products_activation_and_short_rows() {
+        let mut program = Bloq::from_text(
+            r"BLOQIR 1
+template t0 {
+ circuit {
+  R (0,0)
+  TICK
+  M (1,0):m0
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment measurements i0:m0
+ n2 observable fragment operators i0 output X(0,0)
+ n3 observable fragment operators i0 output Z(0,0)
+ n4 compute 1
+ n5 observable 0 when v4
+ n6 observable 1
+ n7 observable 2
+ n8 observable 3
+ n9 observable 4
+ n0 -> n1 order
+ n0 -> n2 order
+ n0 -> n3 order
+ n4 -> n5 value 4
+}
+",
+        )
+        .unwrap();
+        let mut flat = program.clone();
+        let mut wiring = ReadoutWiring::default();
+        for (node, inputs) in [
+            (5, &[1, 2, 3, 2][..]),
+            (6, &[1, 2, 3, 2]),
+            (7, &[1, 2, 3, 2]),
+            (8, &[1]),
+            (9, &[]),
+        ] {
+            let target = BloqNodeId(node);
+            wiring
+                .add(
+                    program.top_mut(),
+                    target,
+                    inputs.iter().copied().map(BloqNodeId),
+                )
+                .unwrap();
+            for (slot, &source) in inputs.iter().enumerate() {
+                flat.add_edge(BloqNodeId(source), target, BloqEdge::compose(slot as u32));
+            }
+        }
+        flat.validate().unwrap();
+        wiring.finish(program.top_mut());
+        assert!(program.edge_count() < flat.edge_count());
+        ReadoutWiring::optimize_assembled(&mut program).unwrap();
+        for actual in [
+            program.clone(),
+            Bloq::from_binary(&program.to_binary()).unwrap(),
+            Bloq::from_text(&program.to_text()).unwrap(),
+        ] {
+            actual.validate().unwrap();
+            for target in (5..=9).map(BloqNodeId) {
+                let assignment = crate::ClassicalAssignment::Uniform(false);
+                assert_eq!(
+                    actual.resolve_classical(target, assignment),
+                    flat.resolve_classical(target, assignment)
+                );
+            }
+            assert_eq!(actual[BloqNodeId(5)].activation, Some(4));
+            assert_eq!(
+                expanded_readout_inputs(&actual, BloqNodeId(6), false),
+                expanded_readout_inputs(&flat, BloqNodeId(6), false)
+            );
         }
     }
 
@@ -1719,6 +2003,8 @@ graph {
             "n0 compute 1\nn1 compute in0 ^ in0\nn2 compute in0 & 1\nn0 -> n1 value 0\nn1 -> n2 value 0",
             "n0 observable fragment\nn1 compute 0\nn2 compute in0\nn0 -> n1 compose 0\nn1 -> n2 value 0",
             "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn0 -> n1 value 0\nn0 -> n1 value 0\nn0 -> n2 value 0\nn1 -> n2 compose 1",
+            "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn3 observable fragment\nn3 -> n1 compose 0\nn0 -> n1 value 0\nn0 -> n2 value 0\nn1 -> n2 compose 1",
+            "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn0 -> n1 value 0 readout\nn0 -> n2 value 0\nn1 -> n2 compose 1",
         ] {
             let mut program = Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{body}\n}}")).unwrap();
             let error = program.validate().unwrap_err();
@@ -2219,9 +2505,16 @@ graph {
                 let leaf = before[BloqNodeId(1)].try_classical().unwrap();
                 program.optimize().unwrap();
                 if leaf.operators().is_empty() {
-                    for removed in [1, 2, 3] {
+                    for removed in [1, 2] {
                         assert!(program.node(BloqNodeId(removed)).is_none());
                     }
+                    assert_eq!(
+                        program[BloqNodeId(3)]
+                            .try_classical()
+                            .unwrap()
+                            .measurements(),
+                        leaf.measurements()
+                    );
                 }
                 for mut optimized in [
                     program.clone(),
@@ -2235,18 +2528,22 @@ graph {
                         assert_eq!(shared.operators(), leaf.operators());
                     }
                     for (target, copies) in [(BloqNodeId(4), 2), (BloqNodeId(5), 1)] {
-                        if leaf.operators().is_empty() {
-                            assert_eq!(
-                                optimized[target].try_classical().unwrap().measurements(),
-                                leaf.measurements().repeat(copies)
-                            );
-                            assert!(expanded_readout_inputs(&optimized, target, true).is_empty());
+                        let shared = if leaf.operators().is_empty() {
+                            BloqNodeId(3)
                         } else {
-                            assert_eq!(
-                                expanded_readout_inputs(&optimized, target, true),
-                                vec![(BloqNodeId(1), ValueRole::Data); copies]
-                            );
-                        }
+                            BloqNodeId(1)
+                        };
+                        assert!(
+                            optimized[target]
+                                .try_classical()
+                                .unwrap()
+                                .measurements()
+                                .is_empty()
+                        );
+                        assert_eq!(
+                            expanded_readout_inputs(&optimized, target, true),
+                            vec![(shared, ValueRole::Data); copies]
+                        );
                         assert!(optimized.has_path(BloqNodeId(0), target));
                         for selected in [false, true] {
                             let assignment = crate::ClassicalAssignment::Uniform(selected);

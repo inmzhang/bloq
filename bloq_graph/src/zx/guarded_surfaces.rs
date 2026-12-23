@@ -167,8 +167,6 @@ pub(crate) struct SurfaceTopology {
 struct FixedRelation {
     coordinates: SurfaceCoordinates,
     rows: Vec<BooleanRow>,
-    projection: Arc<crate::BlockGraph>,
-    zx: Arc<ZXGraph>,
 }
 
 /// One factored, complete module correlation space. No row-space product is
@@ -191,7 +189,7 @@ pub struct GuardedSurfaceSpace {
 }
 
 // Reclamation stays finite when callers raise or disable the witness quota.
-const READOUT_COLLECTION_TARGET: usize = 1_000_000;
+const READOUT_COLLECTION_TARGET: usize = 525_000;
 
 fn next_readout_collection(retained: usize, limit: usize) -> usize {
     let growth = (READOUT_COLLECTION_TARGET / 4).max(retained / 4);
@@ -909,6 +907,11 @@ impl GuardedSurfaceSpace {
         let mut columns = BTreeMap::new();
         let mut groups = vec![Vec::<BooleanRow>::new(); scopes.nodes.len()];
         let mut seams = vec![BTreeMap::new(); scopes.nodes.len()];
+        // Unchanged sites borrow the same full projection. The full and
+        // neighborhood converters both order nodes by their anchor position,
+        // so the directed Hadamard frame at the center is identical.
+        let representative = topology.project(ONE)?;
+        let reference_zx = Arc::new(ZXGraph::from_validated_projection(&representative)?);
         let mut local = BTreeMap::new();
         for (&position, variants) in &topology.sites {
             crate::CancellationToken::checkpoint()?;
@@ -917,10 +920,14 @@ impl GuardedSurfaceSpace {
             let mut local_variants = Vec::new();
             let mut local_keys = HashMap::new();
             for variant in variants {
-                let zx = Arc::new(ZXGraph::from_local_block_neighborhood(
-                    &variant.graph,
-                    IVec3::from_array(position),
-                )?);
+                let zx = if Arc::ptr_eq(&variant.graph, &representative) {
+                    Arc::clone(&reference_zx)
+                } else {
+                    Arc::new(ZXGraph::from_local_block_neighborhood(
+                        &variant.graph,
+                        IVec3::from_array(position),
+                    )?)
+                };
                 let node = *zx
                     .node_at(IVec3::from_array(position))
                     .expect("local variant includes its block");
@@ -1077,14 +1084,12 @@ impl GuardedSurfaceSpace {
                 .values()
                 .all(|variants| variants.len() == 1 && variants[0].guard == ONE)
         {
-            Self::reduce_fixed_relation(&mut topology, &columns, &groups[0], limits)?
+            Self::reduce_fixed_relation(&mut topology, &reference_zx, &columns, &groups[0], limits)?
         } else {
             None
         };
-        let mut representative_zx = None;
         let mut coordinates = if let Some(reduced) = reduced {
             root = reduced.rows;
-            representative_zx = Some((reduced.projection, reduced.zx));
             scope_order.clear();
             reduced.coordinates
         } else {
@@ -1184,7 +1189,7 @@ impl GuardedSurfaceSpace {
             local,
             rows: root,
             coordinates,
-            representative_zx,
+            representative_zx: Some((representative, reference_zx)),
             surfaces: Vec::new(),
             limits,
             module_sites,
@@ -1195,18 +1200,17 @@ impl GuardedSurfaceSpace {
 
     fn reduce_fixed_relation(
         topology: &mut GuardedTopology,
+        zx: &ZXGraph,
         columns: &BTreeMap<SurfaceColumn, usize>,
         source_rows: &[BooleanRow],
         limits: ModuleCertificationLimits,
     ) -> Result<Option<FixedRelation>, BlockGraphError> {
-        let representative = topology.project(ONE)?;
-        let zx = Arc::new(ZXGraph::from_validated_projection(&representative)?);
         // A bounded caller may admit half-edges but not an additional raw table.
         if zx.total_ids() > limits.max_local_columns {
             return Ok(None);
         }
         let Some(reduced) =
-            super::reduction::CorrelationReduction::new(&zx, &mut topology.diagram, limits)?
+            super::reduction::CorrelationReduction::new(zx, &mut topology.diagram, limits)?
         else {
             return Ok(None);
         };
@@ -1218,7 +1222,7 @@ impl GuardedSurfaceSpace {
         let mut representatives = vec![usize::MAX; reduced.class_count()];
         let mut surface_columns = vec![usize::MAX; zx.total_ids()];
         for (&column, &index) in columns {
-            let (source, _) = column.zx_column(&zx).expect("original surface column");
+            let (source, _) = column.zx_column(zx).expect("original surface column");
             surface_columns[source] = index;
             for (axis, pauli) in [Pauli::X, Pauli::Z].into_iter().enumerate() {
                 if let Some(class) = reduced.native_bit(source, pauli) {
@@ -1233,7 +1237,7 @@ impl GuardedSurfaceSpace {
             "every compact class has an original query"
         );
         let normalized = Self::restore_source_basis(
-            &zx,
+            zx,
             &surface_columns,
             &aliases,
             source_rows,
@@ -1262,8 +1266,6 @@ impl GuardedSurfaceSpace {
         Ok(Some(FixedRelation {
             coordinates: SurfaceCoordinates::new(aliases),
             rows,
-            projection: representative,
-            zx,
         }))
     }
 
@@ -1574,7 +1576,7 @@ impl GuardedSurfaceSpace {
             .nodes()
             .len()
             .saturating_mul(4)
-            .max(65_536);
+            .max(READOUT_COLLECTION_TARGET);
         self.plan_causal_readouts_with_fast_path::<RECLAIM, DEFER_WITNESSES, true>(reclaim_limit)
     }
 
@@ -1720,6 +1722,7 @@ impl GuardedSurfaceSpace {
         let mut pending_feedbacks = Vec::new();
         let mut available_rows = BooleanRowSpace::default();
         let mut readout_pivots = GuardedPivots::default();
+        let mut equations = Vec::new();
         let mut readout_times = known
             .iter()
             .map(|name| (name.clone(), i64::MIN))
@@ -1972,70 +1975,56 @@ impl GuardedSurfaceSpace {
             for (_, column) in &unknown {
                 unknown_columns[*column - physical_columns] = true;
             }
-            // The quotient alone fixes an arbitrary physical coset. Restore
-            // accepted relations before choosing an early equivalent witness.
-            let mut restored =
-                if !cached_reference && incremental && !readout_pivots.rows.is_empty() {
-                    let rows = available_rows
-                        .rows()
-                        .chain(readout_pivots.rows.rows())
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    self.charge_row_copy(&rows)?;
-                    Some(BooleanRowSpace::new(rows, &mut self.topology.diagram)?)
+            // Accepted equations no longer carry unknown names. Borrow their
+            // postings as a second, immutable kernel. Only the new equations
+            // need a mutable copy for the named pivots.
+            let (relevant, accepted) = if !cached_reference && incremental && FACTORED {
+                let (rows, accepted) = self.named_component_rows(
+                    &available_rows,
+                    &readout_pivots.rows,
+                    &unknown,
+                    physical_columns + names.len(),
+                )?;
+                (Some(rows), accepted)
+            } else {
+                (None, Vec::new())
+            };
+            // Restored relations make the named projection non-injective.
+            let mut factored =
+                if let Some(ids) = relevant.as_ref().filter(|_| readout_pivots.rows.is_empty()) {
+                    self.injective_named_candidates(
+                        &available_rows,
+                        ids,
+                        &unknown,
+                        physical_columns,
+                        physical_columns + names.len(),
+                    )?
                 } else {
                     None
                 };
-            let source_rows = restored.as_ref().unwrap_or(&available_rows);
-            let relevant = if !cached_reference && incremental && FACTORED {
-                Some(self.named_component_rows(source_rows, &unknown)?)
-            } else {
-                None
-            };
-            // Restored relations make the named projection non-injective.
-            let mut factored = if let Some(ids) = relevant.as_ref().filter(|_| restored.is_none()) {
-                self.injective_named_candidates(
-                    &available_rows,
-                    ids,
-                    &unknown,
-                    physical_columns,
-                    physical_columns + names.len(),
-                )?
-            } else {
-                None
-            };
-            let reuse_restored = FACTORED
-                && restored.is_some()
-                && relevant
-                    .as_ref()
-                    .is_some_and(|ids| ids.len() == source_rows.len());
             let reduced = if cached_reference || factored.is_some() {
                 BooleanRowSpace::default()
             } else {
-                let allowed = if reuse_restored {
-                    for row in source_rows.rows() {
-                        timing.include(row, &mut self.topology.diagram)?;
-                    }
-                    // Every live row is selected in its existing source order.
-                    // Reuse the charged index instead of copying and indexing it again.
-                    restored
-                        .take()
-                        .expect("the complete restored space is present")
-                } else if incremental {
+                let allowed = if incremental {
                     let rows = if let Some(ids) = &relevant {
                         let mut rows = Vec::with_capacity(ids.len());
                         for &id in ids {
-                            let row = source_rows.row(id).expect("selected row exists");
+                            let row = available_rows.row(id).expect("selected row exists");
                             self.topology.diagram.charge(row.terms().len() + 1)?;
                             rows.push(row.clone());
                         }
                         rows
                     } else {
-                        let rows = source_rows.rows().cloned().collect::<Vec<_>>();
+                        // Retain the full materialization for differential tests.
+                        let rows = available_rows
+                            .rows()
+                            .chain(readout_pivots.rows.rows())
+                            .cloned()
+                            .collect::<Vec<_>>();
                         self.charge_row_copy(&rows)?;
                         rows
                     };
-                    for row in &rows {
+                    for row in rows.iter().chain(accepted.iter().copied()) {
                         timing.include(row, &mut self.topology.diagram)?;
                     }
                     BooleanRowSpace::new(rows, &mut self.topology.diagram)?
@@ -2058,6 +2047,8 @@ impl GuardedSurfaceSpace {
                     unknown.iter().map(|(_, column)| *column),
                     &timing.columns,
                     incremental,
+                    &accepted,
+                    &mut equations,
                 )?
             };
             let mut candidates = Vec::new();
@@ -2127,26 +2118,19 @@ impl GuardedSurfaceSpace {
                     }
                     Ok(())
                 };
-                // Component ids index the restored space while it is still owned.
-                match (&relevant, &restored) {
-                    (Some(ids), Some(rows)) => {
-                        for &id in ids {
-                            block(rows.row(id).expect("selected row exists"))?;
-                        }
+                if let Some(ids) = &relevant {
+                    for &id in ids {
+                        block(available_rows.row(id).expect("selected row exists"))?;
                     }
-                    (Some(ids), None) if !reuse_restored => {
-                        for &id in ids {
-                            block(available_rows.row(id).expect("selected row exists"))?;
-                        }
+                    for &row in &accepted {
+                        block(row)?;
                     }
-                    // These owners retain the same live rows used to build restoration.
-                    _ => {
-                        for row in available_rows
-                            .rows()
-                            .chain(readout_pivots.rows.rows().filter(|_| incremental))
-                        {
-                            block(row)?;
-                        }
+                } else {
+                    for row in available_rows
+                        .rows()
+                        .chain(readout_pivots.rows.rows().filter(|_| incremental))
+                    {
+                        block(row)?;
                     }
                 }
                 for row in &causal_basis {
@@ -2155,7 +2139,7 @@ impl GuardedSurfaceSpace {
             }
             // The final budget check may remap the diagram. Query images and
             // unselected local candidate rows cannot retain unlisted roots.
-            drop((factored, reduced, restored));
+            drop((factored, reduced, accepted));
             if candidates.is_empty() {
                 if unknown.len() > 1 && crossings.is_empty() {
                     self.diagnose_linear_crossings(&zx, &basis, &names)?;
@@ -2342,15 +2326,15 @@ impl GuardedSurfaceSpace {
         for (_, coordinate) in &names {
             basis.eliminate_column(*coordinate, &mut self.topology.diagram)?;
         }
-        self.check_readout_roots(basis.decisions_mut())?;
+        self.check_terminal_roots([&mut basis], [], std::iter::empty())?;
         self.topology.diagram.charge(self.topology.resolves.len())?;
         for index in 0..self.topology.resolves.len() {
             self.fill_selective_site(&mut basis, index)?;
             // Terminal planning owns every live row here. Reclaim temporary
             // fill products before the next site can exhaust the arena.
-            self.check_readout_roots(basis.decisions_mut())?;
+            self.check_terminal_roots([&mut basis], [], std::iter::empty())?;
         }
-        self.check_readout_roots(basis.decisions_mut())?;
+        self.check_terminal_roots([&mut basis], [], std::iter::empty())?;
         let mut output_rows = BooleanRowSpace::default();
         let mut output_axes = Vec::new();
         let mut output_gates = HashMap::new();
@@ -2401,13 +2385,22 @@ impl GuardedSurfaceSpace {
             }
             for (port, axis) in projections {
                 let terms = self.component_terms(SurfaceColumn::Node(port.to_array()), axis);
-                let pivot = projected.eliminate_linear(&terms, &mut self.topology.diagram)?;
+                // Only the activation escapes this projection. Use the
+                // shortest witness for a single coordinate to keep fill
+                // sparse without changing the physical pivot order below.
+                let pivot = match terms.as_slice() {
+                    &[(column, weight)] => projected.eliminate_column_when_sparse(
+                        column,
+                        weight,
+                        &mut self.topology.diagram,
+                    )?,
+                    _ => projected.eliminate_linear(&terms, &mut self.topology.diagram)?,
+                };
                 output_gates.insert((port, axis), pivot.active);
-                self.check_readout_roots(
-                    basis
-                        .decisions_mut()
-                        .chain(projected.decisions_mut())
-                        .chain(output_gates.values_mut()),
+                self.check_terminal_roots(
+                    [&mut basis, &mut projected],
+                    [],
+                    output_gates.values_mut(),
                 )?;
             }
             self.topology.diagram.charge(
@@ -2464,11 +2457,10 @@ impl GuardedSurfaceSpace {
                 output_axes.push((port, axis, pivot.active != ZERO));
                 output_rows.push(pivot, &mut self.topology.diagram)?;
                 drop((terms, gated));
-                self.check_readout_roots(
-                    basis
-                        .decisions_mut()
-                        .chain(output_rows.decisions_mut())
-                        .chain(output_gates.values_mut()),
+                self.check_terminal_roots(
+                    [&mut basis, &mut output_rows],
+                    [],
+                    output_gates.values_mut(),
                 )?;
             }
         }
@@ -2516,33 +2508,18 @@ impl GuardedSurfaceSpace {
                 .extend_witness_front(&front, &mut basis)?;
             outputs = basis.split_off(remaining);
             output_rows = BooleanRowSpace::new(outputs, &mut self.topology.diagram)?;
-            self.check_readout_roots(
-                basis
-                    .iter_mut()
-                    .flat_map(BooleanRow::decisions_mut)
-                    .chain(output_rows.decisions_mut()),
-            )?;
+            self.check_terminal_roots([&mut output_rows], [&mut basis], std::iter::empty())?;
         }
         self.normalize_output_inputs(&mut basis, &mut output_rows, &inputs, &protected)?;
         let mut output_rows = output_rows.into_rows(&mut self.topology.diagram)?;
         if DEFER_WITNESSES {
             for index in 0..basis.len() {
                 basis[index].expand_coefficients(&mut self.topology.diagram)?;
-                self.check_readout_roots(
-                    basis
-                        .iter_mut()
-                        .chain(output_rows.iter_mut())
-                        .flat_map(BooleanRow::decisions_mut),
-                )?;
+                self.check_terminal_roots([], [&mut basis, &mut output_rows], std::iter::empty())?;
             }
             for index in 0..output_rows.len() {
                 output_rows[index].expand_coefficients(&mut self.topology.diagram)?;
-                self.check_readout_roots(
-                    basis
-                        .iter_mut()
-                        .chain(output_rows.iter_mut())
-                        .flat_map(BooleanRow::decisions_mut),
-                )?;
+                self.check_terminal_roots([], [&mut basis, &mut output_rows], std::iter::empty())?;
             }
             self.topology.diagram.finish_witness_tape();
             self.check_readout_roots(
@@ -2551,6 +2528,9 @@ impl GuardedSurfaceSpace {
                     .chain(output_rows.iter_mut())
                     .flat_map(BooleanRow::decisions_mut),
             )?;
+        }
+        if RECLAIM && !self.topology.variables.is_empty() {
+            self.shorten_output_rows(&mut output_rows, &output_axes, &mut basis)?;
         }
         let output_columns = if RECLAIM {
             self.index_output_axes(&output_axes)?
@@ -2659,25 +2639,13 @@ impl GuardedSurfaceSpace {
         for &(column, axis) in protected {
             let terms = self.component_terms(column, axis);
             kernel.eliminate_linear(&terms, &mut self.topology.diagram)?;
-            self.check_readout_roots(
-                remaining
-                    .iter_mut()
-                    .flat_map(BooleanRow::decisions_mut)
-                    .chain(outputs.decisions_mut())
-                    .chain(kernel.decisions_mut()),
-            )?;
+            self.check_terminal_roots([outputs, &mut kernel], [remaining], std::iter::empty())?;
         }
         for &(column, axis) in inputs {
             let terms = self.component_terms(column, axis);
             let pivot = kernel.eliminate_linear(&terms, &mut self.topology.diagram)?;
             outputs.reduce_linear(&terms, &pivot, &mut self.topology.diagram)?;
-            self.check_readout_roots(
-                remaining
-                    .iter_mut()
-                    .flat_map(BooleanRow::decisions_mut)
-                    .chain(outputs.decisions_mut())
-                    .chain(kernel.decisions_mut()),
-            )?;
+            self.check_terminal_roots([outputs, &mut kernel], [remaining], std::iter::empty())?;
         }
         Ok(())
     }
@@ -2874,6 +2842,8 @@ impl GuardedSurfaceSpace {
         names: impl Iterator<Item = usize>,
         timing: &[ColumnTime],
         sparse: bool,
+        accepted: &[&BooleanRow],
+        equations: &mut Vec<BooleanRow>,
     ) -> Result<BooleanRowSpace, BooleanResourceError> {
         let eliminate = |remaining: &mut BooleanRowSpace, column, diagram: &mut _| {
             if sparse {
@@ -2889,6 +2859,14 @@ impl GuardedSurfaceSpace {
                 named.reduce_column(column, &pivot, &mut self.topology.diagram)?;
                 named.push(pivot, &mut self.topology.diagram)?;
             }
+        }
+        if !accepted.is_empty() {
+            return self.reduce_transposed(
+                remaining.rows().chain(accepted.iter().copied()),
+                named,
+                timing,
+                equations,
+            );
         }
         // For these conservative column weights, eliminating late support
         // first favors an earlier witness, including the cost of known folds.
@@ -2916,51 +2894,219 @@ impl GuardedSurfaceSpace {
         Ok(named)
     }
 
+    /// Normalize only the queried rows, in the dual system. Each remaining
+    /// kernel row is a free multiplier. Visit physical coordinates in the same
+    /// priority order as primal elimination, picking a new multiplier whenever
+    /// the coordinate can be zeroed. A dependent equation leaves the unique
+    /// residual on that coordinate. The other right-hand sides are the named
+    /// rows, reduced simultaneously without expanding the kernel witnesses.
+    fn reduce_transposed<'a>(
+        &mut self,
+        kernel: impl Iterator<Item = &'a BooleanRow>,
+        named: BooleanRowSpace,
+        timing: &[ColumnTime],
+        equations: &mut Vec<BooleanRow>,
+    ) -> Result<BooleanRowSpace, BooleanResourceError> {
+        let diagram = &mut self.topology.diagram;
+        // Reuse per-coordinate row buffers across causal waves. Only touched
+        // coordinates are sorted and cleared. No decision survives collection
+        // through this scratch storage.
+        if equations.is_empty() {
+            diagram.charge(timing.len())?;
+            equations.resize_with(timing.len(), BooleanRow::default);
+        }
+        let mut columns = Vec::new();
+        let mut ordered = Vec::new();
+        for row in kernel {
+            // The cached sort key scans the complete support once per row.
+            diagram.charge(row.terms().len().saturating_add(1))?;
+            ordered.push(row);
+        }
+        let mut kernel = ordered;
+        diagram.charge(
+            kernel
+                .len()
+                .saturating_mul(kernel.len().max(1).ilog2() as usize + 2),
+        )?;
+        // Start with multipliers covering the earliest elimination priorities.
+        // For ties prefer the most recently accepted rows to keep fill sparse.
+        kernel.reverse();
+        kernel.sort_by_cached_key(|r| {
+            std::cmp::Reverse(r.terms().iter().map(|&(c, _)| timing[c]).max())
+        });
+        let width = kernel.len();
+        let mut pivots = vec![BooleanRow::new(ZERO); width];
+        for (id, row) in kernel.into_iter().enumerate() {
+            diagram.charge(row.terms().len().saturating_mul(2))?;
+            for &(column, bit) in row.terms() {
+                let bit = diagram.apply(BooleanOp::And, row.active, bit)?;
+                if bit != ZERO {
+                    let equation = &mut equations[column];
+                    if equation.terms().is_empty() {
+                        columns.push(column);
+                    }
+                    equation.set(id, bit);
+                }
+            }
+        }
+        let mut result = named.into_rows(diagram)?;
+        for (id, row) in result.iter_mut().enumerate() {
+            diagram.charge(row.terms().len())?;
+            let mut unchanged = BooleanRow::new(row.active);
+            for &(c, bit) in row.terms() {
+                let equation = &mut equations[c];
+                if equation.terms().is_empty() {
+                    unchanged.set(c, bit);
+                } else {
+                    equation.set(id + width, bit);
+                }
+            }
+            *row = unchanged;
+        }
+        diagram.charge(
+            columns
+                .len()
+                .saturating_mul(columns.len().max(1).ilog2() as usize + 2),
+        )?;
+        columns.sort_unstable_by_key(|&c| std::cmp::Reverse(timing[c]));
+        diagram.charge(columns.len())?;
+        for c in columns {
+            let equation = &mut equations[c];
+            // The diagonal of each pivot is implicit. Eliminating a
+            // multiplier only changes higher columns, so stale entries in
+            // the consumed prefix never need removing or copying.
+            let mut cursor = 0;
+            let mut free = ONE;
+            while free != ZERO {
+                let Some(&(i, bit)) = equation.terms().get(cursor) else {
+                    break;
+                };
+                if i >= width {
+                    break;
+                }
+                cursor += 1;
+                diagram.charge(1)?;
+                let pivot = &mut pivots[i];
+                if pivot.active == ONE && pivot.terms().is_empty() {
+                    continue;
+                }
+                let factor = diagram.apply(BooleanOp::And, bit, free)?;
+                if factor == ZERO {
+                    continue;
+                }
+                let used = diagram.apply(BooleanOp::And, factor, pivot.active)?;
+                if used != ZERO && !pivot.terms().is_empty() {
+                    equation.xor_scaled(pivot, used, diagram)?;
+                }
+                let selected = diagram.apply(BooleanOp::Xor, used, factor)?;
+                if selected != ZERO {
+                    // Newly selected guards are disjoint from all previous
+                    // definitions of this multiplier. Store only its tail.
+                    let remaining = &equation.terms()[cursor..];
+                    diagram.charge(remaining.len())?;
+                    // Merge the sorted tail in one charged pass instead of
+                    // repeatedly shifting the pivot suffix for insertions.
+                    let tail = BooleanRow::from_terms(ONE, remaining.iter().copied());
+                    pivot.xor_scaled(&tail, selected, diagram)?;
+                    pivot.active = diagram.apply(BooleanOp::Or, pivot.active, selected)?;
+                    free = diagram.apply(BooleanOp::Xor, free, selected)?;
+                }
+            }
+
+            if free != ZERO {
+                for &(i, v) in equation
+                    .terms()
+                    .iter()
+                    .rev()
+                    .take_while(|&&(i, _)| i >= width)
+                {
+                    diagram.charge(1)?;
+                    let value = diagram.apply(BooleanOp::And, free, v)?;
+                    if value == ZERO {
+                        continue;
+                    }
+                    // Residuals arrive in timing order. An out-of-order
+                    // insertion searches twice and shifts the sorted suffix.
+                    let row = &mut result[i - width];
+                    let terms = row.terms();
+                    if terms.last().is_some_and(|&(last, _)| last > c) {
+                        diagram.charge(2 * (terms.len().ilog2() as usize + 1))?;
+                        diagram.charge(terms.len() - terms.partition_point(|&(col, _)| col < c))?;
+                    }
+                    row.set(c, value);
+                }
+            }
+            equation.truncate_columns(0);
+        }
+        BooleanRowSpace::new(result, diagram)
+    }
+
     /// Select algebraic components after constraints have coupled their rows.
     /// Keep every physical and known-name column, including private kernels;
     /// only the temporary named solve omits components with no unknown name.
-    fn named_component_rows(
+    fn named_component_rows<'a>(
         &mut self,
         available: &BooleanRowSpace,
+        accepted: &'a BooleanRowSpace,
         unknown: &[&(String, usize)],
-    ) -> Result<Vec<usize>, BooleanResourceError> {
-        let mut columns = HashSet::new();
-        let mut rows = HashSet::new();
+        width: usize,
+    ) -> Result<(Vec<usize>, Vec<&'a BooleanRow>), BooleanResourceError> {
+        let spaces = [available, accepted];
+        let diagram = &mut self.topology.diagram;
+        diagram.charge(unknown.len())?;
+        diagram.charge(
+            width
+                .saturating_add(available.indexed_slot_count())
+                .saturating_add(accepted.indexed_slot_count()),
+        )?;
+        let mut columns = vec![false; width];
+        let mut seen = spaces.map(|space| vec![false; space.indexed_slot_count()]);
         let mut pending = Vec::new();
-        // Seed every name first so injective spaces need no physical walk.
-        for (_, column) in unknown {
-            self.topology.diagram.charge(1)?;
-            columns.insert(*column);
-            for id in available.row_ids_with_column(*column) {
-                self.topology.diagram.charge(1)?;
-                if rows.insert(id) {
-                    pending.push(id);
+        let mut count = 0;
+        let mut visit =
+            |column: usize, pending: &mut Vec<_>| -> Result<usize, BooleanResourceError> {
+                diagram.charge(1)?;
+                if std::mem::replace(&mut columns[column], true) {
+                    return Ok(0);
                 }
-            }
-        }
-        while rows.len() < available.len() {
-            let Some(id) = pending.pop() else { break };
-            let row = available.row(id).expect("indexed row exists");
-            self.topology.diagram.charge(row.terms().len())?;
-            for &(column, _) in row.terms() {
-                if columns.insert(column) {
-                    // Removed postings have zero support on their activation.
-                    for id in available.row_ids_with_column(column) {
-                        self.topology.diagram.charge(1)?;
-                        if rows.insert(id) {
-                            pending.push(id);
+                let mut added = 0;
+                for (side, space) in spaces.iter().enumerate() {
+                    for id in space.row_ids_with_column(column) {
+                        diagram.charge(1)?;
+                        if !std::mem::replace(&mut seen[side][id], true) {
+                            pending.push((side, id));
+                            added += 1;
                         }
                     }
                 }
+                Ok(added)
+            };
+        for (_, column) in unknown {
+            count += visit(*column, &mut pending)?;
+        }
+        while count < available.len() + accepted.len() {
+            let Some((side, id)) = pending.pop() else {
+                break;
+            };
+            let row = spaces[side].row(id).expect("indexed row exists");
+            for &(column, _) in row.terms() {
+                count += visit(column, &mut pending)?;
             }
         }
-        self.topology.diagram.charge(
-            rows.len()
-                .saturating_mul(rows.len().max(1).ilog2() as usize + 1),
-        )?;
-        let mut rows = rows.into_iter().collect::<Vec<_>>();
-        rows.sort_unstable();
-        Ok(rows)
+        let [selected, kernel] = seen;
+        Ok((
+            selected
+                .into_iter()
+                .enumerate()
+                .filter_map(|(id, yes)| yes.then_some(id))
+                .collect(),
+            kernel
+                .into_iter()
+                .enumerate()
+                .filter(|&(_, yes)| yes)
+                .map(|(id, _)| accepted.row(id).expect("accepted row exists"))
+                .collect(),
+        ))
     }
 
     fn named_terms(row: &BooleanRow, first: usize, end: usize) -> &[(usize, DecisionId)] {
@@ -3464,12 +3610,47 @@ impl GuardedSurfaceSpace {
         self.check_readout_roots(pending.into_iter().flat_map(BooleanRow::decisions_mut))
     }
 
+    /// Terminal elimination owns the entire witness frontier. Retire dead
+    /// row operations before walking their Boolean coefficients as GC roots.
+    fn check_terminal_roots<'a, const S: usize, const R: usize>(
+        &mut self,
+        mut spaces: [&'a mut BooleanRowSpace; S],
+        mut rows: [&'a mut [BooleanRow]; R],
+        extra: impl Iterator<Item = &'a mut DecisionId>,
+    ) -> Result<(), BlockGraphError> {
+        let collect = self.collection_due();
+        if collect || self.topology.diagram.witness_compaction_due() {
+            self.topology.diagram.compact_witnesses(
+                &mut spaces,
+                rows.iter_mut().flat_map(|rows| rows.iter_mut()),
+            )?;
+        }
+        if collect {
+            self.collect_readout_roots(
+                spaces
+                    .into_iter()
+                    .flat_map(BooleanRowSpace::decisions_mut)
+                    .chain(
+                        rows.into_iter()
+                            .flatten()
+                            .flat_map(BooleanRow::decisions_mut),
+                    )
+                    .chain(extra),
+            )?;
+        }
+        self.check_budget()
+    }
+
+    fn collection_due(&self) -> bool {
+        let allocated = self.topology.diagram.nodes().len();
+        allocated > self.next_readout_collection || allocated > self.limits.max_witness_nodes
+    }
+
     fn check_readout_roots<'a>(
         &mut self,
         pending: impl IntoIterator<Item = &'a mut DecisionId>,
     ) -> Result<(), BlockGraphError> {
-        let allocated = self.topology.diagram.nodes().len();
-        if allocated > self.next_readout_collection || allocated > self.limits.max_witness_nodes {
+        if self.collection_due() {
             self.collect_readout_roots(pending)?;
         }
         self.check_budget()
@@ -3617,6 +3798,129 @@ impl GuardedSurfaceSpace {
         let index = self.columns[&column];
         self.coordinates
             .get(row, 2 * index + usize::from(axis == Pauli::Z))
+    }
+
+    // Substitute later equations into earlier ones, preserving triangularity.
+    // The frame DAG already compensates each later boundary coordinate, so
+    // the expanded row stays identical, including prepared-resource terms.
+    fn shorten_output_rows(
+        &mut self,
+        rows: &mut [BooleanRow],
+        axes: &[(IVec3, usize, bool)],
+        basis: &mut [BooleanRow],
+    ) -> Result<(), BlockGraphError> {
+        #[cfg(test)]
+        if tests::KEEP_OUTPUT_ROWS.get() {
+            return Ok(());
+        }
+        let diagram = &mut self.topology.diagram;
+        diagram.charge(
+            axes.len()
+                .saturating_add(self.columns.len().saturating_mul(2))
+                .saturating_add(rows.len()),
+        )?;
+        let ports = axes.iter().filter(|p| p.2).map(|p| p.0).collect::<Vec<_>>();
+        let mut next = vec![None; 2 * self.columns.len()];
+        let mut candidates = vec![None; rows.len()];
+        let mut end = rows.len();
+        while end > 0 {
+            let mut start = end - 1;
+            if start > 0 && ports[start - 1] == ports[start] {
+                start -= 1;
+            }
+            for i in start..end {
+                let row = &rows[i];
+                if row.active != ONE || row.terms().len() < 16 {
+                    continue;
+                }
+                diagram.charge(row.terms().len())?;
+                let mut common = BTreeMap::<usize, usize>::new();
+                for &(col, _) in row.terms() {
+                    if let Some(j) = next[col] {
+                        *common.entry(j).or_default() += 1;
+                    }
+                }
+                if let Some((&j, _)) = common
+                    .iter()
+                    .filter(|&(_, &n)| n >= 8)
+                    .max_by_key(|&(j, n)| (*n, std::cmp::Reverse(*j)))
+                {
+                    candidates[i] = Some(j);
+                }
+            }
+            for row in &rows[start..end] {
+                diagram.charge(row.terms().len())?;
+                for &(col, _) in row.terms() {
+                    next[col] = Some(start);
+                }
+            }
+            end = start;
+        }
+        for (i, j) in candidates.into_iter().enumerate() {
+            let Some(mut j) = j else { continue };
+            self.check_readout_roots(
+                rows.iter_mut()
+                    .chain(basis.iter_mut())
+                    .flat_map(BooleanRow::decisions_mut),
+            )?;
+            let diagram = &mut self.topology.diagram;
+            let port = ports[j];
+            while j < rows.len() && ports[j] == port {
+                let (earlier, later) = rows.split_at_mut(j);
+                let row = &mut earlier[i];
+                let other = &later[0];
+                j += 1;
+                if other.active != ONE
+                    || other.terms().len() < 8
+                    || other.terms().len() >= 2 * row.terms().len()
+                {
+                    continue;
+                }
+                let mut factors = vec![ONE];
+                let search = row.terms().len().max(1).ilog2() as usize + 1;
+                for &(col, v) in other.terms() {
+                    diagram.charge(1)?;
+                    if v == ONE {
+                        diagram.charge(search)?;
+                        let q = row.get(col);
+                        if q != ZERO && !factors.contains(&q) {
+                            factors.push(q);
+                            if factors.len() == 8 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let mut best = None;
+                let mut cost = row.terms().len();
+                for factor in factors {
+                    // Only exact cancellations and newly occupied columns
+                    // change the cost. Build XOR decisions for the winner once.
+                    diagram.charge(row.terms().len() + other.terms().len())?;
+                    let mut trial = row.terms().len();
+                    let mut left = row.terms().iter().peekable();
+                    for &(col, value) in other.terms() {
+                        while left.peek().is_some_and(|&&(c, _)| c < col) {
+                            left.next();
+                        }
+                        let term = diagram.apply(BooleanOp::And, factor, value)?;
+                        if let Some(&(_, current)) = left.next_if(|&&(c, _)| c == col) {
+                            trial -= usize::from(current == term);
+                        } else {
+                            trial += usize::from(term != ZERO);
+                        }
+                    }
+                    if trial < cost {
+                        cost = trial;
+                        best = Some(factor);
+                    }
+                }
+                if let Some(factor) = best {
+                    row.xor_scaled(other, factor, diagram)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn index_output_axes(
@@ -4476,11 +4780,10 @@ m = measure 0";
     ) -> Vec<DecisionId> {
         let mut roots = vec![ZERO, ONE];
         for node in source.nodes() {
-            roots.push(
-                target
-                    .make_node(node.variable, roots[node.low.0], roots[node.high.0])
-                    .unwrap(),
-            );
+            let imported = target
+                .make_node(node.variable, roots[node.low.0], roots[node.high.0])
+                .unwrap();
+            roots.extend([imported, !imported]);
         }
         roots
     }
@@ -4697,6 +5000,32 @@ m = measure 0";
             }
         }
         assert!(saw_reverse_h && saw_y);
+    }
+
+    #[test]
+    fn terminal_witness_churn_compacts_without_decision_pressure() {
+        let mut space = surface_space(
+            &crate::BlockGraph::new(),
+            ModuleCertificationLimits::DEFAULT,
+        );
+        space.topology.diagram.start_witness_tape([], 4).unwrap();
+        let mut live = BooleanRow::from_terms(ONE, [(0, ONE)]);
+        live.defer_coefficients(&mut space.topology.diagram)
+            .unwrap();
+        for column in 1..16 {
+            let mut dead = BooleanRow::from_terms(ONE, [(column, ONE)]);
+            dead.defer_coefficients(&mut space.topology.diagram)
+                .unwrap();
+            drop(dead);
+            space
+                .check_terminal_roots([], [std::slice::from_mut(&mut live)], std::iter::empty())
+                .unwrap();
+        }
+        assert_eq!(
+            live.probe_coefficients(&[0, 1], &mut space.topology.diagram)
+                .unwrap(),
+            [ONE, ZERO]
+        );
     }
 
     #[test]
@@ -5123,6 +5452,46 @@ m = measure 0";
         let mut row = BooleanRow::from_terms(ONE, [(5, ONE)]);
         pivots.project(&mut row, &mut diagram).unwrap();
         assert_eq!(row.terms(), &[(70, ONE), (90, guard)]);
+    }
+
+    thread_local! {
+        pub(super) static KEEP_OUTPUT_ROWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    #[test]
+    fn shorter_adder_equations_expand_to_the_same_rows_and_feedbacks() {
+        let source = bloq_test::benchmark::controlled_adder(8);
+        let program = crate::parse_inline_graph(&source.to_blog_text()).unwrap();
+        let linked = crate::flatten_module_definition(&program, program.root(), "").unwrap();
+        let graph = linked.graph.fix_shadowed_faces();
+        let limits = ModuleCertificationLimits::DEFAULT;
+        let make = || {
+            let mut space = GuardedSurfaceSpace::new(
+                GuardedTopology::new(&graph, limits).unwrap(),
+                &linked.sites,
+                limits,
+            )
+            .unwrap();
+            space.plan_causal_readouts::<true, true>().unwrap();
+            space
+        };
+        KEEP_OUTPUT_ROWS.set(true);
+        let mut original = make();
+        KEEP_OUTPUT_ROWS.set(false);
+        let mut shortened = make();
+        let size = |space: &GuardedSurfaceSpace| {
+            space
+                .surfaces
+                .iter()
+                .map(|s| s.row.terms().len())
+                .sum::<usize>()
+        };
+        assert!(size(&shortened) < size(&original));
+        for space in [&mut original, &mut shortened] {
+            assert_output_folds_match_dense(space);
+            expand_output_folds(&mut space.surfaces, &mut space.topology.diagram);
+        }
+        assert_same_raw_plan(&shortened, &original);
     }
 
     #[test]
@@ -6484,7 +6853,7 @@ m = measure 0";
             .remove(0)
             .unwrap();
         let full = space
-            .reduce_named_rows(guarded, [2].into_iter(), &[], true)
+            .reduce_named_rows(guarded, [2].into_iter(), &[], true, &[], &mut Vec::new())
             .unwrap();
         let expected = space.named_row(&full, 2).unwrap();
         assert_eq!(
@@ -6601,7 +6970,14 @@ m = measure 0";
                 let remaining =
                     BooleanRowSpace::new(persistent.clone(), &mut space.topology.diagram).unwrap();
                 let actual_named = space
-                    .reduce_named_rows(remaining, names.iter().copied(), &[], true)
+                    .reduce_named_rows(
+                        remaining,
+                        names.iter().copied(),
+                        &[],
+                        true,
+                        &[],
+                        &mut Vec::new(),
+                    )
                     .unwrap()
                     .into_rows(&mut space.topology.diagram)
                     .unwrap();

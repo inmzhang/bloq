@@ -1,5 +1,8 @@
 //! Lower Bloq IR into the backend-independent VM instruction set.
 
+mod guards;
+mod readouts;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -8,7 +11,7 @@ use bloq_ir::circuit::{
 };
 use bloq_ir::lowering::{
     InstanceMeasurement, InstantiationOptions, NodeEmissionPlan, NodeTemplateInstanceMergeError,
-    TemplateDetectorScope, TemplateInstanceId,
+    TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
 };
 use bloq_ir::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, BloqNodeKind, BodySelector, BoundaryFace, ClassicalExpr,
@@ -21,12 +24,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::instruction::*;
 
-/// Default maximum number of reachable alternatives for one guarded quantum stage.
+/// Default maximum number of reachable alternatives for one interacting group of guards.
 pub const DEFAULT_MAX_QUANTUM_VARIANTS: usize = 4_096;
 
 type ScopedNode = (LevelPath, BloqNodeId);
 #[derive(Clone)]
 struct DynamicWait {
+    ordinal: usize,
     siblings: Vec<ScopedNode>,
     hoist_after: Option<ScopedNode>,
     origin: TaskOrigin,
@@ -88,7 +92,7 @@ pub struct LoweringConfig<'a> {
     /// Absolute source-release epochs. Prepared Y sources are shifted so they
     /// finish with ordinary Clifford source work.
     pub source_timing: SourceTiming,
-    /// Maximum reachable alternatives materialized for one guarded quantum stage.
+    /// Maximum reachable alternatives materialized per interacting group of guards.
     pub max_quantum_variants: usize,
 }
 
@@ -264,6 +268,7 @@ fn materialize_dynamic_waits(bloq: &mut Bloq) -> Result<DynamicWaits, LowerError
                 .iter()
                 .map(|edge| edge.source)
                 .collect::<BTreeSet<_>>();
+            let sources = Arc::new(sources);
             for edge in incoming {
                 let BloqEdge::Quantum(quantum) = edge.edge else {
                     continue;
@@ -305,7 +310,23 @@ fn materialize_dynamic_waits(bloq: &mut Bloq) -> Result<DynamicWaits, LowerError
     }
 
     let mut waits = DynamicWaits::default();
-    for (path, from, to, sources, origin) in targets {
+    let mut edits = Vec::new();
+    let mut pending = Vec::new();
+    let mut tails = FxHashSet::default();
+    let mut apply = |bloq: &mut Bloq,
+                     edits: &mut Vec<MemoryRoundTarget>,
+                     pending: &mut Vec<(LevelPath, DynamicWait)>|
+     -> Result<(), LowerError> {
+        if !edits.is_empty() {
+            let ids = bloq.insert_memory_rounds_batch(edits, 1)?;
+            for ((path, wait), id) in pending.drain(..).zip(ids) {
+                waits.insert((path, id), wait);
+            }
+            edits.clear();
+        }
+        Ok(())
+    };
+    for (ordinal, (path, from, to, sources, origin)) in targets.into_iter().enumerate() {
         let siblings = sources
             .iter()
             .copied()
@@ -317,40 +338,43 @@ fn materialize_dynamic_waits(bloq: &mut Bloq) -> Result<DynamicWaits, LowerError
             .and_then(|level| level.node(from))
             .and_then(BloqNode::try_region)
             .is_some();
-        let (wait_path, wait) = if source_region {
+        let wait_path = if source_region {
             let body_path = path.child(from, BodySelector::Body);
+            // A second exit from the same region must follow the first
+            // inserted hold. Resolve its new tail only after that edit.
+            if tails.contains(&body_path) {
+                apply(bloq, &mut edits, &mut pending)?;
+                tails.clear();
+            }
+            tails.insert(body_path.clone());
             let escape = bloq
                 .level_at(&body_path)
                 .expect("region body path exists")
                 .quantum_tail()?;
-            let wait = bloq.insert_memory_rounds(
-                MemoryRoundTarget::After {
-                    path: body_path.clone(),
-                    node: escape,
-                },
-                1,
-            )?;
-            (body_path, wait)
+            edits.push(MemoryRoundTarget::After {
+                path: body_path.clone(),
+                node: escape,
+            });
+            body_path
         } else {
-            let wait = bloq.insert_memory_rounds(
-                MemoryRoundTarget::Edge {
-                    path: path.clone(),
-                    from,
-                    to,
-                },
-                1,
-            )?;
-            (path.clone(), wait)
+            edits.push(MemoryRoundTarget::Edge {
+                path: path.clone(),
+                from,
+                to,
+            });
+            path.clone()
         };
-        waits.insert(
-            (wait_path, wait),
+        pending.push((
+            wait_path,
             DynamicWait {
+                ordinal,
                 siblings,
                 hoist_after: source_region.then_some((path, from)),
                 origin,
             },
-        );
+        ));
     }
+    apply(bloq, &mut edits, &mut pending)?;
     Ok(waits)
 }
 
@@ -447,20 +471,25 @@ fn materialize_terminal_holds(
         ));
     }
 
-    let mut holds = Vec::new();
-    for (path, owner, from, frame_nodes, bindings, origin) in targets {
-        let wait = bloq.insert_memory_rounds(
-            MemoryRoundTarget::Edge {
-                path: path.clone(),
-                from,
-                to: owner,
-            },
-            1,
-        )?;
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let edits = targets
+        .iter()
+        .map(|(path, owner, from, ..)| MemoryRoundTarget::Edge {
+            path: path.clone(),
+            from: *from,
+            to: *owner,
+        })
+        .collect::<Vec<_>>();
+    let ids = bloq.insert_memory_rounds_batch(&edits, 1)?;
+    let mut holds = Vec::with_capacity(targets.len());
+    for ((path, owner, _, frame_nodes, bindings, origin), wait) in targets.into_iter().zip(ids) {
         let wait = (path.clone(), wait);
         waits.insert(
             wait.clone(),
             DynamicWait {
+                ordinal: waits.len(),
                 siblings: frame_nodes
                     .into_iter()
                     .map(|frame| (top.clone(), frame))
@@ -503,30 +532,32 @@ pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerE
     {
         return Err(LowerError::InvalidSourceTiming);
     }
+    let authored = bloq;
     let mut bloq = bloq.clone();
     let mut dynamic_waits = materialize_dynamic_waits(&mut bloq)?;
     let terminal_holds = materialize_terminal_holds(&mut bloq, &mut dynamic_waits)?;
     bloq.flatten()?;
-    if !crate::closure::plan_early_output_reads(&bloq)?.is_empty()
-        || crate::closure::logical_output_cuts(&bloq)?
+    let schedule = crate::closure::execution_schedule(&bloq)?;
+    if !crate::closure::plan_early_output_reads(&bloq, &schedule)?.is_empty()
+        || crate::closure::logical_output_cuts(&bloq, &schedule)?
             .iter()
             .any(|cuts| !cuts.is_empty())
     {
         return Err(LowerError::ReusedOutputBoundary);
     }
-    crate::closure::guard_decode_observable_closure(&bloq)?;
+    crate::closure::guard_decode_observable_closure(&bloq, &schedule)?;
+    drop(schedule);
     let options = config
         .noise
         .map_or_else(InstantiationOptions::default, InstantiationOptions::noisy);
-    let plans = bloq.emission_plans(&options)?;
-    let instance_templates = bloq
+    let instances = bloq
         .levels()
         .flat_map(|(_, level)| {
             level.quantum_nodes().flat_map(|(_, quantum)| {
                 quantum
                     .instances
                     .iter()
-                    .map(|instance| (instance.id, instance.template_id))
+                    .map(|instance| (instance.id, instance))
             })
         })
         .collect();
@@ -538,10 +569,10 @@ pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerE
         .map(|(index, &coord)| (coord, index as QubitId))
         .collect();
     let mut cx = LowerCx {
+        authored,
         bloq: &bloq,
         config,
         options,
-        plans: &plans,
         coords,
         tasks: Vec::new(),
         task_origins: Vec::new(),
@@ -551,7 +582,17 @@ pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerE
         records: FxHashMap::default(),
         readout_parities: FxHashMap::default(),
         boolean_functions: BooleanFunctions::default(),
-        instance_templates,
+        instances,
+        inputs: bloq
+            .logical_inputs()
+            .iter()
+            .map(|input| input.instance)
+            .collect(),
+        outputs: bloq
+            .logical_outputs()
+            .iter()
+            .map(|output| output.instance)
+            .collect(),
         dynamic_waits,
         node_tasks: FxHashMap::default(),
         instance_tasks: FxHashMap::default(),
@@ -628,10 +669,10 @@ struct LoweredLevel {
 }
 
 struct LowerCx<'a, 'c> {
+    authored: &'a Bloq,
     bloq: &'a Bloq,
     config: &'c LoweringConfig<'c>,
     options: InstantiationOptions<'c>,
-    plans: &'a bloq_ir::ValidatedPlans,
     coords: FxHashMap<IVec2, QubitId>,
     tasks: Vec<Task>,
     task_origins: Vec<TaskOrigin>,
@@ -641,7 +682,9 @@ struct LowerCx<'a, 'c> {
     records: FxHashMap<InstanceMeasurement, RecordId>,
     readout_parities: FxHashMap<Vec<InstanceMeasurement>, RecordParity>,
     boolean_functions: BooleanFunctions,
-    instance_templates: FxHashMap<TemplateInstanceId, bloq_ir::TemplateId>,
+    instances: FxHashMap<TemplateInstanceId, &'a TemplateInstance>,
+    inputs: FxHashSet<TemplateInstanceId>,
+    outputs: FxHashSet<TemplateInstanceId>,
     dynamic_waits: DynamicWaits,
     node_tasks: FxHashMap<ScopedNode, LoweredNode>,
     instance_tasks: FxHashMap<TemplateInstanceId, TaskId>,
@@ -693,25 +736,12 @@ fn initialize_frontier(initializers: &mut [FrontierInitializer], flows: &[Bounda
 }
 
 impl LowerCx<'_, '_> {
-    fn quantum_origin(&self, node: &BloqNode, source: Option<SourceRole>) -> TaskOrigin {
+    fn quantum_origin(
+        node: &BloqNode,
+        source: Option<SourceRole>,
+        ideal_boundary: bool,
+    ) -> TaskOrigin {
         let quantum = node.expect_quantum();
-        let boundary_instances = self
-            .bloq
-            .logical_inputs()
-            .iter()
-            .map(|input| input.instance)
-            .chain(
-                self.bloq
-                    .logical_outputs()
-                    .iter()
-                    .map(|output| output.instance),
-            )
-            .collect::<BTreeSet<_>>();
-        let ideal_boundary = !quantum.instances.is_empty()
-            && quantum
-                .instances
-                .iter()
-                .all(|instance| boundary_instances.contains(&instance.id));
         match &node.provenance {
             NodeProvenance::BlockComponent { members } => task_origin(
                 if ideal_boundary {
@@ -748,10 +778,11 @@ impl LowerCx<'_, '_> {
     fn align_level(
         &mut self,
         level: &SubGraph,
+        order: &[BloqNodeId],
         nodes: &FxHashMap<BloqNodeId, LoweredNode>,
     ) -> Result<(), LowerError> {
         let mut lanes = Vec::new();
-        for (node, quantum) in level.quantum_nodes() {
+        for (node, _) in level.quantum_nodes() {
             let Some(lowered) = nodes.get(&node) else {
                 continue;
             };
@@ -762,6 +793,7 @@ impl LowerCx<'_, '_> {
             let moments = stream
                 .moments
                 .iter()
+                .filter(|moment| !moment.is_untimed_noise())
                 .map(|moment| moment.kind.map(ir_moment_kind))
                 .collect();
             let mut qubits = self
@@ -772,7 +804,6 @@ impl LowerCx<'_, '_> {
             qubits.sort_by_key(|qubit| (qubit.x, qubit.y));
             // Use the persisted timeline and graph dependencies from the real
             // node; the lowered stream only supplies its already split moments.
-            let _ = quantum;
             lanes.push(bloq_ir::MomentLane {
                 node,
                 moments,
@@ -794,21 +825,30 @@ impl LowerCx<'_, '_> {
                 }
             }
         }
-        let lane_tasks = nodes
-            .iter()
-            .filter(|(node, _)| level[**node].try_quantum().is_some())
-            .map(|(&node, lowered)| (node, lowered.entry))
-            .collect::<FxHashMap<_, _>>();
+        // Include quantum nodes without alignable streams, and carry their
+        // ancestry through classical and region nodes on every edge kind.
+        let lane_tasks = level
+            .quantum_nodes()
+            .map(|(node, _)| nodes[&node].entry)
+            .collect::<FxHashSet<_>>();
+        let mut has_quantum_ancestor = FxHashSet::default();
+        for &node in order {
+            if level.incoming(node).any(|edge| {
+                level[edge.source].try_quantum().is_some()
+                    || has_quantum_ancestor.contains(&edge.source)
+            }) {
+                has_quantum_ancestor.insert(node);
+            }
+        }
         for (node, mut positions) in positions {
             let task = nodes[&node].entry as usize;
             let incoming_quantum = level
                 .incoming(node)
                 .any(|edge| matches!(edge.edge, BloqEdge::Quantum(_)));
-            let causally_started = lane_tasks.iter().any(|(&predecessor, &predecessor_task)| {
-                predecessor != node
-                    && (level.has_path(predecessor, node)
-                        || self.tasks[task].dependencies.contains(&predecessor_task))
-            });
+            let causally_started = has_quantum_ancestor.contains(&node)
+                || self.tasks[task].dependencies.iter().any(|dependency| {
+                    *dependency != nodes[&node].entry && lane_tasks.contains(dependency)
+                });
             if causally_started || !incoming_quantum {
                 let mut first = FxHashMap::<i64, usize>::default();
                 for &(layer, slot) in positions.values() {
@@ -821,18 +861,27 @@ impl LowerCx<'_, '_> {
                     *slot -= first[layer];
                 }
             }
-            let ideal = level[node]
-                .expect_quantum()
-                .instances
-                .iter()
-                .filter(|instance| instance.provenance.is_ideal_boundary())
-                .flat_map(|instance| {
-                    self.bloq.templates()[instance.template_id]
-                        .qubits()
-                        .iter()
-                        .filter_map(|&qubit| self.qubit(qubit, instance.offset).ok())
-                })
-                .collect::<BTreeSet<_>>();
+            let instances = &level[node].expect_quantum().instances;
+            let mut ideal = BTreeSet::new();
+            for boundary in [true, false] {
+                if !boundary && ideal.is_empty() {
+                    break;
+                }
+                for instance in instances
+                    .iter()
+                    .filter(|i| i.provenance.is_ideal_boundary() == boundary)
+                {
+                    let circuit = &self.bloq.templates()[instance.template_id].circuit;
+                    for qubit in circuit.executed_qubits().map_err(FlattenError::from)? {
+                        let qubit = self.qubit(qubit, instance.offset)?;
+                        if boundary {
+                            ideal.insert(qubit);
+                        } else {
+                            ideal.remove(&qubit);
+                        }
+                    }
+                }
+            }
             let idle_qubits = self.tasks[task]
                 .qubits
                 .iter()
@@ -1022,14 +1071,11 @@ impl LowerCx<'_, '_> {
             .logical_inputs()
             .iter()
             .map(|input| {
-                let (template_id, offset) = self
-                    .bloq
-                    .levels()
-                    .flat_map(|(_, level)| level.quantum_nodes())
-                    .flat_map(|(_, quantum)| quantum.instances.iter())
-                    .find(|instance| instance.id == input.instance)
-                    .map(|instance| (instance.template_id, instance.offset))
+                let instance = self
+                    .instances
+                    .get(&input.instance)
                     .ok_or(LowerError::MissingInputInstance(input.instance.0))?;
+                let (template_id, offset) = (instance.template_id, instance.offset);
                 let task = *self
                     .instance_tasks
                     .get(&input.instance)
@@ -1071,6 +1117,51 @@ impl LowerCx<'_, '_> {
             .collect()
     }
 
+    fn level_order(
+        &self,
+        level: &SubGraph,
+        path: &LevelPath,
+    ) -> Result<Vec<BloqNodeId>, LowerError> {
+        let mut order = level.deterministic_emit_order()?;
+        if !self.dynamic_waits.is_empty()
+            && level.nodes().any(|(_, node)| {
+                matches!(node.try_classical(), Some(ClassicalNode::Discard { .. }))
+            })
+        {
+            // Inserted holds can have higher ids than a discard. Preserve the
+            // authored order across its barrier, or the discard may wait for
+            // a frame whose terminal hold is itself blocked by the discard.
+            let original = self
+                .authored
+                .level_at(path)
+                .ok_or(LowerError::Unflattened("authored level"))?;
+            let mut positions = FxHashMap::default();
+            let mut phase = 0;
+            for id in original.deterministic_emit_order()? {
+                let barrier = matches!(
+                    original[id].try_classical(),
+                    Some(ClassicalNode::Discard { .. })
+                );
+                phase += usize::from(barrier);
+                positions.insert(id, phase);
+                phase += usize::from(barrier);
+            }
+            for &id in order.iter().rev() {
+                if !positions.contains_key(&id) {
+                    let before = level
+                        .outgoing(id)
+                        .map(|edge| positions[&edge.target])
+                        .min()
+                        .unwrap_or(usize::MAX);
+                    positions.insert(id, before);
+                }
+            }
+            // Keep the topological order within each side of a barrier.
+            order.sort_by_key(|id| positions[id]);
+        }
+        Ok(order)
+    }
+
     fn lower_level(
         &mut self,
         level: &SubGraph,
@@ -1086,7 +1177,16 @@ impl LowerCx<'_, '_> {
         let mut discard_barrier = None;
         let mut hoisted_here = Vec::new();
 
-        for id in level.deterministic_emit_order()? {
+        let order = self.level_order(level, path)?;
+        let mut allocation = order.clone();
+        let mut packets = readouts::PacketPlan::schedule(
+            level,
+            path,
+            &self.dynamic_waits,
+            &implicit_demands,
+            &mut allocation,
+        );
+        for id in allocation {
             let node = &level[id];
             let input_bits = self.input_bits(level, id, &nodes)?;
             let activation = node
@@ -1167,7 +1267,12 @@ impl LowerCx<'_, '_> {
                         } => {
                             let mut bits = Vec::new();
                             let mut bindings = Vec::new();
+                            let mut shared = false;
                             for input in level.data_inputs(id) {
+                                if !packets.contains(id) && packets.contains(input.producer) {
+                                    shared = true;
+                                    continue;
+                                }
                                 let producer = nodes[&input.producer];
                                 if let Some(bit) = match input.output {
                                     None => producer.raw,
@@ -1176,6 +1281,7 @@ impl LowerCx<'_, '_> {
                                     bits.push(bit);
                                 }
                                 if input.output.is_none()
+                                    && !packets.contains(input.producer)
                                     && task_produces_bindings(
                                         &self.tasks[producer.entry as usize].instruction,
                                     )
@@ -1183,9 +1289,16 @@ impl LowerCx<'_, '_> {
                                     bindings.push(producer.entry);
                                 }
                             }
-                            if !measurements.is_empty() {
+                            if shared || !measurements.is_empty() {
                                 let bit = self.alloc_bit()?;
-                                let parity = self.readout_parity(measurements)?;
+                                let instruction = if shared {
+                                    Instruction::ReadoutRecipe {
+                                        bits: Box::new([]),
+                                        bindings: Box::new([]),
+                                    }
+                                } else {
+                                    Instruction::Accumulate(self.readout_parity(measurements)?)
+                                };
                                 let task = self.push_task(Task {
                                     label: task_label(path, id, "observable_measurements"),
                                     release: 0.0,
@@ -1195,8 +1308,11 @@ impl LowerCx<'_, '_> {
                                     output: Some(bit),
                                     qubits: Box::new([]),
                                     duration: 0.0,
-                                    instruction: Instruction::Accumulate(parity),
+                                    instruction,
                                 })?;
+                                if shared {
+                                    packets.defer(task, id);
+                                }
                                 self.set_task_origin(
                                     task,
                                     task_origin(TaskFunction::Classical, std::iter::empty()),
@@ -1549,6 +1665,7 @@ impl LowerCx<'_, '_> {
             self.node_tasks.insert((path.clone(), id), lowered);
         }
 
+        packets.finish(self, level, path, &nodes, &mut stream)?;
         for removed in &hoisted_here {
             let replacements = self.tasks[*removed as usize].dependencies.clone();
             for &task in &stream {
@@ -1568,7 +1685,7 @@ impl LowerCx<'_, '_> {
             }
         }
         stream.retain(|task| !hoisted_here.contains(task));
-        self.align_level(level, &nodes)?;
+        self.align_level(level, &order, &nodes)?;
 
         Ok(LoweredLevel {
             stream: Stream {
@@ -1605,30 +1722,20 @@ impl LowerCx<'_, '_> {
     ) -> Result<LoweredNode, LowerError> {
         self.bloq
             .check_detector_bundle_bindings(node.expect_quantum(), |instance| {
-                self.instance_templates.get(&instance).copied()
+                self.instances
+                    .get(&instance)
+                    .map(|instance| instance.template_id)
             })?;
-        let mut alternatives = self.quantum_alternatives(level, path, id, node, input_bits)?;
+        let mut alternatives = self.quantum_alternatives(level, id, node, input_bits)?;
         let top_level_source = *path == LevelPath::default()
             && !level
                 .incoming(id)
                 .any(|edge| matches!(edge.edge, BloqEdge::Quantum(_)));
-        let input_instances = self
-            .bloq
-            .logical_inputs()
-            .iter()
-            .map(|input| input.instance)
-            .collect::<BTreeSet<_>>();
-        let output_instances = self
-            .bloq
-            .logical_outputs()
-            .iter()
-            .map(|output| output.instance)
-            .collect::<BTreeSet<_>>();
         let quantum = node.expect_quantum();
         let owns_input = quantum
             .instances
             .iter()
-            .any(|instance| input_instances.contains(&instance.id));
+            .any(|instance| self.inputs.contains(&instance.id));
         let prepares_y = alternatives.iter().any(|alternative| {
             alternative.stream.moments.iter().any(|moment| {
                 moment.operations.iter().any(|operation| {
@@ -1651,7 +1758,11 @@ impl LowerCx<'_, '_> {
                 SourceRole::Clifford
             })
         };
-        let mut origin = self.quantum_origin(node, source);
+        let ideal_boundary = !quantum.instances.is_empty()
+            && quantum.instances.iter().all(|instance| {
+                self.inputs.contains(&instance.id) || self.outputs.contains(&instance.id)
+            });
+        let mut origin = Self::quantum_origin(node, source, ideal_boundary);
         if matches!(node.provenance, NodeProvenance::MemoryPadding { .. }) {
             let pipes = level
                 .incoming(id)
@@ -1663,11 +1774,7 @@ impl LowerCx<'_, '_> {
                 origin = pipe_origin(pipes);
             }
         }
-        if !quantum.instances.is_empty()
-            && quantum.instances.iter().all(|instance| {
-                input_instances.contains(&instance.id) || output_instances.contains(&instance.id)
-            })
-        {
+        if ideal_boundary {
             for alternative in &mut alternatives {
                 for moment in &mut alternative.stream.moments {
                     moment.duration = 0.0;
@@ -1739,18 +1846,28 @@ impl LowerCx<'_, '_> {
     fn quantum_alternatives(
         &mut self,
         level: &SubGraph,
-        path: &LevelPath,
         id: BloqNodeId,
         node: &BloqNode,
         inputs: &FxHashMap<u32, BitId>,
     ) -> Result<Vec<QuantumAlternative>, LowerError> {
         let quantum = node.expect_quantum();
         if quantum.guards.is_empty() {
-            let plan = match self.plans.get(path, id) {
-                Some(plan) => plan.clone(),
-                None => node.emission_plan_with_options(self.bloq.templates(), self.options)?,
-            };
-            return Ok(vec![self.lower_alternative(node, &plan, Box::new([]))?]);
+            // The stream owns all translated operands. Drop this node's
+            // circuit as soon as the stream has been built.
+            let plan = node
+                .emission_plan_with_options(self.bloq.templates(), self.options)
+                .map_err(
+                    |source| bloq_ir::BloqValidationError::InvalidInstanceMergeStructure {
+                        node: id,
+                        source,
+                    },
+                )?;
+            return Ok(vec![self.lower_alternative(
+                node,
+                &plan,
+                Box::new([]),
+                false,
+            )?]);
         }
         let slots = quantum
             .guards
@@ -1771,10 +1888,63 @@ impl LowerCx<'_, '_> {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut assignments = bloq_ir::lowering::PredicateAnalysis::new(level).value_tuples_up_to(
-            &predicates,
-            self.config.max_quantum_variants.saturating_add(1),
-        )?;
+        let mut analysis = bloq_ir::lowering::PredicateAnalysis::new(level);
+        // Keep small and strongly correlated tables intact. A bounded
+        // probe avoids materializing even the first 4096 joint assignments
+        // of a wide independent stage.
+        const PROBE: usize = 8;
+        let limit = self.config.max_quantum_variants.saturating_add(1);
+        let mut assignments = analysis.value_tuples_up_to(&predicates, limit.min(PROBE + 1))?;
+        if limit > 2 && (assignments.len() > PROBE || assignments.len() == limit) {
+            let mut varying = FxHashSet::default();
+            for (&slot, &predicate) in slots.iter().zip(&predicates) {
+                if analysis.value_tuples_up_to(&[predicate], 2)?.len() == 2 {
+                    varying.insert(self.required_slot(id, slot, inputs)?);
+                }
+            }
+            let groups = self.independent_groups(id, node, inputs, &varying)?;
+            if !groups.is_empty() {
+                self.reserve_group_records(quantum, &slots, &predicates, &mut analysis)?;
+                let mut out = Vec::new();
+                for group in groups {
+                    let slots = group
+                        .expect_quantum()
+                        .guards
+                        .iter()
+                        .map(|guard| guard.input)
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    let predicates = slots.iter().map(|slot| producers[slot]).collect::<Vec<_>>();
+                    let assignments = analysis.value_tuples_up_to(&predicates, limit)?;
+                    out.extend(self.lower_choices(
+                        id,
+                        &group,
+                        inputs,
+                        &slots,
+                        assignments,
+                        true,
+                    )?);
+                }
+                guards::preserve_common_clock(quantum, &mut out, &producers, &mut analysis)?;
+                return Ok(out);
+            }
+            if limit > PROBE + 1 {
+                assignments = analysis.value_tuples_up_to(&predicates, limit)?;
+            }
+        }
+        self.lower_choices(id, node, inputs, &slots, assignments, false)
+    }
+
+    fn lower_choices(
+        &mut self,
+        id: BloqNodeId,
+        node: &BloqNode,
+        inputs: &FxHashMap<u32, BitId>,
+        slots: &[u32],
+        mut assignments: Vec<Vec<bool>>,
+        grouped: bool,
+    ) -> Result<Vec<QuantumAlternative>, LowerError> {
         let variants = assignments.len();
         if variants > self.config.max_quantum_variants {
             return Err(LowerError::QuantumVariantLimit {
@@ -1802,7 +1972,7 @@ impl LowerCx<'_, '_> {
                 .map(|slot| Ok((self.required_slot(id, *slot, inputs)?, values[slot])))
                 .collect::<Result<Vec<_>, LowerError>>()?
                 .into_boxed_slice();
-            out.push(self.lower_alternative(&selected, &plan, when)?);
+            out.push(self.lower_alternative(&selected, &plan, when, grouped)?);
         }
         let all_records = out
             .iter()
@@ -1824,10 +1994,10 @@ impl LowerCx<'_, '_> {
         node: &BloqNode,
         plan: &NodeEmissionPlan,
         when: Box<[(BitId, bool)]>,
+        grouped: bool,
     ) -> Result<QuantumAlternative, LowerError> {
-        let grouped = plan.grouped_measurements();
         let mut local_records = FxHashMap::<u32, Box<[RecordId]>>::default();
-        for (local, sources) in grouped {
+        for (local, sources) in plan.grouped_measurements() {
             let records = sources
                 .into_iter()
                 .map(|source| self.record(source))
@@ -1841,6 +2011,7 @@ impl LowerCx<'_, '_> {
                 .ops(),
             IVec2::ZERO,
             &local_records,
+            grouped && self.config.noise.is_some_and(|noise| noise.p_idle != 0.0),
         )?;
         let quantum = node.expect_quantum();
         let templates = plan.templates(self.bloq.templates());
@@ -1895,6 +2066,7 @@ impl LowerCx<'_, '_> {
         ops: &[Op],
         offset: IVec2,
         records: &FxHashMap<u32, Box<[RecordId]>>,
+        separate_idle: bool,
     ) -> Result<QuantumStream, LowerError> {
         let mut moments = Vec::new();
         let mut current = Vec::new();
@@ -1924,7 +2096,7 @@ impl LowerCx<'_, '_> {
             *current_kind = None;
             *timed = false;
         };
-        for op in ops {
+        for (index, op) in ops.iter().enumerate() {
             if let Some(kind) = vm_moment_kind(op) {
                 if current_kind.is_some_and(|current| current != kind) {
                     flush(&mut current, &mut current_kind, &mut timed, &mut moments);
@@ -1932,7 +2104,14 @@ impl LowerCx<'_, '_> {
                 current_kind = Some(kind);
             }
             match op {
-                Op::Tick => flush(&mut current, &mut current_kind, &mut timed, &mut moments),
+                Op::Tick => {
+                    flush(&mut current, &mut current_kind, &mut timed, &mut moments);
+                    if separate_idle {
+                        // Keep even an empty idle channel at this tick. The
+                        // actor sorts the selected targets across all groups.
+                        moments.push(Moment::default());
+                    }
+                }
                 Op::Repeat { .. } => return Err(LowerError::Unflattened("circuit repeat")),
                 Op::Gate { gate, qubits } if gate.is_two_qubit_gate() => {
                     timed = true;
@@ -2001,14 +2180,23 @@ impl LowerCx<'_, '_> {
                 Op::Depolarize1 {
                     probability,
                     qubits,
-                } => current.push(QuantumOp::Depolarize1 {
-                    probability: *probability,
-                    qubits: qubits
-                        .iter()
-                        .map(|&qubit| self.qubit(qubit, offset))
-                        .collect::<Result<Vec<_>, _>>()?
-                        .into_boxed_slice(),
-                }),
+                } => {
+                    let channel = QuantumOp::Depolarize1 {
+                        probability: *probability,
+                        qubits: qubits
+                            .iter()
+                            .map(|&qubit| self.qubit(qubit, offset))
+                            .collect::<Result<Vec<_>, _>>()?
+                            .into_boxed_slice(),
+                    };
+                    // Groupable clocks have no authored noise. Only a
+                    // post-tick idle channel can directly follow TICK.
+                    if separate_idle && index != 0 && matches!(ops[index - 1], Op::Tick) {
+                        moments.last_mut().expect("idle slot").operations = Box::new([channel]);
+                    } else {
+                        current.push(channel);
+                    }
+                }
                 Op::Depolarize2 {
                     probability,
                     qubits,
@@ -2040,37 +2228,12 @@ impl LowerCx<'_, '_> {
             }
         }
         flush(&mut current, &mut current_kind, &mut timed, &mut moments);
-        let mut compact: Vec<Moment> = Vec::with_capacity(moments.len());
-        let mut leading_noise = Vec::new();
-        for mut moment in moments {
-            if moment.kind.is_none() && moment.duration == 0.0 {
-                if let Some(previous) = compact.last_mut() {
-                    previous.operations = std::mem::take(&mut previous.operations)
-                        .into_vec()
-                        .into_iter()
-                        .chain(moment.operations.into_vec())
-                        .collect();
-                } else {
-                    leading_noise.extend(moment.operations.into_vec());
-                }
-                continue;
-            }
-            if !leading_noise.is_empty() {
-                moment.operations = std::mem::take(&mut leading_noise)
-                    .into_iter()
-                    .chain(moment.operations.into_vec())
-                    .collect();
-            }
-            compact.push(moment);
-        }
-        if !leading_noise.is_empty() {
-            compact.push(Moment {
-                kind: None,
-                duration: 0.0,
-                operations: leading_noise.into_boxed_slice(),
+        if separate_idle {
+            return Ok(QuantumStream {
+                moments: moments.into_boxed_slice(),
             });
         }
-        moments = compact;
+        moments = QuantumStream::compact_noise(moments);
         if self.config.noise.is_none()
             && !ops.iter().any(|op| {
                 matches!(
@@ -2428,11 +2591,7 @@ fn instruction_stream(instruction: &Instruction) -> Option<&QuantumStream> {
     match instruction {
         Instruction::Quantum(task) => {
             let first = &task.alternatives.first()?.stream;
-            if first
-                .moments
-                .iter()
-                .any(|moment| moment.kind.is_none() && moment.duration == 0.0)
-            {
+            if first.moments.iter().any(Moment::is_untimed_noise) && task.tables().len() == 1 {
                 return None;
             }
             task.alternatives
@@ -2490,13 +2649,25 @@ fn rewrite_instruction_streams(
             .collect(),
     };
     let rewrite = |stream: &mut QuantumStream| {
-        if stream.moments.len() != positions.len() {
+        if stream
+            .moments
+            .iter()
+            .filter(|m| !m.is_untimed_noise())
+            .count()
+            != positions.len()
+        {
             return Err(LowerError::Unflattened("guarded moment-lane shape"));
         }
         let old = std::mem::take(&mut stream.moments).into_vec();
         let mut moments = Vec::new();
         let mut previous = None;
-        for (index, moment) in old.into_iter().enumerate() {
+        let mut index = 0;
+        let mut pending = Vec::new();
+        for moment in old {
+            if moment.is_untimed_noise() {
+                pending.push(moment);
+                continue;
+            }
             let &(layer, slot) = positions
                 .get(&index)
                 .ok_or(LowerError::Unflattened("aligned moment index"))?;
@@ -2506,12 +2677,21 @@ fn rewrite_instruction_streams(
                 }
                 _ => 0,
             };
+            // Between gates each tick except the last closes a noise-only
+            // interval on the preceding gate. Leading ticks all belong to
+            // the first gate. Keep these attachments across lane padding.
+            if previous.is_some() && pending.len() > 1 {
+                moments.extend(pending.drain(..pending.len() - 1));
+            }
             for _ in start..slot {
                 moments.push(idle());
             }
+            moments.append(&mut pending);
             moments.push(moment);
             previous = Some((layer, slot));
+            index += 1;
         }
+        moments.append(&mut pending);
         stream.moments = moments.into_boxed_slice();
         Ok(())
     };
@@ -3367,36 +3547,271 @@ mod tests {
     }
 
     #[test]
-    fn independent_guard_variants_remain_bounded() {
-        for guards in [12, 13] {
+    fn independent_guards_share_one_stage_without_a_cartesian_table() {
+        for guards in [12, 13, 16, 128] {
             let mut bloq = Bloq::new();
-            let quantum = guarded_stage(&mut bloq, guards);
+            let stage = guarded_stage(&mut bloq, guards);
             for input in 0..guards {
                 let producer = bloq.add_node(BloqNode::classical(
                     ClassicalNode::observable_fragment(Vec::new(), Vec::new()),
                 ));
-                bloq.add_edge(producer, quantum, BloqEdge::value(input));
+                bloq.add_edge(producer, stage, BloqEdge::value(input));
             }
-            let result = lower(&bloq, &LoweringConfig::default());
-            if guards == 12 {
-                let program = result.unwrap();
-                assert!(program.tasks.iter().any(|task| matches!(
-                    &task.instruction,
-                    Instruction::Quantum(quantum)
-                        if quantum.alternatives.len() == DEFAULT_MAX_QUANTUM_VARIANTS
-                )));
-            } else {
-                assert!(matches!(
-                    result,
-                    Err(LowerError::QuantumVariantLimit {
-                        guards: 13,
-                        variants: 4097,
-                        limit: DEFAULT_MAX_QUANTUM_VARIANTS,
-                        ..
-                    })
-                ));
-            }
+            let program = lower(&bloq, &LoweringConfig::default()).unwrap();
+            let tasks = program
+                .tasks
+                .iter()
+                .filter_map(|task| match &task.instruction {
+                    Instruction::Quantum(task) => Some(task),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(tasks.len(), 1);
+            assert_eq!(tasks[0].alternatives.len(), 2 * guards as usize);
+            assert_eq!(tasks[0].tables().len(), guards as usize);
+            let run = program.run(Default::default()).unwrap();
+            assert_eq!(run.artifact.stop_reason, None);
+            assert_eq!(run.artifact.finished_at, 0.0);
         }
+    }
+
+    #[test]
+    fn independent_guard_choices_share_measurement_time_and_exclude_inactive_records() {
+        use std::fmt::Write;
+        let mut source = "BLOQIR 1\ntemplate t0 {\ncircuit {\n".to_string();
+        for bit in (0..16).step_by(2) {
+            writeln!(source, "X ({bit},0)").unwrap();
+        }
+        source.push_str("TICK\n");
+        for bit in 0..16 {
+            writeln!(source, "M ({bit},0):m{bit}").unwrap();
+        }
+        source.push_str("}\n}\ntemplate t1 {\ncircuit {\nX (0,0)\nTICK\nM (0,0):m0\n}\n}\ngraph {\nn0 quantum {\ninstance i0 t0 @ (0,0)\n}\n");
+        for bit in 0..16 {
+            writeln!(
+                source,
+                "n{} observable fragment measurements i0:m{bit}",
+                bit + 1
+            )
+            .unwrap();
+        }
+        source.push_str("n17 quantum {\n");
+        for bit in 0..16 {
+            writeln!(
+                source,
+                "instance i{0} t1 @ ({bit},2)\ndetector i{0}:m0\nguard {bit} i{0} d{bit}",
+                bit + 1
+            )
+            .unwrap();
+        }
+        source.push_str("}\n");
+        for bit in 0..16 {
+            writeln!(source, "n0 -> n{0} order\nn{0} -> n17 value {bit}", bit + 1).unwrap();
+        }
+        source.push_str("}\n");
+        let bloq = Bloq::from_text(&source).unwrap();
+        bloq.validate().unwrap();
+        let program = lower(
+            &bloq,
+            &LoweringConfig {
+                max_quantum_variants: 2,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let run = program.run(Default::default()).unwrap().artifact;
+        assert_eq!(run.measurements.len(), 24);
+        assert_eq!(run.detectors.len(), 8);
+        assert!(
+            run.detectors
+                .iter()
+                .all(|d| d.value && d.time == run.finished_at)
+        );
+        let selected = &run.measurements[16..];
+        assert!(
+            selected
+                .iter()
+                .all(|m| m.time == run.finished_at && m.value)
+        );
+        assert_eq!(
+            selected.iter().map(|m| m.record).collect::<Vec<_>>(),
+            (16..32).step_by(2).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            run.finished_at,
+            4.0 * LoweringConfig::default().gate_duration
+        );
+    }
+
+    #[test]
+    fn grouped_choices_preserve_joint_idle_noise_records_and_timing() {
+        assert_grouped_idle_matches_joint(
+            "X (0,0)\nTICK\nI (0,1)\nTICK\nTICK\nM (0,0):m0 (0,1):m1\nTICK",
+            None,
+        );
+    }
+
+    #[test]
+    fn grouped_idle_noise_stays_with_its_gate_across_alignment_padding() {
+        for ticks in [1, 2, 3] {
+            let gap = "TICK\n".repeat(ticks);
+            let measure = "M (0,0):m0 (0,1):m1\nTICK";
+            assert_grouped_idle_matches_joint(&format!("X (0,0)\n{gap}{measure}"), Some(1));
+            assert_grouped_idle_matches_joint(&format!("{gap}X (0,0)\nTICK\n{measure}"), Some(0));
+        }
+    }
+
+    #[test]
+    fn factored_complementary_guards_match_joint_records_and_timing() {
+        compare_grouped_with_joint("X (0,0)\nTICK\nM (0,0):m0 (0,1):m1\nTICK", None, true);
+    }
+
+    fn assert_grouped_idle_matches_joint(body: &str, idle_before: Option<usize>) {
+        compare_grouped_with_joint(body, idle_before, false);
+    }
+
+    fn compare_grouped_with_joint(body: &str, idle_before: Option<usize>, correlated: bool) {
+        // Reverse x order and keep one unconditional member so all choices
+        // have the same clock even if every guarded instance is disabled.
+        let source = r"BLOQIR 1
+template t0 {
+ circuit {
+  H (0,0) (1,0) (2,0)
+  TICK
+  M (0,0):m0 (1,0):m1 (2,0):m2
+ }
+}
+template t1 {
+ circuit {
+  STAGE
+ }
+ detector m0 @ (0,0)
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable fragment measurements i0:m0
+ n2 observable fragment measurements i0:m1
+ n3 observable fragment measurements i0:m2
+ n4 quantum {
+  instance i1 t1 @ (3,2)
+  instance i2 t1 @ (2,2)
+  instance i3 t1 @ (1,2)
+  instance i4 t1 @ (0,2)
+  guard 0 i1
+  guard 1 i2
+  guard 2 i3
+ }
+ n0 -> n1 order
+ n0 -> n2 order
+ n0 -> n3 order
+ n1 -> n4 value 0
+ n2 -> n4 value 1
+ n3 -> n4 value 2
+}
+";
+        let mut source = source.replace("STAGE", body);
+        if correlated {
+            // x and !x retain separate selector bits. The independent third
+            // guard makes the joint table exceed the two-row group limit.
+            source = source
+                .replace(
+                    "n2 observable fragment measurements i0:m1",
+                    "n2 compute !in0",
+                )
+                .replace("n0 -> n2 order", "n1 -> n2 value 0");
+        }
+        let bloq = Bloq::from_text(&source).unwrap();
+        bloq.validate().unwrap();
+        let noise = NoiseModel {
+            p_idle: 0.35,
+            ..NoiseModel::uniform_depolarizing(0.12)
+        };
+        let make = |limit| {
+            let config = LoweringConfig {
+                max_quantum_variants: limit,
+                noise: Some(&noise),
+                ..Default::default()
+            };
+            let mut program = lower(&bloq, &config).unwrap();
+            if let Some(before) = idle_before {
+                // Inject the same lane padding in both programs, including
+                // a leading slot that source-lane normalization would trim.
+                let task = program.tasks.iter_mut().find(|task|
+                    matches!(&task.instruction, Instruction::Quantum(q) if q.alternatives.len() > 1)
+                ).unwrap();
+                let positions = (0..2)
+                    .map(|i| (i, (0, i + usize::from(i >= before))))
+                    .collect();
+                rewrite_instruction_streams(
+                    &mut task.instruction,
+                    &positions,
+                    config.gate_duration,
+                    &task.qubits,
+                    noise.p_idle,
+                )
+                .unwrap();
+                task.duration = instruction_duration(&task.instruction).unwrap();
+            }
+            program
+        };
+        let joint = make(8);
+        let factored = make(2);
+        let tables = |program: &Program| {
+            program
+                .instructions()
+                .filter_map(|op| match op {
+                    Instruction::Quantum(task) => Some(task.tables().len()),
+                    _ => None,
+                })
+                .max()
+                .unwrap()
+        };
+        assert_eq!(tables(&joint), 1);
+        assert_eq!(tables(&factored), 3);
+        for seed in 0..32 {
+            let config = crate::RuntimeConfig {
+                seed,
+                ..Default::default()
+            };
+            let expected = joint.run(config.clone()).unwrap().artifact;
+            let actual = factored.run(config).unwrap().artifact;
+            assert_eq!(actual.measurements, expected.measurements, "seed {seed}");
+            assert_eq!(actual.detectors, expected.detectors, "seed {seed}");
+            assert_eq!(actual.timing, expected.timing, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn overlapping_guard_choices_still_enforce_the_joint_limit() {
+        let mut bloq = Bloq::new();
+        let stage = guarded_stage(&mut bloq, 16);
+        for instance in &mut bloq.node_mut(stage).unwrap().expect_quantum_mut().instances {
+            instance.offset = IVec2::ZERO;
+        }
+        for input in 0..16 {
+            let producer = bloq.add_node(BloqNode::classical(ClassicalNode::observable_fragment(
+                Vec::new(),
+                Vec::new(),
+            )));
+            bloq.add_edge(producer, stage, BloqEdge::value(input));
+        }
+        assert!(matches!(
+            lower(
+                &bloq,
+                &LoweringConfig {
+                    max_quantum_variants: 4,
+                    ..Default::default()
+                }
+            ),
+            Err(LowerError::QuantumVariantLimit {
+                guards: 16,
+                variants: 5,
+                limit: 4,
+                ..
+            })
+        ));
     }
 
     #[test]

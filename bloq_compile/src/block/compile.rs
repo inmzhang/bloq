@@ -121,6 +121,12 @@ fn pauli_map_cmp(a: &PauliMap, b: &PauliMap) -> std::cmp::Ordering {
         )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoundClock {
+    Repeated,
+    Explicit,
+}
+
 impl LoweringTemplate {
     /// Build a template from its ordered chunks and observable gateway.
     ///
@@ -138,17 +144,38 @@ impl LoweringTemplate {
         Self::from_chunks_with_commuting_feedback(chunks, observable_gateway)
     }
 
+    /// A moving peer in the same quantum node needs one tick segment per
+    /// round (SEM-MERGE). Share the bulk chunk and its flows while building
+    /// the template, but expose the same clock as the peer in the IR.
+    pub(crate) fn from_synchronized_chunks(
+        chunks: Vec<ChunkOrLoop>,
+        observable_gateway: ObservableGateway,
+    ) -> Result<Self, CompileError> {
+        if chunks.iter().any(chunk_has_conditional_pauli) {
+            return Err(CompileError::ConditionalPauliFeedbackUnsupported);
+        }
+        Self::build(chunks, observable_gateway, RoundClock::Explicit)
+    }
+
     /// Build a template whose physical feedback is known to commute with every
     /// persisted flow and boundary operator.
     pub(crate) fn from_chunks_with_commuting_feedback(
         chunks: Vec<ChunkOrLoop>,
+        observable_gateway: ObservableGateway,
+    ) -> Result<Self, CompileError> {
+        Self::build(chunks, observable_gateway, RoundClock::Repeated)
+    }
+
+    fn build(
+        chunks: Vec<ChunkOrLoop>,
         mut observable_gateway: ObservableGateway,
+        clock: RoundClock,
     ) -> Result<Self, CompileError> {
         let mut chunks = normalize_chunks(chunks);
         let ProgramTemplateBuild {
             template: program_template,
             measurement_remaps,
-        } = build_program_template(&mut chunks)?;
+        } = build_program_template(&mut chunks, clock)?;
 
         // Canonicalize the gateway from chunk-local ids to template ids so
         // observable lowering never has to translate. The flow remap already
@@ -198,6 +225,7 @@ struct ProgramTemplateBuild {
 
 fn build_program_template(
     chunks: &mut [ChunkOrLoop],
+    clock: RoundClock,
 ) -> Result<ProgramTemplateBuild, CompileError> {
     let circuit = CoordCircuit::new();
     let entry = circuit.entry_body();
@@ -217,7 +245,7 @@ fn build_program_template(
             ChunkOrLoop::Single(chunk) => {
                 append_template_chunk_ops(
                     &mut state,
-                    &mut chunk.circuit,
+                    ChunkSource::Owned(&mut chunk.circuit),
                     &chunk.flows,
                     TemplateDetectorScope::TopLevel,
                     &mut entry_ops,
@@ -225,6 +253,26 @@ fn build_program_template(
             }
             ChunkOrLoop::Loop { body, repetitions } => {
                 if *repetitions == 0 || body.is_empty() {
+                    continue;
+                }
+
+                if clock == RoundClock::Explicit {
+                    // Keep the last occurrence's measurement ids for the
+                    // gateway, just as a stored repeat does. Only the ops
+                    // are consumed, so all iterations borrow the same flows.
+                    let first = state.measurement_remaps.len();
+                    for _ in 0..*repetitions {
+                        state.measurement_remaps.truncate(first);
+                        for chunk in body.iter() {
+                            append_template_chunk_ops(
+                                &mut state,
+                                ChunkSource::Shared(&chunk.circuit),
+                                &chunk.flows,
+                                TemplateDetectorScope::TopLevel,
+                                &mut entry_ops,
+                            );
+                        }
+                    }
                     continue;
                 }
 
@@ -246,7 +294,7 @@ fn build_program_template(
                 for (circuit, flows) in std::iter::once(first).chain(parts) {
                     append_template_chunk_ops(
                         &mut state,
-                        circuit,
+                        ChunkSource::Owned(circuit),
                         flows,
                         TemplateDetectorScope::RepeatBody { body: body_id },
                         &mut body_ops,
@@ -311,9 +359,34 @@ struct ProgramTemplateState<'c> {
     next_loop_state: u32,
 }
 
+// A synchronized loop replays the same chunk. Copy only its live operations,
+// never the source measurement registry, unused bodies or flow table.
+enum ChunkSource<'a> {
+    Owned(&'a mut CoordCircuit),
+    Shared(&'a CoordCircuit),
+}
+
+impl ChunkSource<'_> {
+    fn entry_body(&self) -> BodyId {
+        match self {
+            Self::Owned(c) => c.entry_body(),
+            Self::Shared(c) => c.entry_body(),
+        }
+    }
+
+    fn ops(&mut self, body: BodyId) -> Vec<Op> {
+        match self {
+            Self::Owned(c) => {
+                std::mem::take(c.body_mut(body).expect("source body exists").ops_mut())
+            }
+            Self::Shared(c) => c.body(body).expect("source body exists").ops().to_vec(),
+        }
+    }
+}
+
 fn append_template_chunk_ops<'c>(
     state: &mut ProgramTemplateState<'c>,
-    circuit: &mut CoordCircuit,
+    circuit: ChunkSource<'_>,
     flows: &'c [Flow],
     detector_scope: TemplateDetectorScope,
     destination: &mut Vec<Op>,
@@ -341,7 +414,7 @@ fn append_template_chunk_ops<'c>(
 }
 
 struct TemplateCircuitBuilder<'a, 'b> {
-    source: &'a mut CoordCircuit,
+    source: ChunkSource<'a>,
     entry_destination: BodyId,
     destination: &'b mut CoordCircuit,
     measurement_map: Vec<u32>,
@@ -350,11 +423,8 @@ struct TemplateCircuitBuilder<'a, 'b> {
 
 impl TemplateCircuitBuilder<'_, '_> {
     fn take_body_ops(&mut self, body: BodyId) -> Vec<Op> {
-        let source_body = self
-            .source
-            .body_mut(body)
-            .expect("chunk operation references a body in its source circuit");
-        std::mem::take(source_body.ops_mut())
+        self.source
+            .ops(body)
             .into_iter()
             .map(|op| self.remap_op(op))
             .collect()

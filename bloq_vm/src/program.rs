@@ -798,8 +798,9 @@ impl Program {
     fn prepare(bloq: &Bloq, mode: RunMode) -> Result<Self, ExecError> {
         let core = PreparedProgramCore::build(bloq)?;
         let rus_restarts = collect_rus_restarts(&core.bloq, &core.global_meas)?;
-        let early_reads = super::closure::plan_early_output_reads(&core.bloq)?;
-        let output_cuts = super::closure::logical_output_cuts(&core.bloq)?;
+        let schedule = super::closure::execution_schedule(&core.bloq)?;
+        let early_reads = super::closure::plan_early_output_reads(&core.bloq, &schedule)?;
+        let output_cuts = super::closure::logical_output_cuts(&core.bloq, &schedule)?;
         let mut program = Self {
             boundary_scratch: RefCell::new(PauliString::new(core.coord_index.len())),
             core,
@@ -899,7 +900,8 @@ impl Program {
             })
         });
         let observable_nodes = collect_observables(&self.core.bloq);
-        super::closure::guard_decode_observable_closure(&self.core.bloq)?;
+        let schedule = super::closure::execution_schedule(&self.core.bloq)?;
+        super::closure::guard_decode_observable_closure(&self.core.bloq, &schedule)?;
         let outputs = self.output_logicals()?;
         let frames = self.core.bloq.output_frames();
         for output in self.core.bloq.logical_outputs() {

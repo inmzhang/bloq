@@ -2395,6 +2395,7 @@ version = "0.2.1-dev"
 dependencies = [
  "binar",
  "glam",
+ "hashbrown 0.17.1",
  "rustc-hash 2.1.5",
  "serde",
  "strum 0.28.0",

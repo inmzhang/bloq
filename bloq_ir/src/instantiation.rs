@@ -499,7 +499,13 @@ impl BloqNode {
             )?;
             circuits.push(circuit);
         }
-        let ideal_qubits = ideal_instance_qubits(instances, &circuits);
+        let ideal_qubits = if options.noise.is_some()
+            && instances.iter().any(|i| i.provenance.is_ideal_boundary())
+        {
+            ideal_instance_qubits(instances, &circuits)?
+        } else {
+            Vec::new()
+        };
         let circuit = if circuits.len() == 1 {
             // A singleton retains source timing; multi-instance SEM-MERGE
             // introduces its own explicit tick boundaries around repeats.
@@ -621,7 +627,10 @@ fn apply_instantiation_options(
         .map_err(NodeTemplateInstanceMergeError::from)
 }
 
-fn ideal_instance_qubits(instances: &[TemplateInstance], circuits: &[CoordCircuit]) -> Vec<IVec2> {
+fn ideal_instance_qubits(
+    instances: &[TemplateInstance],
+    circuits: &[CoordCircuit],
+) -> Result<Vec<IVec2>, NodeTemplateInstanceMergeError> {
     // Spec rule SEM-SPATIAL-PORT: source ownership wins on shared qubits.
     let mut derived = crate::FxSet::default();
     let mut source = crate::FxSet::default();
@@ -631,9 +640,13 @@ fn ideal_instance_qubits(instances: &[TemplateInstance], circuits: &[CoordCircui
         } else {
             &mut source
         };
-        target.extend(circuit.qubits());
+        target.extend(
+            circuit
+                .executed_qubits()
+                .map_err(crate::FlattenError::from)?,
+        );
     }
-    derived.difference(&source).copied().collect()
+    Ok(derived.difference(&source).copied().collect())
 }
 
 /// Stored circuit work, excluding repeated execution. Saturation keeps this

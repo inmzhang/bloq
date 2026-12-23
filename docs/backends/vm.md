@@ -145,7 +145,10 @@ verification with QuiZX is a separate logical check and does not execute IR.
 Dynamic execution has work and attempt limits. Attempt exhaustion discards
 the shot with its history; other execution failures return errors. Retry
 regions require an isolated source; nested retries and reused output cuts are
-unsupported. Guarded-stage lowering also has a quantum-variant cap.
+unsupported. Guarded-stage lowering limits each interacting group to 4,096
+reachable choices by default. Independent members with a common clock can
+use separate choice tables in one stage. Members that share qubits, selectors,
+or parity updates may need a joint table.
 
 See the [Python API](../api/python.rst) or
 [Rust API](../api/rust.md) for configuration options.
