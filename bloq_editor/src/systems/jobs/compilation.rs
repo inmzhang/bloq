@@ -27,6 +27,7 @@ use glam::{IVec2, IVec3};
 
 #[derive(Debug)]
 pub(super) struct CompiledDownload {
+    pub(super) warnings: Vec<String>,
     pub(super) file_name: String,
     pub(super) contents: Vec<u8>,
 }
@@ -35,6 +36,7 @@ impl CompiledDownload {
     #[cfg(test)]
     pub(super) fn empty() -> Self {
         Self {
+            warnings: Vec::new(),
             file_name: String::new(),
             contents: Vec::new(),
         }
@@ -78,14 +80,19 @@ pub(super) fn compile_downloads(
 ) -> eyre::Result<CompiledDownload> {
     let (artifacts, _) = compile_artifacts(source, request, progress)?;
     progress.set_phase(CompileProgressPhase::Exporting);
-    progress
-        .cancellation
-        .run(|| export_download(artifacts.bloq, request))
+    progress.cancellation.run(|| {
+        export_download(
+            artifacts.bloq,
+            request,
+            artifacts.warnings.into_iter().map(str::to_owned).collect(),
+        )
+    })
 }
 
 pub(super) fn export_download(
     bloq: Bloq,
     request: &CompileRequest,
+    warnings: Vec<String>,
 ) -> eyre::Result<CompiledDownload> {
     let file_name = format!("d={}.{}", request.code_distance, request.format.extension());
     let contents = match request.format {
@@ -97,6 +104,7 @@ pub(super) fn export_download(
     };
 
     Ok(CompiledDownload {
+        warnings,
         file_name,
         contents,
     })
@@ -129,6 +137,7 @@ pub(super) fn compile_for_viewer(
             artifacts.bloq,
             compile_config,
             artifacts.compile_duration,
+            artifacts.warnings.into_iter().map(str::to_owned).collect(),
         )
     })
 }
@@ -139,6 +148,7 @@ pub(super) fn build_view_from_artifacts(
     bloq: Bloq,
     compile_config: CompileConfig,
     compile_duration: Duration,
+    warnings: Vec<String>,
 ) -> eyre::Result<CompiledBloqView> {
     let graph = source.flatten()?;
     let program = Arc::new(bloq);
@@ -148,6 +158,7 @@ pub(super) fn build_view_from_artifacts(
         .wrap_err("build Bloq circuit view")?;
     // Retain the program for optional views computed on their first toggle.
     Ok(CompiledBloqView {
+        warnings,
         viewer_graph: source_viewer_graph,
         nodes: view.nodes,
         edges: view.edges,

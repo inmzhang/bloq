@@ -9,7 +9,7 @@ use crate::systems::camera::{
     pan_camera_settings, zoom_camera_settings,
 };
 use crate::systems::jobs::{EditorJobs, schedule_zx_simplification};
-use crate::theme::{ThemePalette, palette, pauli_basis_color, with_alpha};
+use crate::theme::{ThemePalette, pauli_basis_color, with_alpha};
 use crate::utils::graph_to_world;
 use bevy::prelude::Resource;
 use bevy_egui::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2 as EguiVec2};
@@ -49,23 +49,14 @@ impl ZxViewerState {
         self.open = !self.open;
         // The cache can hold a large graph; rebuild it lazily after reopening.
         if !self.open {
-            self.cached_key = None;
-            self.cached_view = None;
+            self.clear_cache();
         }
     }
 
-    /// Clone tab state without its large derived graph.
-    pub(crate) fn without_cache(&self) -> Self {
-        Self {
-            open: self.open,
-            camera: self.camera,
-            simplified: self.simplified,
-            sample_seed: self.sample_seed,
-            simplified_pan: self.simplified_pan,
-            simplified_zoom: self.simplified_zoom,
-            cached_key: None,
-            cached_view: None,
-        }
+    /// Drop the derived layout when the viewer is closed or its tab is stashed.
+    pub(crate) fn clear_cache(&mut self) {
+        self.cached_key = None;
+        self.cached_view = None;
     }
 
     pub(crate) fn reset_camera(&mut self) {
@@ -587,13 +578,13 @@ pub(crate) fn draw_zx_viewer(
     zx_viewer: &mut ZxViewerState,
     tab_id: EditorTabId,
     jobs: &mut EditorJobs,
+    palette: &ThemePalette,
 ) {
     editor_state.set_zx_hovered_elements(HashSet::new());
     if !zx_viewer.open {
         return;
     }
 
-    let palette = palette(editor_state.theme_preset);
     let default_rect = tiled_window_rect(viewport, egui::Align2::RIGHT_TOP);
     let mut open = zx_viewer.open;
     egui::Window::new("ZX View")
@@ -2008,6 +1999,7 @@ mod tests {
                 &mut viewer,
                 crate::resources::EditorTabId::new(1),
                 &mut crate::systems::jobs::EditorJobs::default(),
+                palette(ThemePreset::default()),
             );
         })
         .drop_without_applying_deltas();

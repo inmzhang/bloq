@@ -2,7 +2,7 @@
 
 use crate::components::EditorCamera;
 use crate::resources::{CentralViewport, EditorState};
-use crate::theme::{ThemePalette, palette};
+use crate::theme::ThemePalette;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -11,6 +11,7 @@ use bevy_egui::{EguiContexts, egui};
 pub(crate) fn draw_axis_indicator_system(
     mut contexts: EguiContexts,
     editor_state: Res<EditorState>,
+    settings: Res<crate::resources::GlobalUiSettings>,
     central: Res<CentralViewport>,
     camera: Single<&Transform, With<EditorCamera>>,
 ) {
@@ -19,7 +20,7 @@ pub(crate) fn draw_axis_indicator_system(
     }
 
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let palette = palette(editor_state.theme_preset);
+    let palette = settings.palette();
     let viewport_rect = central.0;
     if viewport_rect.width() < 160.0 || viewport_rect.height() < 120.0 {
         return;

@@ -1,8 +1,8 @@
 //! The tab strip and the confirmation modal guarding destructive tab closes.
 
 use super::{UiIntent, UiIntentBuffer, activated};
-use crate::resources::{EditorState, EditorTabId, EditorTabs};
-use crate::theme::{ThemePalette, palette};
+use crate::resources::{EditorTabId, EditorTabs, GlobalUiSettings};
+use crate::theme::ThemePalette;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -42,7 +42,7 @@ pub(crate) fn draw_close_tab_confirm_system(
     mut contexts: EguiContexts,
     mut pending: ResMut<PendingTabClose>,
     mut intents: ResMut<UiIntentBuffer>,
-    editor_state: Res<EditorState>,
+    settings: Res<GlobalUiSettings>,
 ) {
     #[cfg(not(target_arch = "wasm32"))]
     if pending.quit_requested {
@@ -72,7 +72,7 @@ pub(crate) fn draw_close_tab_confirm_system(
         return;
     };
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let palette = palette(editor_state.theme_preset);
+    let palette = settings.palette();
     let title = request.title.clone();
     let id = request.id;
 
@@ -271,7 +271,7 @@ mod tests {
                         ui,
                         &mut tabs,
                         &mut intents,
-                        palette(crate::theme::ThemePreset::Light),
+                        crate::theme::palette(crate::theme::ThemePreset::Light),
                     );
                 },
             )

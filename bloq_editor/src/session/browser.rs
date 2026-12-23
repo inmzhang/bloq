@@ -319,20 +319,26 @@ fn capture_session(world: &mut World) {
                     compile: world.resource(),
                     camera: &camera,
                 };
-                match Session::capture(
-                    world.resource::<EditorTabs>(),
-                    source,
-                    pending.session.as_ref(),
-                ) {
-                    Ok(session) if pending.session.as_ref() != Some(&session) => {
-                        pending.session = Some(session);
-                        pending.dirty = true;
-                        pending.retry.changed_or_saved();
+                let due = now - browser.last_flush >= 0.5;
+                let tabs = world.resource::<EditorTabs>();
+                if due
+                    || pending
+                        .session
+                        .as_ref()
+                        .is_none_or(|saved| saved.documents_changed(tabs, &source))
+                {
+                    match Session::capture(tabs, source, world.resource(), pending.session.as_ref())
+                    {
+                        Ok(session) if pending.session.as_ref() != Some(&session) => {
+                            pending.session = Some(session);
+                            pending.dirty = true;
+                            pending.retry.changed_or_saved();
+                        }
+                        Ok(_) => {}
+                        Err(error) => pending.error = Some(error.to_string()),
                     }
-                    Ok(_) => {}
-                    Err(error) => pending.error = Some(error.to_string()),
                 }
-                if now - browser.last_flush >= 0.5 {
+                if due {
                     pending.flush(false);
                     browser.last_flush = now;
                 }

@@ -399,8 +399,17 @@ pub(crate) fn replace_leaf_body(
         program.root().instances.is_empty(),
         "Edit a definition in Modules to change composed geometry"
     );
-    let ast = bloq_graph::parse_blog_program_to_ast(&graph.to_blog_text())?;
-    let inferred = bloq_graph::lower_blog_graph_ast_deferred(&ast)?;
+    // Geometry alone needs only port inference. BLOG export also localizes
+    // qualified action, input and branch names from flattened definitions.
+    let inferred = if !graph.has_actions()
+        && graph.action_graph().inputs().next().is_none()
+        && graph.branch_definitions().is_empty()
+    {
+        graph.clone().with_inferred_interface()?
+    } else {
+        let ast = bloq_graph::parse_blog_program_to_ast(&graph.to_blog_text())?;
+        bloq_graph::lower_blog_graph_ast_deferred(&ast)?
+    };
     let mut modules = program
         .modules()
         .map(BlockGraph::clone_local_definition)

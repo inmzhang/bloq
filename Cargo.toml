@@ -68,7 +68,6 @@ clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = "4.6.11"
 color-eyre = "0.6.5"
 criterion = "0.8.2"
-egui_extras = { version = "0.36.2", default-features = false, features = ["syntect"] }
 getrandom = "0.4.2"
 indicatif = "0.18"
 # Pinned to match the glam re-exported by bevy 0.20 (0.33); a newer minor
@@ -99,7 +98,6 @@ serde_json = "1.0"
 smallvec = { version = "1.16.2", features = ["union"] }
 stim = "0.4.5"
 strum = { version = "0.28", features = ["derive"] }
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 tempfile = "3.25.0"
 thiserror = "2.0.21"
 wasm-bindgen = "0.2"

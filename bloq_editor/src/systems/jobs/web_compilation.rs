@@ -22,6 +22,7 @@ use crate::systems::ui::zx_viewer::{
 pub(super) struct WorkerResult {
     pub(super) bloq: Bloq,
     pub(super) compile_duration: Duration,
+    pub(super) warnings: Vec<String>,
 }
 
 thread_local! {
@@ -233,6 +234,8 @@ fn decode_compilation(message: JsValue) -> Result<WorkerResult, String> {
     Ok(WorkerResult {
         bloq,
         compile_duration,
+        warnings: serde_wasm_bindgen::from_value(field(&message, "warnings"))
+            .map_err(|error| format!("Compiler returned invalid warnings: {error}"))?,
     })
 }
 
@@ -387,6 +390,7 @@ pub fn compile_in_worker(
     let result = Array::new();
     result.push(&Uint8Array::from(artifacts.bloq.to_binary().as_slice()));
     result.push(&JsValue::from_f64(artifacts.compile_duration.as_secs_f64()));
+    result.push(&serde_wasm_bindgen::to_value(&artifacts.warnings)?);
     Ok(result)
 }
 

@@ -243,6 +243,7 @@ impl EditorJobs {
                         result.bloq,
                         config,
                         result.compile_duration,
+                        result.warnings,
                     )
                 }),
             };
@@ -251,8 +252,9 @@ impl EditorJobs {
             let download = CompileJobResult {
                 tab_id: job.tab_id,
                 revision: job.revision,
-                result: result
-                    .and_then(|result| compilation::export_download(result.bloq, &job.request)),
+                result: result.and_then(|result| {
+                    compilation::export_download(result.bloq, &job.request, result.warnings)
+                }),
             };
             (Some(download), None)
         }
@@ -536,7 +538,7 @@ pub(crate) fn schedule_live_blog(
 
 fn apply_live_blog_result(
     request: LiveBlogRequest,
-    analysis: LiveBlogAnalysis,
+    analysis: Result<LiveBlogAnalysis, String>,
     graph: &mut GraphState,
     text: &mut ImportExportState,
     editor: &mut EditorState,
@@ -547,6 +549,14 @@ fn apply_live_blog_result(
     if request.text_revision != text.bloq_revision || request.graph_revision != graph.revision {
         return;
     }
+    // A failed worker did not produce a replacement index or completions.
+    let analysis = match analysis {
+        Ok(analysis) => analysis,
+        Err(error) => {
+            text.sync_error = Some(error);
+            return;
+        }
+    };
     text.install_language(analysis.language);
     if !request.apply {
         return;
@@ -672,10 +682,8 @@ pub(crate) fn cancel_editor_compilation(
     if tab_id == tabs.active {
         clear(compile_ui, viewer);
     } else if let Some(tab) = tabs.tabs.iter_mut().find(|tab| tab.id == tab_id) {
-        clear(
-            &mut tab.snapshot.compile_ui,
-            &mut tab.snapshot.circuit_viewer,
-        );
+        let state = tab.stored_mut();
+        clear(&mut state.compile_ui, &mut state.circuit_viewer);
     }
     notifications.record_info("Compilation cancelled");
 }
@@ -697,8 +705,8 @@ fn cancel_invalidated_compilation(
     } else {
         tabs.tabs.iter().find(|tab| tab.id == tab_id).map(|tab| {
             (
-                tab.snapshot.graph_state.revision,
-                tab.snapshot.editor_state.mode,
+                tab.stored().graph_state.revision,
+                tab.stored().editor_state.mode,
             )
         })
     };
@@ -725,9 +733,9 @@ fn cancel_invalidated_zx(
             .iter()
             .find(|tab| tab.id == tab_id)
             .is_some_and(|tab| {
-                tab.snapshot
+                tab.stored()
                     .zx_viewer
-                    .accepts_simplification(tab.snapshot.graph_state.revision, key)
+                    .accepts_simplification(tab.stored().graph_state.revision, key)
             })
     };
     if !current {
@@ -791,10 +799,8 @@ fn apply_zx_simplification_result(
         let Some(tab) = tabs.tabs.iter_mut().find(|tab| tab.id == done.tab_id) else {
             return false;
         };
-        (
-            tab.snapshot.graph_state.revision,
-            &mut tab.snapshot.zx_viewer,
-        )
+        let state = tab.stored_mut();
+        (state.graph_state.revision, &mut state.zx_viewer)
     };
     if done.result.as_ref().is_err_and(is_cancellation) {
         viewer.cancel_simplification(revision, done.key)
@@ -820,7 +826,12 @@ pub(crate) fn schedule_validate_graph_job(
         notifications.push_warn("Validation is already running");
         return;
     }
-    let graph = graph_state.graph.clone();
+    if graph_state.pending_branch_arm.is_some() {
+        notifications.push_warn("Finish or cancel the captured branch arm first");
+        return;
+    }
+    let source = graph_state.resolved_graph();
+    let preview = graph_state.graph.clone();
     let revision = graph_state.revision;
     compile_ui.mark_validation_pending(revision);
     let pool = AsyncComputeTaskPool::get();
@@ -828,7 +839,9 @@ pub(crate) fn schedule_validate_graph_job(
         ValidationJobResult {
             tab_id,
             revision,
-            result: validate_graph_for_editor(graph).wrap_err("validate block graph"),
+            result: source.and_then(|source| {
+                validate_graph_for_editor(source, preview).wrap_err("validate block graph")
+            }),
         }
     }));
     notifications.record_info("Started graph validation");
@@ -887,14 +900,19 @@ fn displayed_surfaces(
     source.planned_surfaces(&assignments, bloq_graph::ModuleCertificationLimits::DEFAULT)
 }
 
-/// Validates without computing action metadata twice. A hierarchy analyzes
-/// its linked actions during validation instead.
-fn validate_graph_for_editor(graph: BlockGraph) -> Result<BlockGraph, BlockGraphError> {
-    if !graph.has_actions() || !graph.instances.is_empty() {
-        graph.validate()?;
-        return Ok(graph);
+/// Validate the same source used by compile. Only the flat preview may be
+/// installed in the viewport, including its current branch choices.
+fn validate_graph_for_editor(
+    source: BlockGraph,
+    preview: BlockGraph,
+) -> Result<BlockGraph, BlockGraphError> {
+    if source.has_module_structure() || !preview.has_actions() {
+        source.validate()?;
     }
-    graph.analyze_actions()
+    if source.instances.is_empty() && preview.has_actions() {
+        return preview.analyze_actions();
+    }
+    Ok(preview)
 }
 
 /// Spawns a background job parsing `blog_buffer` into a graph, optionally
@@ -1264,12 +1282,12 @@ fn schedule_pending_concurrent_ops_job(
     if let Some(tab) = tabs
         .tabs
         .iter_mut()
-        .find(|tab| tab.id != active && tab.snapshot.circuit_viewer.concurrent_ops_pending)
+        .find(|tab| tab.id != active && tab.stored().circuit_viewer.concurrent_ops_pending)
     {
         schedule_concurrent_ops_job(
             jobs,
             tab.id,
-            &mut tab.snapshot.circuit_viewer,
+            &mut tab.stored_mut().circuit_viewer,
             notifications,
         );
     }
@@ -1386,13 +1404,13 @@ fn schedule_pending_detslice_job(
     let active = tabs.active;
     for tab in &mut tabs.tabs {
         if tab.id != active
-            && let Some(visibility) = tab.snapshot.circuit_viewer.detslice_pending
-            && !tab.snapshot.circuit_viewer.detslice_computed
+            && let Some(visibility) = tab.stored().circuit_viewer.detslice_pending
+            && !tab.stored().circuit_viewer.detslice_computed
         {
             schedule_detslice_job(
                 jobs,
                 tab.id,
-                &mut tab.snapshot.circuit_viewer,
+                &mut tab.stored_mut().circuit_viewer,
                 notifications,
                 visibility,
             );
@@ -1556,21 +1574,26 @@ fn finalize_compile_result(
     }
 
     match done.result {
-        Ok(output) => match crate::utils::save_download(&output.file_name, &output.contents) {
-            Ok(Some(location)) => {
-                notifications.push_info(format!("Downloaded compiled output to {}", location));
-                compile_ui.mark_compile_succeeded("Downloaded 1 output file".to_string());
+        Ok(output) => {
+            for warning in output.warnings {
+                notifications.push_warn(warning);
             }
-            Ok(None) => {
-                compile_ui.compile_state = crate::resources::CompileExecutionState::Idle;
-                compile_ui.compile_message = "Compile download canceled.".to_string();
-                notifications.push_warn("Compile download canceled");
+            match crate::utils::save_download(&output.file_name, &output.contents) {
+                Ok(Some(location)) => {
+                    notifications.push_info(format!("Downloaded compiled output to {}", location));
+                    compile_ui.mark_compile_succeeded("Downloaded 1 output file".to_string());
+                }
+                Ok(None) => {
+                    compile_ui.compile_state = crate::resources::CompileExecutionState::Idle;
+                    compile_ui.compile_message = "Compile download canceled.".to_string();
+                    notifications.push_warn("Compile download canceled");
+                }
+                Err(err) => {
+                    compile_ui.mark_compile_failed(format!("Download failed: {err:#}"));
+                    notifications.push_error_report("Failed to download compiled output", &err);
+                }
             }
-            Err(err) => {
-                compile_ui.mark_compile_failed(format!("Download failed: {err:#}"));
-                notifications.push_error_report("Failed to download compiled output", &err);
-            }
-        },
+        }
         Err(err) if is_cancellation(&err) => {
             compile_ui.mark_compile_cancelled("Compilation cancelled");
             notifications.record_info("Compilation cancelled");
@@ -1596,6 +1619,9 @@ fn finalize_viewer_compile_result(
     }
     match done.result {
         Ok(output) => {
+            for warning in &output.warnings {
+                notifications.push_warn(warning);
+            }
             let loaded_nodes = output.nodes.len();
             circuit_viewer.finish_compile(done.revision, output);
             notifications.push_info(format!("Loaded {} Bloq nodes into viewer", loaded_nodes));
@@ -1635,7 +1661,7 @@ fn apply_concurrent_ops_result_to_tab(
         notifications.push_warn("Discarded concurrent ops for a closed tab");
         return;
     };
-    finalize_concurrent_ops_result(done, &mut tab.snapshot.circuit_viewer, notifications);
+    finalize_concurrent_ops_result(done, &mut tab.stored_mut().circuit_viewer, notifications);
 }
 
 /// Installs a finished detector-slice computation onto a viewer, discarding a
@@ -1663,7 +1689,7 @@ fn apply_detslice_result_to_tab(
         notifications.push_warn("Discarded detector-slice result for a closed tab");
         return;
     };
-    finalize_detslice_result(done, &mut tab.snapshot.circuit_viewer, notifications);
+    finalize_detslice_result(done, &mut tab.stored_mut().circuit_viewer, notifications);
 }
 
 enum ValidationOutcome {
@@ -1754,11 +1780,8 @@ fn apply_validation_result_to_tab(
         notifications.push_warn("Discarded validation result for a closed tab");
         return;
     };
-    match apply_validation_outcome(
-        &mut tab.snapshot.compile_ui,
-        &mut tab.snapshot.graph_state,
-        done,
-    ) {
+    let state = tab.stored_mut();
+    match apply_validation_outcome(&mut state.compile_ui, &mut state.graph_state, done) {
         ValidationOutcome::Stale => {
             notifications.push_warn(format!("Validation result is stale for {}", tab.title));
         }
@@ -1780,11 +1803,8 @@ fn apply_stabilizers_result_to_tab(
         notifications.push_warn("Discarded stabilizer result for a closed tab");
         return;
     };
-    match apply_stabilizers_outcome(
-        &mut tab.snapshot.editor_state,
-        &mut tab.snapshot.graph_state,
-        done,
-    ) {
+    let state = tab.stored_mut();
+    match apply_stabilizers_outcome(&mut state.editor_state, &mut state.graph_state, done) {
         StabilizersOutcome::Stale => {
             notifications.push_warn(format!(
                 "Discarded stale stabilizer result for {}",
@@ -1812,8 +1832,8 @@ fn apply_parse_blog_result_to_tab(
         notifications.push_warn("Discarded BLOG parse result for a closed tab");
         return;
     };
-    if done.revision != tab.snapshot.graph_state.revision
-        || done.source != tab.snapshot.import_export.bloq_buffer
+    if done.revision != tab.stored().graph_state.revision
+        || done.source != tab.stored().import_export.bloq_buffer
     {
         notifications.push_warn(format!(
             "Discarded stale BLOG parse result for {}",
@@ -1825,9 +1845,10 @@ fn apply_parse_blog_result_to_tab(
         Ok(parsed) => {
             install_graph_into_tab(tab, parsed.graph, Some(parsed.source_graph), done.title);
             // This graph was parsed from the exact draft checked above.
-            tab.snapshot
+            let state = tab.stored_mut();
+            state
                 .import_export
-                .mark_synchronized(tab.snapshot.graph_state.revision);
+                .mark_synchronized(state.graph_state.revision);
             notifications.push_info(format!("Loaded graph into {}", tab.title));
         }
         Err(err) => {
@@ -1845,18 +1866,19 @@ pub(super) fn install_graph_into_tab(
     program: Option<bloq_graph::BlockGraph>,
     title: Option<String>,
 ) {
+    let state = tab.stored_mut();
     load_graph_with_cleanup(
-        &mut tab.snapshot.graph_state,
-        &mut tab.snapshot.editor_state,
-        &mut tab.snapshot.target_state,
-        &mut tab.snapshot.compile_ui,
-        &mut tab.snapshot.circuit_viewer,
+        &mut state.graph_state,
+        &mut state.editor_state,
+        &mut state.target_state,
+        &mut state.compile_ui,
+        &mut state.circuit_viewer,
         graph,
         program,
     );
-    tab.snapshot.camera_settings = crate::systems::camera::camera_settings_for_graph(
-        &tab.snapshot.graph_state.graph,
-        tab.snapshot.editor_state.pipe_length,
+    state.camera_settings = crate::systems::camera::camera_settings_for_graph(
+        &state.graph_state.graph,
+        state.editor_state.pipe_length,
     );
     if let Some(title) = title {
         tab.set_title(title);
@@ -1872,10 +1894,11 @@ fn apply_compile_result_to_tab(
         notifications.push_warn("Discarded compile result for a closed tab");
         return;
     };
+    let state = tab.stored_mut();
     finalize_compile_result(
         done,
-        tab.snapshot.graph_state.revision,
-        &mut tab.snapshot.compile_ui,
+        state.graph_state.revision,
+        &mut state.compile_ui,
         notifications,
     );
 }
@@ -1889,10 +1912,11 @@ fn apply_viewer_compile_result_to_tab(
         notifications.push_warn("Discarded Bloq viewer result for a closed tab");
         return;
     };
+    let state = tab.stored_mut();
     finalize_viewer_compile_result(
         done,
-        tab.snapshot.graph_state.revision,
-        &mut tab.snapshot.circuit_viewer,
+        state.graph_state.revision,
+        &mut state.circuit_viewer,
         notifications,
     );
 }
@@ -1995,17 +2019,11 @@ fn poll_editor_jobs_system(
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    let live_done = poll_task(&mut jobs.live_blog).map(|done| (done.request, done.analysis));
+    let live_done = poll_task(&mut jobs.live_blog).map(|done| (done.request, Ok(done.analysis)));
     #[cfg(target_arch = "wasm32")]
     let live_done = web_compilation::poll_live_blog().and_then(|result| {
         let request = jobs.live_blog.take()?;
-        Some((
-            request,
-            result.unwrap_or_else(|error| LiveBlogAnalysis {
-                language: Default::default(),
-                result: Err(error),
-            }),
-        ))
+        Some((request, result))
     });
     if let Some((request, analysis)) = live_done {
         if request.tab == tabs.active {
@@ -2020,7 +2038,7 @@ fn poll_editor_jobs_system(
                 &mut circuit_viewer,
             );
         } else if let Some(tab) = tabs.tabs.iter_mut().find(|tab| tab.id == request.tab) {
-            let state = &mut tab.snapshot;
+            let state = tab.stored_mut();
             apply_live_blog_result(
                 request,
                 analysis,
@@ -2374,7 +2392,7 @@ mod tests {
                 text_revision: text.bloq_revision,
                 apply: true,
             },
-            analysis,
+            Ok(analysis),
             &mut graph,
             &mut text,
             &mut EditorState::default(),
@@ -2387,6 +2405,38 @@ mod tests {
         assert_eq!(text.bloq_buffer, edited);
         text.sync_conflict = true;
         assert!(text.comparison_source(graph.revision).is_none());
+    }
+
+    #[test]
+    fn failed_language_only_job_keeps_the_last_hover_index_and_reports_the_error() {
+        use super::*;
+        let mut graph = GraphState::default();
+        let mut text = ImportExportState::default();
+        let source = "BLOG 1.0\n0: ZXZ [0,0,0]\n";
+        text.set_bloq_buffer(source.into());
+        text.install_language(analyze_live_blog(source, text.bloq_revision).language);
+        apply_live_blog_result(
+            LiveBlogRequest {
+                tab: EditorTabId::new(1),
+                graph_revision: graph.revision,
+                text_revision: text.bloq_revision,
+                apply: false,
+            },
+            Err("worker failed".into()),
+            &mut graph,
+            &mut text,
+            &mut EditorState::default(),
+            &mut TargetState::default(),
+            &mut CompileUiState::default(),
+            &mut BloqViewerState::default(),
+        );
+        assert_eq!(text.sync_error.as_deref(), Some("worker failed"));
+        let cursor = source.find("ZXZ").unwrap();
+        assert!(
+            text.elements_at_cursor(cursor)
+                .unwrap()
+                .contains(&GraphElement::Block(IVec3::ZERO))
+        );
     }
 
     #[test]
@@ -2410,10 +2460,10 @@ mod tests {
             }
             apply_live_blog_result(
                 request,
-                LiveBlogAnalysis {
+                Ok(LiveBlogAnalysis {
                     language: Default::default(),
                     result: Ok(LiveBlogResult::Unchanged),
-                },
+                }),
                 &mut graph,
                 &mut text,
                 &mut EditorState::default(),
@@ -2449,7 +2499,7 @@ mod tests {
             }
             apply_live_blog_result(
                 request,
-                analysis,
+                Ok(analysis),
                 &mut graph,
                 &mut text,
                 &mut EditorState::default(),
@@ -2530,21 +2580,21 @@ mod tests {
     fn cancelling_an_active_or_background_compile_stops_work_and_allows_a_fresh_request() {
         let pool = AsyncComputeTaskPool::get_or_init(TaskPool::new);
         for background in [false, true] {
-            let mut tabs = EditorTabs::default();
+            let mut tabs = EditorTabs::saved();
             let target = tabs.active;
             let mut ui = CompileUiState::default();
             let mut viewer = BloqViewerState::default();
             if background {
                 tabs.active_tab_mut()
-                    .snapshot
+                    .stored_mut()
                     .compile_ui
                     .mark_compile_pending();
                 tabs.active_tab_mut()
-                    .snapshot
+                    .stored_mut()
                     .circuit_viewer
                     .begin_compile(0);
-                let other = tabs.add_empty_tab(&EditorState::default());
-                tabs.set_active(other);
+                let other = tabs.add_empty_tab();
+                tabs.active = other;
             } else {
                 ui.mark_compile_pending();
                 viewer.begin_compile(0);
@@ -2594,10 +2644,10 @@ mod tests {
             if background {
                 let tab = tabs.tabs.iter().find(|tab| tab.id == target).unwrap();
                 assert_eq!(
-                    tab.snapshot.compile_ui.compile_state,
+                    tab.stored().compile_ui.compile_state,
                     CompileExecutionState::Cancelled
                 );
-                assert!(tab.snapshot.circuit_viewer.pending_revision.is_none());
+                assert!(tab.stored().circuit_viewer.pending_revision.is_none());
                 assert_eq!(ui.compile_state, CompileExecutionState::Idle);
             } else {
                 assert_eq!(ui.compile_state, CompileExecutionState::Cancelled);
@@ -2632,7 +2682,7 @@ mod tests {
     fn stale_compile_sources_modes_and_closed_tabs_cancel_their_own_request() {
         let pool = AsyncComputeTaskPool::get_or_init(TaskPool::new);
         for reason in ["revision", "mode", "closed"] {
-            let mut tabs = EditorTabs::default();
+            let mut tabs = EditorTabs::saved();
             let target = tabs.active;
             let progress = CompileProgress::new(target, 0);
             let token = progress.cancellation.clone();
@@ -2653,7 +2703,7 @@ mod tests {
                 editor.mode = crate::resources::EditorMode::View;
             }
             if reason == "closed" {
-                tabs.remove(target, &editor);
+                tabs.remove(target);
             }
             let mut ui = CompileUiState::default();
             let mut viewer = BloqViewerState::default();
@@ -2677,7 +2727,7 @@ mod tests {
     fn zx_cancellation_releases_changed_revision_mode_seed_and_closed_views() {
         let pool = AsyncComputeTaskPool::get_or_init(TaskPool::new);
         for reason in ["revision", "mode", "seed", "closed"] {
-            let tabs = EditorTabs::default();
+            let tabs = EditorTabs::saved();
             let target = tabs.active;
             let mut viewer = ZxViewerState::default();
             viewer.open = true;
@@ -2767,16 +2817,16 @@ mod tests {
     #[test]
     fn zx_results_return_to_the_requesting_tab_and_ignore_closed_tabs() {
         for background in [false, true] {
-            let mut tabs = EditorTabs::default();
+            let mut tabs = EditorTabs::saved();
             let target = tabs.active;
             let mut viewer = ZxViewerState::default();
             viewer.open = true;
             viewer.set_simplified(true);
             let key = viewer.view_key(0);
             if background {
-                tabs.active_tab_mut().snapshot.zx_viewer = viewer.without_cache();
-                let other = tabs.add_empty_tab(&EditorState::default());
-                tabs.set_active(other);
+                tabs.active_tab_mut().stored_mut().zx_viewer = viewer.clone();
+                let other = tabs.add_empty_tab();
+                tabs.active = other;
                 viewer = ZxViewerState::default();
             }
             let result = || super::ZxSimplificationResult {
@@ -2791,7 +2841,7 @@ mod tests {
                 &mut viewer
             ));
             if background {
-                tabs.remove(target, &EditorState::default());
+                tabs.remove(target);
             } else {
                 viewer.open = false;
             }
@@ -3363,24 +3413,24 @@ mod tests {
 
     #[test]
     fn background_blog_parse_clears_placement_even_when_the_start_survives() {
-        let mut tabs = EditorTabs::default();
+        let mut tabs = EditorTabs::saved();
         let tab_id = tabs.active;
         let tab = tabs.active_tab_mut();
         let start = ivec3(0, 0, 0);
-        tab.snapshot
+        tab.stored_mut()
             .graph_state
             .graph
             .add_block(Block::new(start, BlockKind::Cube(CubeKind::ZXZ)));
-        tab.snapshot.graph_state.commit();
-        let revision = tab.snapshot.graph_state.revision;
-        tab.snapshot.editor_state.pipe_start = Some(start);
-        tab.snapshot.editor_state.walking_start = Some(ivec3(0, 1, 0));
-        tab.snapshot.editor_state.hovered_element = Some(GraphElement::Block(start));
-        tab.snapshot.target_state.open_window = true;
-        tab.snapshot.target_state.target = Some(GraphElement::Block(start));
-        tab.snapshot.target_state.pipe_hadamard_buffer = true;
-        let background = tabs.add_empty_tab(&EditorState::default());
-        tabs.set_active(background);
+        tab.stored_mut().graph_state.commit();
+        let revision = tab.stored_mut().graph_state.revision;
+        tab.stored_mut().editor_state.pipe_start = Some(start);
+        tab.stored_mut().editor_state.walking_start = Some(ivec3(0, 1, 0));
+        tab.stored_mut().editor_state.hovered_element = Some(GraphElement::Block(start));
+        tab.stored_mut().target_state.open_window = true;
+        tab.stored_mut().target_state.target = Some(GraphElement::Block(start));
+        tab.stored_mut().target_state.pipe_hadamard_buffer = true;
+        let background = tabs.add_empty_tab();
+        tabs.active = background;
         let mut parsed = BlockGraph::new();
         parsed.add_block(Block::new(start, BlockKind::Cube(CubeKind::XZZ)));
 
@@ -3399,8 +3449,8 @@ mod tests {
             &mut Notifications::default(),
         );
 
-        tabs.set_active(tab_id);
-        let snapshot = &mut tabs.active_tab_mut().snapshot;
+        tabs.active = tab_id;
+        let snapshot = tabs.active_tab_mut().stored_mut();
         assert_eq!(
             snapshot.graph_state.graph.get_block(start).unwrap().kind(),
             BlockKind::Cube(CubeKind::XZZ)
@@ -3421,14 +3471,14 @@ mod tests {
 
     #[test]
     fn stale_blog_parse_result_does_not_replace_edited_graph() {
-        let mut tabs = EditorTabs::default();
+        let mut tabs = EditorTabs::saved();
         let tab_id = tabs.active;
         let tab = tabs.active_tab_mut();
-        tab.snapshot
+        tab.stored_mut()
             .graph_state
             .graph
             .add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        tab.snapshot.graph_state.commit();
+        tab.stored_mut().graph_state.commit();
         let mut parsed = BlockGraph::new();
         parsed.add_block(Block::new(ivec3(1, 0, 0), BlockKind::Cube(CubeKind::XZZ)));
         let mut notifications = Notifications::default();
@@ -3450,7 +3500,7 @@ mod tests {
 
         assert!(
             tabs.active_tab()
-                .snapshot
+                .stored()
                 .graph_state
                 .graph
                 .get_block(ivec3(0, 0, 0))
@@ -3461,9 +3511,9 @@ mod tests {
 
     #[test]
     fn newer_blog_draft_discards_parse_result_at_same_graph_revision() {
-        let mut tabs = EditorTabs::default();
+        let mut tabs = EditorTabs::saved();
         let tab_id = tabs.active;
-        tabs.active_tab_mut().snapshot.import_export.bloq_buffer = "newer draft".to_string();
+        tabs.active_tab_mut().stored_mut().import_export.bloq_buffer = "newer draft".to_string();
         let mut parsed = BlockGraph::new();
         parsed.add_block(Block::new(ivec3(1, 0, 0), BlockKind::Cube(CubeKind::XZZ)));
         let mut notifications = Notifications::default();
@@ -3483,7 +3533,7 @@ mod tests {
             &mut notifications,
         );
 
-        assert!(tabs.active_tab().snapshot.graph_state.graph.is_empty());
+        assert!(tabs.active_tab().stored().graph_state.graph.is_empty());
         assert!(notifications.toasts[0].message.contains("stale"));
     }
 
@@ -3513,6 +3563,75 @@ mod tests {
     }
 
     #[test]
+    fn compile_warnings_reach_downloads_and_the_viewer_notification_log() {
+        use crate::resources::{CompileOutputFormat, CompileRequest};
+        let source =
+            BlockGraph::from_text("BLOG 1.0\n0: ZXZ [0,0,0]\n1: X [0,0,1]\n0 -> 1\n").unwrap();
+        let request = CompileRequest {
+            code_distance: 11,
+            format: CompileOutputFormat::IrBinary,
+            prepare_t_with_mpps: true,
+        };
+        let tab_id = EditorTabId::new(1);
+        let download = super::compilation::compile_downloads(
+            &source,
+            &request,
+            &CompileProgress::new(tab_id, 0),
+        )
+        .unwrap();
+        let output = super::compilation::compile_graph_for_viewer(&source, &request).unwrap();
+        assert_eq!(output.warnings, download.warnings);
+        let mut notifications = Notifications::default();
+        super::finalize_viewer_compile_result(
+            super::ViewerCompileJobResult {
+                tab_id,
+                revision: 0,
+                result: Ok(output),
+            },
+            0,
+            &mut BloqViewerState::default(),
+            &mut notifications,
+        );
+        assert!(notifications.contains_message(&download.warnings[0]));
+    }
+
+    #[test]
+    fn validation_checks_the_authored_hierarchy_and_refuses_captured_arms() {
+        AsyncComputeTaskPool::get_or_init(TaskPool::new);
+        let mut source = GalleryItem::ThreeBitAdder.build();
+        let mut graph = GraphState {
+            graph: source.flatten().unwrap(),
+            source_graph: Some(Arc::new(source.clone())),
+            ..Default::default()
+        };
+        let mut jobs = EditorJobs::default();
+        let mut ui = CompileUiState::default();
+        let mut notifications = Notifications::default();
+        let tab = EditorTabId::new(1);
+        let mut validate = |graph: &GraphState| {
+            super::schedule_validate_graph_job(&mut jobs, tab, graph, &mut ui, &mut notifications);
+            jobs.validation.take().map(future::block_on)
+        };
+        let preview = validate(&graph).unwrap().result.unwrap();
+        assert!(preview.instances.is_empty());
+        assert_eq!(preview.to_blog_text(), graph.graph.to_blog_text());
+        source.instances[0].definition = "missing_definition".into();
+        graph.source_graph = Some(Arc::new(source));
+        let error = validate(&graph).unwrap().result.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("missing_definition"),
+            "{error:#}"
+        );
+        graph.pending_branch_arm = Some(crate::resources::PendingBranchArm {
+            name: "captured".into(),
+            captured_true: true,
+            arm: bloq_graph::BranchArm::new(Vec::new(), Vec::new()),
+        });
+        assert!(validate(&graph).is_none());
+        assert!(notifications.contains_message("Finish or cancel the captured branch arm first"));
+    }
+
+    #[test]
     fn validation_installs_derived_action_surfaces_for_its_revision() {
         let mut graph_state = GraphState {
             graph: GalleryItem::T.build().flatten().unwrap(),
@@ -3521,7 +3640,11 @@ mod tests {
         let actions = graph_state.graph.actions();
         graph_state.graph.set_actions_lenient(actions).unwrap();
         assert!(!graph_state.graph.action_graph().is_analyzed());
-        let graph = validate_graph_for_editor(graph_state.graph.clone()).unwrap();
+        let graph = validate_graph_for_editor(
+            graph_state.resolved_graph().unwrap(),
+            graph_state.graph.clone(),
+        )
+        .unwrap();
         let mut compile_ui = CompileUiState::default();
 
         assert!(matches!(

@@ -15,8 +15,8 @@ use crate::components::{
     PreviewEndpointMesh, PreviewMesh, WalkingPreviewMesh,
 };
 use crate::resources::{
-    BloqViewerState, EditorMode, EditorState, EditorTabId, EditorTabs, GraphState, Notifications,
-    PlacementTool,
+    BloqViewerState, EditorMode, EditorState, EditorTabId, EditorTabs, GlobalUiSettings,
+    GraphState, Notifications, OverlayMaterials, PlacementTool,
 };
 use crate::systems::input::{
     PIPE_HINT_OFFSETS, WALKING_MOVEMENTS, is_hadamard_pipe_modifier_pressed,
@@ -119,6 +119,8 @@ impl Plugin for VisualsPlugin {
 /// reusing cached geometry and touching only elements that changed. Runs only
 /// when a rerender was requested.
 pub(crate) fn block_graph_visual_system(
+    overlays: Res<OverlayMaterials>,
+    settings: Res<GlobalUiSettings>,
     mut commands: Commands,
     mut graph_state: ResMut<GraphState>,
     tabs: Res<EditorTabs>,
@@ -166,7 +168,7 @@ pub(crate) fn block_graph_visual_system(
         show_stabilizers,
         show_port_tags: editor_state.show_port_tags,
         module_view_active: editor_state.mode == EditorMode::Module,
-        theme_preset: editor_state.theme_preset,
+        theme_preset: settings.theme_preset,
     };
 
     let stabilizer_sync = RenderStabilizerSyncState {
@@ -207,8 +209,13 @@ pub(crate) fn block_graph_visual_system(
     // Built only past the early return: on unchanged frames (the common case)
     // the mesh-sync key matches above and we skip this, avoiding the two
     // per-frame hover/selection HashSet clones this context allocates.
-    let interaction =
-        InteractionMaterialContext::new(&editor_state, &circuit_viewer, &graph_state.graph);
+    let interaction = InteractionMaterialContext::new(
+        &editor_state,
+        &circuit_viewer,
+        &graph_state.graph,
+        &overlays,
+        settings.theme_preset,
+    );
     let signature_context = RenderSignatureContext::cached(
         &mut signature_context_cache,
         &tabs,
@@ -411,7 +418,7 @@ fn sync_blocks(
     view_current_layer_only: bool,
     plane_height: i32,
     show_stabilizers: bool,
-    interaction: &InteractionMaterialContext,
+    interaction: &InteractionMaterialContext<'_>,
     signature_context: &RenderSignatureContext,
     cleanup_state: RenderSignatureContextSyncState,
 ) {
@@ -428,7 +435,7 @@ fn sync_blocks(
         } else {
             1.0
         };
-        alpha *= stabilizer_context_alpha(show_stabilizers, editor_state.theme_preset);
+        alpha *= stabilizer_context_alpha(show_stabilizers, interaction.theme_preset);
 
         let base_geometry_signature =
             signature_context.block_geometry_signature(block, pipe_length);
@@ -496,7 +503,7 @@ fn sync_blocks(
             },
             alpha,
             face_material,
-            interaction.material_for(editor_state, element),
+            interaction.material_for(element),
             port_tag.map(|(tag, _, position)| (tag, position)),
         );
     }
@@ -531,7 +538,7 @@ fn sync_pipes(
     view_current_layer_only: bool,
     plane_height: i32,
     show_stabilizers: bool,
-    interaction: &InteractionMaterialContext,
+    interaction: &InteractionMaterialContext<'_>,
     signature_context: &RenderSignatureContext,
     cleanup_state: RenderSignatureContextSyncState,
 ) {
@@ -546,7 +553,7 @@ fn sync_pipes(
             } else {
                 1.0
             };
-        alpha *= stabilizer_context_alpha(show_stabilizers, editor_state.theme_preset);
+        alpha *= stabilizer_context_alpha(show_stabilizers, interaction.theme_preset);
 
         let geometry_signature =
             signature_context.pipe_geometry_signature(u_pos, v_pos, pipe, pipe_length);
@@ -596,7 +603,7 @@ fn sync_pipes(
             },
             alpha,
             face_material,
-            interaction.material_for(editor_state, element),
+            interaction.material_for(element),
             None,
         );
     }
@@ -655,17 +662,21 @@ fn module_render_signature(base: u64, module: Option<usize>) -> u64 {
     hasher.finish()
 }
 
-struct InteractionMaterialContext {
+struct InteractionMaterialContext<'a> {
+    overlays: &'a OverlayMaterials,
+    theme_preset: ThemePreset,
     selected: HashSet<GraphElement>,
     hovered: HashSet<GraphElement>,
-    candidates: HashSet<GraphElement>,
+    candidates: &'a HashSet<GraphElement>,
 }
 
-impl InteractionMaterialContext {
+impl<'a> InteractionMaterialContext<'a> {
     fn new(
-        editor_state: &EditorState,
+        editor_state: &'a EditorState,
         circuit_viewer: &BloqViewerState,
         graph: &bloq_graph::BlockGraph,
+        overlays: &'a OverlayMaterials,
+        theme_preset: ThemePreset,
     ) -> Self {
         let mut hovered = editor_state.blog_hovered_element_set().clone();
         hovered.extend(circuit_viewer.hovered_source_elements_iter());
@@ -675,25 +686,19 @@ impl InteractionMaterialContext {
         Self {
             selected: pipe_mode_selected_elements(editor_state, graph),
             hovered,
-            candidates: editor_state.action_candidate_elements.clone(),
+            candidates: &editor_state.action_candidate_elements,
+            overlays,
+            theme_preset,
         }
     }
 
-    fn material_for(
-        &self,
-        editor_state: &EditorState,
-        element: GraphElement,
-    ) -> Option<Handle<StandardMaterial>> {
+    fn material_for(&self, element: GraphElement) -> Option<Handle<StandardMaterial>> {
         let element = element.canonical();
-        if self.selected.contains(&element) {
-            Some(editor_state.selection_material.clone())
-        } else if self.hovered.contains(&element) {
-            Some(editor_state.highlight_material.clone())
-        } else if self.candidates.contains(&element) {
-            Some(editor_state.action_candidate_material.clone())
-        } else {
-            None
-        }
+        self.overlays.interaction(
+            self.selected.contains(&element),
+            self.hovered.contains(&element),
+            self.candidates.contains(&element),
+        )
     }
 }
 
@@ -1933,6 +1938,8 @@ mod tests {
         })
         .init_resource::<EditorState>()
         .init_resource::<EditorTabs>()
+        .init_resource::<super::OverlayMaterials>()
+        .init_resource::<super::GlobalUiSettings>()
         .init_resource::<BloqViewerState>()
         .init_resource::<Notifications>()
         .init_resource::<Assets<Mesh>>()
@@ -2015,6 +2022,8 @@ mod tests {
             ..default()
         })
         .init_resource::<EditorTabs>()
+        .init_resource::<super::OverlayMaterials>()
+        .init_resource::<super::GlobalUiSettings>()
         .init_resource::<BloqViewerState>()
         .init_resource::<Notifications>()
         .init_resource::<Assets<Mesh>>()
@@ -2085,6 +2094,8 @@ mod tests {
         app.insert_resource(graph_state)
             .insert_resource(editor)
             .init_resource::<EditorTabs>()
+            .init_resource::<super::OverlayMaterials>()
+            .init_resource::<super::GlobalUiSettings>()
             .init_resource::<BloqViewerState>()
             .init_resource::<Notifications>()
             .init_resource::<Assets<Mesh>>()
@@ -2208,6 +2219,8 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<GraphState>()
             .init_resource::<EditorTabs>()
+            .init_resource::<super::OverlayMaterials>()
+            .init_resource::<super::GlobalUiSettings>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
@@ -2309,7 +2322,7 @@ mod tests {
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
         app.world_mut().resource_mut::<GraphState>().graph = graph;
         let mut tabs = app.world_mut().resource_mut::<EditorTabs>();
-        let second = tabs.add_empty_tab(&EditorState::default());
+        let second = tabs.add_empty_tab();
         tabs.active = second;
         app.update();
         assert!(clickable_targets(&mut app).is_empty());

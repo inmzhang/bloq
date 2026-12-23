@@ -68,13 +68,14 @@ pub(super) fn pipe_preview_transform(start: IVec3, end: IVec3, pipe_length: f32)
 }
 
 fn preview_endpoint_material(
+    overlays: &OverlayMaterials,
     editor_state: &EditorState,
     endpoint_pos: IVec3,
 ) -> Handle<StandardMaterial> {
     if editor_state.hovered_preview_endpoint == Some(endpoint_pos) {
-        editor_state.preview_endpoint_hover_material.clone()
+        overlays.preview_endpoint_hover.clone()
     } else {
-        editor_state.preview_endpoint_material.clone()
+        overlays.preview_endpoint.clone()
     }
 }
 
@@ -170,6 +171,7 @@ pub(super) fn pipe_preview_hint_targets(
 /// hint markers for the current tool and hovered cell, or hides them when no
 /// placement is possible.
 pub(super) fn add_block_preview_system(
+    overlays: Res<OverlayMaterials>,
     editor_state: Res<EditorState>,
     graph_state: Res<GraphState>,
     tabs: Res<crate::resources::EditorTabs>,
@@ -228,10 +230,7 @@ pub(super) fn add_block_preview_system(
         set_pickable_if_changed(&mut pickable, Pickable::IGNORE);
         endpoint.source_pos = None;
         endpoint.target_pos = None;
-        set_material_if_changed(
-            &mut endpoint_material,
-            editor_state.preview_endpoint_material.clone(),
-        );
+        set_material_if_changed(&mut endpoint_material, overlays.preview_endpoint.clone());
     }
 
     let preview_cache = &mut *preview_cache;
@@ -279,8 +278,7 @@ pub(super) fn add_block_preview_system(
             None,
             0.6,
             None,
-            kind.is_walking()
-                .then(|| editor_state.highlight_material.clone()),
+            kind.is_walking().then(|| overlays.highlight.clone()),
             None,
             Pickable::IGNORE,
         );
@@ -323,7 +321,7 @@ pub(super) fn add_block_preview_system(
             endpoint.target_pos = Some(endpoint_pos);
             set_material_if_changed(
                 &mut endpoint_material,
-                preview_endpoint_material(&editor_state, endpoint_pos),
+                preview_endpoint_material(&overlays, &editor_state, endpoint_pos),
             );
         }
         set_visibility_if_changed(&mut vis, Visibility::Hidden);
@@ -467,7 +465,7 @@ pub(super) fn add_block_preview_system(
                 endpoint.target_pos = Some(endpoint_pos);
                 set_material_if_changed(
                     &mut endpoint_material,
-                    preview_endpoint_material(&editor_state, endpoint_pos),
+                    preview_endpoint_material(&overlays, &editor_state, endpoint_pos),
                 );
             }
             return;
