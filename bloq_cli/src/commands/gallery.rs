@@ -3,7 +3,7 @@ use bloq_graph::GalleryItem;
 use crate::terminal;
 
 pub(crate) fn run() -> std::io::Result<()> {
-    terminal::write_stdout(render_table().as_bytes())
+    terminal::write_styled_stdout(&render_table())
 }
 
 fn render_table() -> String {
@@ -79,9 +79,7 @@ fn render_table() -> String {
             category_width,
             description_width,
         ));
-        if !last {
-            out.push('\n');
-        }
+        out.push('\n');
     }
 
     out

@@ -51,9 +51,12 @@ fn decode_binary_fallback(input: &Path, bytes: &[u8]) -> eyre::Result<Bloq> {
 /// Reject an existing output path that names the input file through another
 /// spelling, symbolic link, or hard link.
 pub(crate) fn reject_input_output_alias(input: &Path, output: &Path) -> eyre::Result<()> {
-    if output
+    if input
         .try_exists()
-        .wrap_err_with(|| format!("inspect output file {}", output.display()))?
+        .wrap_err_with(|| format!("inspect input file {}", input.display()))?
+        && output
+            .try_exists()
+            .wrap_err_with(|| format!("inspect output file {}", output.display()))?
         && same_file::is_same_file(input, output).wrap_err_with(|| {
             format!(
                 "compare input file {} with output file {}",

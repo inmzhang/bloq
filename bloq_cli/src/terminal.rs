@@ -90,6 +90,12 @@ pub(crate) fn write_stdout(bytes: &[u8]) -> std::io::Result<()> {
     write_output(std::io::stdout().lock(), bytes)
 }
 
+/// Apply terminal color policy only to styled user-facing text. Artifact
+/// bytes must always go through the raw stdout path.
+pub(crate) fn write_styled_stdout(text: &str) -> std::io::Result<()> {
+    write_output(anstream::stdout().lock(), text.as_bytes())
+}
+
 fn write_output(mut output: impl std::io::Write, bytes: &[u8]) -> std::io::Result<()> {
     output.write_all(bytes)?;
     output.flush()
