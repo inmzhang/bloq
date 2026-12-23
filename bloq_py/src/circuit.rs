@@ -26,6 +26,8 @@ use bloq_ir::lowering::{
 use bloq_ir::{PipePadding, TemplateDetector};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
+use pyo3::types::{PyIterator, PyList};
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyclass_complex_enum, gen_stub_pymethods};
 
 use crate::errors;
@@ -37,7 +39,7 @@ use crate::primitives::{PyPauli, PyPauliBasis, py_bool, py_option};
 
 /// One feedforward correction inside a `CircuitOp.ConditionalPauli`: apply
 /// `pauli` to `target` iff the `control` bit is 1.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "ConditionalCorrection",
     module = "bloq._core",
@@ -66,7 +68,7 @@ impl From<&bloq_circuit::ConditionalCorrection> for PyConditionalCorrection {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyConditionalCorrection {
     fn __repr__(&self) -> String {
@@ -102,7 +104,7 @@ fn pauli_basis_name(basis: PyPauliBasis) -> String {
 ///     ...                     bloq.ir.CircuitOp.Depolarize1, bloq.ir.CircuitOp.Depolarize2,
 ///     ...                     bloq.ir.CircuitOp.PauliError))
 ///     True
-#[gen_stub_pyclass_complex_enum]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass_complex_enum)]
 #[pyclass(name = "CircuitOp", module = "bloq._core")]
 #[derive(Debug, Clone)]
 pub(crate) enum PyCircuitOp {
@@ -222,7 +224,7 @@ impl From<&Op> for PyCircuitOp {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyCircuitOp {
     fn __repr__(&self) -> String {
@@ -292,7 +294,7 @@ impl PyCircuitOp {
 ///     >>> all(record_id < circuit.num_measurements
 ///     ...     for record_id, _qubit in circuit.measurement_records())
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Circuit", module = "bloq._core", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyCircuit(pub(crate) CoordCircuit);
@@ -303,7 +305,7 @@ impl From<&CoordCircuit> for PyCircuit {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyCircuit {
     /// The id of the top-level (entry) body.
@@ -408,12 +410,12 @@ impl PyCircuit {
 /// `in`, `[]`, and `dict(...)` all work. `count` is the total number of columns
 /// the unrolled circuit produces, which is larger than `len()` whenever a
 /// measurement repeats.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "ExpandedMeasurementColumns", module = "bloq._core", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyExpandedMeasurementColumns(ExpandedMeasurementColumns);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", cfg_eval::cfg_eval, gen_stub_pymethods)]
 #[pymethods]
 impl PyExpandedMeasurementColumns {
     /// The total number of measurement columns after unrolling.
@@ -434,6 +436,17 @@ impl PyExpandedMeasurementColumns {
     /// Every `measurement id -> column` pair.
     fn as_dict(&self) -> HashMap<u32, u32> {
         self.0.iter().collect()
+    }
+
+    /// The measurement ids in iteration order. Repeated ids map to their
+    /// last executed occurrence.
+    fn keys(&self) -> Vec<u32> {
+        self.0.iter().map(|(measurement, _)| measurement).collect()
+    }
+
+    #[cfg_attr(feature = "stub-gen", gen_stub(override_return_type(type_repr = "typing.Iterator[int]", imports = ("typing"))))]
+    fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
+        PyList::new(py, self.keys())?.try_iter()
     }
 
     fn __len__(&self) -> usize {
@@ -468,7 +481,7 @@ impl PyExpandedMeasurementColumns {
 /// `measurements` contains template-local measurement ids. Resolve them through
 /// the owning instance and an [`PyEmissionPlan`]'s `measurements` map before
 /// emitting records.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BoundaryFlow", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyBoundaryFlow {
@@ -509,7 +522,7 @@ impl From<&Flow> for PyBoundaryFlow {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBoundaryFlow {
     fn __repr__(&self) -> String {
@@ -527,7 +540,7 @@ impl PyBoundaryFlow {
 /// parity in template space. Measurement terms are circuit-local measurement
 /// ids of the owning template's circuit; translate them to instance space
 /// through an `EmissionPlan`'s `measurements` map.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "TemplateParity", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplateParity {
@@ -557,7 +570,7 @@ impl From<&TemplateDetectorParity> for PyTemplateParity {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplateParity {
     fn __repr__(&self) -> String {
@@ -572,7 +585,7 @@ impl PyTemplateParity {
 
 /// A detector closing entirely within one template, in template-local
 /// measurement space.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "TemplateDetector", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplateDetector {
@@ -598,7 +611,7 @@ impl From<&TemplateDetector> for PyTemplateDetector {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplateDetector {
     fn __repr__(&self) -> String {
@@ -614,7 +627,7 @@ impl PyTemplateDetector {
 /// A loop-carried detector recurrence on one repeat body, in template-local
 /// measurement space: `initial` seeds the state on the first iteration,
 /// `next` advances it on every later one.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "TemplateRepeatState", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplateRepeatState {
@@ -639,7 +652,7 @@ impl From<&bloq_ir::lowering::TemplateRepeatState> for PyTemplateRepeatState {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplateRepeatState {
     fn __repr__(&self) -> String {
@@ -653,7 +666,7 @@ impl PyTemplateRepeatState {
 /// A `RepeatUntilSuccess` restart syndrome in template-local measurement
 /// space: when the parity is odd (failure), the enclosing RUS attempt
 /// restarts.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "TemplateRestart", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplateRestart {
@@ -669,7 +682,7 @@ impl From<&bloq_ir::lowering::TemplateRestart> for PyTemplateRestart {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplateRestart {
     fn __repr__(&self) -> String {
@@ -693,7 +706,7 @@ impl PyTemplateRestart {
 ///     >>> all(m < template.circuit.num_measurements
 ///     ...     for d in template.detectors for m in d.parity.measurements)
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Template", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyTemplate {
@@ -721,7 +734,7 @@ impl From<&BloqTemplate> for PyTemplate {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyTemplate {
     /// The template circuit's qubit coordinates, sorted.
@@ -759,7 +772,7 @@ impl PyTemplate {
 // tuple-keyed maps below cannot be turned back into one. The getters convert on
 // access, which costs the same as the eager conversion did — the circuit was
 // already cloned per read.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "EmissionPlan", module = "bloq._core", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyEmissionPlan(NodeEmissionPlan);
@@ -777,7 +790,7 @@ impl PyEmissionPlan {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyEmissionPlan {
     /// The source template after repeat expansion for this noisy plan, or
@@ -835,7 +848,7 @@ impl PyEmissionPlan {
 /// distinguishes temporal-Hadamard sides and may describe a region terminal.
 /// Template ids are valid `Bloq.template()` / `Bloq.subdivide_quantum_edge`
 /// inputs.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "PipePadding",
     module = "bloq._core",
@@ -865,7 +878,7 @@ impl From<&PipePadding> for PyPipePadding {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPipePadding {
     fn __repr__(&self) -> String {

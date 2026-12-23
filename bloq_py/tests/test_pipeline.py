@@ -9,6 +9,7 @@ import pickle
 import sys
 import warnings
 from collections.abc import Hashable
+from pathlib import Path
 
 import pytest
 import stim
@@ -672,6 +673,21 @@ def test_compile_random_clifford_proxy_is_seeded_and_alignable():
     assert "TICK" in str(bloq.emit_stim(proxy, align_moments=True))
 
 
+@pytest.mark.parametrize("noise", [0.0, -0.0])
+def test_zero_noise_preserves_authored_readout_errors(noise):
+    program = bloq.Bloq.load(Path(__file__).with_name("ideal_port_readout.bloqir"))
+    expected = bloq.emit_stim(program, noise=None)
+    assert "X_ERROR(0.125)" in str(expected)
+    assert bloq.emit_stim(program, noise=noise) == expected
+    segments = bloq.emit_stim_segments(program, noise=noise)
+    assert stim.Circuit(segments.to_text()) == expected
+    clean, noisy = bloq.emit_stim_segments_pair(program, noise=noise)
+    assert clean.to_text() == noisy.to_text() == segments.to_text()
+    assert str(program.emission_plan(0, noise=noise).circuit) == str(
+        program.emission_plan(0, noise=None).circuit
+    )
+
+
 def test_noisy_stim_segments_preserve_node_boundaries():
     program = bloq.compile(bloq.GalleryItem.X_MEMORY.load(), distance=3)
     clean = bloq.emit_stim_segments(program, noise=0)
@@ -726,12 +742,19 @@ def test_compile_to_stim_matches_the_two_step_pipeline():
     graph = bloq.GalleryItem.X_MEMORY.load()
     assert isinstance(bloq.compile_to_stim(graph), stim.Circuit)
     assert bloq.compile_to_stim(graph) == bloq.compile_to_stim(graph, 3)
-    assert bloq.compile_to_stim(graph) == bloq.emit_stim(bloq.compile(graph))
+    expected = bloq.emit_stim(bloq.compile(graph))
+    for noise in (None, 0.0, -0.0):
+        assert bloq.compile_to_stim(graph, noise=noise) == expected
     assert bloq.compile_to_stim(graph, noise=0.001) == bloq.emit_stim(
         bloq.compile(graph), noise=0.001
     )
     with pytest.raises(bloq.InvalidArgumentError, match="noise must be finite and in"):
         bloq.compile_to_stim(graph, noise=float("nan"))
+
+
+def test_compile_to_stim_checks_noise_before_compiler_options():
+    with pytest.raises(bloq.InvalidArgumentError, match="noise must be finite and in"):
+        bloq.compile_to_stim(bloq.GalleryItem.X_MEMORY.load(), distance=2, noise=-0.5)
 
 
 def test_is_valid_distance_matches_what_compile_accepts():
@@ -1118,6 +1141,14 @@ def test_dialect_codecs_round_trip_the_honest_t_tag():
     assert bloq.stim_to_clifft_text("S 0") == "S 0"  # untagged S is a real S
 
 
+def test_empty_expanded_measurement_columns():
+    program = bloq.Bloq.from_text("BLOQIR 1\ngraph {\nn0 compute 0\n}\n")
+    columns = program.emission_plan(0).circuit.expanded_measurement_columns()
+    assert columns.count == len(columns) == 0
+    assert list(columns) == columns.keys() == []
+    assert dict(columns) == columns.as_dict() == {}
+
+
 def test_expanded_measurement_columns_follow_the_unrolled_circuit(y_memory_program):
     _, base = y_memory_program
     program = bloq.compile(bloq.GalleryItem("y_memory").load(), distance=3)
@@ -1133,6 +1164,9 @@ def test_expanded_measurement_columns_follow_the_unrolled_circuit(y_memory_progr
     # Unrolling a REPEAT gives more columns than the circuit has measurements.
     assert columns.count > len(columns)
     assert len(columns) == len(columns.as_dict())
+    assert dict(columns) == columns.as_dict()
+    assert list(columns) == columns.keys()
+    assert set(columns) == set(columns.as_dict())
     assert dict(columns.as_dict()) == {m: columns.column(m) for m in columns.as_dict()}
     for measurement in columns.as_dict():
         assert measurement in columns
@@ -1145,6 +1179,7 @@ def test_expanded_measurement_columns_follow_the_unrolled_circuit(y_memory_progr
     # A loop-free node reports one column per measurement.
     flat = base.emission_plan(0).circuit.expanded_measurement_columns()
     assert flat.count == len(flat)
+    assert dict(flat) == flat.as_dict()
 
 
 # ---------------------------------------------------------------------------
@@ -1218,6 +1253,8 @@ def test_reprs_are_concise_and_never_raise(y_memory_program):
     open_program = bloq.compile(bloq.GalleryItem.CNOT.load(), distance=3)
     subjects = [
         program,
+        program.stats(),
+        bloq.to_zx_graph(bloq.GalleryItem.CNOT.load()),
         program.level_at([]),
         program.node(0),
         program.nodes()[0][1].kind,

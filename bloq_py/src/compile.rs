@@ -11,6 +11,7 @@ use bloq_compile::{
     CompileArtifacts, CompileConfig, CompileContext, SharedCompileCache,
 };
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
 use stim::{Circuit, CircuitItem, GateTarget};
 
@@ -103,13 +104,13 @@ pub(crate) fn resolve_limits(
 // and the type is `Sync`, so neither a Mutex nor PyO3's `&mut self` borrow
 // flags (which would reject a concurrent caller with `RuntimeError` rather
 // than making it wait) are needed.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "CompileContext", module = "bloq._core", frozen)]
 pub(crate) struct PyCompileContext {
     context: CompileContext,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyCompileContext {
     /// Creates a context for the given code `distance`.
@@ -231,7 +232,7 @@ static COMPILE_CACHE: std::sync::OnceLock<SharedCompileCache> = std::sync::OnceL
 ///     >>> bloq.clear_compile_cache()
 ///     >>> bloq.compile(bloq.GalleryItem.X_MEMORY.load(), distance=3)  # recompiles
 ///     <Bloq nodes=2 edges=1 qubits=17>
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn clear_compile_cache() {
     if let Some(cache) = COMPILE_CACHE.get() {
@@ -272,7 +273,7 @@ fn clear_compile_cache() {
 ///     >>> graph = bloq.GalleryItem.X_MEMORY.load()
 ///     >>> bloq.compile(graph, distance=3)
 ///     <Bloq nodes=2 edges=1 qubits=17>
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (graph, distance=3, *, prepare_t_with_mpps=false, validate=false, limits=None))]
 fn compile(
@@ -329,7 +330,7 @@ fn compile(
 ///     >>> graph = bloq.GalleryItem.X_MEMORY.load()
 ///     >>> bloq.compile_clifford_proxy(graph, [], distance=3).quantum_node_count
 ///     1
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (graph, pins, distance=3, *, prepare_t_with_mpps=false, limits=None))]
 fn compile_clifford_proxy(
@@ -358,7 +359,7 @@ fn compile_clifford_proxy(
 ///     seed: Reproducible path seed; `None` generates one.
 ///     limits: Compiler budget overrides; non-negative counts impose a budget,
 ///         `None` disables it, and omitted fields keep their defaults.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (graph, distance=3, *, prepare_t_with_mpps=false, seed=None, limits=None))]
 fn compile_random_clifford_proxy(
@@ -392,7 +393,7 @@ fn compile_random_clifford_proxy(
 ///     0
 ///     >>> segment.measurement_count > 0
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "StimSegment", module = "bloq._core", frozen, eq, get_all)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PyStimSegment {
@@ -417,7 +418,7 @@ impl From<&bloq_stim::StimSegment> for PyStimSegment {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyStimSegment {
     fn __repr__(&self) -> String {
@@ -449,11 +450,11 @@ impl PyStimSegment {
 ///     >>> import stim
 ///     >>> stim.Circuit(segments.to_text()) == bloq.emit_stim(program)
 ///     True
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "StimSegments", module = "bloq._core", frozen)]
 pub(crate) struct PyStimSegments(bloq_stim::BloqStimSegments);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyStimSegments {
     /// `QUBIT_COORDS` preamble shared by every node.
@@ -499,7 +500,7 @@ impl PyStimSegments {
 /// detector `base_companion_detector_count + i` in the causal DEM transform.
 /// The `exp_val_signs` list is ordered X, Y, Z. Each corrected frame XORs its
 /// measurement parity, `frame_*_sign`, and the associated GAP prediction.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "IsolatedTAttemptManifest",
     module = "bloq._core",
@@ -576,7 +577,7 @@ impl From<bloq_stim::IsolatedTAttemptManifest> for PyIsolatedTAttemptManifest {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyIsolatedTAttemptManifest {
     fn __repr__(&self) -> String {
@@ -591,7 +592,7 @@ impl PyIsolatedTAttemptManifest {
 
 /// Clifft physical circuits and Stim causal companions for one isolated-T
 /// source attempt.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "IsolatedTAttemptArtifacts",
     module = "bloq._core",
@@ -624,7 +625,7 @@ impl From<bloq_stim::IsolatedTAttemptArtifacts> for PyIsolatedTAttemptArtifacts 
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyIsolatedTAttemptArtifacts {
     fn __repr__(&self) -> String {
@@ -676,9 +677,9 @@ impl PyIsolatedTAttemptArtifacts {
 ///     >>> bloq.emit_stim(bloq.Bloq.from_binary(program.to_binary()), validate=True) \
 ///     ...     == bloq.emit_stim(program)
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-#[gen_stub(override_return_type(type_repr = "stim.Circuit", imports = ("stim")))]
+#[cfg_attr(feature = "stub-gen", gen_stub(override_return_type(type_repr = "stim.Circuit", imports = ("stim"))))]
 #[pyo3(signature = (program, *, noise = None, validate = false, align_moments = false))]
 fn emit_stim(
     py: Python<'_>,
@@ -687,8 +688,18 @@ fn emit_stim(
     validate: bool,
     align_moments: bool,
 ) -> PyResult<Py<PyAny>> {
-    let noise = noise.map(uniform_noise).transpose()?;
-    let options = stim_options(noise.as_ref(), validate).with_align_moments(align_moments);
+    let noise = optional_uniform_noise(noise)?;
+    emit_stim_with_noise(py, program, noise.as_ref(), validate, align_moments)
+}
+
+fn emit_stim_with_noise(
+    py: Python<'_>,
+    program: &PyBloq,
+    noise: Option<&NoiseModel>,
+    validate: bool,
+    align_moments: bool,
+) -> PyResult<Py<PyAny>> {
+    let options = stim_options(noise, validate).with_align_moments(align_moments);
     let source = &program.0;
     let text = py
         .detach(move || bloq_stim::emit_bloq_stim_with(source, &options))
@@ -751,7 +762,7 @@ pub(crate) fn stim_error(error: bloq_stim::StimEmissionError) -> PyErr {
 ///     >>> stim.Circuit(bloq.emit_stim_segments(program, noise=1e-3).to_text()) \
 ///     ...     == bloq.emit_stim(program, noise=1e-3)
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (program, *, noise = None, validate = false))]
 fn emit_stim_segments(
@@ -760,7 +771,7 @@ fn emit_stim_segments(
     noise: Option<f64>,
     validate: bool,
 ) -> PyResult<PyStimSegments> {
-    let noise = noise.map(uniform_noise).transpose()?;
+    let noise = optional_uniform_noise(noise)?;
     let options = stim_options(noise.as_ref(), validate);
     let source = &program.0;
     py.detach(move || bloq_stim::emit_bloq_stim_segments_with(source, &options))
@@ -796,7 +807,7 @@ fn emit_stim_segments(
 ///     >>> import stim
 ///     >>> stim.Circuit(clean.to_text()) == bloq.emit_stim(program)
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (program, *, noise))]
 fn emit_stim_segments_pair(
@@ -804,11 +815,14 @@ fn emit_stim_segments_pair(
     program: PyRef<'_, PyBloq>,
     noise: f64,
 ) -> PyResult<(PyStimSegments, PyStimSegments)> {
-    let noise = uniform_noise(noise)?;
+    let noise = optional_uniform_noise(Some(noise))?;
     let source = &program.0;
-    py.detach(move || bloq_stim::emit_bloq_stim_segments_pair(source, &noise))
-        .map(|(clean, noisy)| (PyStimSegments(clean), PyStimSegments(noisy)))
-        .map_err(stim_error)
+    py.detach(move || match noise {
+        Some(noise) => bloq_stim::emit_bloq_stim_segments_pair(source, &noise),
+        None => bloq_stim::emit_bloq_stim_segments(source).map(|clean| (clean.clone(), clean)),
+    })
+    .map(|(clean, noisy)| (PyStimSegments(clean), PyStimSegments(noisy)))
+    .map_err(stim_error)
 }
 
 /// Rejects an out-of-range probability as a bad argument rather than letting
@@ -825,9 +839,13 @@ pub(crate) fn probability(name: &str, value: f64) -> PyResult<f64> {
     }
 }
 
-/// Builds a uniform depolarizing model from a validated `noise` probability.
-pub(crate) fn uniform_noise(noise: f64) -> PyResult<NoiseModel> {
-    probability("noise", noise).map(NoiseModel::uniform_depolarizing)
+/// Even a zero-rate model applies ideal-boundary filtering. Omit it for noiseless requests.
+pub(crate) fn optional_uniform_noise(noise: Option<f64>) -> PyResult<Option<NoiseModel>> {
+    let Some(noise) = noise else {
+        return Ok(None);
+    };
+    let noise = probability("noise", noise)?;
+    Ok((noise != 0.0).then(|| NoiseModel::uniform_depolarizing(noise)))
 }
 
 fn remap_target(
@@ -1028,7 +1046,7 @@ fn remap_stim_circuit_impl(
 ///
 /// Raises:
 ///     InvalidArgumentError: If Stim text or a requested mapping is invalid.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -1089,7 +1107,7 @@ fn remap_stim_circuit(
 ///     InvalidArgumentError: If `noise` is not finite or outside `[0, 1]`.
 ///     StimEmissionError: If the program is not the supported isolated-T shape,
 ///         or emission fails.
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (program, *, noise))]
 fn emit_isolated_t_attempts(
@@ -1133,9 +1151,9 @@ fn emit_isolated_t_attempts(
 ///     True
 ///     >>> "DEPOLARIZE" in str(bloq.compile_to_stim(bloq.GalleryItem.X_MEMORY.load(), noise=0.001))
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
-#[gen_stub(override_return_type(type_repr = "stim.Circuit", imports = ("stim")))]
+#[cfg_attr(feature = "stub-gen", gen_stub(override_return_type(type_repr = "stim.Circuit", imports = ("stim"))))]
 #[pyo3(signature = (graph, distance=3, *, noise=None, limits=None))]
 fn compile_to_stim(
     py: Python<'_>,
@@ -1144,8 +1162,9 @@ fn compile_to_stim(
     noise: Option<f64>,
     limits: Option<HashMap<String, Option<usize>>>,
 ) -> PyResult<Py<PyAny>> {
+    let noise = optional_uniform_noise(noise)?;
     let program = compile(py, graph, distance, false, false, limits)?;
-    emit_stim(py, &program, noise, false, false)
+    emit_stim_with_noise(py, &program, noise.as_ref(), false, false)
 }
 
 /// Whether `distance` is a code distance this compiler accepts: odd and in
@@ -1161,10 +1180,17 @@ fn compile_to_stim(
 ///     >>> import bloq
 ///     >>> [d for d in (1, 2, 3, 4, 1000) if bloq.is_valid_distance(d)]
 ///     [3]
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(
+    feature = "stub-gen",
+    cfg_eval::cfg_eval,
+    gen_stub_pyfunction(module = "bloq._core")
+)]
 #[pyfunction]
 fn is_valid_distance(
-    #[gen_stub(override_type(type_repr = "int"))] distance: &Bound<'_, PyAny>,
+    #[cfg_attr(feature = "stub-gen", gen_stub(override_type(type_repr = "int")))] distance: &Bound<
+        '_,
+        PyAny,
+    >,
 ) -> PyResult<bool> {
     match distance.extract::<u32>() {
         Ok(distance) => Ok(CompileConfig::is_valid_distance(distance)),
@@ -1175,8 +1201,11 @@ fn is_valid_distance(
     }
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "CODE_DISTANCE_METADATA_KEY", String);
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "CONVENTION_METADATA_KEY", String);
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "CLIFFORD_PROXY_SEED_METADATA_KEY", String);
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -12,6 +12,7 @@ use std::str::FromStr;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyIterator, PyList};
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pymethods};
 
 use crate::actions::{ExprLike, PyAction, PyActionDag, PyExpr};
@@ -29,6 +30,7 @@ enum ConnectionEndpoint {
     Block(PosTuple),
     Port(String),
 }
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(ConnectionEndpoint = PosTuple | String);
 
 fn instance_port(endpoint: &str) -> PyResult<bloq_graph::InstancePort> {
@@ -52,6 +54,7 @@ pub(crate) enum StabilizerLike {
     Row(PyStabilizerGenerator),
     Indices(Vec<usize>),
 }
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(StabilizerLike = PyStabilizerGenerator | Vec<usize>);
 
 impl StabilizerLike {
@@ -205,6 +208,7 @@ pub(crate) enum BlockKindLike {
     Text(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(BlockKindLike = PyBlockKind | String);
 
 impl TryFrom<BlockKindLike> for bloq_graph::BlockKind {
@@ -225,6 +229,7 @@ pub(crate) enum BasisLike {
     Text(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(BasisLike = PyBasis | String);
 
 impl TryFrom<BasisLike> for bloq_utils::Basis {
@@ -247,6 +252,7 @@ pub(crate) enum UDirectionLike {
     Text(String),
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(UDirectionLike = PyUDirection | String);
 
 impl TryFrom<UDirectionLike> for bloq_utils::UDirection {
@@ -278,7 +284,7 @@ impl TryFrom<UDirectionLike> for bloq_utils::UDirection {
 ///     ('Z', 'X', 'Z')
 ///     >>> BlockKind.t().is_clifford
 ///     False
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "BlockKind",
     module = "bloq._core",
@@ -296,7 +302,7 @@ impl From<bloq_graph::BlockKind> for PyBlockKind {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBlockKind {
     /// A cube block from its face-basis spelling, e.g. `"XZZ"`.
@@ -550,7 +556,7 @@ impl PyBlockKind {
 ///     (0, 1, 2)
 ///     >>> str(b.kind)
 ///     'ZXZ'
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "Block",
     module = "bloq._core",
@@ -568,7 +574,7 @@ impl From<bloq_graph::Block> for PyBlock {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBlock {
     /// `Block((0, 0, 0), "ZXZ")` — kind accepts a `BlockKind` or its BLOG
@@ -676,7 +682,7 @@ impl PyBlock {
 ///     ((0, 0, 0), (0, 0, 1))
 ///     >>> str(p.direction)
 ///     '+Z'
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Pipe", module = "bloq._core", frozen, eq, hash, from_py_object)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct PyPipe(pub(crate) bloq_graph::Pipe);
@@ -687,7 +693,7 @@ impl From<bloq_graph::Pipe> for PyPipe {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPipe {
     /// `Pipe((0, 0, 0), "+Z")` — direction accepts a `Direction` or its BLOG
@@ -774,6 +780,7 @@ pub(crate) enum ArmBlockLike {
     Block(PyBlock),
     Pair((PosTuple, BlockKindLike)),
 }
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::impl_stub_type!(ArmBlockLike = PyBlock | (PosTuple, BlockKindLike));
 
 /// Geometry for one branch arm, using coordinates in the parent graph.
@@ -786,12 +793,12 @@ pyo3_stub_gen::impl_stub_type!(ArmBlockLike = PyBlock | (PosTuple, BlockKindLike
 ///     >>> arm = bloq.BranchArm([((0, 0, 1), "Z")])
 ///     >>> arm.blocks()[0].pos
 ///     (0, 0, 1)
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BranchArm", module = "bloq._core", frozen, eq, from_py_object)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PyBranchArm(pub(crate) bloq_graph::BranchArm);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBranchArm {
     /// Creates an arm from blocks and optional internal pipes.
@@ -842,12 +849,12 @@ impl PyBranchArm {
 
 /// A named branch with a corrected selector and two explicitly authored arms.
 /// Use `BlockGraph.add_branches` to attach it with its shared seams and resolve.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Branch", module = "bloq._core", frozen, eq, from_py_object)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PyBranch(pub(crate) bloq_graph::Branch);
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBranch {
     /// Creates a branch. A string condition names an existing classical value.
@@ -900,7 +907,7 @@ impl PyBranch {
 /// to Paulis (how the stabilizer meets the outside world), while
 /// `interior_nodes` / `interior_edges` cover spiders and edges inside the
 /// diagram. Row role and measurement identity live on `StabilizerGenerator`.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "Stabilizer", module = "bloq._core", frozen, eq, from_py_object)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PyStabilizer(pub(crate) bloq_graph::Stabilizer);
@@ -911,7 +918,7 @@ impl From<bloq_graph::Stabilizer> for PyStabilizer {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyStabilizer {
     /// The dense Pauli string over the ZX graph's combined node+edge id space.
@@ -962,7 +969,7 @@ impl PyStabilizer {
 /// `fill_ports_auto()`. The `kind` says what the row does: `"measurement"`
 /// rows read a named measurement variable, and `"logical"` rows are output
 /// frames or closed logical surfaces.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(
     name = "StabilizerGenerator",
     module = "bloq._core",
@@ -979,7 +986,7 @@ impl From<bloq_graph::StabilizerGenerator> for PyStabilizerGenerator {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyStabilizerGenerator {
     /// The underlying stabilizer.
@@ -1043,7 +1050,7 @@ impl PyStabilizerGenerator {
 ///     >>> graph.block_count, graph.pipe_count
 ///     (2, 1)
 ///     >>> graph.validate()
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "BlockGraph", module = "bloq._core", from_py_object)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PyBlockGraph(pub(crate) bloq_graph::BlockGraph);
@@ -1054,7 +1061,7 @@ impl From<bloq_graph::BlockGraph> for PyBlockGraph {
     }
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", cfg_eval::cfg_eval, gen_stub_pymethods)]
 #[pymethods]
 impl PyBlockGraph {
     /// Creates an empty block graph.
@@ -1102,14 +1109,22 @@ impl PyBlockGraph {
     fn definition(
         name: String,
         body: Self,
-        #[gen_stub(override_type(type_repr = "dict[str, tuple[int, int, int]] | None"))]
+        #[cfg_attr(
+            feature = "stub-gen",
+            gen_stub(override_type(type_repr = "dict[str, tuple[int, int, int]] | None"))
+        )]
         inputs: Option<&Bound<'_, PyDict>>,
-        #[gen_stub(override_type(type_repr = "dict[str, tuple[int, int, int]] | None"))]
+        #[cfg_attr(
+            feature = "stub-gen",
+            gen_stub(override_type(type_repr = "dict[str, tuple[int, int, int]] | None"))
+        )]
         outputs: Option<&Bound<'_, PyDict>>,
         bit_inputs: Option<Vec<String>>,
-        #[gen_stub(override_type(type_repr = "dict[str, Expr | str] | None"))] bit_outputs: Option<
-            &Bound<'_, PyDict>,
-        >,
+        #[cfg_attr(
+            feature = "stub-gen",
+            gen_stub(override_type(type_repr = "dict[str, Expr | str] | None"))
+        )]
+        bit_outputs: Option<&Bound<'_, PyDict>>,
         actions: Option<Vec<PyAction>>,
         resources: Option<HashMap<String, String>>,
     ) -> PyResult<Self> {
@@ -2368,7 +2383,7 @@ impl PyBlockGraph {
     ///     >>> graph = bloq.GalleryItem.BELL_STATE.load()
     ///     >>> [block.pos for block in graph] == [block.pos for block in graph.blocks()]
     ///     True
-    #[gen_stub(override_return_type(type_repr = "typing.Iterator[Block]", imports = ("typing")))]
+    #[cfg_attr(feature = "stub-gen", gen_stub(override_return_type(type_repr = "typing.Iterator[Block]", imports = ("typing"))))]
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyList::new(py, self.blocks())?.try_iter()
     }
@@ -2378,7 +2393,11 @@ impl PyBlockGraph {
     /// the codecs round-trip.
     fn __eq__(
         &self,
-        #[gen_stub(override_type(type_repr = "builtins.object"))] other: &Self,
+        #[cfg_attr(
+            feature = "stub-gen",
+            gen_stub(override_type(type_repr = "builtins.object"))
+        )]
+        other: &Self,
     ) -> bool {
         self.0.to_blog_text() == other.0.to_blog_text()
     }

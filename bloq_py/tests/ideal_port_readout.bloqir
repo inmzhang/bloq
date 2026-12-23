@@ -1,0 +1,13 @@
+BLOQIR 1
+# Applying even a zero-rate noise model strips the authored flip on an ideal port.
+template t0 {
+  circuit {
+    X_ERROR(0.125) (0,0)
+    M (0,0):m0
+  }
+}
+graph {
+  n0 quantum {
+    instance i0 t0 @ (0,0) from ideal-port output (0,0,0)
+  }
+}

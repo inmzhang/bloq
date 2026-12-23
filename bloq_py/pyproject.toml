@@ -84,10 +84,9 @@ url = "https://pypi.org/simple"
 default = true
 
 [tool.maturin]
-# The Rust extension is installed as `bloq._core`; the pure-Python facade in
-# `python/bloq/` re-exports it. `pyo3/extension-module` is enabled here (not
-# in Cargo.toml) so plain `cargo build`/`cargo run --bin stub_gen` still link
-# against libpython.
+# The pure-Python facade in `python/bloq/` re-exports `bloq._core`.
+# Enabling `pyo3/extension-module` here keeps `cargo build` and
+# `cargo run --features stub-gen --bin stub_gen` linked against libpython.
 module-name = "bloq._core"
 python-source = "python"
 features = ["pyo3/extension-module"]

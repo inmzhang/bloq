@@ -234,7 +234,7 @@ py-sdist:
 # stdlib on relocatable Python installs; perl supports both BSD and GNU hosts.
 [group('python')]
 py-stub:
-    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo run -p bloq_py --bin stub_gen
+    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo run -p bloq_py --features stub-gen --bin stub_gen
     find bloq_py/python/bloq -name '*.pyi' -exec perl -pi -e 's/[ \t]+$//' {} +
 
 [group('python')]

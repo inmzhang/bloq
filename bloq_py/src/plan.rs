@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use bloq_stim::{HONEST_T_TAG, PlanStimOptions, StimDialect};
 use pyo3::prelude::*;
+#[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
 use rustc_hash::FxHashMap;
 
@@ -38,7 +39,7 @@ fn parse_dialect(name: &str) -> PyResult<StimDialect> {
 /// from 0 within this plan. Add the plan's own offset to place it in a larger
 /// circuit. `measurement_count` is how many columns `text` produces in total,
 /// which is that same offset for the next plan.
-#[gen_stub_pyclass]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyclass)]
 #[pyclass(name = "PlanStim", module = "bloq._core", frozen, get_all)]
 #[derive(Debug, Clone)]
 pub(crate) struct PyPlanStim {
@@ -50,7 +51,7 @@ pub(crate) struct PyPlanStim {
     measurement_count: u32,
 }
 
-#[gen_stub_pymethods]
+#[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyPlanStim {
     fn __repr__(&self) -> String {
@@ -90,7 +91,7 @@ impl PyPlanStim {
 ///     True
 ///     >>> max(lowered.measurement_columns.values()) < lowered.measurement_count
 ///     True
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 #[pyo3(signature = (plan, qubit_map, *, dialect="stim", tag=None))]
 pub(crate) fn emit_plan_stim(
@@ -141,7 +142,7 @@ pub(crate) fn emit_plan_stim(
 ///     >>> import bloq
 ///     >>> bloq.clifft_to_stim_text("T 0")
 ///     'S[HONEST_T] 0'
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn clifft_to_stim_text(text: &str) -> String {
     bloq_stim::clifft_to_stim_text(text)
@@ -159,12 +160,13 @@ fn clifft_to_stim_text(text: &str) -> String {
 ///     'T 0'
 ///     >>> bloq.stim_to_clifft_text("S 0")
 ///     'S 0'
-#[gen_stub_pyfunction(module = "bloq._core")]
+#[cfg_attr(feature = "stub-gen", gen_stub_pyfunction(module = "bloq._core"))]
 #[pyfunction]
 fn stim_to_clifft_text(text: &str) -> String {
     bloq_stim::stim_to_clifft_text(text)
 }
 
+#[cfg(feature = "stub-gen")]
 pyo3_stub_gen::module_variable!("bloq._core", "HONEST_T_TAG", String);
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
