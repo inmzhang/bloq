@@ -12,7 +12,7 @@ use crate::{
 use bloq_utils::{Basis, Pauli, PauliString, UDirection};
 use glam::IVec3;
 use rustc_hash::FxHashMap;
-use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
 #[cfg(feature = "verify")]
@@ -104,6 +104,12 @@ pub enum StabilizerError {
         mvar: String,
         /// Required deadline.
         deadline: i64,
+    },
+    /// The indicated crossing readouts XOR to zero on the physical relation.
+    #[error("dependent crossing readouts: {} = 0", .labels.join(" ^ "))]
+    DependentCrossingReadouts {
+        /// Measurement labels in one dependent combination, in action order.
+        labels: Vec<String>,
     },
     /// No valid measurement surface exists.
     #[error("measurement surface for '{mvar}' is not available at any valid deadline")]
@@ -470,7 +476,7 @@ pub(crate) fn fill_ports_auto(
         return Err(BlockGraphError::from(FillPortsError::NoOpenPorts));
     }
 
-    let mut generator_map = HashMap::<String, StabilizerGenerator>::new();
+    let mut generator_map = HashMap::<String, Vec<StabilizerGenerator>>::new();
     let mut generator_order = Vec::new();
     let mut measurement_support = HashMap::new();
     if let Some(region) = graph.branch_regions()?.first() {
@@ -481,10 +487,13 @@ pub(crate) fn fill_ports_auto(
         if let Some(name) = generator.measurement_name() {
             measurement_support.insert(name.to_owned(), external.clone());
         }
-        if let Entry::Vacant(slot) = generator_map.entry(external.clone()) {
+        // The port string identifies a fill choice, not a generator.
+        // In particular every closed generator has the same identity key.
+        let group = generator_map.entry(external.clone()).or_default();
+        if group.is_empty() {
             generator_order.push(external);
-            slot.insert(generator);
         }
+        group.push(generator);
     }
 
     let mut filled_graphs = Vec::new();
@@ -498,7 +507,11 @@ pub(crate) fn fill_ports_auto(
         )?;
         let stabilizers = stabilizer_keys
             .into_iter()
-            .map(|key| generator_map[&key].clone())
+            .flat_map(|key| {
+                generator_map
+                    .remove(&key)
+                    .expect("each fill key has one color")
+            })
             .collect();
         filled_graphs.push((filled_graph, stabilizers));
     }
@@ -647,12 +660,16 @@ fn infer_port_fill_kind(
     port_pos: IVec3,
     supported_basis: Pauli,
 ) -> Result<BlockKind, FillPortsError> {
+    let pipes = pipes_at(graph, port_pos);
+    let [pipe] = pipes.as_slice() else {
+        return Err(FillPortsError::PortFillRequiresSinglePipe {
+            pos: port_pos,
+            degree: pipes.len(),
+        });
+    };
     match supported_basis {
         Pauli::Y => {
-            let pipes = pipes_at(graph, port_pos);
-            if let Some(pipe) = pipes.first()
-                && pipe_direction_at(pipe, port_pos)?.as_udirection() != UDirection::Z
-            {
+            if pipe_direction_at(pipe, port_pos)?.as_udirection() != UDirection::Z {
                 return Err(FillPortsError::UnsupportedPortBasis {
                     pos: port_pos,
                     basis: supported_basis,
@@ -662,14 +679,6 @@ fn infer_port_fill_kind(
         }
         Pauli::X | Pauli::Z => {
             let basis = Basis::try_from(supported_basis).expect("X/Z always convert to Basis");
-            let pipes = pipes_at(graph, port_pos);
-            if pipes.len() != 1 {
-                return Err(FillPortsError::PortFillRequiresSinglePipe {
-                    pos: port_pos,
-                    degree: pipes.len(),
-                });
-            }
-            let pipe = pipes[0];
             let bases = graph.infer_pipe_basis_from_endpoint(pipe, port_pos);
             let cube_bases = bases.map(|entry| entry.unwrap_or(basis));
             let cube_kind = CubeKind::try_from(cube_bases).map_err(|e| {
@@ -1022,6 +1031,39 @@ mod tests {
                 ))
             ));
         }
+    }
+
+    #[test]
+    fn auto_fill_preserves_distinct_closed_readouts() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: ZXZ [0,0,0]\n1: Port [0,0,1]\n2: ZXZ [2,0,0]\n3: ZXZ [4,0,0]\n0 -> +Z\na = measure 2\nb = measure 3\n",
+        ).unwrap();
+        let filled = graph.fill_ports_auto().unwrap();
+        let names = filled
+            .iter()
+            .flat_map(|(_, rows)| rows)
+            .filter_map(StabilizerGenerator::measurement_name)
+            .collect::<HashSet<_>>();
+        assert_eq!(names, HashSet::from(["a", "b"]));
+    }
+
+    #[test]
+    fn y_fill_needs_exactly_one_incident_pipe() {
+        let mut graph = BlockGraph::new();
+        graph.add_block(crate::Block::new(IVec3::ZERO, BlockKind::Port));
+        assert!(matches!(
+            infer_port_fill_kind(&graph, IVec3::ZERO, Pauli::Y),
+            Err(FillPortsError::PortFillRequiresSinglePipe { degree: 0, .. })
+        ));
+        for dir in [Direction::ZPLUS, Direction::ZMINUS] {
+            let pipe = Pipe::new(IVec3::ZERO, dir);
+            graph.add_block(crate::Block::new(pipe.dst(), BlockKind::default()));
+            graph.add_pipe(pipe);
+        }
+        assert!(matches!(
+            infer_port_fill_kind(&graph, IVec3::ZERO, Pauli::Y),
+            Err(FillPortsError::PortFillRequiresSinglePipe { degree: 2, .. })
+        ));
     }
 
     #[test]

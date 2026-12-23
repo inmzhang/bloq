@@ -76,7 +76,7 @@ const MAX_EXTRA_VACANCIES: usize = 1 << 16;
 ///
 /// Node ids are honored exactly: ids missing below the last live one become
 /// vacant slots (a placeholder node is added at the slot, then removed).
-/// Edges are added in the given order, so live-edge iteration order survives
+/// Edges are added in the given order, so incoming composition order survives
 /// a round trip. Vacancy past the last live node and the free-slot reuse
 /// order are *not* representable — non-semantic history that only affects
 /// the ids future `add_node`/`add_edge` calls hand out.
@@ -155,7 +155,7 @@ fn check_edge_endpoints(
 }
 
 /// Canonical wire shape for a graph level: live nodes with explicit slot ids,
-/// live edges in slot order. Deliberately independent of petgraph's own serde
+/// live edges in wire order. Deliberately independent of petgraph's own serde
 /// layout (which also encodes vacant *edge* slots — non-semantic free-list
 /// state that would make equal programs serialize unequally).
 #[derive(serde::Serialize)]
@@ -191,7 +191,7 @@ fn serialize_edges<S: serde::Serializer>(
         return edge_runs::serialize(graph, serializer);
     }
     let mut sequence = serializer.serialize_seq(Some(graph.edge_count()))?;
-    for edge in graph.edges() {
+    for edge in graph.wire_edges() {
         sequence.serialize_element(&(edge.source.0, edge.target.0, edge.edge))?;
     }
     sequence.end()
@@ -259,7 +259,7 @@ mod edge_runs {
             previous = next;
         }
         let mut sequence = serializer.serialize_seq(Some(count))?;
-        let mut edges = graph.edges().peekable();
+        let mut edges = graph.wire_edges().peekable();
         // One reusable run buffer, bounded by the largest consecutive fan-in.
         let mut sources = Vec::new();
         while let Some(edge) = edges.next() {
@@ -1020,6 +1020,27 @@ impl SubGraph {
     /// Every edge at this level.
     pub fn edges(&self) -> impl Iterator<Item = BloqEdgeRef<'_>> + '_ {
         self.graph().edge_references().map(to_edge_ref)
+    }
+
+    /// Edge slots can be reused after edits. Within each target's Compose
+    /// slots, emit factors in reverse incoming order because add_edge prepends
+    /// them on decode. All other slots (including packed Value runs) stay put.
+    pub(crate) fn wire_edges(&self) -> impl Iterator<Item = BloqEdgeRef<'_>> + '_ {
+        let mut factors = crate::FxMap::default();
+        self.edges().map(move |edge| {
+            if !matches!(edge.edge, BloqEdge::Compose { .. }) {
+                return edge;
+            }
+            factors
+                .entry(edge.target)
+                .or_insert_with(|| {
+                    self.incoming(edge.target)
+                        .filter(|input| matches!(input.edge, BloqEdge::Compose { .. }))
+                        .collect::<Vec<_>>()
+                })
+                .pop()
+                .expect("one incoming factor per Compose slot")
+        })
     }
 
     /// Rewrite edge payloads without changing node identities or connectivity.

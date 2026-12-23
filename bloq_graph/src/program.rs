@@ -342,7 +342,8 @@ pub enum QuantumConnection {
         /// Whether the seam changes basis by Hadamard.
         hadamard: bool,
     },
-    /// Connects one child output directly to another child input.
+    /// Connects one child output directly to another child input. The
+    /// authored Hadamard composes with both consumed child Port pipes.
     Pipe {
         /// Child output endpoint.
         output: InstancePort,
@@ -1478,7 +1479,7 @@ fn link_module_definition_with(
     }
     let local_actions = graph.actions();
     graph.clear_actions();
-    let mut exposed = HashMap::<InstancePort, IVec3>::new();
+    let mut exposed = HashMap::<InstancePort, (IVec3, bool)>::new();
     let mut child_actions = Vec::new();
     let mut child_outputs = HashMap::<(String, String), Expr>::new();
     let mut connections_by_port = HashMap::<&InstancePort, &QuantumConnection>::new();
@@ -1582,7 +1583,7 @@ fn link_module_definition_with(
             child_sites.remove(&position);
             match connection {
                 QuantumConnection::Pipe { .. } => {
-                    exposed.insert(endpoint, neighbor);
+                    exposed.insert(endpoint, (neighbor, pipe.hadamard));
                 }
                 QuantumConnection::Input { hadamard, .. }
                 | QuantumConnection::Output { hadamard, .. } => {
@@ -1623,8 +1624,8 @@ fn link_module_definition_with(
         else {
             continue;
         };
-        let output = exposed[output];
-        let input = exposed[input];
+        let (output, output_h) = exposed[output];
+        let (input, input_h) = exposed[input];
         let direction = Direction::iter()
             .find(|direction| {
                 checked_add_position(output, direction.to_ivec3()).ok() == Some(input)
@@ -1634,7 +1635,7 @@ fn link_module_definition_with(
         add_link_pipe(
             &mut graph,
             &branch_pipe_index,
-            if *hadamard {
+            if output_h ^ *hadamard ^ input_h {
                 pipe.with_hadamard()
             } else {
                 pipe
@@ -2955,6 +2956,83 @@ mod tests {
         format!("BLOG 1.0\n\n{STAGE}\n{dual}\n{DIRECT_PAIR}")
     }
 
+    #[test]
+    fn direct_seams_compose_both_port_frames_and_the_authored_hadamard_once() {
+        let arrow = |h| if h { "-H>" } else { "->" };
+        for left in [false, true] {
+            for right in [false, true] {
+                for parent in [false, true] {
+                    let effective = left ^ parent ^ right;
+                    let lower = STAGE.replace(
+                        "[0, 0, 0] -> +Z",
+                        &format!("[0, 0, 0] {} +Z\n  feedback X 2", arrow(left)),
+                    );
+                    let upper = STAGE
+                        .replace("module Stage", "module StageDual")
+                        .replace("ZXZ", if effective { "XZX" } else { "ZXZ" })
+                        .replace("] -> +Z\n  [", &format!("] {} +Z\n  [", arrow(right)))
+                        .replace("\n}", "\n  feedback X 0\n}");
+                    let root = DIRECT_PAIR.replace("-H>", arrow(parent));
+                    let source = format!("BLOG 1.0\n{lower}\n{upper}\n{root}");
+                    let program = parse_inline_graph(&source).unwrap();
+                    program.validate().unwrap();
+                    let linked = program.materialize_flat_graph().unwrap();
+                    assert_eq!(
+                        linked
+                            .get_pipe(IVec3::ZERO, IVec3::Z)
+                            .unwrap()
+                            .is_hadamard(),
+                        effective,
+                        "{source}"
+                    );
+                    let expected = if left { PauliBasis::Z } else { PauliBasis::X };
+                    assert!(
+                        matches!(&linked.actions()[0], Action::Feedback { targets, .. } if targets[0].pauli == expected)
+                    );
+                    let expected = if right { PauliBasis::Z } else { PauliBasis::X };
+                    assert!(
+                        matches!(&linked.actions()[1], Action::Feedback { targets, .. } if targets[0].pauli == expected)
+                    );
+                    let incompatible = upper.replace(
+                        if effective { "XZX" } else { "ZXZ" },
+                        if effective { "ZXZ" } else { "XZX" },
+                    );
+                    parse_inline_graph(&format!("BLOG 1.0\n{lower}\n{incompatible}\n{root}"))
+                        .unwrap_err();
+
+                    // Docking writes only the user-requested part of the seam.
+                    let mut docked = parse_inline_graph(&format!(
+                        "BLOG 1.0\n{lower}\n{upper}\nmodule main {{\n}}\n"
+                    ))
+                    .unwrap();
+                    docked.place_module("lower", "Stage").unwrap();
+                    docked.place_module("upper", "StageDual").unwrap();
+                    docked
+                        .connect_modules_with(
+                            "lower.q_out",
+                            "upper.q_in",
+                            crate::ModuleJoinOptions {
+                                hadamard: parent,
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap();
+                    assert!(docked.root().quantum_connections.iter().any(|c|
+                        matches!(c, QuantumConnection::Pipe { hadamard, .. } if *hadamard == parent)));
+                    assert_eq!(
+                        docked
+                            .materialize_flat_graph()
+                            .unwrap()
+                            .pipes()
+                            .filter(|p| p.is_hadamard())
+                            .count(),
+                        usize::from(effective)
+                    );
+                }
+            }
+        }
+    }
+
     fn child_loop(body: BlockGraph) -> Result<BlockGraph, ModuleError> {
         let child = BlockGraph::definition(
             "Child".to_string(),
@@ -3865,6 +3943,49 @@ module main {
         ));
         let span = error.span().unwrap();
         assert!(source[span.start as usize..span.end as usize].starts_with("module Child"));
+    }
+
+    #[test]
+    fn planned_surfaces_validate_linked_targets_before_defaulting_omissions() {
+        let program = parse_inline_graph(
+            "BLOG 1.0
+module Child {
+  0: ZXZ [0,0,0]
+  9: ZXZ [0,2,0]
+  branch b {
+    false {
+      1: X [0,0,1]
+      0 -> +Z
+    }
+    true {
+      2: ZXZ [0,0,1]
+      0 -> +Z
+    }
+  }
+  m = measure 9
+  resolve b if m
+}
+module main {
+  child: Child @ [3,0,0]
+}
+",
+        )
+        .unwrap();
+        let surfaces = |values: &[(IVec3, bool)]| {
+            program.planned_surfaces(values, ModuleCertificationLimits::DEFAULT)
+        };
+        let anchor = IVec3::new(3, 0, 1);
+        assert_eq!(surfaces(&[]).unwrap(), surfaces(&[(anchor, true)]).unwrap());
+        for value in [false, true] {
+            assert!(matches!(
+                surfaces(&[(IVec3::Z, value)]),
+                Err(crate::BlockGraphError::InvalidAction(
+                    crate::InvalidActionError::UnknownBranchValue(IVec3::Z)
+                ))
+            ));
+            assert!(matches!(surfaces(&[(anchor, value), (anchor, true)]),
+                Err(crate::BlockGraphError::InvalidAction(crate::InvalidActionError::DuplicateBranchValue(pos))) if pos == anchor));
+        }
     }
 
     #[test]

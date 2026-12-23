@@ -558,10 +558,10 @@ fn evaluate_producer(
         return *value;
     }
     cache.insert(node_ref.clone(), None);
-    if let Some(slot) = level[producer].activation
-        && evaluate_expression_cached(level, path, producer, &ClassicalExpr::In(slot), cache)
-            == Some(false)
-    {
+    let active = level[producer].activation.map_or(Some(true), |slot| {
+        evaluate_expression_cached(level, path, producer, &ClassicalExpr::In(slot), cache)
+    });
+    if active == Some(false) {
         cache.insert(node_ref, Some(false));
         return Some(false);
     }
@@ -571,6 +571,9 @@ fn evaluate_producer(
         }
         ClassicalNode::Observable { .. } | ClassicalNode::Discard { .. } => None,
     };
+    // An inactive producer yields false. With an unknown guard only a
+    // false active value agrees on both paths.
+    let value = value.filter(|&bit| !bit || active == Some(true));
     cache.insert(node_ref, value);
     value
 }
@@ -2128,6 +2131,45 @@ graph {
             }],
             "the reset erases the correction before it can depend on m0"
         );
+    }
+
+    #[test]
+    fn unknown_activation_preserves_possible_observable_support() {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  R (0,0)
+  TICK
+  M (0,0):m0
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable 0 measurements i0:m0
+ n2 compute 1 when v0
+ n3 compute !in0
+ n4 observable 1 measurements i0:m0 when v0
+ n0 -> n1 order
+ n1 -> n2 value 0
+ n2 -> n3 value 0
+ n3 -> n4 value 0
+ n0 -> n4 order
+}",
+        )
+        .unwrap();
+        let slices = program_detector_slices(&program).unwrap();
+        let timeline = &slices.per_node[&NodeRef::top_level(BloqNodeId(0))];
+        assert!(timeline.0.iter().any(|moment| moment.iter().any(|view| {
+            view.region == 1
+                && view.terms
+                    == [RegionTerm {
+                        qubit: ivec2(0, 0),
+                        pauli: PauliBasis::Z,
+                    }]
+        })));
     }
 
     #[test]

@@ -488,7 +488,6 @@ impl BloqNode {
         let mut circuits = Vec::with_capacity(instances.len());
         // Trigger each template's shared circuit-analysis cache once per node;
         // nodes may carry many instances of the same template (IR-03).
-        let mut preflighted = crate::FxSet::default();
         for (index, instance) in instances.iter().enumerate() {
             instance_indices.insert(instance.id, index);
             let circuit = instantiate_instance(
@@ -497,7 +496,6 @@ impl BloqNode {
                 &mut next_measurement,
                 &mut measurements,
                 &mut bodies,
-                &mut preflighted,
             )?;
             circuits.push(circuit);
         }
@@ -747,16 +745,13 @@ fn instantiate_instance(
     next_measurement: &mut u32,
     measurements: &mut FxMap<InstanceMeasurement, u32>,
     bodies: &mut FxMap<(TemplateInstanceId, BodyId), BodyId>,
-    preflighted: &mut crate::FxSet<TemplateId>,
 ) -> Result<CoordCircuit, NodeTemplateInstanceMergeError> {
     let template = templates.get(instance.template_id).ok_or(
         NodeTemplateInstanceMergeError::UnknownTemplate(instance.template_id),
     )?;
     // Validate operation shape and measurement ownership once per template;
     // `translate_circuit` relies on this having run and does not re-check ops.
-    if preflighted.insert(instance.template_id) {
-        template.circuit_analysis()?;
-    }
+    let analysis = template.circuit_analysis()?;
     let mut local_bodies =
         FxMap::with_capacity_and_hasher(template.circuit.body_count(), Default::default());
     let circuit = translate_circuit(
@@ -767,6 +762,14 @@ fn instantiate_instance(
         measurements,
         &mut local_bodies,
     )?;
+    // Translation needs structural ids even inside zero-count bodies, but
+    // only executed records have positions in a backend measurement frame.
+    for &measurement in &analysis.unexecuted_measurements {
+        measurements.remove(&InstanceMeasurement {
+            instance: instance.id,
+            measurement,
+        });
+    }
     bodies.extend(
         local_bodies
             .into_iter()
@@ -867,6 +870,7 @@ pub(crate) struct TemplateCircuitAnalysis {
     pub(crate) reachable_bodies: crate::FxSet<BodyId>,
     pub(crate) body_order: Vec<BodyId>,
     pub(crate) produced_measurements: MeasurementSet,
+    unexecuted_measurements: Vec<u32>,
     pub(crate) measurement_order: FxMap<u32, usize>,
     pub(crate) repeat_events: Vec<RepeatMeasurementEvent>,
 }
@@ -875,7 +879,6 @@ fn preflight_circuit(
     source: &CoordCircuit,
 ) -> Result<TemplateCircuitAnalysis, NodeTemplateInstanceMergeError> {
     let mut structural_measurements = MeasurementSet::for_circuit(source);
-    let mut measurement_controls = Vec::new();
     let mut reachable_bodies = crate::FxSet::default();
     let mut body_order = Vec::new();
     let mut active = crate::FxSet::default();
@@ -897,8 +900,17 @@ fn preflight_circuit(
         *next += 1;
         validate_source_op(source, op)?;
         register_source_measurement_outputs(op, &mut structural_measurements)?;
-        if let Op::ConditionalPauli(corrections) = op {
-            measurement_controls.extend(corrections.iter().map(|correction| correction.control));
+        // Even dead bodies must be translatable in first-visit order.
+        if let Op::ConditionalPauli(corrections) = op
+            && let Some(correction) = corrections
+                .iter()
+                .find(|c| !structural_measurements.contains(c.control))
+        {
+            return Err(
+                NodeTemplateInstanceMergeError::ControlReferencesUnknownMeasurement(
+                    correction.control,
+                ),
+            );
         }
         if let Op::Repeat { body, .. } = op
             && !reachable_bodies.contains(body)
@@ -907,13 +919,6 @@ fn preflight_circuit(
                 return Err(NodeTemplateInstanceMergeError::CyclicBody(*body));
             }
             pending.push((*body, 0));
-        }
-    }
-    for measurement in measurement_controls {
-        if !structural_measurements.contains(measurement) {
-            return Err(
-                NodeTemplateInstanceMergeError::ControlReferencesUnknownMeasurement(measurement),
-            );
         }
     }
     // Record every body structurally reached: the entry plus
@@ -972,7 +977,21 @@ fn preflight_circuit(
             _ => {}
         }
     }
+    let unexecuted_measurements = if visited.len() == body_order.len() {
+        Vec::new()
+    } else {
+        source
+            .meas_registry()
+            .records()
+            .iter()
+            .map(|record| record.id)
+            .filter(|&id| {
+                structural_measurements.contains(id) && !produced_measurements.contains(id)
+            })
+            .collect()
+    };
     Ok(TemplateCircuitAnalysis {
+        unexecuted_measurements,
         reachable_bodies,
         body_order,
         produced_measurements,
@@ -1400,8 +1419,101 @@ struct MergedInstantiatedCircuits {
     measurement_aliases: FxMap<u32, u32>,
 }
 
+/// Extra tick boundaries introduced by SEM-MERGE, in source operation space.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct TickInsertion {
+    pub body: BodyId,
+    pub before: usize,
+    pub count: usize,
+}
+
+#[derive(Clone, Copy)]
+struct SegmentTiming {
+    tick_before: bool,
+    repeat: Option<(BodyId, u32)>,
+}
+
+/// Project the merged timing back onto each member before unrolling. A
+/// repeat occupies its own segment, and an idle peer spans every tick in
+/// that repeat. A singleton bypasses SEM-MERGE and needs no insertions.
+pub(crate) fn merge_tick_insertions(
+    circuits: &[&CoordCircuit],
+) -> Result<Vec<Vec<TickInsertion>>, NodeTemplateInstanceMergeError> {
+    let shapes = circuits
+        .iter()
+        .map(|c| crate::membership::circuit_shape(c))
+        .collect::<Vec<_>>();
+    let mut timing = FxMap::<BodyId, Vec<SegmentTiming>>::default();
+    let merged = merge_with_timing(&shapes, |body, segment| {
+        timing.entry(body).or_default().push(segment);
+    })?;
+    let mut ticks = FxMap::<BodyId, usize>::default();
+    for id in preflight_circuit(&merged.circuit)?.body_order {
+        let ops = merged.circuit.body(id).expect("checked shape").ops();
+        let count = ops.iter().fold(0usize, |sum, op| {
+            sum.saturating_add(match op {
+                Op::Tick => 1,
+                Op::Repeat { body, repetitions } => {
+                    ticks[body].saturating_mul(*repetitions as usize)
+                }
+                _ => 0,
+            })
+        });
+        ticks.insert(id, count);
+    }
+    let mut result = Vec::new();
+    for (index, source) in circuits.iter().enumerate() {
+        let mut insertions = Vec::new();
+        for body in (0..source.body_count()).map(|i| BodyId(i as u32)) {
+            let target = if body == source.entry_body() {
+                merged.circuit.entry_body()
+            } else if let Some(&id) = merged.body_aliases.get(&(index, body)) {
+                id
+            } else {
+                continue;
+            };
+            let ops = source.body(body).expect("stored body").ops();
+            let mut before = 0;
+            let mut after_repeat = false;
+            for (segment, peer) in split_ops_at_ticks(ops).into_iter().zip(&timing[&target]) {
+                let mut count = 0usize;
+                if peer.tick_before {
+                    if !after_repeat && matches!(ops.get(before), Some(Op::Tick)) {
+                        before += 1;
+                    } else {
+                        count = 1;
+                    }
+                }
+                if segment.is_empty()
+                    && let Some((body, repetitions)) = peer.repeat
+                {
+                    count = count.saturating_add(ticks[&body].saturating_mul(repetitions as usize));
+                }
+                if count != 0 {
+                    insertions.push(TickInsertion {
+                        body,
+                        before,
+                        count,
+                    });
+                }
+                after_repeat = matches!(segment, [Op::Repeat { .. }]);
+                before += segment.len();
+            }
+        }
+        result.push(insertions);
+    }
+    Ok(result)
+}
+
 fn merge_instantiated_circuits_with_body_aliases(
     circuits: &[CoordCircuit],
+) -> Result<MergedInstantiatedCircuits, NodeTemplateInstanceMergeError> {
+    merge_with_timing(circuits, |_, _| {})
+}
+
+fn merge_with_timing(
+    circuits: &[CoordCircuit],
+    on_segment: impl FnMut(BodyId, SegmentTiming),
 ) -> Result<MergedInstantiatedCircuits, NodeTemplateInstanceMergeError> {
     if circuits.is_empty() {
         return Ok(MergedInstantiatedCircuits {
@@ -1434,6 +1546,7 @@ fn merge_instantiated_circuits_with_body_aliases(
         entry,
         &mut body_aliases,
         &mut measurement_records,
+        on_segment,
     )?;
     destination.register_measurement_records(&mut measurement_records);
     destination.remap_measurement_ids(&aliases);
@@ -1494,6 +1607,39 @@ struct BodyMergeFrame<'a> {
 }
 
 impl<'a> BodyMergeFrame<'a> {
+    // A repeat with an explicit final tick already separates the next
+    // segment. Only omit a synthetic separator when every member supplies
+    // that boundary. An empty peer may have an authored idle tick here.
+    fn needs_tick_before(&self, index: usize) -> bool {
+        index > 0
+            && !self
+                .sources
+                .iter()
+                .zip(&self.segments)
+                .all(|(source, segments)| {
+                    let [Op::Repeat { body, repetitions }] = segments[index - 1] else {
+                        return false;
+                    };
+                    let mut next = (*body, *repetitions);
+                    // At most one visit per body on a valid trailing chain.
+                    for _ in 0..source.circuit.body_count() {
+                        if next.1 == 0 {
+                            return false;
+                        }
+                        match source
+                            .circuit
+                            .body(next.0)
+                            .and_then(|body| body.ops().last())
+                        {
+                            Some(Op::Tick) => return true,
+                            Some(Op::Repeat { body, repetitions }) => next = (*body, *repetitions),
+                            _ => return false,
+                        }
+                    }
+                    false
+                })
+    }
+
     fn new(
         sources: Vec<BodySource<'a>>,
         destination: BodyId,
@@ -1703,47 +1849,81 @@ fn append_segment_op(
     }
 }
 
+/// Unrolling a repeat can put the end of one iteration and the start of
+/// the next in one tick segment. Match *all* shared reset/measurement
+/// occurrences in order. A prefix alone is not a legal shared boundary.
+#[derive(Clone, Copy)]
+enum BoundaryOp {
+    Reset(GateType),
+    Measure(bloq_circuit::PauliBasis, f64, u32),
+}
+
 #[derive(Default)]
 struct SegmentDuplicateState {
-    measurements: FxMap<IVec2, (u32, bloq_circuit::PauliBasis, f64)>,
-    reset_gates: FxMap<IVec2, bloq_circuit::GateType>,
-    /// Qubits with non-deduplicable activity, including multiple operations
-    /// from one instance in this segment.
-    occupied: crate::FxSet<IVec2>,
+    // None means exclusive use (gate, correction or MPP).
+    uses: FxMap<IVec2, Option<usize>>,
+    boundaries: FxMap<(IVec2, usize), BoundaryOp>,
 }
 
 impl SegmentDuplicateState {
     fn reserve(&mut self, capacity: usize) {
-        self.measurements.reserve(capacity);
-        self.reset_gates.reserve(capacity);
-        self.occupied.reserve(capacity);
+        self.uses.reserve(capacity);
+        self.boundaries.reserve(capacity);
     }
 
     fn has_any(&self, qubit: IVec2) -> bool {
-        self.measurements.contains_key(&qubit)
-            || self.reset_gates.contains_key(&qubit)
-            || self.occupied.contains(&qubit)
+        self.uses.contains_key(&qubit)
     }
 
     fn mark_occupied(&mut self, qubit: IVec2) {
-        self.measurements.remove(&qubit);
-        self.reset_gates.remove(&qubit);
-        self.occupied.insert(qubit);
+        if let Some(Some(count)) = self.uses.insert(qubit, None) {
+            for index in 0..count {
+                self.boundaries.remove(&(qubit, index));
+            }
+        }
     }
 
     fn clear(&mut self) {
-        self.measurements.clear();
-        self.reset_gates.clear();
-        self.occupied.clear();
+        self.uses.clear();
+        self.boundaries.clear();
     }
 
-    /// Fold one instance's `current` footprint into the committed state,
-    /// draining `current` so the caller reuses its allocations for the next
-    /// instance rather than reallocating a fresh state per segment.
-    fn commit(&mut self, current: &mut Self) {
-        self.measurements.extend(current.measurements.drain());
-        self.reset_gates.extend(current.reset_gates.drain());
-        self.occupied.extend(current.occupied.drain());
+    /// Record a local occurrence or return the matching earlier occurrence.
+    fn boundary(
+        &mut self,
+        qubit: IVec2,
+        op: BoundaryOp,
+        committed: &Self,
+    ) -> Result<Option<BoundaryOp>, NodeTemplateInstanceMergeError> {
+        let Some(count) = self.uses.entry(qubit).or_insert(Some(0)) else {
+            // Exclusive activity in this instance has already ruled out
+            // sharing. Sequential reuse within the instance is fine.
+            return Ok(None);
+        };
+        let key = (qubit, *count);
+        *count += 1;
+        if committed.has_any(qubit) {
+            return committed
+                .boundaries
+                .get(&key)
+                .copied()
+                .map(Some)
+                .ok_or(NodeTemplateInstanceMergeError::QubitConflict(qubit));
+        }
+        self.boundaries.insert(key, op);
+        Ok(None)
+    }
+
+    fn commit(&mut self, current: &mut Self) -> Result<(), NodeTemplateInstanceMergeError> {
+        for (qubit, count) in current.uses.drain() {
+            if let Some(previous) = self.uses.insert(qubit, count)
+                && previous != count
+            {
+                return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
+            }
+        }
+        self.boundaries.extend(current.boundaries.drain());
+        Ok(())
     }
 }
 
@@ -1781,41 +1961,15 @@ fn append_segment_measurement_op(
     let mut kept_qubits = Vec::with_capacity(qubits.len());
     let mut kept_measurements = Vec::with_capacity(measurements.len());
     for (&qubit, &measurement) in qubits.iter().zip(measurements) {
-        if current.has_any(qubit) {
-            if committed.has_any(qubit) {
-                return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
-            }
-            current.mark_occupied(qubit);
-            measurement_records.push(MeasRecord {
-                id: measurement,
-                qubit,
-            });
-            kept_qubits.push(qubit);
-            kept_measurements.push(measurement);
-            continue;
-        }
-
-        match committed.measurements.get(&qubit).copied() {
-            // A shared boundary qubit already measured by an earlier instance:
-            // dedup, but only if both instances agree on the basis.
-            Some((canonical, canonical_basis, canonical_flip_probability)) => {
-                if canonical_basis != *basis || canonical_flip_probability != *flip_probability {
-                    return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
-                }
+        let op = BoundaryOp::Measure(*basis, *flip_probability, measurement);
+        match current.boundary(qubit, op, committed)? {
+            Some(BoundaryOp::Measure(other_basis, probability, canonical))
+                if other_basis == *basis && probability == *flip_probability =>
+            {
                 aliases.insert(measurement, canonical);
-                current
-                    .measurements
-                    .insert(qubit, (canonical, *basis, *flip_probability));
             }
-            // No prior measurement to dedup against, so a plain gate or reset
-            // left here by an earlier instance is a genuine overlap.
+            Some(_) => return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit)),
             None => {
-                if committed.has_any(qubit) {
-                    return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
-                }
-                current
-                    .measurements
-                    .insert(qubit, (measurement, *basis, *flip_probability));
                 measurement_records.push(MeasRecord {
                     id: measurement,
                     qubit,
@@ -1846,28 +2000,10 @@ fn append_segment_reset_op(
 ) -> Result<(), NodeTemplateInstanceMergeError> {
     let mut kept_qubits = Vec::with_capacity(qubits.len());
     for &qubit in qubits {
-        if current.has_any(qubit) {
-            if committed.has_any(qubit) {
-                return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
-            }
-            current.mark_occupied(qubit);
-            kept_qubits.push(qubit);
-            continue;
-        }
-
-        match committed.reset_gates.get(&qubit).copied() {
-            // Duplicate identical reset from an earlier instance: keep one.
-            Some(previous) if previous == gate => {
-                current.reset_gates.insert(qubit, gate);
-            }
+        match current.boundary(qubit, BoundaryOp::Reset(gate), committed)? {
+            Some(BoundaryOp::Reset(previous)) if previous == gate => {}
             Some(_) => return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit)),
-            None => {
-                if committed.has_any(qubit) {
-                    return Err(NodeTemplateInstanceMergeError::QubitConflict(qubit));
-                }
-                current.reset_gates.insert(qubit, gate);
-                kept_qubits.push(qubit);
-            }
+            None => kept_qubits.push(qubit),
         }
     }
     if !kept_qubits.is_empty() {
@@ -1885,6 +2021,7 @@ fn merge_bodies_into(
     destination_body: BodyId,
     body_aliases: &mut FxMap<(usize, BodyId), BodyId>,
     measurement_records: &mut Vec<MeasRecord>,
+    mut on_segment: impl FnMut(BodyId, SegmentTiming),
 ) -> Result<FxMap<u32, u32>, NodeTemplateInstanceMergeError> {
     let mut active_bodies = crate::FxSet::default();
     let mut merged_body_tuples = FxMap::default();
@@ -1924,9 +2061,19 @@ fn merge_bodies_into(
             continue;
         }
         frame.next_segment += 1;
-        if index > 0 {
+        let tick_before = frame.needs_tick_before(index);
+        if tick_before {
             frame.merged.push(Op::Tick);
         }
+        let mut record = |repeat| {
+            on_segment(
+                frame.destination,
+                SegmentTiming {
+                    tick_before,
+                    repeat,
+                },
+            )
+        };
         if let Some((repeats, repetitions)) =
             collect_compatible_repeat_segments(&frame.sources, &frame.segments, index)?
         {
@@ -1935,6 +2082,7 @@ fn merge_bodies_into(
                 .map(|source| (source.index, source.body))
                 .collect::<Vec<_>>();
             if let Some(&body) = merged_body_tuples.get(&body_tuple) {
+                record(Some((body, repetitions)));
                 frame.merged.push(Op::Repeat { body, repetitions });
                 continue;
             }
@@ -1950,9 +2098,11 @@ fn merge_bodies_into(
             u32::try_from(destination.body_count())
                 .map_err(|_| NodeTemplateInstanceMergeError::BodyCountOverflow)?;
             let body = destination.add_body(CircuitBody::new());
+            record(Some((body, repetitions)));
             frame.merged.push(Op::Repeat { body, repetitions });
             pending.push(BodyMergeFrame::new(repeats, body, &mut active_bodies)?);
         } else {
+            record(None);
             // Reusing a qubit inside one instance is legal. Only committed
             // footprints from earlier instances participate in overlap checks.
             committed.clear();
@@ -1970,7 +2120,7 @@ fn merge_bodies_into(
                         &mut frame.merged,
                     )?;
                 }
-                committed.commit(&mut current);
+                committed.commit(&mut current)?;
             }
         }
     }
@@ -2411,6 +2561,42 @@ mod tests {
             })
             .count();
         assert_eq!(reset_count, 2);
+    }
+
+    #[test]
+    fn identical_reset_measure_sequences_share_each_occurrence() {
+        let mut circuit = CoordCircuit::new();
+        for _ in 0..2 {
+            append_occupant(&mut circuit, SegmentOccupant::Reset);
+            append_occupant(&mut circuit, SegmentOccupant::Measure);
+        }
+        let mut templates = BloqTemplatePool::new();
+        let id = templates.insert(BloqTemplate::new(circuit.clone()));
+        let mut node = BloqNode::from_members(vec![]);
+        for i in 0..2 {
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(
+                    TemplateInstanceId(i),
+                    id,
+                    ivec2(0, 0),
+                ));
+        }
+        let merged = node.emission_plan(&templates).unwrap().circuit;
+        assert_eq!(
+            merged.body(merged.entry_body()).unwrap().ops(),
+            circuit.body(circuit.entry_body()).unwrap().ops()
+        );
+        let mut prefix = circuit.clone();
+        prefix
+            .body_mut(prefix.entry_body())
+            .unwrap()
+            .ops_mut()
+            .pop();
+        assert_eq!(
+            two_instance_overlap_error(circuit, prefix),
+            NodeTemplateInstanceMergeError::QubitConflict(ivec2(0, 0))
+        );
     }
 
     #[test]

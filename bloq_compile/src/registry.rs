@@ -271,13 +271,13 @@ fn finish_native(
     context.report_progress(super::CompileStage::Optimization)?;
     let limits = context.config.certification_limits();
     let distance = context.config.code_distance();
-    crate::lower::finish_program(&mut bloq, interface)?;
+    crate::lower::finish_program(&mut bloq, interface, limits.boolean_limits())?;
     bloq.insert_metadata(super::CODE_DISTANCE_METADATA_KEY, distance);
     bloq.insert_metadata(super::CONVENTION_METADATA_KEY, "fixed-bulk".to_owned());
     crate::lower::validate_bloq_qubit_layout_with_limits(&bloq, graph, limits.boolean_limits())?;
     Ok(CompileArtifacts {
         bloq,
-        warnings: Vec::new(),
+        warnings: super::closing_round_warnings(graph, distance),
         compile_duration: started.elapsed(),
     })
 }

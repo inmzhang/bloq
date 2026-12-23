@@ -4,9 +4,7 @@ use bloq_graph::{Pauli, RuntimeStabilizerBasis, StabilizerGenerators, Stabilizer
 use bloq_ir::{Basis, Bloq, BloqEdge, BloqNode, ClassicalExpr, ClassicalNode, NodeProvenance};
 
 use super::leaves::ExprLeaves;
-use super::observable::{
-    MaterializedObservable, materialize_observable_nodes, resolve_observables,
-};
+use super::observable::{materialize_observable_nodes, resolve_observables};
 use super::{
     ChunkSiteSource, LocalSurfaceContext, PhysicalInput, PhysicalPlacements, PhysicalProgram,
     PlacedPlan,
@@ -16,6 +14,7 @@ use crate::{CompileError, check_resource};
 pub(crate) fn lower_clifford_proxy(
     input: PhysicalInput<'_>,
     stabilizers: &StabilizerGenerators,
+    limits: bloq_utils::boolean::BooleanLimits,
 ) -> Result<Bloq, CompileError> {
     check_resource(
         "readout IDs",
@@ -44,9 +43,8 @@ pub(crate) fn lower_clifford_proxy(
         input.layout.distance(),
     );
     drop((materialized, placements, node_map));
-    super::finish_program(&mut bloq, interface)?;
-    #[cfg(debug_assertions)]
-    super::validate_bloq_qubit_layout_for_source(&bloq, input.graph)?;
+    super::finish_program(&mut bloq, interface, limits)?;
+    super::validate_bloq_qubit_layout_with_limits(&bloq, input.graph, limits)?;
     Ok(bloq)
 }
 
@@ -56,7 +54,7 @@ fn emit_frames(
     input: PhysicalInput<'_>,
     stabilizers: &StabilizerGenerators,
     placements: &PhysicalPlacements,
-    materialized: &[MaterializedObservable],
+    materialized: &[bloq_ir::BloqNodeId],
     bloq: &mut Bloq,
 ) -> Result<(), CompileError> {
     let outputs = stabilizers.zx_graph.output_ports();
@@ -132,7 +130,10 @@ fn emit_frames(
             None,
         )?;
         let records = resolved.measurements;
-        let mut sign = resolved.transport_sign ^ resolved.invert;
+        // As in native lowering, a terminal frame uses the gateway polarity
+        // of the whole pivot. H/Y transport normalizes closed logical values
+        // only and is not additive across the constituent generators.
+        let sign = resolved.invert;
         let predecessors = records
             .iter()
             .map(|record| owners[&record.instance])
@@ -145,9 +146,7 @@ fn emit_frames(
             bloq.add_edge(owner, parity, BloqEdge::Order);
         }
         for (slot, &ordinal) in row.readout_ordinals.iter().enumerate() {
-            let observable = &materialized[ordinal];
-            bloq.add_edge(observable.node, parity, BloqEdge::flip(slot as u32));
-            sign ^= observable.reference_offset;
+            bloq.add_edge(materialized[ordinal], parity, BloqEdge::flip(slot as u32));
         }
         terms.push((parity, sign));
     }

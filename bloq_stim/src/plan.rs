@@ -24,7 +24,9 @@ use glam::IVec2;
 use rustc_hash::FxHashMap;
 
 use crate::dialect::{HONEST_T_TAG, StimDialect};
-use crate::emit::{StimEmissionError, conditional_pauli_gate_name, pauli_error_gate_name};
+use crate::emit::{
+    StimEmissionError, check_repeat_depth, conditional_pauli_gate_name, pauli_error_gate_name,
+};
 use crate::layout::QubitLayout;
 use crate::measurement_frame::{MAX_STIM_RECORD_LOOKBACK, stim_record_lookback};
 use crate::text_utils::{push_int, push_number_prefer_int, write_stim_tag};
@@ -115,6 +117,8 @@ pub struct PlanStim {
 /// - [`StimEmissionError::Circuit`] if a plan qubit is missing from the qubit
 ///   map, a body reference dangles or recurses, or a record lookback leaves
 ///   Stim's range.
+/// - [`StimEmissionError::RepeatDepthLimit`] if executed repeats nest more
+///   than 64 levels deep.
 /// - [`StimEmissionError::QubitIndexOutOfRange`] if a caller-supplied qubit index
 ///   exceeds `16_777_215`.
 /// - [`StimEmissionError::UnsupportedGate`] for a non-Clifford gate other than
@@ -132,6 +136,7 @@ pub fn emit_plan_stim(
     options: &PlanStimOptions<'_>,
 ) -> Result<PlanStim, StimEmissionError> {
     let layout = QubitLayout::new(options.qubit_map.clone())?;
+    check_repeat_depth(&plan.circuit)?;
     let mut emitter = PlanStimEmitter {
         circuit: &plan.circuit,
         layout: &layout,
@@ -140,7 +145,6 @@ pub fn emit_plan_stim(
         text: String::new(),
         columns: FxHashMap::default(),
         count: 0,
-        stack: Vec::new(),
     };
     emitter.emit_body(plan.circuit.entry_body())?;
 
@@ -189,17 +193,10 @@ struct PlanStimEmitter<'a> {
     /// ids near u32::MAX. A dense MeasurementFrame would allocate by that id.
     columns: FxHashMap<u32, u32>,
     count: u32,
-    /// Bodies currently being unrolled, so a self-referential body is reported
-    /// instead of recursing forever.
-    stack: Vec<BodyId>,
 }
 
 impl PlanStimEmitter<'_> {
     fn emit_body(&mut self, body: BodyId) -> Result<(), StimEmissionError> {
-        if self.stack.contains(&body) {
-            return Err(CircuitError::InvalidCircuitBody(body).into());
-        }
-        self.stack.push(body);
         // Copied out so the op borrow is on the circuit, not on `self`.
         let circuit = self.circuit;
         let source = circuit
@@ -208,7 +205,6 @@ impl PlanStimEmitter<'_> {
         for op in source.ops() {
             self.emit_op(op)?;
         }
-        self.stack.pop();
         Ok(())
     }
 
@@ -515,6 +511,70 @@ mod tests {
     }
 
     #[test]
+    fn plan_repeat_nesting_is_bounded_before_unrolling() {
+        let layout = FxHashMap::default();
+        let options = PlanStimOptions::new(&layout);
+        for depth in [64, 65] {
+            let mut circuit = CoordCircuit::new();
+            let mut body = circuit.add_body(CircuitBody::from_ops(vec![Op::Tick]));
+            for _ in 1..depth {
+                body = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+                    body,
+                    repetitions: 1,
+                }]));
+            }
+            circuit.push_repeat(body, 1);
+            let emitted = emit_plan_stim(&plan_of(circuit, &[]), &options);
+            if depth == 64 {
+                assert_eq!(emitted.unwrap().text, "TICK\n");
+            } else {
+                assert!(matches!(
+                    emitted,
+                    Err(StimEmissionError::RepeatDepthLimit {
+                        depth: 65,
+                        limit: 64
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn zero_repeat_measurements_are_not_published_by_emission_plans() {
+        let mut bloq = bloq_ir::Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  REPEAT 0 b1
+  M (1,0):m1
+ }
+ body b1 {
+  M (0,0):m0
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+}",
+        )
+        .unwrap();
+        for _ in 0..2 {
+            bloq.validate().unwrap();
+            let plan = bloq[bloq_ir::BloqNodeId(0)]
+                .emission_plan(bloq.templates())
+                .unwrap();
+            let map = layout_of(&plan.circuit);
+            let emitted = emit_plan_stim(&plan, &PlanStimOptions::new(&map)).unwrap();
+            assert_eq!(
+                emitted.measurement_columns,
+                BTreeMap::from([(instance_measurement(1), 0)])
+            );
+            bloq.flatten().unwrap();
+        }
+    }
+
+    #[test]
     fn every_op_lowers_and_unrolls_its_repeat() {
         let (circuit, measurements) = every_op_circuit();
         let qubit_map = layout_of(&circuit);
@@ -672,7 +732,6 @@ mod tests {
             text: String::new(),
             columns: FxHashMap::from_iter([(0, 0)]),
             count: u32::MAX,
-            stack: Vec::new(),
         };
 
         assert!(matches!(

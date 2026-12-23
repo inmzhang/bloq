@@ -21,6 +21,6 @@ def build_graph():
 
 if __name__ == "__main__":
     graph = build_graph()
-    graph.validate()
+    # This open stage is for layout inspection. Its readouts need the adjacent stages.
     graph.save("module-controlled-adder.blog")
     graph.export_html_viewer("module-controlled-adder.html", module_view=True)

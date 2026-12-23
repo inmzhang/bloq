@@ -128,8 +128,9 @@ The parent writes each quantum connection explicitly:
 
 Place the instances so the exposed boundaries are compatible. Directions,
 resource types, face bases, and geometry must agree after transformation.
-Connections add no automatic routing. An authored `-H>` connection supplies
-a Hadamard basis change, with the corresponding endpoint frames.
+Connections add no automatic routing. On a direct child-to-child connection,
+an authored `-H>` composes with the Hadamards on both child Port pipes.
+Pairs cancel, so the seam changes basis only when the total count is odd.
 
 Child action targets follow the instance's rotation and translation. Feedback
 on a consumed Port transfers to the retained wire in its endpoint Pauli frame;
@@ -188,8 +189,9 @@ $c_{k+1}$. UMA uncomputes the temporary carry information and extracts the sum
 bit `out_k`.
 
 `main` places these definitions as `child0`, `child1`, and `child2`. The AND
-output feeds MAJ, and four MAJ outputs feed UMA. The two Hadamard seams match
-the components' endpoint Pauli frames. AND and MAJ each receive one supplied
+output feeds MAJ, and four MAJ outputs feed UMA. UMA's input Port pipes for
+`c_k` and `c_k_xor_t_k` supply the two Hadamards, so all four connections
+use `->`. AND and MAJ each receive one supplied
 $|CCZ\rangle$ state through three resource Ports.
 
 ::::{md-tab-set}

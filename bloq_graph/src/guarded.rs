@@ -664,13 +664,15 @@ pub struct GuardedTopology {
     pub source: BlockGraph,
     pub diagram: BooleanDecisionDiagram,
     pub variables: Vec<GuardedVariable>,
-    /// Reachable branch-vector image of source outcome assignments. This does
-    /// not tie each Branch variable to its condition for a particular Outcome
-    /// assignment; [`Self::evaluate_source`] supplies those branch values.
+    /// Care set for the published outcome functions. A separate selector
+    /// image is used only while enumerating local geometry.
     pub domain: DecisionId,
     pub branches: Vec<(String, IVec3, DecisionId)>,
     pub resolves: Vec<(IVec3, DecisionId)>,
     pub sites: BTreeMap<[i32; 3], Vec<GuardedProjection>>,
+    // Structural selector indices for each block and its incident cuts.
+    // Unlike outcome functions these survive substitution and BDD collection.
+    pub(crate) site_branches: BTreeMap<[i32; 3], Vec<usize>>,
     projections: HashMap<Vec<bool>, Arc<BlockGraph>>,
     regions: Vec<BranchRegion>,
     shared_pipes: Vec<Pipe>,
@@ -707,24 +709,15 @@ impl GuardedTopology {
         }
         let mut diagram = self.diagram.clone();
         diagram.charge(self.variables.len().saturating_add(self.branches.len()))?;
-        let branch_values = self
+        let conditions = self
             .branches
             .iter()
-            .map(|(name, position, _)| (name.as_str(), !absent.contains(position)))
-            .collect::<HashMap<_, _>>();
-        // The branch-vector domain does not link each branch to its source outcomes.
-        let conditions = self
-            .variables
-            .iter()
-            .filter_map(|variable| match variable {
-                GuardedVariable::Branch { name, condition } => {
-                    Some(if branch_values[name.as_str()] {
-                        Ok(*condition)
-                    } else {
-                        diagram.negate(*condition)
-                    })
+            .map(|(_, position, condition)| {
+                if absent.contains(position) {
+                    diagram.negate(*condition)
+                } else {
+                    Ok(*condition)
                 }
-                GuardedVariable::Outcome(_) => None,
             })
             .collect::<Result<Vec<_>, _>>()?;
         let outcomes = diagram.conjunction_witness(&conditions)?;
@@ -980,11 +973,15 @@ impl GuardedTopology {
             })
             .collect();
         let mut branch_functions = Vec::new();
+        let mut branch_root = HashMap::new();
         let mut branches = Vec::new();
         for ((name, target, condition), index) in branch_sources.into_iter().zip(branch_indices) {
             let variable = diagram.make_node(index, DECISION_FALSE, DECISION_TRUE)?;
             branch_functions.push((index, condition));
-            branches.push((name, target, variable));
+            branch_root.insert(target, variable);
+            // Only authored geometry uses an independent selector coordinate.
+            // A public branch expression is its exact source function.
+            branches.push((name, target, remap[condition.0]));
         }
         let mut resolves = Vec::new();
         for action in &actions {
@@ -999,10 +996,6 @@ impl GuardedTopology {
             limits.max_witness_nodes,
         )?;
         drop(decisions.diagram);
-        let branch_root = branches
-            .iter()
-            .map(|(_, target, root)| (*target, *root))
-            .collect::<HashMap<_, _>>();
         let shared_pipes = source.branch_shared_pipes();
         let geometry = AuthoredGeometry::new(source, &regions, &shared_pipes, &branch_root)?;
         let mut topology = Self {
@@ -1013,6 +1006,7 @@ impl GuardedTopology {
             branches,
             resolves,
             sites: BTreeMap::new(),
+            site_branches: BTreeMap::new(),
             projections: HashMap::new(),
             regions,
             shared_pipes,
@@ -1043,7 +1037,57 @@ impl GuardedTopology {
         for &position in geometry.blocks_at.keys() {
             let pos = IVec3::from_array(position);
             let variants = self.site_variants(&geometry, pos, &reference, constrained.as_mut())?;
+            if let Some(owners) = geometry.owners.get(&pos) {
+                self.diagram.charge(owners.len())?;
+                self.site_branches.insert(
+                    position,
+                    owners
+                        .iter()
+                        .map(|&root| self.diagram.node(root).expect("authored selector").variable)
+                        .collect(),
+                );
+            }
             self.sites.insert(position, variants);
+        }
+        // Structural guards were computed cheaply in the selector image.
+        // Substitute the source conditions once, before any mixed Boolean
+        // operation (readout elimination, witnesses, or dependencies). Use
+        // ordered select since a condition can depend on earlier outcomes.
+        if !self.branches.is_empty() {
+            let mut substitutions = HashMap::from([
+                (DECISION_FALSE, DECISION_FALSE),
+                (DECISION_TRUE, DECISION_TRUE),
+            ]);
+            let mut pending = Vec::new();
+            for site in self.sites.values_mut().flatten() {
+                pending.push((site.guard, false));
+                while let Some((root, finish)) = pending.pop() {
+                    self.diagram.charge(1)?;
+                    if substitutions.contains_key(&root) {
+                        continue;
+                    }
+                    let node = self.diagram.node(root).expect("live site guard");
+                    if finish {
+                        let GuardedVariable::Branch { condition, .. } =
+                            self.variables[node.variable]
+                        else {
+                            unreachable!("geometry guards only contain structural selectors")
+                        };
+                        let value = self.diagram.select(
+                            condition,
+                            substitutions[&node.low],
+                            substitutions[&node.high],
+                        )?;
+                        substitutions.insert(root, value);
+                    } else {
+                        pending.extend([(root, true), (node.high, false), (node.low, false)]);
+                    }
+                }
+                site.guard = substitutions[&site.guard];
+            }
+            // Every source assignment is reachable. Correlations are now
+            // intrinsic to the functions rather than a second set of inputs.
+            self.domain = DECISION_TRUE;
         }
         self.deferred_sites = false;
         Ok(())
@@ -1347,11 +1391,9 @@ impl GuardedTopology {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn branch_selection_values_keep_shared_branch_and_selective_outcomes_consistent() {
-        for condition in ["enable", "!enable", "enable ^ toggle"] {
-            let program = crate::BlockGraph::from_text(&format!(
-                r"BLOG 1.0
+    fn shared_selector_graph(condition: &str) -> BlockGraph {
+        let program = crate::BlockGraph::from_text(&format!(
+            r"BLOG 1.0
 module main {{
   in enable
   in toggle
@@ -1363,6 +1405,7 @@ module main {{
   4: Port [3,0,0] role=input
   5: XZX [3,0,1]
   6: XZ [3,0,2]
+  7: ZXZ [5,0,0]
   4 -> +Z
   5 -> +Z
   branch b {{
@@ -1377,19 +1420,103 @@ module main {{
       [0,0,1] -> +Z
     }}
   }}
+  m = measure 7
   selected = {condition}
   resolve b if selected
   resolve 6 if selected
 }}"
-            ))
+        ))
+        .unwrap();
+        program
+            .materialize_root_graph()
+            .unwrap()
+            .fix_shadowed_faces()
+    }
+
+    #[test]
+    fn readout_dependencies_exclude_inconsistent_branch_and_cap_guards() {
+        let graph = shared_selector_graph("m");
+        let limits = ModuleCertificationLimits::DEFAULT;
+        let topology = GuardedTopology::new(&graph, limits).unwrap();
+        let mut plan = crate::GuardedSurfaceSpace::new(topology, &Default::default(), limits)
+            .unwrap()
+            .plan_readouts()
             .unwrap();
-            let graph = program
-                .materialize_root_graph()
+        let topology = &mut plan.topology;
+        let selected = topology.sites[&[0, 0, 1]]
+            .iter()
+            .find(|site| {
+                !site
+                    .graph
+                    .get_pipe(IVec3::ZERO, IVec3::Z)
+                    .unwrap()
+                    .is_hadamard()
+            })
+            .unwrap()
+            .guard;
+        let other_cap = topology.diagram.negate(topology.resolves[0].1).unwrap();
+        let dead = topology
+            .diagram
+            .apply(BooleanOp::And, selected, other_cap)
+            .unwrap();
+        // A fold supported only on this impossible cell must not create
+        // a self-dependency for the measurement driving both selections.
+        let folds = plan
+            .surfaces
+            .iter_mut()
+            .find_map(|surface| match &mut surface.kind {
+                crate::GuardedSurfaceKind::Readout { name, folds } if name == "m" => Some(folds),
+                _ => None,
+            })
+            .unwrap();
+        folds.push(("m".into(), dead));
+        assert!(
+            plan.action_dependencies()
                 .unwrap()
-                .fix_shadowed_faces();
-            let topology =
+                .iter()
+                .all(|(from, to, _)| from != to)
+        );
+        assert_eq!(plan.topology.witness(dead).unwrap(), None);
+    }
+
+    #[test]
+    fn branch_selection_values_keep_shared_branch_and_selective_outcomes_consistent() {
+        for condition in ["enable", "!enable", "enable ^ toggle"] {
+            let graph = shared_selector_graph(condition);
+            let mut topology =
                 crate::GuardedTopology::new(&graph, crate::ModuleCertificationLimits::DEFAULT)
                     .unwrap();
+            let branch = topology.branches[0].2;
+            let resolve = topology.resolves[0].1;
+            let different = topology
+                .diagram
+                .apply(BooleanOp::Xor, branch, resolve)
+                .unwrap();
+            assert_eq!(topology.witness(different).unwrap(), None);
+            assert_eq!(topology.witness_values(&[different]).unwrap(), None);
+            assert_eq!(topology.assignment(different).unwrap(), None);
+            let complement = topology.diagram.negate(resolve).unwrap();
+            let cases = topology
+                .cases(&[branch, resolve, complement], DECISION_TRUE)
+                .unwrap();
+            assert_eq!(
+                cases
+                    .iter()
+                    .map(|(values, _)| values.clone())
+                    .collect::<Vec<_>>(),
+                [vec![false, false, true], vec![true, true, false]]
+            );
+            for (values, guard) in cases {
+                let witness = topology.witness(guard).unwrap().unwrap();
+                for (root, value) in [branch, resolve, complement].into_iter().zip(values) {
+                    assert_eq!(
+                        topology
+                            .diagram
+                            .evaluate(root, |i| witness.get(&i).copied().unwrap_or(false)),
+                        value
+                    );
+                }
+            }
             for selected in [true, false] {
                 let absent = topology
                     .branches
@@ -1999,10 +2126,7 @@ module main {{
             let name = format!("s{index}");
             let outcome = topology.condition(&Expr::Var(name));
             let branch = topology.branches[index].2;
-            assert_eq!(
-                topology.diagram.node(branch).unwrap().variable,
-                topology.diagram.node(outcome).unwrap().variable + 1,
-            );
+            assert_eq!(branch, outcome);
             let term = topology
                 .diagram
                 .apply(BooleanOp::And, outcome, branch)
@@ -2014,8 +2138,8 @@ module main {{
         }
         let mut compact = topology.diagram.clone();
         compact.collect_garbage([&mut products]);
-        // Grouped outcome/branch variables need 10,237 live nodes here.
-        assert_eq!(compact.nodes().len(), 46);
+        // The XOR of twelve distinct source bits needs only a linear diagram.
+        assert!(compact.nodes().len() <= 24);
         assert_eq!(topology.projections.len(), 1);
         let reference = topology.project(DECISION_TRUE).unwrap();
         assert_eq!(

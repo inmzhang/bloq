@@ -424,17 +424,74 @@ impl CoordCircuit {
     /// # Ok::<(), bloq_circuit::CircuitError>(())
     /// ```
     pub fn expanded_measurement_columns(&self) -> Result<ExpandedMeasurementColumns, CircuitError> {
-        let mut walk = ExpandedColumnWalk {
-            circuit: self,
-            columns: FxHashMap::default(),
-            count: 0,
-            body_counts: FxHashMap::default(),
-            stack: Vec::new(),
-        };
-        walk.visit(self.entry)?;
+        self.body_measurement_columns(self.entry)
+    }
+
+    /// Measurement columns for a single execution of `entry`, relative to
+    /// its start. Nested repeats contribute their full record count.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::expanded_measurement_columns`].
+    pub fn body_measurement_columns(
+        &self,
+        entry: BodyId,
+    ) -> Result<ExpandedMeasurementColumns, CircuitError> {
+        let order = self.body_order(entry, false)?;
+        let mut counts = FxHashMap::<BodyId, u32>::default();
+        for &(id, body) in &order {
+            let mut count = 0;
+            for op in body.ops() {
+                let additional = match op {
+                    Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
+                        measurement_count(measurements.len())?
+                    }
+                    Op::Repeat { body, repetitions } if *repetitions != 0 => {
+                        let per_iteration = counts[body];
+                        per_iteration.checked_mul(*repetitions).ok_or(
+                            MeasurementFrameError::RepeatedMeasurementCountOverflow {
+                                measurements_per_iteration: per_iteration,
+                                repetitions: *repetitions,
+                            },
+                        )?
+                    }
+                    _ => continue,
+                };
+                count = advance(count, additional)?;
+            }
+            counts.insert(id, count);
+        }
+
+        // Visit parents first. Only the greatest starting offset of a shared
+        // body can contribute a last occurrence. The count pass bounds every
+        // absolute offset and every nonzero repeat product below.
+        let mut starts = FxHashMap::<BodyId, u32>::default();
+        starts.insert(entry, 0);
+        let mut columns = FxHashMap::<u32, u32>::default();
+        for (id, body) in order.into_iter().rev() {
+            let mut offset = starts[&id];
+            for op in body.ops() {
+                match op {
+                    Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
+                        for &measurement in measurements {
+                            let last = columns.entry(measurement).or_default();
+                            *last = (*last).max(offset);
+                            offset += 1;
+                        }
+                    }
+                    Op::Repeat { body, repetitions } if *repetitions != 0 => {
+                        let per_iteration = counts[body];
+                        offset += per_iteration * repetitions;
+                        let start = starts.entry(*body).or_default();
+                        *start = (*start).max(offset - per_iteration);
+                    }
+                    _ => {}
+                }
+            }
+        }
         Ok(ExpandedMeasurementColumns {
-            columns: walk.columns,
-            count: walk.count,
+            columns,
+            count: counts[&entry],
         })
     }
 
@@ -531,33 +588,60 @@ impl CoordCircuit {
         self.flatten_counts(limits).map(|(_, work)| work)
     }
 
-    fn flatten_counts(
+    /// Reachable bodies in child-first order, ignoring unexecuted repeats.
+    fn executed_body_order(&self) -> Result<Vec<(BodyId, &CircuitBody)>, CircuitError> {
+        self.body_order(self.entry, false)
+    }
+
+    /// Maximum nesting of executed repeats. Checks structural references
+    /// even inside zero-count bodies without counting them as executions.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CircuitError::InvalidCircuitBody`] for cycles or missing bodies.
+    pub fn repeat_depth(&self) -> Result<usize, CircuitError> {
+        let mut depths = FxHashMap::<BodyId, usize>::default();
+        for (id, body) in self.body_order(self.entry, true)? {
+            let depth = body
+                .ops()
+                .iter()
+                .filter_map(|op| match op {
+                    Op::Repeat { body, repetitions } if *repetitions > 0 => Some(1 + depths[body]),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0);
+            depths.insert(id, depth);
+        }
+        Ok(depths[&self.entry])
+    }
+
+    fn body_order(
         &self,
-        limits: FlattenLimits,
-    ) -> Result<(FxHashMap<u32, u64>, usize), CircuitError> {
-        // Visit shared bodies once, without using the native call stack. Zero
-        // repetitions contribute no executed references, matching unrolling.
+        entry: BodyId,
+        structural: bool,
+    ) -> Result<Vec<(BodyId, &CircuitBody)>, CircuitError> {
+        // Visit shared bodies once, without using the native call stack.
         let mut order = Vec::new();
         let mut active = FxHashSet::default();
         let mut visited = FxHashSet::default();
-        let mut pending = vec![(self.entry, 0usize)];
-        active.insert(self.entry);
+        let mut pending = vec![(entry, 0usize)];
+        active.insert(entry);
         while let Some((body, next)) = pending.last_mut() {
-            let ops = self
+            let current = self
                 .body(*body)
-                .ok_or(CircuitError::InvalidCircuitBody(*body))?
-                .ops();
-            let Some(op) = ops.get(*next) else {
+                .ok_or(CircuitError::InvalidCircuitBody(*body))?;
+            let Some(op) = current.ops().get(*next) else {
                 let body = *body;
                 pending.pop();
                 active.remove(&body);
                 visited.insert(body);
-                order.push(body);
+                order.push((body, current));
                 continue;
             };
             *next += 1;
             if let Op::Repeat { body, repetitions } = op
-                && *repetitions != 0
+                && (structural || *repetitions != 0)
                 && !visited.contains(body)
             {
                 if !active.insert(*body) {
@@ -567,36 +651,39 @@ impl CoordCircuit {
             }
         }
 
+        Ok(order)
+    }
+
+    fn flatten_counts(
+        &self,
+        limits: FlattenLimits,
+    ) -> Result<(FxHashMap<u32, u64>, usize), CircuitError> {
+        let order = self.executed_body_order()?;
+
         // Propagate invocation multiplicities along DAG edges, rather than
         // revisiting a body for every path through the DAG.
         let mut measured_bodies = FxHashSet::default();
-        for &body in &order {
-            if self
-                .body(body)
-                .expect("body order was checked")
-                .ops()
-                .iter()
-                .any(|op| match op {
-                    Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
-                        !measurements.is_empty()
-                    }
-                    Op::Repeat { body, repetitions } => {
-                        *repetitions != 0 && measured_bodies.contains(body)
-                    }
-                    _ => false,
-                })
-            {
+        for &(body, current) in &order {
+            if current.ops().iter().any(|op| match op {
+                Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
+                    !measurements.is_empty()
+                }
+                Op::Repeat { body, repetitions } => {
+                    *repetitions != 0 && measured_bodies.contains(body)
+                }
+                _ => false,
+            }) {
                 measured_bodies.insert(body);
             }
         }
         let mut invocations = FxHashMap::default();
         invocations.insert(self.entry, 1u64);
         let mut counts = FxHashMap::default();
-        for &body in order.iter().rev() {
+        for &(body, current) in order.iter().rev() {
             let Some(&multiplier) = invocations.get(&body) else {
                 continue;
             };
-            for op in self.body(body).expect("body order was checked").ops() {
+            for op in current.ops() {
                 match op {
                     Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
                         for &measurement in measurements {
@@ -630,9 +717,9 @@ impl CoordCircuit {
         }
 
         let mut work_by_body = FxHashMap::<BodyId, usize>::default();
-        for body in order {
+        for (body, current) in order {
             let mut work = 1usize; // Visiting even an empty body costs work.
-            for op in self.body(body).expect("body order was checked").ops() {
+            for op in current.ops() {
                 let extra = match op {
                     Op::Repeat { body, repetitions } if *repetitions != 0 => {
                         // LoopEnter/LoopExit plus a body visit and IterationEnd
@@ -815,84 +902,84 @@ impl CoordCircuit {
     /// the same moment. A repeat does not imply a tick, including between its
     /// iterations.
     pub fn has_moments_conflict(&self) -> bool {
-        self.body_moment_summary(self.entry, &mut FxHashMap::default(), &mut Vec::new())
-            .is_none_or(|summary| summary.conflict)
+        let Ok(order) = self.executed_body_order() else {
+            return true;
+        };
+        let mut cache = FxHashMap::<BodyId, MomentSummary>::default();
+        for (body, current) in order {
+            let mut summary = MomentSummary::default();
+
+            for op in current.ops() {
+                let next = match op {
+                    Op::Tick => MomentSummary::tick(),
+                    Op::Repeat { body, repetitions } => {
+                        if *repetitions == 0 {
+                            continue;
+                        }
+                        cache[body].clone().repeated(*repetitions)
+                    }
+                    Op::Gate { qubits, .. } | Op::Measure { qubits, .. } => {
+                        MomentSummary::from_qubits(qubits)
+                    }
+                    // Noise decorates physical operations in the same moment; it
+                    // does not claim the qubit a second time.
+                    Op::Depolarize1 { .. } | Op::Depolarize2 { .. } | Op::PauliError { .. } => {
+                        MomentSummary::default()
+                    }
+                    // MPP and ConditionalPauli may legally share qubits within a
+                    // moment, so they don't contribute to conflict detection.
+                    Op::ConditionalPauli(_) | Op::MPP { .. } => MomentSummary::default(),
+                };
+                summary.append(next);
+            }
+
+            if summary.conflict {
+                return true;
+            }
+            cache.insert(body, summary);
+        }
+        false
     }
 
-    fn body_moment_summary(
-        &self,
-        body: BodyId,
-        cache: &mut FxHashMap<BodyId, MomentSummary>,
-        stack: &mut Vec<BodyId>,
-    ) -> Option<MomentSummary> {
-        if let Some(summary) = cache.get(&body) {
-            return Some(summary.clone());
-        }
-        if stack.contains(&body) {
-            return None;
-        }
-        let body_ops = self.body(body)?.ops();
-        stack.push(body);
-        let mut summary = MomentSummary::default();
-
-        for op in body_ops {
-            let next = match op {
-                Op::Tick => MomentSummary::tick(),
-                Op::Repeat { body, repetitions } => {
-                    if *repetitions == 0 {
-                        continue;
+    fn visit_body_qubits(body: &CircuitBody, mut visit: impl FnMut(IVec2)) {
+        for op in body.ops() {
+            match op {
+                Op::Gate { qubits, .. }
+                | Op::Measure { qubits, .. }
+                | Op::Depolarize1 { qubits, .. }
+                | Op::Depolarize2 { qubits, .. }
+                | Op::PauliError { qubits, .. } => {
+                    qubits.iter().copied().for_each(&mut visit);
+                }
+                Op::ConditionalPauli(corrections) => {
+                    corrections
+                        .iter()
+                        .map(|correction| correction.target)
+                        .for_each(&mut visit);
+                }
+                Op::MPP { products, .. } => {
+                    for product in products {
+                        product.iter().map(|(coord, _)| *coord).for_each(&mut visit);
                     }
-                    let Some(body) = self.body_moment_summary(*body, cache, stack) else {
-                        stack.pop();
-                        return None;
-                    };
-                    body.repeated(*repetitions)
                 }
-                Op::Gate { qubits, .. } | Op::Measure { qubits, .. } => {
-                    MomentSummary::from_qubits(qubits)
-                }
-                // Noise decorates physical operations in the same moment; it
-                // does not claim the qubit a second time.
-                Op::Depolarize1 { .. } | Op::Depolarize2 { .. } | Op::PauliError { .. } => {
-                    MomentSummary::default()
-                }
-                // MPP and ConditionalPauli may legally share qubits within a
-                // moment, so they don't contribute to conflict detection.
-                Op::ConditionalPauli(_) | Op::MPP { .. } => MomentSummary::default(),
-            };
-            summary.append(next);
+                Op::Repeat { .. } | Op::Tick => {}
+            }
         }
+    }
 
-        stack.pop();
-        cache.insert(body, summary.clone());
-        Some(summary)
+    pub(crate) fn executed_qubits(&self) -> Result<FxHashSet<IVec2>, CircuitError> {
+        let mut qubits = FxHashSet::default();
+        for (_, body) in self.executed_body_order()? {
+            Self::visit_body_qubits(body, |coord| {
+                qubits.insert(coord);
+            });
+        }
+        Ok(qubits)
     }
 
     fn for_each_qubit(&self, mut visit: impl FnMut(IVec2)) {
         for body in &self.bodies {
-            for op in body.ops() {
-                match op {
-                    Op::Gate { qubits, .. }
-                    | Op::Measure { qubits, .. }
-                    | Op::Depolarize1 { qubits, .. }
-                    | Op::Depolarize2 { qubits, .. }
-                    | Op::PauliError { qubits, .. } => {
-                        qubits.iter().copied().for_each(&mut visit);
-                    }
-                    Op::ConditionalPauli(corrections) => {
-                        corrections
-                            .iter()
-                            .map(|correction| correction.target)
-                            .for_each(&mut visit);
-                    }
-                    Op::MPP { products, .. } => {
-                        for product in products {
-                            product.iter().map(|(coord, _)| *coord).for_each(&mut visit);
-                        }
-                    }
-                    Op::Repeat { .. } | Op::Tick => {}
-                }
-            }
+            Self::visit_body_qubits(body, &mut visit);
         }
         self.meas_registry
             .records()
@@ -1082,113 +1169,6 @@ impl ExpandedMeasurementColumns {
         self.columns
             .iter()
             .map(|(&measurement, &column)| (measurement, column))
-    }
-}
-
-/// Accumulator for [`CoordCircuit::expanded_measurement_columns`].
-struct ExpandedColumnWalk<'a> {
-    circuit: &'a CoordCircuit,
-    columns: FxHashMap<u32, u32>,
-    count: u32,
-    /// Unrolled record count per body, memoized: loop bodies are visited once
-    /// to count and once to record, and a body may be shared by several loops.
-    body_counts: FxHashMap<BodyId, u32>,
-    stack: Vec<BodyId>,
-}
-
-impl ExpandedColumnWalk<'_> {
-    fn visit(&mut self, body: BodyId) -> Result<(), CircuitError> {
-        // A body reachable from itself would unroll forever; validated
-        // circuits are acyclic, so this guards hand-built ones.
-        if self.stack.contains(&body) {
-            return Err(CircuitError::InvalidCircuitBody(body));
-        }
-        self.stack.push(body);
-        let ops = self
-            .circuit
-            .body(body)
-            .ok_or(CircuitError::InvalidCircuitBody(body))?
-            .ops();
-        for op in ops {
-            match op {
-                Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
-                    for &measurement in measurements {
-                        self.columns.insert(measurement, self.count);
-                        self.count = advance(self.count, 1)?;
-                    }
-                }
-                Op::Repeat { body, repetitions } => {
-                    if *repetitions == 0 {
-                        continue;
-                    }
-                    // Only the final iteration's columns survive the
-                    // latest-occurrence rule, and the earlier ones do nothing
-                    // but advance the column counter — which is a
-                    // multiplication. So skip to the last iteration instead of
-                    // walking a loop that may repeat billions of times.
-                    let per_iteration = self.body_count(*body)?;
-                    let skipped = per_iteration.checked_mul(*repetitions - 1).ok_or(
-                        MeasurementFrameError::RepeatedMeasurementCountOverflow {
-                            measurements_per_iteration: per_iteration,
-                            repetitions: *repetitions,
-                        },
-                    )?;
-                    self.count = advance(self.count, skipped)?;
-                    self.visit(*body)?;
-                }
-                Op::Gate { .. }
-                | Op::Depolarize1 { .. }
-                | Op::Depolarize2 { .. }
-                | Op::PauliError { .. }
-                | Op::Tick
-                | Op::ConditionalPauli(_) => {}
-            }
-        }
-        self.stack.pop();
-        Ok(())
-    }
-
-    /// How many records one unrolled iteration of `body` emits.
-    fn body_count(&mut self, body: BodyId) -> Result<u32, CircuitError> {
-        if let Some(&count) = self.body_counts.get(&body) {
-            return Ok(count);
-        }
-        if self.stack.contains(&body) {
-            return Err(CircuitError::InvalidCircuitBody(body));
-        }
-        self.stack.push(body);
-        let ops = self
-            .circuit
-            .body(body)
-            .ok_or(CircuitError::InvalidCircuitBody(body))?
-            .ops();
-        let mut count = 0u32;
-        for op in ops {
-            match op {
-                Op::Measure { measurements, .. } | Op::MPP { measurements, .. } => {
-                    count = advance(count, measurement_count(measurements.len())?)?;
-                }
-                Op::Repeat { body, repetitions } => {
-                    let per_iteration = self.body_count(*body)?;
-                    let total = per_iteration.checked_mul(*repetitions).ok_or(
-                        MeasurementFrameError::RepeatedMeasurementCountOverflow {
-                            measurements_per_iteration: per_iteration,
-                            repetitions: *repetitions,
-                        },
-                    )?;
-                    count = advance(count, total)?;
-                }
-                Op::Gate { .. }
-                | Op::Depolarize1 { .. }
-                | Op::Depolarize2 { .. }
-                | Op::PauliError { .. }
-                | Op::Tick
-                | Op::ConditionalPauli(_) => {}
-            }
-        }
-        self.stack.pop();
-        self.body_counts.insert(body, count);
-        Ok(count)
     }
 }
 
@@ -1518,6 +1498,7 @@ mod tests {
             ]));
         }
         shared.push_repeat(body, 1);
+        assert_eq!(shared.expanded_measurement_columns().unwrap().count(), 0);
         assert!(matches!(
             shared.flatten(),
             Err(CircuitError::FlattenResourceLimit { .. })
@@ -1532,6 +1513,8 @@ mod tests {
             }]));
         }
         deep.push_repeat(body, 1);
+        assert_eq!(deep.expanded_measurement_columns().unwrap().count(), 0);
+        assert!(!deep.has_moments_conflict());
         deep.flatten().unwrap();
         assert_eq!(deep.body(deep.entry_body()).unwrap().ops(), &[Op::Tick]);
     }
@@ -1796,6 +1779,42 @@ mod tests {
     }
 
     #[test]
+    fn measurement_columns_follow_both_paths_through_a_shared_body() {
+        let (mut circuit, looped, trailing) = looped_and_trailing_circuit(0);
+        let Op::Repeat { body, .. } = circuit.body(circuit.entry_body()).unwrap().ops()[0] else {
+            unreachable!()
+        };
+        assert_eq!(circuit.repeat_depth().unwrap(), 0);
+        for repetitions in [2, 3] {
+            let peer = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+                body,
+                repetitions,
+            }]));
+            circuit.push_repeat(peer, 1);
+            let columns = circuit.body_measurement_columns(peer).unwrap();
+            assert_eq!(columns.count(), repetitions);
+            assert_eq!(columns.column(trailing), None);
+            assert_eq!(columns.column(looped), Some(repetitions - 1));
+        }
+        assert_eq!(circuit.repeat_depth().unwrap(), 2);
+        let columns = circuit.expanded_measurement_columns().unwrap();
+        assert_eq!(columns.count(), 6);
+        assert_eq!(columns.column(trailing), Some(0));
+        assert_eq!(columns.column(looped), Some(5));
+    }
+
+    #[test]
+    fn repeat_depth_checks_dead_body_references() {
+        for body in [BodyId(0), BodyId(999)] {
+            let mut circuit = CoordCircuit::new();
+            circuit.push_repeat(body, 0);
+            assert!(
+                matches!(circuit.repeat_depth(), Err(CircuitError::InvalidCircuitBody(id)) if id == body)
+            );
+        }
+    }
+
+    #[test]
     fn expanded_columns_report_the_last_occurrence_of_a_looped_measurement() {
         let (circuit, looped, trailing) = looped_and_trailing_circuit(4);
 
@@ -1980,6 +1999,34 @@ mod tests {
         );
         assert_eq!(columns.column(skipped), None, "never emitted");
         assert_eq!(columns.column(after), Some(0), "counter not shifted");
+    }
+
+    #[test]
+    fn expanded_columns_skip_overflowing_descendants_of_zero_repeats() {
+        let mut circuit = CoordCircuit::new();
+        let leaf = circuit.add_body(CircuitBody::from_ops(vec![Op::Measure {
+            basis: PauliBasis::Z,
+            qubits: vec![IVec2::X, IVec2::Y],
+            measurements: vec![0, 1],
+            flip_probability: 0.0,
+        }]));
+        let huge = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+            body: leaf,
+            repetitions: u32::MAX,
+        }]));
+        let nested = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+            body: huge,
+            repetitions: 0,
+        }]));
+        circuit.push_repeat(nested, 1);
+        assert_eq!(circuit.expanded_measurement_columns().unwrap().count(), 0);
+        circuit.push_repeat(huge, 1);
+        assert!(matches!(
+            circuit.expanded_measurement_columns(),
+            Err(CircuitError::MeasurementFrame(
+                MeasurementFrameError::RepeatedMeasurementCountOverflow { .. }
+            ))
+        ));
     }
 
     #[test]

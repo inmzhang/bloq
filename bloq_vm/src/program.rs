@@ -50,7 +50,9 @@ use std::cell::RefCell;
 use bloq_ir::circuit::{DetectorParity, DetectorTerm, PauliMap};
 #[cfg(test)]
 use bloq_ir::lowering::TemplateDetectorScope;
-use bloq_ir::lowering::{InstanceBoundaryOperator, InstanceMeasurement, TemplateInstanceId};
+use bloq_ir::lowering::{
+    InstanceBoundaryOperator, InstanceMeasurement, QuantumGuardIndex, TemplateInstanceId,
+};
 use bloq_ir::{
     Bloq, BloqNodeId, BloqNodeKind, BodySelector, ClassicalNode, LevelPath, NodeDetectorAddress,
     ObservableOutput, RegionNode, SubGraph,
@@ -1933,6 +1935,7 @@ pub(super) fn collect_rus_restarts(
     ) -> Result<(), ExecError> {
         for (id, node) in level.nodes() {
             if let Some(quantum) = node.try_quantum() {
+                let guards = QuantumGuardIndex::new(quantum);
                 for instance in &quantum.instances {
                     let template = bloq.templates().get(instance.template_id).ok_or(
                         ExecError::MalformedGraph("instance references a missing template"),
@@ -1941,43 +1944,21 @@ pub(super) fn collect_rus_restarts(
                         out.push((
                             scope.clone(),
                             resolve_template_parity(&restart.parity, instance.id, global_meas)?
-                                .guarded(
-                                    id,
-                                    quantum
-                                        .guards
-                                        .iter()
-                                        .find(|guard| guard.instances.contains(&instance.id))
-                                        .map(|guard| guard.input),
-                                ),
+                                .guarded(id, guards.instance(instance.id)),
                         ));
                     }
                 }
                 for (index, restart) in quantum.restarts.iter().enumerate() {
-                    let restart_index =
-                        u32::try_from(index).map_err(|_| ExecError::IdOverflow("restart"))?;
+                    let row = u32::try_from(index).map_err(|_| ExecError::IdOverflow("restart"))?;
+                    let terms = guards
+                        .restart_contributions(row)
+                        .iter()
+                        .map(|&(input, parity)| (input, resolve_node_parity(parity, global_meas)));
                     out.push((
                         scope.clone(),
                         resolve_node_parity(&restart.parity, global_meas)?
-                            .with_contributions(
-                                id,
-                                quantum.guards.iter().flat_map(|guard| {
-                                    guard
-                                        .restart_parities
-                                        .iter()
-                                        .filter(move |(row, _)| *row as usize == index)
-                                        .map(move |(_, parity)| {
-                                            (guard.input, resolve_node_parity(parity, global_meas))
-                                        })
-                                }),
-                            )?
-                            .guarded(
-                                id,
-                                quantum
-                                    .guards
-                                    .iter()
-                                    .find(|guard| guard.restarts.contains(&restart_index))
-                                    .map(|guard| guard.input),
-                            ),
+                            .with_contributions(id, terms)?
+                            .guarded(id, guards.restart(row)),
                     ));
                 }
             }
@@ -2031,6 +2012,7 @@ fn collect_detectors_into(
 ) -> Result<(), ExecError> {
     for (id, node) in level.nodes() {
         if let Some(quantum) = node.try_quantum() {
+            let guards = QuantumGuardIndex::new(quantum);
             for instance in &quantum.instances {
                 let template =
                     bloq.templates()
@@ -2042,49 +2024,29 @@ fn collect_detectors_into(
                     out.push((
                         scope.clone(),
                         resolve_template_parity(&detector.parity, instance.id, global_meas)?
-                            .guarded(
-                                id,
-                                quantum
-                                    .guards
-                                    .iter()
-                                    .find(|guard| guard.instances.contains(&instance.id))
-                                    .map(|guard| guard.input),
-                            ),
+                            .guarded(id, guards.instance(instance.id)),
                     ));
                 }
             }
             for detector in bloq.node_detectors(quantum)? {
                 let parity = resolve_node_parity(&detector.parity(), global_meas)?;
-                let (membership, parity) = match detector.address() {
-                    NodeDetectorAddress::Inline(index) => {
-                        let membership = quantum
-                            .guards
-                            .iter()
-                            .find(|guard| guard.detectors.contains(&index))
-                            .map(|guard| guard.input);
-                        let parity = parity.with_contributions(
-                            id,
-                            quantum.guards.iter().flat_map(|guard| {
-                                guard
-                                    .detector_parities
-                                    .iter()
-                                    .filter(move |(row, _)| *row == index)
-                                    .map(move |(_, parity)| {
-                                        (guard.input, resolve_node_parity(parity, global_meas))
-                                    })
-                            }),
-                        )?;
-                        (membership, parity)
-                    }
-                    NodeDetectorAddress::Bundle { use_index, .. } => {
-                        let membership = quantum
-                            .guards
-                            .iter()
-                            .find(|guard| guard.detector_bundles.contains(&use_index))
-                            .map(|guard| guard.input);
-                        (membership, parity)
-                    }
-                };
+                let (membership, parity) =
+                    match detector.address() {
+                        NodeDetectorAddress::Inline(index) => {
+                            let terms = guards.detector_contributions(index).iter().map(
+                                |&(input, parity)| {
+                                    (input, resolve_node_parity(parity, global_meas))
+                                },
+                            );
+                            (
+                                guards.detector(index),
+                                parity.with_contributions(id, terms)?,
+                            )
+                        }
+                        NodeDetectorAddress::Bundle { use_index, .. } => {
+                            (guards.bundle(use_index), parity)
+                        }
+                    };
                 out.push((scope.clone(), parity.guarded(id, membership)));
             }
         }

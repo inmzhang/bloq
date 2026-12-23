@@ -302,6 +302,55 @@ mod tests {
     }
 
     #[test]
+    fn text_rejects_nonfinite_coordinates_and_excessive_nesting() {
+        for coordinate in ["NaN", "inf", "-inf", "1e999"] {
+            let text = format!(
+                "BLOQIR 1\ntemplate t0 {{\n circuit {{\n  M (0,0):m0\n }}\n detector m0 @ ({coordinate})\n}}\ngraph {{\n}}"
+            );
+            assert!(
+                Bloq::from_text(&text)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid coordinate")
+            );
+        }
+        for prefix in ["!", "(", "xor("] {
+            let text = format!(
+                "BLOQIR 1\ngraph {{\n n0 compute {}1\n}}",
+                prefix.repeat(10_000)
+            );
+            assert!(
+                Bloq::from_text(&text)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("nesting")
+            );
+        }
+        let nested = "n0 rus 0 {\nbody {\n".repeat(10_000);
+        assert!(
+            Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{nested}"))
+                .unwrap_err()
+                .to_string()
+                .contains("nesting")
+        );
+    }
+
+    #[test]
+    fn deeply_fused_predicates_round_trip_through_text() {
+        let mut text = String::from("BLOQIR 1\ngraph {\n n0 observable fragment\n");
+        for i in 1..=100 {
+            text.push_str(&format!(
+                " n{i} compute !in0\n n{} -> n{i} value 0\n",
+                i - 1
+            ));
+        }
+        text.push('}');
+        let mut program = Bloq::from_text(&text).unwrap();
+        program.optimize().unwrap();
+        assert_same_program(&program, &Bloq::from_text(&program.to_text()).unwrap());
+    }
+
+    #[test]
     fn expression_codecs_preserve_arity_nesting_and_selection_order() {
         use crate::ClassicalExpr::{self, And, Const, In, Or, Xor};
         let mut expressions = Vec::new();

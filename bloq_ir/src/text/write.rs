@@ -286,7 +286,7 @@ fn write_level(f: &mut String, level: &SubGraph, depth: usize) -> fmt::Result {
     for (id, node) in level.nodes() {
         write_node(f, id, node, depth)?;
     }
-    for edge in level.edges() {
+    for edge in level.wire_edges() {
         write_edge(f, edge, depth)?;
     }
     let pad = Indent(depth);

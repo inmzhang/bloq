@@ -34,7 +34,8 @@ use crate::{
 /// Predicate inputs are fixed uniformly or through known observable values.
 #[derive(Debug, Clone, Copy)]
 pub enum ClassicalAssignment<'a> {
-    /// Every predicate input and observable leaf folds to the same bit.
+    /// Every primitive observable leaf folds to the same bit. Computations
+    /// and region results are evaluated through their producers.
     Uniform(bool),
     /// Observable values fixing activation and expressions through their inputs.
     /// A condition that reaches an unknown value is an error, not a default.
@@ -313,9 +314,9 @@ impl Bloq {
     ///
     /// # Errors
     ///
-    /// Returns [`ResolveError`] when the node is quantum, when it is a
-    /// `RepeatUntilSuccess` region (whose restart predicate is per-attempt
-    /// decoder state, not a path constant), or when the fold reaches a node
+    /// Returns [`ResolveError`] when the node is quantum, when a region
+    /// declares no result (including the text spelling `result false`),
+    /// or when the fold reaches a node
     /// the path does not fix — a fragment's per-shot record, or an
     /// observable with no forced value.
     pub fn classical_value(
@@ -343,9 +344,8 @@ impl Bloq {
             .ok_or(ResolveError::MissingNode { node })?
             .kind
         {
-            BloqNodeKind::Region(_) => Err(ResolveError::UnsupportedNode { node }),
             BloqNodeKind::Quantum(_) => Err(ResolveError::NotClassical { node }),
-            BloqNodeKind::Classical(_) => resolver.condition_producer(level, value),
+            _ => resolver.condition_producer(level, value),
         }
     }
 }
@@ -573,19 +573,14 @@ impl<'a> Resolver<'a> {
                     Ok(value ^ self.condition(level, node, &ClassicalExpr::In(slot))?)
                 })
             }
-            ClassicalExpr::In(slot) => match self.assignment {
-                // A uniform path fixes every condition directly; there is no
-                // observable table to resolve the producer against.
-                ClassicalAssignment::Uniform(pin) => Ok(pin),
-                ClassicalAssignment::Pinned { .. } => {
-                    let producer = level
-                        .value_inputs(node)
-                        .find(|input| input.slot == *slot)
-                        .map(|input| input.value_ref().expect("runtime input"))
-                        .ok_or(ResolveError::UnwiredSlot { node, slot: *slot })?;
-                    self.condition_producer(level, producer)
-                }
-            },
+            ClassicalExpr::In(slot) => {
+                let producer = level
+                    .value_inputs(node)
+                    .find(|input| input.slot == *slot)
+                    .map(|input| input.value_ref().expect("runtime input"))
+                    .ok_or(ResolveError::UnwiredSlot { node, slot: *slot })?;
+                self.condition_producer(level, producer)
+            }
             ClassicalExpr::Not(inner) => Ok(!self.condition(level, node, inner)?),
             ClassicalExpr::Xor(operands) => operands.iter().try_fold(false, |value, operand| {
                 Ok(value ^ self.condition(level, node, operand)?)
@@ -665,6 +660,15 @@ impl<'a> Resolver<'a> {
             if !self.condition_producer(level, guard)? {
                 return Ok(false);
             }
+        }
+        if let Some(RegionNode::RepeatUntilSuccess { body, .. }) = payload.try_region() {
+            // A missing export (including an explicit `result false`) has
+            // no producer to resolve. The restart predicate only controls
+            // retries and cannot stand in for the body's Boolean output.
+            let result = body
+                .value_output()
+                .ok_or(ResolveError::UnsupportedNode { node })?;
+            return self.condition_producer(body, result);
         }
         let classical = payload
             .try_classical()
@@ -1053,10 +1057,41 @@ graph {
                     forced_observables: &forced_observables,
                 },
             ),
-            Err(ResolveError::NotClassical {
-                node: BloqNodeId(6)
+            Err(ResolveError::ConditionUnresolved {
+                node: BloqNodeId(0)
             })
         );
+    }
+
+    #[test]
+    fn uniform_assignment_follows_computes_and_accepted_region_results_after_fusion() {
+        let mut program = Bloq::from_text(
+            "BLOQIR 1
+graph {
+ n0 rus 0 {
+  body {
+   n0 compute 1
+   n1 compute in0
+   n0 -> n1 value 0
+   result n1
+  }
+ }
+ n1 compute !in0
+ n2 compute in0
+ n0 -> n1 value 0
+ n1 -> n2 value 0
+ result n2
+}",
+        )
+        .unwrap();
+        for _ in 0..2 {
+            for pin in [false, true] {
+                let path = ClassicalAssignment::Uniform(pin);
+                assert_eq!(program.classical_value(BloqNodeId(0), path), Ok(true));
+                assert_eq!(program.classical_value(BloqNodeId(2), path), Ok(false));
+            }
+            program.optimize().unwrap();
+        }
     }
 
     #[test]

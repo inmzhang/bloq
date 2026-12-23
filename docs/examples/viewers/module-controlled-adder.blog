@@ -403,8 +403,8 @@ module main {
   child2.out_k -> 12
   child0.qi_k -> 5
   5 -> child1.i_prime_k
-  child1.c_k_out -H> child2.c_k
+  child1.c_k_out -> child2.c_k
   child1.c_k_plus_1_duplicate -> child2.c_k_plus_1
   child1.c_k_xor_i_prime_k -> child2.c_k_xor_i_prime_k
-  child1.c_k_xor_t_k -H> child2.c_k_xor_t_k
+  child1.c_k_xor_t_k -> child2.c_k_xor_t_k
 }

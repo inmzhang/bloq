@@ -121,6 +121,7 @@ type GuardedPlacement = (bloq_ir::TemplateId, glam::IVec2, Option<bloq_ir::Value
 
 #[derive(Default)]
 struct LiveSupportCache {
+    work: bloq_utils::boolean::BooleanDecisionDiagram,
     nodes: crate::FxMap<bloq_ir::BloqNodeId, Rc<LiveQubitUses>>,
     placements: crate::FxMap<Vec<GuardedPlacement>, Rc<LiveQubitUses>>,
 }
@@ -523,8 +524,6 @@ fn walk_live_era(
     predicates: &mut bloq_ir::lowering::PredicateAnalysis<'_>,
     orders: &mut Vec<EraOrder>,
 ) -> Result<Vec<EraFrontier>, crate::CompileError> {
-    use bloq_utils::boolean::BooleanDecisionDiagram;
-
     for id in [endpoint, reuser] {
         cache_live_uses(bloq, supports, id)?;
     }
@@ -539,7 +538,6 @@ fn walk_live_era(
         .copied()
         .collect::<Vec<_>>();
     qubits.sort_unstable_by_key(glam::IVec2::to_array);
-    let mut work = BooleanDecisionDiagram::default();
     let mut frontiers = Vec::new();
     let coexist = |predicates: &mut bloq_ir::lowering::PredicateAnalysis<'_>,
                    guards: &[bloq_ir::ValueRef]| {
@@ -562,7 +560,7 @@ fn walk_live_era(
         }
         let mut visited = crate::FxSet::default();
         while let Some((current, mut guards)) = pending.pop() {
-            work.charge(guards.len().saturating_add(1))?;
+            supports.work.charge(guards.len().saturating_add(1))?;
             guards.sort_unstable();
             guards.dedup();
             if !visited.insert((current, guards.clone())) || !coexist(predicates, &guards)? {
@@ -584,7 +582,7 @@ fn walk_live_era(
                         let clause = input.iter().chain(output).copied().collect::<Vec<_>>();
                         let mut path_guards = guards.clone();
                         path_guards.extend(&clause);
-                        work.charge(path_guards.len().saturating_add(1))?;
+                        supports.work.charge(path_guards.len().saturating_add(1))?;
                         // Reaching the opposite endpoint continues this same era, not a frontier.
                         continuing.push(clause);
                         if !coexist(predicates, &path_guards)? || next == reuser {
@@ -656,11 +654,10 @@ fn plan_live_era_reversal(
     for terminal in &finals {
         terminals.entry(terminal.qubit).or_default().push(terminal);
     }
-    let mut work = bloq_utils::boolean::BooleanDecisionDiagram::default();
     let mut excluded = Vec::new();
     for initial in &initials {
         for terminal in terminals.get(&initial.qubit).into_iter().flatten() {
-            work.charge(1)?;
+            supports.work.charge(1)?;
             if initial.node == terminal.node {
                 continue;
             }
@@ -672,7 +669,9 @@ fn plan_live_era_reversal(
                 .collect::<Vec<_>>();
             excluded.clear();
             excluded.extend(initial.excluded.iter().chain(&terminal.excluded).cloned());
-            work.charge(required.len().saturating_add(excluded.len()))?;
+            supports
+                .work
+                .charge(required.len().saturating_add(excluded.len()))?;
             if !coexists_outside(predicates, from, &required, &excluded)? {
                 continue;
             }
@@ -753,6 +752,186 @@ fn cyclic_reversal_error(
     bloq_ir::BloqValidationError::CyclicGraph.into()
 }
 
+/// A merged node can share several columns with its peer. Only the
+/// padding patch of the connecting pipe carries this wire. Synthetic seams
+/// without padding rely on the adjacent live faces instead.
+fn seam_guards(
+    bloq: &Bloq,
+    from: BloqNodeId,
+    to: BloqNodeId,
+    qubit: glam::IVec2,
+) -> Vec<Option<bloq_ir::ValueRef>> {
+    let mut direct = false;
+    let mut guards = Vec::new();
+    for edge in bloq.outgoing(from).filter(|edge| edge.target == to) {
+        let BloqEdge::Quantum(seam) = edge.edge else {
+            continue;
+        };
+        direct = true;
+        if seam.pipes.is_empty()
+            || seam.pipes.iter().any(|pipe| {
+                let Some(padding) = pipe.padding else {
+                    return true;
+                };
+                let Some(template) = bloq.templates().get(padding.one_round) else {
+                    return true;
+                };
+                let local = qubit.as_i64vec2() - padding.offset.as_i64vec2();
+                let point = local.as_ivec2();
+                local == point.as_i64vec2()
+                    && template.boundary_flows.iter().any(|flow| {
+                        flow.start.get(&point).is_some() || flow.end.get(&point).is_some()
+                    })
+            })
+        {
+            guards.push(seam.guard);
+        }
+    }
+    // The occupancy graph also looks through member-less pipe nodes.
+    if !direct {
+        guards.push(None);
+    }
+    guards
+}
+
+/// A seam can jump over another user in source order. Such a user is
+/// invisible to both adjacent boundary checks. Test the actual live support,
+/// then put the complete lifetime on one side of the reuse.
+fn order_spanned_users(
+    bloq: &mut Bloq,
+    spans: Vec<([BloqNodeId; 3], QubitRun)>,
+    neighbors: &EraNeighbors,
+    supports: &mut LiveSupportCache,
+    limits: bloq_utils::boolean::BooleanLimits,
+) -> Result<(), crate::CompileError> {
+    let mut conflicts = BTreeMap::new();
+    let mut scratch = bloq.path_scratch();
+    let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
+    for (ids @ [producer, consumer, reuser], span) in spans {
+        if conflicts.contains_key(&ids) {
+            continue;
+        }
+        let mut via = Vec::new();
+        // A teardown followed by a fresh source may have no order path
+        // yet. The occupancy pass itself will add that handoff.
+        let between = |id: BloqNodeId| {
+            let (a, b) = (bloq[producer].layer(), bloq[consumer].layer());
+            let layer = bloq[id].layer();
+            a.min(b) < layer && layer < a.max(b)
+        };
+        for &next in &neighbors.successors[&producer] {
+            if next != consumer
+                && (between(next) || bloq.has_path_with_scratch(next, consumer, &mut scratch))
+            {
+                via.push((producer, next, LiveDirection::AfterOutputs));
+            }
+        }
+        for &prev in &neighbors.predecessors[&consumer] {
+            if prev != producer
+                && (between(prev) || bloq.has_path_with_scratch(producer, prev, &mut scratch))
+            {
+                via.push((prev, consumer, LiveDirection::BeforeInputs));
+            }
+        }
+        for id in ids
+            .into_iter()
+            .chain(via.iter().flat_map(|&(from, to, _)| [from, to]))
+        {
+            cache_live_uses(bloq, supports, id)?;
+        }
+        'qubits: for x in span.start..span.end {
+            let qubit = glam::IVec2::new((2 * x + i64::from(span.parity)) as i32, span.y);
+            let (Some(outputs), Some(inputs), Some(uses)) = (
+                supports.nodes[&producer].outputs.get(&qubit),
+                supports.nodes[&consumer].inputs.get(&qubit),
+                supports.nodes[&reuser].uses.get(&qubit),
+            ) else {
+                continue;
+            };
+            // A quantum shortcut can coexist with a longer route. Exclude
+            // only the assignments on which the latter carries this qubit.
+            let mut mediated = Vec::new();
+            for &(from, to, direction) in &via {
+                let neighbor = match direction {
+                    LiveDirection::AfterOutputs => to,
+                    LiveDirection::BeforeInputs => from,
+                };
+                if let Some(face) = direction.exit(&supports.nodes[&neighbor]).get(&qubit) {
+                    for seam in seam_guards(bloq, from, to, qubit) {
+                        for guard in face {
+                            supports.work.charge(1)?;
+                            mediated.push(guard.iter().chain(&seam).copied().collect());
+                        }
+                    }
+                }
+            }
+            for seam in seam_guards(bloq, producer, consumer, qubit) {
+                for output in outputs {
+                    for input in inputs {
+                        for usage in uses {
+                            supports.work.charge(1)?;
+                            let guards = [*output, *input, *usage, seam]
+                                .into_iter()
+                                .flatten()
+                                .collect::<SmallVec<[_; 4]>>();
+                            if coexists_outside(&mut predicates, producer, &guards, &mediated)? {
+                                conflicts.insert(ids, qubit);
+                                break 'qubits;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    drop(predicates);
+    for ([producer, consumer, reuser], qubit) in conflicts {
+        // A path to either seam endpoint can still leave the reuser inside
+        // the live wire. Check the complete era even for an existing order.
+        let mut choices = [(consumer, reuser), (reuser, producer)].into_iter();
+        loop {
+            let Some((before, after)) = choices.next() else {
+                return Err(crate::CompileError::LiveQubitReuse {
+                    producer,
+                    consumer,
+                    reuser,
+                    qubit,
+                });
+            };
+            if bloq.has_path_with_scratch(after, before, &mut scratch) {
+                continue;
+            }
+            let mut plan = plan_live_era_reversal(
+                bloq,
+                after,
+                before,
+                neighbors,
+                supports,
+                &mut bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits),
+            )?;
+            plan.push(EraOrder {
+                before,
+                after,
+                producer,
+                consumer,
+                reuser,
+                qubit,
+            });
+            match resolve_era_reversal(bloq, &plan, &mut scratch) {
+                Ok(EraReversal::Feasible(edges)) => {
+                    for (from, to) in edges {
+                        bloq.add_edge(from, to, BloqEdge::Order);
+                    }
+                    break;
+                }
+                Ok(EraReversal::Cyclic) | Err(crate::CompileError::LiveQubitReuse { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Drop each handoff that its source's previous handoff already implies.
 ///
 /// Looking through conditional users pairs a qubit's users all-to-all, though
@@ -787,7 +966,10 @@ fn drop_implied_handoffs(pairs: &mut Vec<(BloqNodeId, BloqNodeId)>, rank: &[usiz
 /// source node hovers a layer gap above the previous era's terminating block
 /// on the same footprint, and a bare toposort emitted the later era's port
 /// MPP before the earlier era's readout of the same qubits.
-pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate::CompileError> {
+pub(super) fn induce_occupancy_order_edges(
+    bloq: &mut Bloq,
+    limits: bloq_utils::boolean::BooleanLimits,
+) -> Result<(), crate::CompileError> {
     use bloq_ir::BloqEdgeRef;
 
     struct Footprint {
@@ -830,6 +1012,11 @@ pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate:
                 .iter()
                 .map(|m| (m.pos, 2 * i64::from(m.pos.z))),
         );
+        if let Some(member) = node.block_members().first()
+            && let Some(end) = super::qubit_layout::timeline_end(node)
+        {
+            positions.push((member.pos, end));
+        }
         if let bloq_ir::NodeProvenance::SpatialPortSubstitution { source, .. } = node.provenance {
             positions.push((source, node.layer()));
         }
@@ -913,12 +1100,10 @@ pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate:
                 .iter()
                 .any(|p| !member_columns.contains(&p.truncate()))
         };
-        if moving {
-            // The displaced output face can outlive the block's origin layer.
-            for endpoint in endpoints {
-                z_min = z_min.min(2 * i64::from(endpoint.z));
-                z_max = z_max.max(2 * i64::from(endpoint.z));
-            }
+        // Both stationary and displaced output faces can outlive the origin.
+        for endpoint in endpoints {
+            z_min = z_min.min(2 * i64::from(endpoint.z));
+            z_max = z_max.max(2 * i64::from(endpoint.z));
         }
         let mut placements = SmallVec::new();
         collect_footprint_placements(bloq, node, &mut placements, &mut None);
@@ -1094,10 +1279,27 @@ pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate:
         successors: neighbor_ids(&outgoing_neighbor_slots),
     };
     let mut boundary_checks = Vec::new();
+    let mut spanned_users = Vec::new();
     // Conditional users can disappear; moving users may only touch transit qubits.
     let transparent =
         |slot: u32| conditional_members[slot as usize] || footprints[slot as usize].moving;
     let mut candidate_slots = occupancy_pairs(events, |lower, upper, users, user_slots, span| {
+        if lower == users[0] && users.len() > 2 {
+            for (i, &slot) in users.iter().enumerate() {
+                for &next in &outgoing_neighbor_slots[slot as usize] {
+                    if next.abs_diff(slot as usize) < 2 {
+                        continue;
+                    }
+                    if let Ok(j) = users.binary_search(&(next as u32)) {
+                        for &other in &users[i.min(j) + 1..i.max(j)] {
+                            let ids =
+                                [slot as usize, next, other as usize].map(|s| footprints[s].id);
+                            spanned_users.push((ids, span));
+                        }
+                    }
+                }
+            }
+        }
         let needs_boundary_check = users.iter().any(|&slot| transparent(slot));
         if needs_boundary_check && lower == users[0] {
             // Look through transparent runs so none hides a later era boundary.
@@ -1126,8 +1328,14 @@ pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate:
         !worldline_continues(lower as usize, users, user_slots, Dir::Outgoing)
             && !worldline_continues(upper as usize, users, user_slots, Dir::Incoming)
     });
-    let mut live_supports = LiveSupportCache::default();
-    let mut predicates = bloq_ir::lowering::PredicateAnalysis::new(bloq.top());
+    let mut live_supports = LiveSupportCache {
+        work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
+        ..Default::default()
+    };
+    if !spanned_users.is_empty() {
+        order_spanned_users(bloq, spanned_users, &neighbors, &mut live_supports, limits)?;
+    }
+    let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
     for (lower, upper, span) in boundary_checks {
         if candidate_slots.contains(&(lower, upper)) {
             continue;
@@ -1256,7 +1464,7 @@ pub(super) fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate:
                     to,
                     &neighbors,
                     &mut live_supports,
-                    &mut bloq_ir::lowering::PredicateAnalysis::new(bloq.top()),
+                    &mut bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits),
                 )?,
             };
             let EraReversal::Feasible(edges) = resolve_era_reversal(bloq, &plan, &mut scratch)?
@@ -1280,6 +1488,10 @@ mod tests {
         lowering::{BloqTemplate, TemplateInstance, TemplateInstanceId},
     };
     use glam::{ivec2, ivec3};
+
+    fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate::CompileError> {
+        super::induce_occupancy_order_edges(bloq, Default::default())
+    }
 
     /// A one-qubit block-component node at `pos`, occupying layout qubit `(0,0)`
     /// shifted by `offset` (so two nodes overlap iff their offsets match).
@@ -1374,6 +1586,53 @@ mod tests {
         }));
         bloq.add_edge(bit, inverse, BloqEdge::value(0));
         (bit, inverse)
+    }
+
+    #[test]
+    fn private_port_checks_include_region_instances() {
+        let mut bloq = Bloq::new();
+        let id = add_live_node(&mut bloq, 0, true, false);
+        wrap_in_rus(&mut bloq, id);
+        let check = |offset| {
+            super::super::private_boundary_pair(
+                &bloq,
+                TemplateInstanceId(1),
+                glam::IVec3::Z,
+                glam::IVec2::ZERO,
+                offset,
+            )
+        };
+        assert!(matches!(
+            check(ivec2(0, 0)),
+            Err(crate::CompileError::PrivatePortCoordinateUnavailable { .. })
+        ));
+        check(ivec2(2, 0)).unwrap();
+    }
+
+    #[test]
+    fn stationary_occupancy_includes_the_last_timeline_cell() {
+        for (z, overlap) in [(1, true), (2, true), (3, false)] {
+            let mut bloq = Bloq::new();
+            let tall = add_block_node(&mut bloq, ivec3(0, 0, 0), ivec2(0, 0));
+            bloq.node_mut(tall).unwrap().expect_quantum_mut().timeline =
+                Some(bloq_ir::QuantumTimeline {
+                    layer_round_ends: vec![3, 6, 6],
+                });
+            let next = add_block_node(&mut bloq, ivec3(1, 0, z), ivec2(0, 0));
+            induce_occupancy_order_edges(&mut bloq).unwrap();
+            assert_eq!(bloq.has_path(tall, next), !overlap);
+            let result = super::super::validate_bloq_qubit_layout_for_source(
+                &bloq,
+                &bloq_graph::BlockGraph::new(),
+            );
+            assert_eq!(
+                matches!(
+                    result,
+                    Err(crate::CompileError::OverlappingNodeQubit { .. })
+                ),
+                overlap
+            );
+        }
     }
 
     #[test]
@@ -1666,6 +1925,195 @@ mod tests {
             assert!(!bloq.has_path(earlier_cap, later_cap));
             bloq.deterministic_emit_order().unwrap();
         }
+    }
+
+    fn add_spanned_reuse(bloq: &mut Bloq) -> [BloqNodeId; 5] {
+        let start = add_live_node(bloq, -1, false, true);
+        let producer = add_live_node(bloq, 0, true, true);
+        let reuser = add_block_node(bloq, ivec3(0, 0, 2), ivec2(0, 0));
+        let consumer = add_live_node(bloq, 4, true, true);
+        let end = add_live_node(bloq, 5, true, false);
+        for (from, to) in [(start, producer), (producer, consumer), (consumer, end)] {
+            bloq.add_edge(from, to, BloqEdge::quantum(vec![]));
+        }
+        [start, producer, reuser, consumer, end]
+    }
+
+    fn add_peer_column(bloq: &mut Bloq, producer: BloqNodeId, consumer: BloqNodeId) {
+        for id in [producer, consumer] {
+            let mut peer = bloq[id].expect_quantum().instances[0];
+            peer.id.0 += 10;
+            peer.offset.x = 2;
+            bloq.node_mut(id)
+                .unwrap()
+                .expect_quantum_mut()
+                .instances
+                .push(peer);
+        }
+    }
+
+    #[test]
+    fn direct_seam_on_another_column_does_not_span_the_intermediate_wire() {
+        let mut bloq = Bloq::new();
+        let producer = add_live_node(&mut bloq, 0, false, true);
+        let middle = add_live_node(&mut bloq, 1, true, true);
+        let consumer = add_live_node(&mut bloq, 2, true, false);
+        add_peer_column(&mut bloq, producer, consumer);
+        for (from, to) in [(producer, consumer), (producer, middle), (middle, consumer)] {
+            bloq.add_edge(from, to, BloqEdge::quantum(vec![]));
+        }
+        induce_occupancy_order_edges(&mut bloq).unwrap();
+        assert_eq!(
+            bloq.deterministic_emit_order().unwrap(),
+            [producer, middle, consumer]
+        );
+    }
+
+    #[test]
+    fn a_shortcut_does_not_join_separate_qubit_eras_before_the_handoff() {
+        let mut bloq = Bloq::new();
+        let producer = add_live_node(&mut bloq, 0, false, true);
+        let cap = add_live_node(&mut bloq, 1, true, false);
+        let reset = add_block_node(&mut bloq, ivec3(0, 0, 2), ivec2(0, 0));
+        let fresh = add_live_node(&mut bloq, 3, false, true);
+        let consumer = add_live_node(&mut bloq, 4, true, false);
+        add_peer_column(&mut bloq, producer, consumer);
+        for (from, to) in [(producer, consumer), (producer, cap), (fresh, consumer)] {
+            bloq.add_edge(from, to, BloqEdge::quantum(vec![]));
+        }
+        induce_occupancy_order_edges(&mut bloq).unwrap();
+        assert!(bloq.has_path(cap, reset));
+        assert!(bloq.has_path(reset, fresh));
+    }
+
+    #[test]
+    fn only_the_padded_column_spans_a_reset_between_merged_endpoints() {
+        for column in [0, 2] {
+            let mut bloq = Bloq::new();
+            let producer = add_live_node(&mut bloq, 0, false, true);
+            let reuser = add_block_node(&mut bloq, ivec3(0, 0, 1), ivec2(0, 0));
+            let consumer = add_live_node(&mut bloq, 2, true, false);
+            add_peer_column(&mut bloq, producer, consumer);
+            let template = bloq[producer].expect_quantum().instances[0].template_id;
+            let mut edge = BloqEdge::quantum(vec![bloq_ir::TemporalPipeRef {
+                src: ivec3(column, 0, 0),
+                dst: ivec3(column, 0, 2),
+                hadamard: false,
+            }]);
+            let BloqEdge::Quantum(seam) = &mut edge else {
+                unreachable!()
+            };
+            seam.pipes[0].padding = Some(bloq_ir::PipePadding {
+                offset: ivec2(column, 0),
+                one_round: template,
+                looped: template,
+            });
+            bloq.add_edge(producer, consumer, edge);
+            bloq.add_edge(producer, reuser, BloqEdge::Order);
+            bloq.add_edge(reuser, consumer, BloqEdge::Order);
+            let result = induce_occupancy_order_edges(&mut bloq);
+            if column == 0 {
+                assert!(matches!(
+                    result,
+                    Err(crate::CompileError::LiveQubitReuse { .. })
+                ));
+            } else {
+                result.unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn direct_and_mediated_routes_on_opposite_arms_can_share_a_wire() {
+        let mut bloq = Bloq::new();
+        let producer = add_live_node(&mut bloq, 0, false, true);
+        let middle = add_live_node(&mut bloq, 1, true, true);
+        let consumer = add_live_node(&mut bloq, 2, true, false);
+        let (bit, inverse) = opposite_selectors(&mut bloq);
+        guard_member(&mut bloq, middle, bit);
+        for (from, to, guard) in [
+            (producer, middle, bit),
+            (middle, consumer, bit),
+            (producer, consumer, inverse),
+        ] {
+            let mut edge = BloqEdge::quantum(vec![]);
+            let BloqEdge::Quantum(seam) = &mut edge else {
+                unreachable!()
+            };
+            seam.guard = Some(guard.into());
+            bloq.add_edge(from, to, edge);
+        }
+        induce_occupancy_order_edges(&mut bloq).unwrap();
+        bloq.deterministic_emit_order().unwrap();
+    }
+
+    #[test]
+    fn intermediate_reuse_is_ordered_outside_the_entire_live_wire() {
+        for (after_start, before_end) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let mut bloq = Bloq::new();
+            let [start, producer, reuser, consumer, end] = add_spanned_reuse(&mut bloq);
+            if after_start {
+                bloq.add_edge(producer, reuser, BloqEdge::Order);
+            }
+            if before_end {
+                bloq.add_edge(reuser, consumer, BloqEdge::Order);
+            }
+            let result = induce_occupancy_order_edges(&mut bloq);
+            if after_start && before_end {
+                assert!(matches!(result, Err(crate::CompileError::LiveQubitReuse {
+                    producer: p, consumer: c, reuser: r, qubit
+                }) if (p, c, r, qubit) == (producer, consumer, reuser, ivec2(0, 0))));
+            } else {
+                result.unwrap();
+                assert!(bloq.has_path(end, reuser) || bloq.has_path(reuser, start));
+                bloq.deterministic_emit_order().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn intermediate_reuse_must_clear_both_ends_even_with_an_order_at_the_seam() {
+        let mut wire = Bloq::new();
+        let [start, producer, reuser, consumer, end] = add_spanned_reuse(&mut wire);
+        for ((from, to), (before, after)) in [
+            ((consumer, reuser), (end, reuser)),
+            ((reuser, producer), (reuser, start)),
+        ] {
+            let mut allowed = wire.clone();
+            allowed.add_edge(from, to, BloqEdge::Order);
+            let mut blocked = allowed.clone();
+            blocked.add_edge(after, before, BloqEdge::Order);
+
+            induce_occupancy_order_edges(&mut allowed).unwrap();
+            assert!(allowed.has_path(before, after));
+            allowed.deterministic_emit_order().unwrap();
+            assert!(matches!(
+                induce_occupancy_order_edges(&mut blocked),
+                Err(crate::CompileError::LiveQubitReuse { reuser: id, .. }) if id == reuser
+            ));
+        }
+    }
+
+    #[test]
+    fn intermediate_reuse_honors_guards_and_certification_limits() {
+        let mut bloq = Bloq::new();
+        let producer = add_live_node(&mut bloq, 0, false, true);
+        let reuser = add_block_node(&mut bloq, ivec3(0, 0, 2), ivec2(0, 0));
+        let consumer = add_live_node(&mut bloq, 4, true, false);
+        let (bit, inverse) = opposite_selectors(&mut bloq);
+        guard_member(&mut bloq, reuser, bit);
+        guard_member(&mut bloq, consumer, inverse);
+        bloq.add_edge(producer, consumer, BloqEdge::quantum(vec![]));
+        bloq.add_edge(producer, reuser, BloqEdge::Order);
+        bloq.add_edge(reuser, consumer, BloqEdge::Order);
+        let limited = bloq_utils::boolean::BooleanLimits {
+            max_steps: 0,
+            ..Default::default()
+        };
+        super::induce_occupancy_order_edges(&mut bloq, limited).unwrap_err();
+        induce_occupancy_order_edges(&mut bloq).unwrap();
     }
 
     #[test]

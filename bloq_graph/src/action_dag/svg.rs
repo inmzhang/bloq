@@ -229,6 +229,55 @@ mod tests {
     }
 
     #[test]
+    fn common_cube_readout_waits_for_an_optional_surgery_cut() {
+        for control in ["enable", "s"] {
+            let driver = if control == "enable" {
+                "in enable"
+            } else {
+                "4: ZXZ [4,0,0]\n s = measure 4"
+            };
+            let source = format!(
+                "BLOG 1.0
+module main {{
+ {driver}
+ 0: ZXZ [0,0,0]
+ 1: ZXZ [0,0,-1]
+ 2: ZXZ [1,0,-1]
+ 1 -> 0
+ branch b {{
+  false {{
+   10: ZXZ [1,0,0]
+   2 -> 10
+  }}
+  true {{
+   11: ZXZ [1,0,0]
+   2 -> 11
+   0 -> 11
+  }}
+ }}
+ resolve b if {control}
+ result = measure 0
+}}"
+            );
+            let graph = crate::BlockGraph::from_text(&source)
+                .unwrap()
+                .flatten()
+                .unwrap();
+            let dag = graph.analyze_action_graph().unwrap();
+            let branch = usize::from(control == "s");
+            assert!(
+                dag.dependencies()
+                    .any(|edge| edge == (branch, branch + 1, ActionDependency::BranchSupport))
+            );
+            assert!(
+                !dag.dependencies().any(
+                    |(_, to, kind)| to == branch + 1 && kind == ActionDependency::ReadoutParity
+                )
+            );
+        }
+    }
+
+    #[test]
     fn continuing_branch_analysis_waits_for_the_selected_physical_readout() {
         let source = crate::BlockGraph::from_text(
             r#"BLOG 1.0
@@ -265,6 +314,10 @@ module main {
         assert!(
             dag.dependencies()
                 .any(|edge| edge == (1, 2, ActionDependency::BranchSupport))
+        );
+        assert!(
+            !dag.dependencies()
+                .any(|edge| edge == (0, 2, ActionDependency::ReadoutParity))
         );
         assert_eq!(flat.to_blog_text(), before);
         let mut constant = flat.clone();

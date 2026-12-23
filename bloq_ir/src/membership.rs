@@ -9,6 +9,80 @@ use bloq_utils::boolean::{
 
 mod order;
 
+type Contributions<'a> = FxMap<u32, Vec<(u32, &'a crate::NodeDetectorParity)>>;
+
+/// Selector slots and conditional parity terms indexed by the rows they affect.
+/// Build once per validated quantum node. Unguarded rows need no entries.
+#[derive(Debug, Default)]
+pub struct QuantumGuardIndex<'a> {
+    instances: FxMap<crate::TemplateInstanceId, u32>,
+    detectors: FxMap<u32, u32>,
+    bundles: FxMap<u32, u32>,
+    restarts: FxMap<u32, u32>,
+    detector_terms: Contributions<'a>,
+    restart_terms: Contributions<'a>,
+}
+
+impl<'a> QuantumGuardIndex<'a> {
+    /// Index all registrations in source order without expanding pooled bundles.
+    pub fn new(node: &'a crate::QuantumNode) -> Self {
+        let mut index = Self::default();
+        for guard in &node.guards {
+            for &id in &guard.instances {
+                index.instances.insert(id, guard.input);
+            }
+            for (members, slots) in [
+                (&guard.detectors, &mut index.detectors),
+                (&guard.detector_bundles, &mut index.bundles),
+                (&guard.restarts, &mut index.restarts),
+            ] {
+                for &member in members {
+                    slots.insert(member, guard.input);
+                }
+            }
+            for (contributions, terms) in [
+                (&guard.detector_parities, &mut index.detector_terms),
+                (&guard.restart_parities, &mut index.restart_terms),
+            ] {
+                for (row, parity) in contributions {
+                    terms.entry(*row).or_default().push((guard.input, parity));
+                }
+            }
+        }
+        index
+    }
+
+    /// Slot enabling a placed template, if conditional.
+    pub fn instance(&self, id: crate::TemplateInstanceId) -> Option<u32> {
+        self.instances.get(&id).copied()
+    }
+
+    /// Slot enabling an inline detector, if conditional.
+    pub fn detector(&self, row: u32) -> Option<u32> {
+        self.detectors.get(&row).copied()
+    }
+
+    /// Slot enabling a detector bundle use, if conditional.
+    pub fn bundle(&self, index: u32) -> Option<u32> {
+        self.bundles.get(&index).copied()
+    }
+
+    /// Slot enabling a restart, if conditional.
+    pub fn restart(&self, row: u32) -> Option<u32> {
+        self.restarts.get(&row).copied()
+    }
+
+    /// Additional XOR terms for a selected inline detector, in registration order.
+    pub fn detector_contributions(&self, row: u32) -> &[(u32, &'a crate::NodeDetectorParity)] {
+        self.detector_terms.get(&row).map_or(&[], Vec::as_slice)
+    }
+
+    /// Additional XOR terms for a selected restart, in registration order.
+    pub fn restart_contributions(&self, row: u32) -> &[(u32, &'a crate::NodeDetectorParity)] {
+        self.restart_terms.get(&row).map_or(&[], Vec::as_slice)
+    }
+}
+
 /// Required predicates and excluded conjunctions of one coexistence query.
 type CoexistenceQuery = (Box<[ValueRef]>, Box<[Vec<ValueRef>]>);
 
@@ -578,7 +652,7 @@ impl<'a> PredicateAnalysis<'a> {
         Ok(false)
     }
 
-    fn input(&mut self, node: BloqNodeId, slot: u32) -> Result<ValueRef, Error> {
+    pub(crate) fn input(&mut self, node: BloqNodeId, slot: u32) -> Result<ValueRef, Error> {
         if !self.inputs.contains_key(&node) {
             let mut inputs = FxMap::default();
             for input in self.graph.value_inputs(node) {
@@ -946,7 +1020,7 @@ pub(crate) fn validate_merge(
 
 /// Keep exactly the tick/repeat structure, including nonempty plain segments.
 /// The regular merge remains the sole authority for aligned-body legality.
-fn circuit_shape(source: &bloq_circuit::CoordCircuit) -> bloq_circuit::CoordCircuit {
+pub(crate) fn circuit_shape(source: &bloq_circuit::CoordCircuit) -> bloq_circuit::CoordCircuit {
     use bloq_circuit::{BodyId, CircuitBody, CoordCircuit, GateType, Op};
     let mut shape = CoordCircuit::new();
     for index in 0..source.body_count() {
@@ -987,10 +1061,29 @@ impl PredicateAnalysis<'_> {
         predicates: &[BloqNodeId],
         limit: usize,
     ) -> Result<Vec<Vec<bool>>, Error> {
+        let values = predicates
+            .iter()
+            .copied()
+            .map(ValueRef::from)
+            .collect::<Vec<_>>();
+        self.value_tuples_up_to(&values, limit)
+    }
+
+    /// Like [`Self::values_up_to`], preserving the selected observable output
+    /// of each predicate, including its independent frame-flip bit.
+    ///
+    /// # Errors
+    ///
+    /// Returns malformed predicate dataflow or exhausted Boolean resources.
+    pub fn value_tuples_up_to(
+        &mut self,
+        predicates: &[ValueRef],
+        limit: usize,
+    ) -> Result<Vec<Vec<bool>>, Error> {
         self.charge(predicates.len())?;
         let roots = predicates
             .iter()
-            .map(|&node| self.guard(Some(node.into())))
+            .map(|&value| self.guard(Some(value)))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(self.diagram.values_up_to(&roots, limit)?)
     }

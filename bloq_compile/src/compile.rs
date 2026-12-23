@@ -87,6 +87,28 @@ pub struct CompileArtifacts {
     pub warnings: Vec<&'static str>,
 }
 
+/// Fixed X/Z measurements and the corresponding selective arms have
+/// one closing round. Any decoder wait or manual padding happens later.
+fn closing_round_warnings(graph: &BlockGraph, distance: u32) -> Vec<&'static str> {
+    const WARNING: &str = "At d >= 11, a single unpadded X/Z closing round on a fixed or selective measurement can reduce circuit distance. Check the emitted circuit's fault distance and add memory rounds on the incoming readout seam if needed.";
+    let arms = graph
+        .branch_definitions()
+        .iter()
+        .flat_map(|branch| branch.on_false().blocks().chain(branch.on_true().blocks()));
+    if distance >= 11
+        && graph.blocks().chain(arms).any(|block| {
+            matches!(
+                block.kind(),
+                BlockKind::Measurement(_) | BlockKind::Selective(_)
+            )
+        })
+    {
+        vec![WARNING]
+    } else {
+        Vec::new()
+    }
+}
+
 /// A compiled block graph for one physical target, ready for repeated linking.
 ///
 /// It shares the finished IR and advisories. Linking returns an independently
@@ -1051,7 +1073,7 @@ impl CompileContext {
             .materialize_clifford_distance_relation(&proxy.pins)?;
         let (mut graph, ports) =
             crate::port::expand_port_topology(&source_graph, self.config.code_distance())?;
-        crate::signature::fold_y_wires(&mut graph, &ports)?;
+        crate::signature::fold_y_wires(&mut graph, &ports, &source_graph)?;
         self.proxy_preflight(graph.into_owned(), stabilizers, ports)
     }
 
@@ -1181,7 +1203,7 @@ impl CompileContext {
                 let graph = graph.fix_shadowed_faces();
                 let (mut graph, ports) =
                     crate::port::expand_port_topology(&graph, self.config.code_distance())?;
-                crate::signature::fold_y_wires(&mut graph, &ports)?;
+                crate::signature::fold_y_wires(&mut graph, &ports, &oriented_graph)?;
                 let local_positions = oriented_sites
                     .iter()
                     .filter(|(_, site)| site.definition == *name && site.instance_path.is_empty())
@@ -1295,6 +1317,7 @@ impl CompileContext {
                 BlockLayout::new(config.code_distance()),
             ),
             &stabilizers,
+            config.certification_limits().boolean_limits(),
         )?;
         bloq.insert_metadata(CODE_DISTANCE_METADATA_KEY, config.code_distance());
         bloq.insert_metadata(CONVENTION_METADATA_KEY, "fixed-bulk".to_owned());
@@ -1309,7 +1332,7 @@ impl CompileContext {
         Ok(CompileArtifacts {
             bloq,
             compile_duration: Duration::ZERO,
-            warnings: Vec::new(),
+            warnings: closing_round_warnings(&graph, config.code_distance()),
         })
     }
 
@@ -2680,6 +2703,80 @@ mod tests {
     }
 
     #[test]
+    fn closing_round_distance_advisory_is_targeted_and_shared_by_proxies() {
+        let fixed = BlockGraph::from_text(
+            "BLOG 1.0
+module main {
+    0: XXZ [0,0,0]
+    1: ZXZ [-1,0,0]
+    2: XZZ [0,1,0]
+    3: ZXZ [1,0,0]
+    4: X [1,0,1]
+    0 -> 1
+    0 -> 2
+    0 -> 3
+    3 -> 4
+}",
+        )
+        .unwrap();
+        let d11 = CompileConfig::new(11);
+        let ctx = CompileContext::new(d11);
+        let object = ctx.compile_object(&fixed).unwrap();
+        let native = ctx.link_object(&object).unwrap();
+        let proxy = compile_clifford_proxy(d11, &fixed, &[]).unwrap();
+        let selective = ctx
+            .compile_and_validate(&selective_measurement_graph())
+            .unwrap();
+        assert_eq!(native.warnings.len(), 1);
+        assert!(native.warnings[0].contains("reduce circuit distance"));
+        assert_eq!(native.warnings, proxy.warnings);
+        assert_eq!(native.warnings, selective.warnings);
+        assert!(
+            CompileContext::new(CompileConfig::new(9))
+                .compile(&fixed)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        let memory = stacked_memory_graph(Pipe::new(IVec3::ZERO, Direction::ZPLUS));
+        assert!(ctx.compile(&memory).unwrap().warnings.is_empty());
+    }
+
+    #[test]
+    fn closing_round_distance_advisory_includes_hidden_branch_measurements() {
+        let graph = BlockGraph::from_text(
+            "BLOG 1.0
+module main {
+    0: ZXZ [0,0,0]
+    1: ZXZ [3,0,0]
+    branch b {
+        false {
+            2: X [0,0,1]
+            0 -> 2
+        }
+        true {
+            3: ZXZ [0,0,1]
+            0 -> 3
+        }
+    }
+    m = measure 1
+    resolve b if m
+}",
+        )
+        .unwrap();
+        assert!(
+            !graph
+                .blocks()
+                .any(|block| matches!(block.kind(), BlockKind::Measurement(_)))
+        );
+        let artifacts = CompileContext::new(CompileConfig::new(11))
+            .compile(&graph)
+            .unwrap();
+        assert_eq!(artifacts.warnings.len(), 1);
+        assert!(artifacts.warnings[0].contains("reduce circuit distance"));
+    }
+
+    #[test]
     fn fixed_measurement_lowers_without_a_region_and_emits_stim() {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
@@ -2757,6 +2854,67 @@ mod tests {
         let reversed = compile(Pipe::new(IVec3::Z, Direction::ZMINUS).with_hadamard());
 
         assert_eq!(forward, reversed);
+    }
+
+    #[test]
+    fn multi_generator_proxy_frame_matches_native_hadamard_polarity() {
+        // The two public rows meet as X and Z on the same temporal H.
+        // Their combined Y contributes a sign absent from either row alone.
+        let graph = BlockGraph::from_text(
+            "BLOG 1.0
+
+module main {
+out q0: data = 5
+out q1: data = 6
+out q2: data = 7
+out q3: data = 8
+
+0: XXZ [0, 0, 0]
+1: XZZ [0, 1, 0]
+2: XZZ [0, -1, 0]
+3: ZXZ [1, 0, 0]
+4: ZXZ [-1, 0, 0]
+5: Port [0, -1, 1]
+6: Port [-1, 0, 2]
+9: XZX [-1, 0, 1]
+10: Y [-2,0,1]
+7: Port [0, 1, 1]
+8: Port [1, 0, 1]
+[0, 0, 0] -> +X
+[0, 1, 0] -> -Y
+[0, 1, 0] -> +Z
+[0, -1, 0] -> +Y
+[0, -1, 0] -> +Z
+[1, 0, 0] -> +Z
+[-1, 0, 0] -> +X
+[-1, 0, 0] -H> +Z
+9 -> 10
+9 -> 6
+}",
+        )
+        .unwrap();
+        let native = compile(&graph, 3).unwrap();
+        let proxy = compile_clifford_proxy(CompileConfig::new(3), &graph, &[])
+            .unwrap()
+            .bloq;
+        let resolve = |program: &bloq_ir::Bloq| {
+            program.validate().unwrap();
+            let frame = program
+                .output_frames()
+                .into_iter()
+                .find(|frame| frame.port == ivec3(-1, 0, 2))
+                .unwrap();
+            program
+                .resolve_classical(frame.z, bloq_ir::ClassicalAssignment::Uniform(false))
+                .unwrap()
+        };
+        let native = resolve(&native);
+        let proxy = resolve(&proxy);
+        assert_eq!(proxy.decoder_observables.len(), 2);
+        assert_eq!(native.measurements.len(), 42);
+        assert_eq!(proxy.measurements, native.measurements);
+        assert!(native.sign);
+        assert_eq!(proxy.sign, native.sign);
     }
 
     #[test]
@@ -4032,6 +4190,81 @@ mod tests {
         });
 
         assert_eq!(concurrent, sequential);
+    }
+
+    #[test]
+    fn spatial_y_wire_folding_is_local_to_the_affected_component() {
+        let branch = "
+            10: XZX [8,0,-1]
+            branch b {
+                false {
+                    11: XZX [8,0,0]
+                    10 -> 11
+                }
+                true {
+                    12: ZXZ [8,0,0]
+                    10 -H> 12
+                }
+            }
+            resolve b if m";
+        for other in [
+            String::new(),
+            "m = measure 9".to_owned(),
+            format!("m = measure 9\n{branch}"),
+        ] {
+            let source = format!(
+                "BLOG 1.0
+module Cap {{
+    out q: data = 1
+    0: ZXZ [0,0,0]
+    1: Port [1,0,0] role=output
+    2: Y [-1,0,0]
+    0 -> 1
+    2 -> 0
+}}
+module main {{
+    out r: data = 2
+    cap: Cap @ [0,0,0]
+    1: XZX [1,0,0]
+    2: Port [1,0,1] role=output
+    cap.q -H> 1
+    1 -> 2
+    9: ZXZ [5,0,0]
+    {other}
+}}"
+            );
+            let graph = BlockGraph::from_text(&source).unwrap();
+            CompileContext::new(CompileConfig::new(3))
+                .compile_and_validate(&graph)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn walking_patch_cannot_clobber_an_output_port_in_its_start_layer() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0
+             0: Port [0,0,0] role=input
+             1: walk XZX [0,0,1] -> [1,0,2]
+             2: Port [1,0,3] role=output
+             3: XZX [1,0,0]
+             4: Port [1,0,1] role=output
+             0 -> +Z
+             [1,0,2] -> +Z
+             3 -> +Z",
+        )
+        .unwrap();
+        for error in [
+            CompileContext::new(CompileConfig::new(3))
+                .compile_and_validate(&graph)
+                .unwrap_err(),
+            compile_clifford_proxy(CompileConfig::new(3), &graph, &[]).unwrap_err(),
+        ] {
+            assert!(
+                matches!(error, CompileError::OverlappingNodeQubit { .. }),
+                "{error}"
+            );
+        }
     }
 
     #[test]

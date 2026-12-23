@@ -58,12 +58,6 @@ impl GuardedReadoutPlan {
             actions.iter().position(|action| matches!(action, Action::Branch { target: site, .. } if site == target))
                 .map(|ordinal| (name.clone(), ordinal))
         }).collect::<BTreeMap<_, _>>();
-        let mut owners = BTreeMap::new();
-        for region in self.topology.source.branch_regions()? {
-            for block in region.on_true().blocks().chain(region.on_false().blocks()) {
-                owners.insert(block.pos().to_array(), branches[&region.name]);
-            }
-        }
         let mut edges = Vec::new();
         for index in 0..self.surfaces.len() {
             let GuardedSurfaceKind::Readout { name, folds } = self.surfaces[index].kind.clone()
@@ -71,17 +65,8 @@ impl GuardedReadoutPlan {
                 continue;
             };
             let consumer = names[&name];
-            let mut roots = BTreeSet::from([self.surfaces[index].row.active]);
-            self.topology
-                .diagram
-                .charge(self.surfaces[index].row.terms().len())?;
-            roots.extend(
-                self.surfaces[index]
-                    .row
-                    .terms()
-                    .iter()
-                    .map(|&(_, root)| root),
-            );
+            // Guard outcomes choose geometry, fills, or feedback. Only a fold
+            // actually consumes another readout's decoded parity.
             for (predecessor, guard) in folds {
                 if self
                     .topology
@@ -94,7 +79,6 @@ impl GuardedReadoutPlan {
                         consumer,
                         ActionDependency::ReadoutParity,
                     ));
-                    roots.insert(guard);
                 }
             }
             for (ordinal, guard) in self.surfaces[index].feedbacks.clone() {
@@ -109,50 +93,32 @@ impl GuardedReadoutPlan {
                         consumer,
                         ActionDependency::FeedbackAnticommutation,
                     ));
-                    roots.insert(guard);
                 }
             }
             for position in self.support_sites(index) {
-                for case in self.local_cases(index, IVec3::from_array(position), ONE)? {
-                    roots.insert(case.guard);
+                let cases = self.local_cases(index, IVec3::from_array(position), ONE)?;
+                if !cases.is_empty() {
                     // Even a constant selector must choose the physical owner
                     // before a record in that branch can be read.
-                    if let Some(&predecessor) = owners.get(&position) {
+                    for &variable in self
+                        .topology
+                        .site_branches
+                        .get(&position)
+                        .into_iter()
+                        .flatten()
+                    {
+                        let GuardedVariable::Branch { name, .. } =
+                            &self.topology.variables[variable]
+                        else {
+                            unreachable!("structural selector")
+                        };
+                        let predecessor = branches[name];
                         edges.push((predecessor, consumer, ActionDependency::BranchSupport));
                     }
-                    if case.selective.is_some()
+                    if cases.iter().any(|case| case.selective.is_some())
                         && let Some(&predecessor) = resolves.get(&position)
                     {
                         edges.push((predecessor, consumer, ActionDependency::SelectiveSupport));
-                    }
-                }
-            }
-            for root in roots {
-                self.topology.diagram.charge(1)?;
-                if root == ZERO || root == ONE {
-                    continue;
-                }
-                let root = self
-                    .topology
-                    .diagram
-                    .constrain(root, self.topology.domain)?;
-                if root == ZERO || root == ONE {
-                    continue;
-                }
-                self.topology
-                    .diagram
-                    .charge(self.topology.diagram.nodes().len())?;
-                for variable in self.topology.diagram.variables(root) {
-                    let (predecessor, reason) = match &self.topology.variables[variable] {
-                        GuardedVariable::Branch { name, .. } => {
-                            (branches.get(name), ActionDependency::BranchSupport)
-                        }
-                        GuardedVariable::Outcome(name) => {
-                            (names.get(name), ActionDependency::ReadoutParity)
-                        }
-                    };
-                    if let Some(&predecessor) = predecessor {
-                        edges.push((predecessor, consumer, reason));
                     }
                 }
             }
@@ -1088,6 +1054,8 @@ mod tests {
             .unwrap();
             let columns = relation.columns.clone();
             let local = relation.local.clone();
+            // Planning can compact and renumber the diagram owning these guards.
+            let original = relation.topology.diagram.clone();
             let mut plan = relation.plan_readouts().unwrap();
             for surface in 0..plan.surfaces.len() {
                 for position in plan
@@ -1104,7 +1072,11 @@ mod tests {
                         };
                         let variant = local[&position.to_array()]
                             .iter()
-                            .find(|variant| evaluate(variant.guard))
+                            .find(|variant| {
+                                original.evaluate(variant.guard, |variable| {
+                                    witness.get(&variable).copied().unwrap_or(false)
+                                })
+                            })
                             .unwrap();
                         let zx = &variant.zx;
                         let row = &plan.surfaces[surface].row;

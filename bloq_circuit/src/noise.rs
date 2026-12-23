@@ -75,7 +75,13 @@ impl NoiseModel {
             // ponytail: partial moments expand; use loop peeling if large partial-moment loops matter.
             noisy.flatten()?;
         }
-        let footprint = noisy.qubits();
+        // Layout also includes reserved records and unused bodies. Only
+        // executed operations contribute qubits to an idle moment.
+        let footprint = if self.p_idle == 0.0 {
+            FxHashSet::default()
+        } else {
+            noisy.executed_qubits()?
+        };
         let ideal_qubits = ideal_qubits.iter().copied().collect::<FxHashSet<_>>();
         for index in 0..noisy.body_count() {
             let body = crate::circuit::checked_body_id(index)?;
@@ -327,6 +333,43 @@ mod tests {
     use glam::ivec2;
 
     use super::*;
+
+    #[test]
+    fn idle_footprint_ignores_dead_bodies_and_reserved_records() {
+        let mut circuit = CoordCircuit::new();
+        for qubit in [IVec2::X, IVec2::Y] {
+            let record = circuit.reserve_measurement_id(qubit);
+            let body = circuit.add_body(crate::CircuitBody::from_ops(vec![Op::Measure {
+                basis: PauliBasis::Z,
+                qubits: vec![qubit],
+                measurements: vec![record],
+                flip_probability: 0.0,
+            }]));
+            if qubit == IVec2::X {
+                circuit.push_repeat(body, 0);
+            }
+        }
+        circuit.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
+        circuit.tick();
+        circuit.tick();
+        let noisy = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        }
+        .noisy_circuit(&circuit)
+        .unwrap();
+        let idle: Vec<_> = noisy
+            .body(noisy.entry_body())
+            .unwrap()
+            .ops()
+            .iter()
+            .filter_map(|op| match op {
+                Op::Depolarize1 { qubits, .. } => Some(qubits.as_slice()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(idle, [&[IVec2::ZERO]]);
+    }
 
     #[test]
     fn idle_noise_propagates_expansion_limits_without_panicking() {

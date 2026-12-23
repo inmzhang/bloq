@@ -30,17 +30,24 @@ pub(crate) fn plan_readouts(
     Ok((summary, plan))
 }
 
+pub(crate) fn planned_action_graph(
+    plan: &mut GuardedReadoutPlan,
+) -> Result<ActionDag, BlockGraphError> {
+    let mut dag = plan
+        .topology
+        .source
+        .build_action_graph(&plan.topology.source.actions())?;
+    dag.attach_guarded_dependencies(plan.action_dependencies()?)?;
+    Ok(dag)
+}
+
 pub(crate) fn analyze(
     source: &BlockGraph,
     limits: ModuleCertificationLimits,
 ) -> Result<ActionDag, BlockGraphError> {
     let (summary, mut plan) = plan_readouts(source, limits)?;
     let linked = summary.linked();
-    let mut dag = plan
-        .topology
-        .source
-        .build_action_graph(&plan.topology.source.actions())?;
-    dag.attach_guarded_dependencies(plan.action_dependencies()?)?;
+    let mut dag = planned_action_graph(&mut plan)?;
 
     let mut owners = BTreeMap::new();
     let mut pending = vec![(source.root(), String::new())];

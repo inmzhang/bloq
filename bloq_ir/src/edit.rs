@@ -108,6 +108,9 @@ pub enum EditError {
         /// Number of top-level repeats found.
         repeats: usize,
     },
+    /// A repetition edit would invalidate a live measurement or merge.
+    #[error("invalid template repetition edit: {0}")]
+    InvalidRepetitions(#[source] Box<crate::BloqValidationError>),
     /// Stored seam data disagrees with its templates.
     #[error("stored seam is inconsistent with template boundary flows")]
     InvalidStoredSeam,
@@ -633,50 +636,53 @@ impl Bloq {
     /// Retune a template's bulk duration: rewrite the repetition count of its
     /// single top-level `REPEAT`.
     ///
-    /// This is how a compiled program's memory-round budget is changed without
-    /// recompiling, and it is a *structural* rewrite: neither the template's
-    /// side tables nor its boundary flows depend on the repetition count (a
-    /// loop's recurrence is stated per iteration), so nothing else has to move.
-    /// Measurement ids are per body, not per iteration, so the program's
-    /// measurement registry is unaffected too.
-    ///
-    /// Templates are pooled and shared, so **every** instance of `template`
-    /// changes with it. That is usually the point — one cube kind, one bulk
-    /// duration — but a caller that means to retune only some placements must
-    /// check the sharing itself; this call cannot tell the two intents apart.
+    /// All placements share the new count. A zero count may remove a live
+    /// measurement, and peers may need matching repeat counts. Use
+    /// [`Self::set_template_repetitions_batch`] to retune those peers together.
     ///
     /// # Errors
     ///
-    /// Returns [`EditError::UnknownTemplate`] for an id outside the pool, and
-    /// [`EditError::TemplateNotSingleLooped`] when the template's entry body
-    /// has anything other than exactly one top-level `REPEAT` — with zero
-    /// there is no loop to retune, and with several the call would silently
-    /// mean "all of them".
-    ///
-    /// # Panics
-    ///
-    /// Panics only if a template disappears after it is read from the pool.
+    /// Returns [`EditError`] for a missing template, a template without
+    /// exactly one top-level repeat, or an invalid resulting program.
+    /// On failure the original program is unchanged.
     pub fn set_template_repetitions(
         &mut self,
         template: TemplateId,
         repetitions: u32,
     ) -> Result<(), EditError> {
-        let repeats = self
-            .templates()
-            .get(template)
-            .ok_or(EditError::UnknownTemplate { template })?
-            .circuit
-            .entry_top_level_repeats()
-            .len();
-        if repeats != 1 {
-            return Err(EditError::TemplateNotSingleLooped { template, repeats });
+        self.set_template_repetitions_batch(&[(template, repetitions)])
+    }
+
+    /// Retune pooled templates together and validate all uses before publishing.
+    /// For a repeated template id the last requested count wins.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::set_template_repetitions`]. The edit is atomic.
+    pub fn set_template_repetitions_batch(
+        &mut self,
+        changes: &[(TemplateId, u32)],
+    ) -> Result<(), EditError> {
+        if changes.is_empty() {
+            return Ok(());
         }
-        let template = self
-            .templates_mut()
-            .make_mut(template)
-            .expect("the template was just read from the pool");
-        set_single_repeat_count(template, repetitions);
-        self.specialized_padding.clear();
+        let mut candidate = self.clone();
+        for &(template, repetitions) in changes {
+            let target = candidate
+                .templates_mut()
+                .make_mut(template)
+                .ok_or(EditError::UnknownTemplate { template })?;
+            let repeats = target.circuit.entry_top_level_repeats().len();
+            if repeats != 1 {
+                return Err(EditError::TemplateNotSingleLooped { template, repeats });
+            }
+            set_single_repeat_count(target, repetitions);
+        }
+        candidate.specialized_padding.clear();
+        candidate
+            .validate()
+            .map_err(|error| EditError::InvalidRepetitions(Box::new(error)))?;
+        *self = candidate;
         Ok(())
     }
 
@@ -782,7 +788,8 @@ impl Bloq {
     /// halves. Partial seams leaving a merge may move closures between nodes
     /// and retarget output-face operators; full-node seams preserve side-table
     /// entries one-for-one. `rounds` is recorded as memory-padding provenance
-    /// on the new node.
+    /// on the new node. The caller must supply the duration of the provided
+    /// circuits. Use [`Self::insert_memory_rounds`] to select padding by duration.
     ///
     /// Returns the new padding node id. Re-resolve node ids held across this
     /// call because vacant slots may be recycled.
@@ -1147,6 +1154,7 @@ impl Bloq {
                 .quantum_selections(target)?
                 .ok_or(EditError::MembershipSelectionRequired)?
         };
+        let guards = crate::membership::QuantumGuardIndex::new(quantum);
         for choice in choices {
             let selected = node.select_quantum_members(|slot| choice.values.get(&slot).copied())?;
             let selected = selected.expect_quantum();
@@ -1170,12 +1178,9 @@ impl Bloq {
                 updated.restarts.extend(restarts);
                 continue;
             }
-            let detector_indices = (0..quantum.detectors.len() as u32).filter(|index| {
-                !quantum
-                    .guards
-                    .iter()
-                    .any(|guard| !choice.values[&guard.input] && guard.detectors.contains(index))
-            });
+            let enabled = |slot: u32| choice.values[&slot];
+            let detector_indices = (0..quantum.detectors.len() as u32)
+                .filter(|&index| guards.detector(index).is_none_or(enabled));
             let mut changed = detector_indices
                 .zip(&selected.detectors)
                 .zip(detector_remove)
@@ -1195,12 +1200,8 @@ impl Bloq {
                     guard.detector_parities.push((index, delta));
                 }
             }
-            let restart_indices = (0..quantum.restarts.len() as u32).filter(|index| {
-                !quantum
-                    .guards
-                    .iter()
-                    .any(|guard| !choice.values[&guard.input] && guard.restarts.contains(index))
-            });
+            let restart_indices = (0..quantum.restarts.len() as u32)
+                .filter(|&index| guards.restart(index).is_none_or(enabled));
             let changed = restart_indices
                 .zip(&selected.restarts)
                 .zip(restart_remove)
@@ -2547,6 +2548,32 @@ graph {{
             [8],
             "retuning is copy-on-write"
         );
+    }
+
+    #[test]
+    fn repetition_edits_validate_all_merged_placements_atomically() {
+        let mut bloq = Bloq::new();
+        let a = bloq.add_template(looped_template(3));
+        let b = bloq.add_template(looped_template(3));
+        let mut node = BloqNode::from_members(vec![]);
+        node.expect_quantum_mut().instances = vec![
+            TemplateInstance::new(TemplateInstanceId(0), a, IVec2::ZERO),
+            TemplateInstance::new(TemplateInstanceId(1), b, IVec2::X),
+        ];
+        bloq.add_node(node);
+        bloq.validate().unwrap();
+        let before = bloq.to_binary();
+        assert!(matches!(
+            bloq.set_template_repetitions(a, 4),
+            Err(EditError::InvalidRepetitions(_))
+        ));
+        assert_eq!(before, bloq.to_binary());
+        bloq.set_template_repetitions_batch(&[(a, 4), (b, 4)])
+            .unwrap();
+        bloq.validate().unwrap();
+        for id in [a, b] {
+            assert_eq!(bloq.templates()[id].circuit.entry_top_level_repeats(), [4]);
+        }
     }
 
     #[test]

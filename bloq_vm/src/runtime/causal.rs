@@ -200,6 +200,7 @@ enum RoundKind {
 
 #[derive(Debug, Clone)]
 struct CycleSnapshot {
+    incoming_seam: bool,
     previous: Vec<Option<(RecordId, bool)>>,
 }
 
@@ -296,10 +297,22 @@ fn filled_register<T: Clone>(
     Ok(values)
 }
 
+/// Reports at the same physical cut collapse one copy in scheduler order.
+/// The live simulation and its actor RNGs are unaffected. Each retry epoch
+/// owns an independent sampling stream, including across equal-time cuts.
+/// Within an epoch a cut extends across elapsed time until a mutating
+/// operation invalidates the snapshots. Equal timestamps alone do not
+/// identify a cut when a physical operation intervenes.
+struct BoundarySampler {
+    rng: Simulator,
+    snapshot: Option<Simulator>,
+}
+
 struct Machine<'a> {
     program: &'a Program,
     config: RuntimeConfig,
     simulator: Simulator,
+    boundary_samplers: HashMap<u64, BoundarySampler>,
     peak_rank: usize,
     decoder: MockStreamingDecoder,
     now: f64,
@@ -385,6 +398,7 @@ impl<'a> Machine<'a> {
         let mut machine = Self {
             program,
             simulator,
+            boundary_samplers: HashMap::new(),
             peak_rank,
             config,
             decoder,
@@ -585,6 +599,30 @@ impl<'a> Machine<'a> {
             .all(|dependency| self.states[*dependency as usize].end().is_some())
     }
 
+    fn sample_boundary(&mut self, epoch: u64, product: &PauliString) -> Result<bool, RuntimeError> {
+        let sampler = self
+            .boundary_samplers
+            .entry(epoch)
+            .or_insert_with(|| BoundarySampler {
+                rng: Simulator::with_seed(0, actor_seed(self.config.seed, TaskId::MAX, epoch)),
+                snapshot: None,
+            });
+        let snapshot = sampler.snapshot.get_or_insert_with(|| {
+            let mut snapshot = self.simulator.clone();
+            snapshot.restore_rng_from(&sampler.rng);
+            snapshot
+        });
+        let value = snapshot.measure_observable(product)?.outcome;
+        sampler.rng.restore_rng_from(snapshot);
+        Ok(value)
+    }
+
+    fn advance_boundary(&mut self) {
+        for sampler in self.boundary_samplers.values_mut() {
+            sampler.snapshot = None;
+        }
+    }
+
     fn start_classical(&mut self, task: TaskId) -> Result<(), RuntimeError> {
         self.step()?;
         let value = self.program.tasks[task as usize].clone();
@@ -592,7 +630,6 @@ impl<'a> Machine<'a> {
             .epoch()
             .ok_or(RuntimeError::MissingTask(task))?;
         let start = self.now;
-        self.emit_source(task, start)?;
         if let Some(activation) = value.activation {
             match self.bit(activation)? {
                 Some(false) => {
@@ -608,6 +645,7 @@ impl<'a> Machine<'a> {
                 None => return Ok(()),
             }
         }
+        self.emit_source(task, start)?;
         match value.instruction {
             Instruction::Eval(expression) => {
                 let (result, measured) = self.eval_bool(&expression)?;
@@ -666,11 +704,7 @@ impl<'a> Machine<'a> {
                 self.bindings
                     .insert(task, Arc::new(BoundValues::Recipe(children)));
                 let report = if let Some(boundary) = boundary {
-                    let measured = self
-                        .simulator
-                        .clone()
-                        .measure_observable(&boundary)?
-                        .outcome;
+                    let measured = self.sample_boundary(epoch, &boundary)?;
                     raw.map(|raw| raw ^ measured)
                 } else {
                     raw
@@ -894,7 +928,6 @@ impl<'a> Machine<'a> {
             .epoch()
             .ok_or(RuntimeError::MissingTask(task))?;
         let start = self.now;
-        self.emit_source(task, start)?;
         if let Some(activation) = value.activation {
             match self.bit(activation)? {
                 Some(false) => {
@@ -908,6 +941,7 @@ impl<'a> Machine<'a> {
                 None => return Ok(false),
             }
         }
+        self.emit_source(task, start)?;
         match value.instruction {
             Instruction::Quantum(quantum) => {
                 let (alternative, selected) = self.select_alternative(&quantum.alternatives)?;
@@ -1006,9 +1040,6 @@ impl<'a> Machine<'a> {
                 );
             }
             Instruction::WaitFor { until, memory } => {
-                for cycle in &memory {
-                    self.initialize_cycle(cycle)?;
-                }
                 self.states[task as usize] = TaskState::Running { epoch, start };
                 self.waits.insert(
                     task,
@@ -1138,6 +1169,14 @@ impl<'a> Machine<'a> {
         }
         match run.purpose {
             Purpose::Quantum { detectors } => {
+                // An empty stream has no moment event to settle constant or
+                // already available restart checks at this attempt's exit.
+                if run.stream.moments.is_empty() && self.task_rus_owner[task as usize].is_some() {
+                    self.scan_early_restarts()?;
+                    if self.epoch_inactive(task, run.epoch) {
+                        return Ok(());
+                    }
+                }
                 self.evaluate_detectors(task, &detectors, end)?;
                 self.complete_task(task, run.epoch, run.start, end);
             }
@@ -1254,6 +1293,9 @@ impl<'a> Machine<'a> {
         let mut actor_rng = self.actor_rngs.remove(&rng_key).unwrap_or_else(|| {
             Simulator::with_seed(0, actor_seed(self.config.seed, rng_key.0, rng_key.1))
         });
+        if !operations.is_empty() {
+            self.advance_boundary();
+        }
         self.simulator.restore_rng_from(&actor_rng);
         for operation in operations {
             self.execute_quantum_op(owner, epoch, operation, self.now)?;
@@ -1386,7 +1428,9 @@ impl<'a> Machine<'a> {
             let Some(run) = self.rus.get(&task) else {
                 continue;
             };
-            if run.phase != RusPhase::Attempt {
+            if run.phase != RusPhase::Attempt
+                && !(run.phase == RusPhase::AwaitBody && run.cultivation_exits.is_empty())
+            {
                 continue;
             }
             let checks = run.checks.clone();
@@ -1637,6 +1681,7 @@ impl<'a> Machine<'a> {
     }
 
     fn clear_attempt(&mut self, run: &RusRun) -> Result<(), RuntimeError> {
+        self.boundary_samplers.remove(&run.epoch);
         for &bit in &run.attempt_bits {
             self.write_bit(bit, None, None)?;
         }
@@ -1668,6 +1713,13 @@ impl<'a> Machine<'a> {
                 .iter()
                 .all(|until| self.states[*until as usize].end().is_some())
             {
+                // A zero-round wait must still supply the downstream seam
+                // with the value it would have had without the padding node.
+                if run.round == 0 {
+                    for cycle in &run.memory {
+                        self.initialize_cycle(cycle)?;
+                    }
+                }
                 self.artifact.events.push(ExecutionEvent::JoinReleased {
                     task,
                     time: self.now,
@@ -1920,8 +1972,25 @@ impl<'a> Machine<'a> {
         self.next_group += 1;
         let mut snapshots = Vec::with_capacity(cycles.len());
         for cycle in &cycles {
-            self.initialize_cycle(cycle)?;
+            // A hoisted wait can resume the accepted factory gap's frontier
+            // even though its own local round counter starts at zero.
+            let incoming_seam = round == 0
+                && !cycle
+                    .initializers
+                    .iter()
+                    .map(|init| init.record)
+                    .chain(
+                        cycle
+                            .boundary_flows
+                            .iter()
+                            .filter_map(|flow| flow.frontier_record),
+                    )
+                    .any(|record| self.records[record as usize].is_some());
+            if round == 0 {
+                self.initialize_cycle(cycle)?;
+            }
             snapshots.push(CycleSnapshot {
+                incoming_seam,
                 previous: cycle
                     .boundary_flows
                     .iter()
@@ -1980,11 +2049,25 @@ impl<'a> Machine<'a> {
                 value.snapshots[cycle].clone(),
             )
         };
-        self.evaluate_detectors(owner, &memory.detectors, end)?;
+        let mut incoming = HashSet::new();
+        if snapshot.incoming_seam {
+            self.evaluate_detectors(owner, &memory.detectors, end)?;
+            incoming.extend(
+                memory
+                    .detectors
+                    .iter()
+                    .flat_map(|row| row.records.iter().copied()),
+            );
+        }
         for (flow, previous) in memory.boundary_flows.iter().zip(snapshot.previous) {
             let Some((record, previous)) = previous else {
                 continue;
             };
+            if incoming.contains(&record)
+                || flow.parity.records.iter().any(|r| incoming.contains(r))
+            {
+                continue;
+            }
             let current = self
                 .available_parity(&flow.parity)
                 .ok_or(RuntimeError::MissingRecord(record))?;
@@ -1997,8 +2080,8 @@ impl<'a> Machine<'a> {
                 time: end,
                 committed: self.attempt_of(owner, epoch).is_none(),
             });
-            self.records[record as usize] = Some(current);
-            self.record_times[record as usize] = Some(end);
+            // The physical measurement already advanced the raw record and
+            // its timestamp. Only the detector parity includes the flow sign.
         }
         let complete = {
             let value = self.groups.get_mut(&group).expect("group retained");
@@ -2107,6 +2190,7 @@ impl<'a> Machine<'a> {
     }
 
     fn prepare_input(&mut self, input: &LogicalInput, time: f64) -> Result<(), RuntimeError> {
+        self.advance_boundary();
         let rng_key = (input.task, 0);
         let mut actor_rng = self.actor_rngs.remove(&rng_key).unwrap_or_else(|| {
             Simulator::with_seed(0, actor_seed(self.config.seed, rng_key.0, rng_key.1))
@@ -2327,6 +2411,9 @@ impl<'a> Machine<'a> {
 
     fn apply_idle_noise(&mut self, qubits: &[u32], ratio: f64) -> Result<(), RuntimeError> {
         let probability = (ratio * self.config.idle_error_rate).min(MAX_DEPOLARIZE1_PROBABILITY);
+        if probability > 0.0 && !qubits.is_empty() {
+            self.advance_boundary();
+        }
         for &qubit in qubits {
             self.random_single(qubit, probability, &[Pauli::X, Pauli::Y, Pauli::Z])?;
         }
@@ -2583,6 +2670,7 @@ impl<'a> Machine<'a> {
     }
 
     fn commit_attempt(&mut self, epoch: u64) {
+        self.boundary_samplers.remove(&epoch);
         for value in &mut self.artifact.measurements {
             if value.attempt == Some(epoch) {
                 value.committed = true;
@@ -2793,6 +2881,7 @@ mod tests {
                 remaining: 1,
                 cycles: vec![MemoryCycle::default()].into_boxed_slice(),
                 snapshots: vec![CycleSnapshot {
+                    incoming_seam: false,
                     previous: Vec::new(),
                 }],
                 wait_reason: Some(WaitReason::Synchronization),

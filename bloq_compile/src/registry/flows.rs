@@ -373,6 +373,47 @@ impl GuardedFlowEngine {
         let not_exact = diagram.negate(exact)?;
         let general = diagram.apply(BooleanOp::And, active, not_exact)?;
         let general = diagram.constrain(general, domain)?;
+        let mut transitioning = Vec::new();
+        let mut measured = Vec::new();
+        if general != ZERO {
+            diagram.charge(self.rows.len())?;
+            for row in &self.rows {
+                let selected = diagram.apply(BooleanOp::And, row.body.active, general)?;
+                if selected != ZERO {
+                    let mut selected_row = row.clone();
+                    selected_row.body.active = selected;
+                    transitioning.push(selected_row);
+                }
+            }
+            for (flow, row) in &incoming {
+                let mut row = row.clone();
+                row.body.active = diagram.apply(BooleanOp::And, row.body.active, general)?;
+                if row.body.active == ZERO {
+                    continue;
+                }
+                if !flow.end.is_empty() {
+                    return Err(super::assembly(
+                        "stabilizer-span transitions require boundary consumer flows",
+                    ));
+                }
+                if flow.skip_unmatched {
+                    let mut matched = ZERO;
+                    for old in &transitioning {
+                        let same = old.same_body(&row, diagram)?;
+                        let same = diagram.apply(BooleanOp::And, same, old.body.active)?;
+                        matched = diagram.apply(BooleanOp::Or, matched, same)?;
+                    }
+                    row.body.active = diagram.apply(BooleanOp::And, row.body.active, matched)?;
+                }
+                if row.body.active != ZERO {
+                    measured.push(row);
+                }
+            }
+            // A combination of mixed kernel rows may be one-sided. Check
+            // each span on its own before consuming any exact matches.
+            Self::check_independent(&transitioning, diagram, domain)?;
+            Self::check_independent(&measured, diagram, domain)?;
+        }
         // Constant consumers only change matched rows. Keep their slots stable
         // until enough are empty to amortize compaction. Relays and span changes
         // retain the full ordered path below, including detector-center order.
@@ -438,47 +479,16 @@ impl GuardedFlowEngine {
                 }
             }
         }
-        let mut transitioning = Vec::new();
+        let keep = diagram.negate(general)?;
         for mut row in old {
             if general != ZERO {
-                let selected = diagram.apply(BooleanOp::And, row.body.active, general)?;
-                if selected != ZERO {
-                    let mut selected_row = row.clone();
-                    selected_row.body.active = selected;
-                    transitioning.push(selected_row);
-                    let keep = diagram.negate(general)?;
-                    row.body.active = diagram.apply(BooleanOp::And, row.body.active, keep)?;
-                }
+                row.body.active = diagram.apply(BooleanOp::And, row.body.active, keep)?;
             }
             if row.body.active != ZERO {
                 self.rows.push(row);
             }
         }
         if general != ZERO {
-            let mut measured = Vec::new();
-            for (flow, mut row) in incoming {
-                row.body.active = diagram.apply(BooleanOp::And, row.body.active, general)?;
-                if row.body.active == ZERO {
-                    continue;
-                }
-                if !flow.end.is_empty() {
-                    return Err(super::assembly(
-                        "stabilizer-span transitions require boundary consumer flows",
-                    ));
-                }
-                if flow.skip_unmatched {
-                    let mut matched = ZERO;
-                    for old in &transitioning {
-                        let same = old.same_body(&row, diagram)?;
-                        let same = diagram.apply(BooleanOp::And, same, old.body.active)?;
-                        matched = diagram.apply(BooleanOp::Or, matched, same)?;
-                    }
-                    row.body.active = diagram.apply(BooleanOp::And, row.body.active, matched)?;
-                }
-                if row.body.active != ZERO {
-                    measured.push(row);
-                }
-            }
             self.transition(transitioning, measured, diagram, domain, &mut output)?;
         }
         for creator in creators {
@@ -561,6 +571,31 @@ impl GuardedFlowEngine {
         Ok(result)
     }
 
+    fn check_independent(
+        sources: &[FlowRow],
+        diagram: &mut BooleanDecisionDiagram,
+        domain: DecisionId,
+    ) -> Result<(), CompileError> {
+        diagram.charge(sources.len())?;
+        let mut rows = BooleanRowSpace::default();
+        for source in sources {
+            diagram.charge(source.body.terms().len())?;
+            rows.push(source.body.clone(), diagram)?;
+        }
+        diagram.charge(rows.columns().len())?;
+        for column in rows.columns().collect::<BTreeSet<_>>() {
+            rows.eliminate_column(column, diagram)?;
+        }
+        for dependent in rows.into_rows(diagram)? {
+            if diagram.constrain(dependent.active, domain)? != ZERO {
+                return Err(super::assembly(
+                    "boundary flow generators are not independent",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn transition(
         &mut self,
         old: Vec<FlowRow>,
@@ -583,26 +618,6 @@ impl GuardedFlowEngine {
             combined.eliminate_column(column, diagram)?;
         }
         for dependency in combined.into_rows(diagram)? {
-            let witnesses = witness_terms(&dependency, width);
-            diagram.charge(witnesses.len())?;
-            let mut has_old = ZERO;
-            let mut has_new = ZERO;
-            for &(column, coefficient) in witnesses {
-                let present = if column < width + old_len {
-                    &mut has_old
-                } else {
-                    &mut has_new
-                };
-                *present = diagram.apply(BooleanOp::Or, *present, coefficient)?;
-            }
-            let both = diagram.apply(BooleanOp::And, has_old, has_new)?;
-            let missing = diagram.negate(both)?;
-            let invalid = diagram.apply(BooleanOp::And, dependency.active, missing)?;
-            if diagram.constrain(invalid, domain)? != ZERO {
-                return Err(super::assembly(
-                    "boundary flow generators are not independent",
-                ));
-            }
             // The measured product precedes the old product, exactly as in the
             // ordinary flow engine. Cross-group generators need not commute.
             let row = self.product(&dependency, &sources, old_len, diagram)?;
@@ -1295,6 +1310,53 @@ mod tests {
                 Err(CompileError::BranchAssembly { reason })
                     if reason == "incoming flow boundaries are not independent"
             ));
+        }
+    }
+
+    #[test]
+    fn guarded_transition_checks_each_span_before_consuming_matches() {
+        let a = PauliMap::from_unique_entries([(ivec2(0, 0), Pauli::X)]);
+        let b = PauliMap::from_unique_entries([(ivec2(1, 0), Pauli::X)]);
+        let ab = &a ^ &b;
+        let mut diagram = BooleanDecisionDiagram::default();
+        let guard = diagram.make_node(0, ZERO, ONE).unwrap();
+        let other = diagram.negate(guard).unwrap();
+        let flow = |start, end, guard, index| BoundaryFlow {
+            start,
+            end,
+            guard,
+            measurements: vec![measurement(index)],
+            sign: false,
+            center: None,
+            marker: FlowMarker::Detector,
+            skip_unmatched: false,
+        };
+        let creators = [
+            flow(PauliMap::empty(), a.clone(), ONE, 0),
+            flow(PauliMap::empty(), b.clone(), ONE, 1),
+            flow(PauliMap::empty(), ab.clone(), guard, 2),
+        ];
+        let consumers = [
+            flow(a, PauliMap::empty(), ONE, 3),
+            flow(b, PauliMap::empty(), ONE, 4),
+            flow(ab, PauliMap::empty(), guard, 5),
+            flow(
+                PauliMap::from_unique_entries([(ivec2(2, 0), Pauli::X)]),
+                PauliMap::empty(),
+                guard,
+                6,
+            ),
+        ];
+        for (old, incoming) in [(2, &consumers[..3]), (3, &consumers[3..])] {
+            let mut engine = GuardedFlowEngine::default();
+            engine.append(&creators[..old], &mut diagram, ONE).unwrap();
+            assert!(matches!(
+                engine.append(incoming, &mut diagram, ONE),
+                Err(CompileError::BranchAssembly { reason }) if reason.contains("not independent")
+            ));
+            // The unreachable third generator is harmless on the other arm.
+            let checks = engine.append(&consumers[..3], &mut diagram, other).unwrap();
+            assert_eq!(checks.len(), 2);
         }
     }
 

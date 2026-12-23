@@ -703,13 +703,21 @@ pub(crate) mod tests {
             joined.program.root().instances[1].translation,
             IVec3::new(3, 0, 5)
         );
-        assert_eq!(
+        // Both H gates belong to UMA's input ports. The compact parent must
+        // not add a second H when authoring the direct connections.
+        assert!(
             connection_seams(joined.program.root())
                 .iter()
-                .filter(|seam| seam.hadamard)
-                .count(),
-            2
+                .all(|seam| !seam.hadamard)
         );
+        let flat = joined.program.flatten().unwrap();
+        for (x, y, hadamard) in [(3, 0, true), (3, 2, false), (4, 0, false), (4, 2, true)] {
+            let from = IVec3::new(x, y, 4);
+            assert_eq!(
+                flat.get_pipe(from, from + IVec3::Z).unwrap().is_hadamard(),
+                hadamard
+            );
+        }
         let regular = translate_module(&program, "uma", offset, false).unwrap();
         assert!(!regular.compacted);
         assert_eq!(

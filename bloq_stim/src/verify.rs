@@ -247,7 +247,10 @@ fn emit_bare_stim(
     circuit: &bloq_circuit::CoordCircuit,
 ) -> Result<(String, MeasurementFrame), StimVerifyError> {
     let layout = QubitLayout::new(circuit.build_coord_to_index())?;
-    Ok(emit_standalone_stim(circuit, None, &layout, true)?)
+    emit_standalone_stim(circuit, None, &layout, true).map_err(|error| match error {
+        crate::StimEmissionError::Circuit(error) => StimVerifyError::Circuit(error),
+        other => StimVerifyError::Emission(other),
+    })
 }
 
 fn verify_stim_flows(chunk: &Chunk) -> Result<(), StimVerifyError> {
@@ -340,6 +343,18 @@ mod tests {
                 .to_string()
                 .starts_with("unmatched interface: chunk START interface")
         );
+    }
+
+    #[test]
+    fn bare_emission_preserves_the_circuit_error_variant() {
+        let mut circuit = bloq_circuit::CoordCircuit::new();
+        circuit.push_repeat(circuit.entry_body(), 1);
+        assert!(matches!(
+            super::emit_bare_stim(&circuit),
+            Err(StimVerifyError::Circuit(CircuitError::InvalidCircuitBody(
+                _
+            )))
+        ));
     }
 
     #[test]

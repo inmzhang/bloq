@@ -431,17 +431,65 @@ fn cube_spatial_y_caps(graph: &BlockGraph, cube: &Block) -> Connectivity {
 pub(crate) fn fold_y_wires(
     graph: &mut std::borrow::Cow<'_, BlockGraph>,
     ports: &crate::port::PortExpansionMap,
+    source: &BlockGraph,
 ) -> Result<(), CompileError> {
-    // A named cut or a branch can make a wire externally observable.
-    if graph.has_actions() || !graph.branch_definitions().is_empty() {
-        return Ok(());
-    }
+    use bloq_graph::{Action, MeasureTarget};
+
     let mut leaves: Vec<_> = graph
         .positions()
         .filter(|&p| is_spatial_y(graph, p))
         .collect();
+    if leaves.is_empty() {
+        return Ok(());
+    }
+    // A projected reference can omit the branch declarations. Protect both
+    // arms and their cuts in the source, and only their spatial components.
+    let mut pending = Vec::new();
+    for action in source.action_graph().ordered_nodes() {
+        match &action.action {
+            Action::Measure {
+                target: MeasureTarget::Node(pos),
+                ..
+            }
+            | Action::Resolve { target: pos, .. } => pending.push(*pos),
+            Action::Measure {
+                target: MeasureTarget::Edge { src, dir },
+                ..
+            } => {
+                pending.push(*src);
+                pending.extend(checked_add_position(*src, dir.to_ivec3()).ok());
+            }
+            Action::Feedback { targets, .. } => pending.extend(targets.iter().map(|t| t.target)),
+            Action::Let { .. } | Action::Branch { .. } | Action::DiscardIf(_) => {}
+        }
+    }
+    for region in source.branch_definitions() {
+        for arm in [false, true] {
+            pending.extend(region.arm(arm).blocks().map(Block::pos));
+            pending.extend(region.arm_incoming(arm).iter().map(|cut| cut.past));
+        }
+    }
+    let mut protected = crate::FxSet::default();
+    while let Some(endpoint) = pending.pop() {
+        let Some(block) = graph.get_endpoint_block(endpoint) else {
+            continue;
+        };
+        let pos = block.pos();
+        if protected.insert(pos) {
+            pending.extend(
+                graph
+                    .neighbors(pos)
+                    .into_iter()
+                    .map(Block::pos)
+                    .filter(|neighbor| neighbor.z == pos.z),
+            );
+        }
+    }
     leaves.sort_unstable_by_key(IVec3::to_array);
     for leaf in leaves {
+        if protected.contains(&leaf) {
+            continue;
+        }
         let host = graph.neighbors(leaf)[0].pos();
         let (mut prev, mut pos) = (leaf, host);
         let mut wire = Vec::new();
@@ -915,6 +963,44 @@ mod tests {
     use rstest::rstest;
 
     use crate::CompileConfig;
+
+    #[test]
+    fn measured_temporal_edge_protects_both_y_wire_layers_in_either_orientation() {
+        let mut graph = BlockGraph::new();
+        for z in [0, 1] {
+            graph.add_block(Block::new(IVec3::new(-1, 0, z), BlockKind::Y));
+            graph.add_block(cube(IVec3::new(0, 0, z), bloq_graph::CubeKind::ZXZ));
+            graph.add_block(cube(IVec3::new(1, 0, z), bloq_graph::CubeKind::XZX));
+            graph.add_pipe(Pipe::new(IVec3::new(-1, 0, z), Direction::XPLUS));
+            graph.add_pipe(Pipe::new(IVec3::new(0, 0, z), Direction::XPLUS));
+            graph
+                .set_pipe_hadamard(IVec3::new(0, 0, z), IVec3::new(1, 0, z), true)
+                .unwrap();
+        }
+        graph.add_pipe(Pipe::new(IVec3::X, Direction::ZPLUS));
+        for (z, dir) in [(0, Direction::ZPLUS), (1, Direction::ZMINUS)] {
+            let mut source = graph.clone();
+            source
+                .set_actions_lenient(vec![bloq_graph::Action::Measure {
+                    target: bloq_graph::MeasureTarget::Edge {
+                        src: IVec3::new(1, 0, z),
+                        dir,
+                    },
+                    name: "m".into(),
+                }])
+                .unwrap();
+            let mut folded = std::borrow::Cow::Borrowed(&graph);
+            fold_y_wires(&mut folded, &Default::default(), &source).unwrap();
+            for layer in [0, 1] {
+                assert!(
+                    folded
+                        .get_pipe(IVec3::new(0, 0, layer), IVec3::new(1, 0, layer))
+                        .unwrap()
+                        .is_hadamard()
+                );
+            }
+        }
+    }
 
     #[test]
     fn spatial_cube_pads_its_whole_component() {

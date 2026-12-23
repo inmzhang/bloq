@@ -1,5 +1,7 @@
 //! Pin source selectors while retaining the selected circuit and signed recipe.
 
+use petgraph::Direction;
+use petgraph::stable_graph::{EdgeIndex, NodeIndex};
 use petgraph::visit::EdgeRef;
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -85,7 +87,7 @@ impl Bloq {
             .collect::<Result<FxMap<_, _>, _>>()?;
         let mut pinned = self.clone();
         pin_level(pinned.top_mut(), &forced)?;
-        prune_unused_values(pinned.top_mut());
+        prune_unused_values(pinned.top_mut(), None);
         Ok(pinned)
     }
 
@@ -221,6 +223,23 @@ fn known_values(level: &SubGraph, forced: &FxMap<ValueRef, bool>) -> FxMap<Value
     known
 }
 
+/// A redundant operand can still order two physical operations or a
+/// measurement and its reader. Only a classical root cannot bridge them.
+fn detach_operand(level: &mut SubGraph, edge: EdgeIndex) -> BloqEdge {
+    let graph = level.graph_mut();
+    let (source, _) = graph.edge_endpoints(edge).expect("live operand");
+    if graph[source].try_classical().is_none()
+        || graph
+            .neighbors_directed(source, Direction::Incoming)
+            .next()
+            .is_some()
+    {
+        std::mem::replace(&mut graph[edge], BloqEdge::Order)
+    } else {
+        graph.remove_edge(edge).expect("live operand")
+    }
+}
+
 fn pin_level(
     level: &mut SubGraph,
     forced: &FxMap<ValueRef, bool>,
@@ -285,6 +304,9 @@ fn pin_level(
                 removed_slots.entry(id).or_default().insert(slot);
                 if !enabled {
                     let replacement = match node.try_classical() {
+                        _ if level.compose_consumers(id).next().is_some() => {
+                            ClassicalNode::fragment()
+                        }
                         Some(ClassicalNode::Observable { .. }) => ClassicalNode::fragment(),
                         Some(ClassicalNode::Discard { .. }) => ClassicalNode::Discard {
                             condition: ClassicalExpr::Const(false),
@@ -304,10 +326,12 @@ fn pin_level(
         {
             // Pin only the corrected port of a queried observable. Its Flip
             // and composition consumers still need the authored recipe.
-            if matches!(
-                node.try_classical(),
-                Some(ClassicalNode::Observable { index: Some(_), .. })
-            ) {
+            if level.compose_consumers(id).next().is_some()
+                || matches!(
+                    node.try_classical(),
+                    Some(ClassicalNode::Observable { index: Some(_), .. })
+                )
+            {
                 pinned_observables.insert(id, bit);
             } else {
                 node.kind = BloqNodeKind::Classical(
@@ -352,45 +376,39 @@ fn pin_level(
         result.node = constant;
         level.set_value_output(Some(result));
     }
-    for edge in level.graph().edge_indices().collect::<Vec<_>>() {
-        let (source, target) = level.graph().edge_endpoints(edge).expect("live edge");
-        if matches!(
-            level.graph()[edge],
-            BloqEdge::Value {
-                output: ObservableOutput::Corrected,
-                ..
-            }
-        ) && let Some(&constant) = pinned_observables.get(&BloqNodeId(source.index() as u32))
-        {
-            let payload = level.graph_mut().remove_edge(edge).expect("live edge");
-            level.add_edge(constant, BloqNodeId(target.index() as u32), payload);
-        }
-    }
-    let edges = level.graph().edge_indices().collect::<Vec<_>>();
-    for id in edges {
-        let edge = &level.graph()[id];
-        let (_, target) = level.graph().edge_endpoints(id).expect("live edge");
+    for id in level.graph().edge_indices().collect::<Vec<_>>() {
+        let (source, target) = level.graph().edge_endpoints(id).expect("live edge");
         let target = BloqNodeId(target.index() as u32);
-        let remove = match edge {
+        let edge = &mut level.graph_mut()[id];
+        match edge {
             BloqEdge::Value { slot, .. } | BloqEdge::Compose { slot, .. } => {
-                remove_all_inputs.contains(&target)
+                if remove_all_inputs.contains(&target)
                     || removed_slots
                         .get(&target)
                         .is_some_and(|slots| slots.contains(slot))
+                {
+                    detach_operand(level, id);
+                } else if matches!(
+                    edge,
+                    BloqEdge::Value {
+                        output: ObservableOutput::Corrected,
+                        ..
+                    }
+                ) && let Some(&constant) =
+                    pinned_observables.get(&BloqNodeId(source.index() as u32))
+                {
+                    let payload = detach_operand(level, id);
+                    level.add_edge(constant, target, payload);
+                }
             }
-            BloqEdge::Quantum(quantum) => quantum
-                .guard
-                .is_some_and(|guard| known.get(&guard) == Some(&false)),
-            BloqEdge::Order => false,
-        };
-        if remove {
-            level.graph_mut().remove_edge(id);
-        } else if let BloqEdge::Quantum(quantum) = &mut level.graph_mut()[id]
-            && quantum
-                .guard
-                .is_some_and(|guard| known.contains_key(&guard))
-        {
-            quantum.guard = None;
+            BloqEdge::Quantum(quantum) => match quantum.guard.and_then(|guard| known.get(&guard)) {
+                Some(false) => {
+                    level.graph_mut().remove_edge(id);
+                }
+                Some(true) => quantum.guard = None,
+                None => {}
+            },
+            BloqEdge::Order => {}
         }
     }
     let mut seams = FxMap::default();
@@ -425,7 +443,7 @@ fn fold_constants(level: &mut SubGraph) {
         .deterministic_emit_order()
         .expect("pinning preserves acyclicity")
     {
-        let inputs = level
+        let mut inputs = level
             .value_inputs(id)
             .map(|input| {
                 (
@@ -437,30 +455,83 @@ fn fold_constants(level: &mut SubGraph) {
             })
             .collect::<FxMap<_, _>>();
         let activation = level[id].activation;
-        let expr = match level[id].try_classical() {
-            Some(ClassicalNode::Compute { expr } | ClassicalNode::Discard { condition: expr }) => {
-                Some(simplified(expr, &inputs))
+        let expr = match &level[id].kind {
+            BloqNodeKind::Region(crate::RegionNode::RepeatUntilSuccess {
+                restart_condition,
+                restart_source,
+                body,
+            }) => {
+                if let Some(source) = restart_source
+                    && let Some(&bit) = known_values(body, &FxMap::default()).get(source)
+                {
+                    restart_condition.for_each_input(&mut |slot| {
+                        inputs.entry(slot).or_insert(Some(bit));
+                    });
+                }
+                Some(simplified(restart_condition, &inputs))
             }
-            _ => None,
+            _ => match level[id].try_classical() {
+                Some(
+                    ClassicalNode::Compute { expr } | ClassicalNode::Discard { condition: expr },
+                ) => Some(simplified(expr, &inputs)),
+                _ => None,
+            },
         };
-        if let Some(expr) = expr {
+        if let Some(mut expr) = expr {
+            // Cofactoring a nonlinear predicate can expose a linear parity
+            // with repeated slots, which WF-11 forbids. Cancel pairs only
+            // after cofactoring, preserving the order of surviving slots.
+            if expr.is_linear() {
+                let mut odd = FxSet::default();
+                let mut slots = Vec::new();
+                expr.for_each_input(&mut |slot| {
+                    slots.push(slot);
+                    if !odd.insert(slot) {
+                        odd.remove(&slot);
+                    }
+                });
+                if slots.len() != odd.len() {
+                    let constant = expr.eval(&mut |_| Some(false)).expect("total assignment");
+                    expr = ClassicalExpr::parity(
+                        slots.into_iter().filter(|slot| odd.remove(slot)),
+                        constant,
+                    );
+                }
+            }
             let mut used = FxSet::default();
             expr.for_each_input(&mut |slot| {
                 used.insert(slot);
             });
-            match level.node_mut(id).expect("live node").try_classical_mut() {
-                Some(
-                    ClassicalNode::Compute { expr: target }
-                    | ClassicalNode::Discard { condition: target },
-                ) => *target = expr,
-                _ => unreachable!("the classical expression was checked above"),
+            let node = level.node_mut(id).expect("live node");
+            if let BloqNodeKind::Region(crate::RegionNode::RepeatUntilSuccess {
+                restart_condition,
+                restart_source,
+                body,
+            }) = &mut node.kind
+            {
+                *restart_condition = expr;
+                if used.iter().all(|slot| inputs.contains_key(slot)) {
+                    *restart_source = None;
+                }
+                prune_unused_values(body, restart_source.map(|source| source.node));
+            } else {
+                match node.try_classical_mut() {
+                    Some(
+                        ClassicalNode::Compute { expr: target }
+                        | ClassicalNode::Discard { condition: target },
+                    ) => *target = expr,
+                    _ => unreachable!("the classical expression was checked above"),
+                }
             }
             used.extend(activation);
-            let discard = level.graph().edges_directed(petgraph::stable_graph::NodeIndex::new(id.0 as usize), petgraph::Direction::Incoming)
+            let discard = level
+                .graph()
+                .edges_directed(NodeIndex::new(id.0 as usize), Direction::Incoming)
                 .filter(|edge| matches!(edge.weight(), BloqEdge::Value { slot, .. } if !used.contains(slot)))
-                .map(|edge| edge.id()).collect::<Vec<_>>();
+                .map(|edge| edge.id())
+                .collect::<Vec<_>>();
             for edge in discard {
-                level.graph_mut().remove_edge(edge);
+                detach_operand(level, edge);
             }
         }
         if let Some(ClassicalNode::Compute {
@@ -658,7 +729,7 @@ fn simplified(expr: &ClassicalExpr, values: &FxMap<u32, Option<bool>>) -> Classi
     }
 }
 
-fn prune_unused_values(level: &mut SubGraph) {
+fn prune_unused_values(level: &mut SubGraph, restart_source: Option<BloqNodeId>) {
     let mut roots = level
         .edges()
         .filter_map(|edge| match edge.edge {
@@ -668,6 +739,7 @@ fn prune_unused_values(level: &mut SubGraph) {
         .collect::<FxSet<_>>();
     roots.extend(level.value_output().map(|value| value.node));
     roots.extend(level.boundary_outputs());
+    roots.extend(restart_source);
     for id in level
         .deterministic_emit_order()
         .expect("pinned graph is acyclic")
@@ -686,7 +758,7 @@ fn prune_unused_values(level: &mut SubGraph) {
         if matches!(
             node.try_classical(),
             Some(ClassicalNode::Compute { .. } | ClassicalNode::Observable { index: None, .. })
-        ) && level.data_consumers(id).next().is_none()
+        ) && level.outgoing(id).next().is_none()
         {
             level.remove_node(id);
         }
@@ -750,6 +822,35 @@ mod tests {
                 std::collections::BTreeSet::from([1])
             );
         }
+    }
+
+    #[test]
+    fn pinning_a_fragment_keeps_its_recipe_and_overrides_its_value() {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+graph {
+ n0 observable fragment from selector choice
+ n1 compute in0 from frame x (0,0,1)
+ n2 observable 0
+ n3 compute 0 from frame z (0,0,1)
+ n0 -> n1 value 0
+ n0 -> n2 compose 0
+}",
+        )
+        .unwrap();
+        let pinned = program
+            .pin_membership(&BTreeMap::from([("choice".to_owned(), true)]))
+            .unwrap();
+        pinned.validate().unwrap();
+        assert_eq!(
+            pinned.classical_value(BloqNodeId(1), crate::ClassicalAssignment::Uniform(false)),
+            Ok(true)
+        );
+        assert!(
+            pinned
+                .incoming(BloqNodeId(2))
+                .any(|edge| matches!(edge.edge, BloqEdge::Compose { .. }))
+        );
     }
 
     #[test]
@@ -1088,6 +1189,199 @@ graph {
             inactive.pin_membership(&BTreeMap::from([("choice".to_owned(), true)])),
             Err(MembershipPinError::UnreachableAssignment)
         ));
+    }
+
+    #[test]
+    fn empty_pinning_preserves_order_only_reset_measurement_bridge() {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+template t0 {
+ circuit {
+  M (0,0):m0
+ }
+}
+template t1 {
+ circuit {
+  R (0,0)
+  TICK
+  X (0,0)
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 compute 1
+ n2 quantum {
+  instance i1 t1 @ (0,0)
+ }
+ n3 observable 0 measurements i0:m0
+ n2 -> n1 order
+ n1 -> n0 order
+ n0 -> n3 order
+}",
+        )
+        .unwrap();
+        let pinned = program.pin_membership(&BTreeMap::new()).unwrap();
+        pinned.validate().unwrap();
+        assert!(pinned.top().has_path(BloqNodeId(2), BloqNodeId(0)));
+    }
+
+    // The operand between n1 and n2 is the only path from the measurement
+    // to its final reader, even when the operand's bit becomes redundant.
+    fn pin_measurement_bridge(nodes: &str, choices: &BTreeMap<String, bool>) -> Bloq {
+        let program = Bloq::from_text(&format!(
+            "BLOQIR 1
+template t0 {{
+ circuit {{
+  M (0,0):m0
+ }}
+}}
+graph {{
+ n0 quantum {{
+  instance i0 t0 @ (0,0)
+ }}
+ {nodes}
+ n0 -> n1 order
+ n1 -> n2 value 0
+}}"
+        ))
+        .unwrap();
+        program.validate().unwrap();
+        let pinned = program.pin_membership(choices).unwrap();
+        pinned.validate().unwrap();
+        assert!(pinned.has_path(BloqNodeId(0), BloqNodeId(2)));
+        pinned
+    }
+
+    #[test]
+    fn removing_a_true_activation_keeps_measurement_order() {
+        let pinned = pin_measurement_bridge(
+            "n1 compute 1
+ n2 observable 0 measurements i0:m0 when v0",
+            &BTreeMap::new(),
+        );
+        assert_eq!(pinned[BloqNodeId(2)].activation, None);
+        assert_eq!(pinned.value_inputs(BloqNodeId(2)).count(), 0);
+    }
+
+    #[test]
+    fn folding_or_disabling_a_compute_keeps_measurement_order() {
+        for compute in [
+            "n2 compute in0 ^ (in0 & 1)",
+            "n2 compute in0 when v1\n n4 compute 0\n n4 -> n2 value 1",
+        ] {
+            let pinned = pin_measurement_bridge(
+                &format!(
+                    "n1 observable fragment measurements i0:m0
+ {compute}
+ n3 observable 0 measurements i0:m0
+ n2 -> n3 order"
+                ),
+                &BTreeMap::new(),
+            );
+            assert_eq!(
+                pinned[BloqNodeId(2)].try_classical(),
+                Some(&ClassicalNode::Compute {
+                    expr: ClassicalExpr::Const(false)
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn rewiring_a_pinned_observable_keeps_measurement_order() {
+        let pinned = pin_measurement_bridge(
+            "n1 observable 1 measurements i0:m0 from selector choice
+ n2 compute in0
+ n3 observable 0 measurements i0:m0
+ n2 -> n3 order",
+            &BTreeMap::from([("choice".to_owned(), true)]),
+        );
+        assert_eq!(
+            pinned[BloqNodeId(2)].try_classical(),
+            Some(&ClassicalNode::Compute {
+                expr: ClassicalExpr::Const(true)
+            })
+        );
+    }
+
+    #[test]
+    fn disabled_region_and_selector_keep_zero_composition_recipes() {
+        for (source, choices) in [
+            (
+                "rus 0 when v0 {\n  body {\n   n0 observable fragment\n   bindings n0\n  }\n }",
+                BTreeMap::new(),
+            ),
+            (
+                "observable fragment when v0 from selector choice",
+                BTreeMap::from([("choice".to_owned(), false)]),
+            ),
+        ] {
+            let program = Bloq::from_text(&format!(
+                "BLOQIR 1
+graph {{
+ n0 compute 0
+ n1 {source}
+ n2 observable 0
+ n3 compute in0
+ n0 -> n1 value 0
+ n1 -> n2 compose 0
+ n1 -> n3 value 0
+ result n3
+}}"
+            ))
+            .unwrap();
+            program.validate().unwrap();
+            let pinned = program.pin_membership(&choices).unwrap();
+            pinned.validate().unwrap();
+            assert_eq!(
+                pinned[BloqNodeId(1)].try_classical(),
+                Some(&ClassicalNode::fragment())
+            );
+            assert_eq!(pinned.top().compose_consumers(BloqNodeId(1)).count(), 1);
+        }
+    }
+
+    #[test]
+    fn pinning_cancels_repeated_linear_inputs_and_folds_restart_predicates() {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+graph {
+ n0 observable 0
+ n1 compute in0 ^ (in0 & 1)
+ n2 compute 1
+ n3 rus in0 & in1 source n0 {
+  body {
+   n0 observable fragment
+   n1 compute 0
+   n2 compute in0 ^ (in0 & 1)
+   n0 -> n2 value 0
+   result n2
+  }
+ }
+ n0 -> n1 value 0
+ n2 -> n3 value 0
+ result n1
+}",
+        )
+        .unwrap();
+        program.validate().unwrap();
+        let pinned = program.pin_membership(&BTreeMap::new()).unwrap();
+        pinned.validate().unwrap();
+        let zero = ClassicalNode::Compute {
+            expr: ClassicalExpr::Const(false),
+        };
+        assert_eq!(pinned[BloqNodeId(1)].try_classical(), Some(&zero));
+        let crate::RegionNode::RepeatUntilSuccess {
+            body,
+            restart_condition,
+            restart_source,
+        } = pinned[BloqNodeId(3)].try_region().unwrap();
+        assert_eq!(restart_condition, &ClassicalExpr::In(1));
+        assert_eq!(*restart_source, Some(BloqNodeId(0).into()));
+        assert!(body.node(BloqNodeId(1)).is_none());
+        assert_eq!(body[BloqNodeId(2)].try_classical(), Some(&zero));
     }
 
     #[test]

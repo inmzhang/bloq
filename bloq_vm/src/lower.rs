@@ -227,6 +227,14 @@ pub enum LowerError {
         /// Dependent node.
         to: u32,
     },
+    /// Dynamic padding cannot compose changing seams before membership is selected.
+    #[error("guarded dynamic wait on quantum seam n{from} -> n{to} requires pinned membership")]
+    GuardedDynamicWait {
+        /// Source of the guarded seam.
+        from: u32,
+        /// Consumer of the guarded seam.
+        to: u32,
+    },
     /// A source RUS output seam lost its physical decoder-hold cycle.
     #[error("RUS node {0} has an outgoing padded seam but no decoder hold cycle")]
     MissingDecoderHold(u32),
@@ -236,6 +244,9 @@ pub enum LowerError {
     /// A materialized memory frontier could not be initialized exactly.
     #[error("dynamic memory frontier detector has {0} padding records; expected one")]
     InvalidFrontier(usize),
+    /// A repeatable memory check must join the previous cycle's matching output.
+    #[error("dynamic memory requires matching input and output syndrome flows")]
+    UnmatchedMemoryFlow,
 }
 
 /// Insert one authored memory round as a movable detector frontier on every
@@ -263,6 +274,14 @@ fn materialize_dynamic_waits(bloq: &mut Bloq) -> Result<DynamicWaits, LowerError
                 );
                 if sources.len() < 2 && !source_rus {
                     continue;
+                }
+                if quantum.guard.is_some()
+                    || (source_rus && level[edge.source].activation.is_some())
+                {
+                    return Err(LowerError::GuardedDynamicWait {
+                        from: edge.source.0,
+                        to: edge.target.0,
+                    });
                 }
                 if quantum.pipes.is_empty()
                     || quantum.pipes.iter().any(|pipe| pipe.padding.is_none())
@@ -402,6 +421,12 @@ fn materialize_terminal_holds(
                 from: owner.0,
                 to: owner.0,
             })?;
+        if edge.guard.is_some() {
+            return Err(LowerError::GuardedDynamicWait {
+                from: from.0,
+                to: owner.0,
+            });
+        }
         if edge.pipes.is_empty() || edge.pipes.iter().any(|pipe| pipe.padding.is_none()) {
             return Err(LowerError::MissingMemoryTemplate {
                 from: from.0,
@@ -577,7 +602,7 @@ struct LoweredNode {
     ready: TaskId,
     exit: TaskId,
     bit: Option<BitId>,
-    flip: Option<BitId>,
+    flip: Option<(BitId, TaskId)>,
     raw: Option<BitId>,
 }
 
@@ -585,7 +610,14 @@ impl LoweredNode {
     fn output(&self, output: ObservableOutput) -> Option<BitId> {
         match output {
             ObservableOutput::Corrected => self.bit,
-            ObservableOutput::Flip => self.flip,
+            ObservableOutput::Flip => self.flip.map(|(bit, _)| bit),
+        }
+    }
+
+    fn ready_for(&self, output: ObservableOutput) -> TaskId {
+        match output {
+            ObservableOutput::Corrected => self.ready,
+            ObservableOutput::Flip => self.flip.expect("validated flip output").1,
         }
     }
 }
@@ -617,6 +649,47 @@ struct LowerCx<'a, 'c> {
     terminal_holds: Vec<TerminalHold>,
     pending_waits: Vec<(TaskId, Vec<ScopedNode>)>,
     hoisted_waits: FxHashMap<ScopedNode, (TaskId, Vec<ScopedNode>)>,
+}
+
+fn memory_pairs(
+    flows: &[bloq_ir::circuit::Flow],
+) -> Result<Vec<(&bloq_ir::circuit::Flow, &bloq_ir::circuit::Flow)>, LowerError> {
+    let mut creators = FxHashMap::default();
+    for flow in flows {
+        if !flow.end.is_empty()
+            && (!flow.start.is_empty() || creators.insert(&flow.end, flow).is_some())
+        {
+            return Err(LowerError::UnmatchedMemoryFlow);
+        }
+    }
+    let mut pairs = Vec::new();
+    for flow in flows.iter().filter(|flow| !flow.start.is_empty()) {
+        let creator = creators
+            .remove(&flow.start)
+            .ok_or(LowerError::UnmatchedMemoryFlow)?;
+        pairs.push((creator, flow));
+    }
+    if !creators.is_empty() {
+        return Err(LowerError::UnmatchedMemoryFlow);
+    }
+    Ok(pairs)
+}
+
+/// The incoming detector solves for the consumer's raw bit. With no
+/// physical round, the outgoing seam instead needs the creator's raw bit.
+fn initialize_frontier(initializers: &mut [FrontierInitializer], flows: &[BoundaryFlow]) {
+    let mut creators = FxHashMap::default();
+    for flow in flows {
+        if let (Some(record), [consumer]) = (flow.frontier_record, &*flow.parity.records) {
+            creators.insert(*consumer, (record, flow.parity.constant));
+        }
+    }
+    for init in initializers {
+        if let Some(&(record, sign)) = creators.get(&init.record) {
+            init.record = record;
+            init.parity.constant ^= sign;
+        }
+    }
 }
 
 impl LowerCx<'_, '_> {
@@ -817,23 +890,24 @@ impl LowerCx<'_, '_> {
 
     fn finish_waits(&mut self) -> Result<(), LowerError> {
         for (task, siblings) in &self.pending_waits {
-            let until = siblings
-                .iter()
-                .map(|sibling| {
-                    self.node_tasks
-                        .get(sibling)
-                        .map(|node| node.ready)
-                        .ok_or(LowerError::Unflattened("dynamic join sibling"))
-                })
-                .collect::<Result<Vec<_>, _>>()?
-                .into_boxed_slice();
+            let mut until = Vec::with_capacity(siblings.len());
+            for sibling in siblings {
+                let node = self
+                    .node_tasks
+                    .get(sibling)
+                    .ok_or(LowerError::Unflattened("dynamic join sibling"))?;
+                until.push(node.ready);
+                if let Some((_, flip)) = node.flip {
+                    until.push(flip);
+                }
+            }
             let Instruction::WaitFor {
                 until: task_until, ..
             } = &mut self.tasks[*task as usize].instruction
             else {
                 unreachable!("dynamic wait task retains its instruction")
             };
-            *task_until = until;
+            *task_until = until.into_boxed_slice();
         }
         Ok(())
     }
@@ -1015,7 +1089,7 @@ impl LowerCx<'_, '_> {
         for id in level.deterministic_emit_order()? {
             let node = &level[id];
             let input_bits = self.input_bits(level, id, &nodes)?;
-            let mut activation = node
+            let activation = node
                 .activation
                 .map(|slot| self.required_slot(id, slot, &input_bits))
                 .transpose()?;
@@ -1028,28 +1102,14 @@ impl LowerCx<'_, '_> {
                         // else follows acceptance, and `last_qubit` carries any
                         // overlap with the hold.
                         BloqEdge::Quantum(_) => producer.exit,
-                        BloqEdge::Value { .. } | BloqEdge::Order => producer.ready,
+                        BloqEdge::Value { output, .. } => producer.ready_for(*output),
+                        BloqEdge::Order => producer.ready,
                     })
                 })
                 .collect::<BTreeSet<_>>();
             if let Some(barrier) = discard_barrier {
                 dependencies.insert(barrier);
             }
-            if self.dynamic_waits.contains_key(&(path.clone(), id))
-                && let Some(guard) = level.incoming(id).find_map(|edge| match edge.edge {
-                    BloqEdge::Quantum(quantum) => quantum.guard,
-                    BloqEdge::Value { .. } | BloqEdge::Compose { .. } | BloqEdge::Order => None,
-                })
-            {
-                let guard_output = guard.output;
-                let guard = nodes[&guard.node];
-                activation = Some(guard.output(guard_output).ok_or(LowerError::MissingBit {
-                    node: id.0,
-                    slot: guard.entry,
-                })?);
-                dependencies.insert(guard.exit);
-            }
-
             let lowered = match &node.kind {
                 BloqNodeKind::Quantum(_) => {
                     let wait = self.dynamic_waits.get(&(path.clone(), id)).cloned();
@@ -1209,6 +1269,7 @@ impl LowerCx<'_, '_> {
                         task_origin(TaskFunction::Classical, std::iter::empty()),
                     );
                     stream.push(task);
+                    let mut flip_ready = None;
                     let completed = if let ClassicalNode::Observable { index, .. } = classical {
                         let raw = raw_output.expect("observable allocates a raw bit");
                         self.observable_parts.insert(task, local_tasks);
@@ -1230,7 +1291,7 @@ impl LowerCx<'_, '_> {
                                 (ObservableOutput::Corrected, output, "decode"),
                                 (ObservableOutput::Flip, flip, "flip"),
                             ] {
-                                completed = self.push_task(Task {
+                                let decode = self.push_task(Task {
                                     label: task_label(path, id, role),
                                     release: 0.0,
                                     source: None,
@@ -1245,10 +1306,14 @@ impl LowerCx<'_, '_> {
                                     }),
                                 })?;
                                 self.set_task_origin(
-                                    completed,
+                                    decode,
                                     task_origin(TaskFunction::Classical, std::iter::empty()),
                                 );
-                                stream.push(completed);
+                                match output {
+                                    ObservableOutput::Corrected => completed = decode,
+                                    ObservableOutput::Flip => flip_ready = Some((bit, decode)),
+                                }
+                                stream.push(decode);
                             }
                             completed
                         } else {
@@ -1265,7 +1330,7 @@ impl LowerCx<'_, '_> {
                         ready: completed,
                         exit: completed,
                         bit: output,
-                        flip,
+                        flip: flip_ready,
                         raw: if observable { raw_output } else { output },
                     }
                 }
@@ -1431,7 +1496,7 @@ impl LowerCx<'_, '_> {
                             release: 0.0,
                             source: None,
                             dependencies: Box::new([task]),
-                            activation: None,
+                            activation,
                             output: None,
                             qubits: Box::new([]),
                             duration: 0.0,
@@ -1457,6 +1522,9 @@ impl LowerCx<'_, '_> {
                         let origin = self.task_origins[template as usize].clone();
                         hoisted.label = task_label(path, id, "accepted-join-wait");
                         hoisted.dependencies = Box::new([exit]);
+                        // The wait belongs to this accepted attempt. A skipped
+                        // producer has neither a resource nor a live frontier.
+                        hoisted.activation = activation.or(hoisted.activation);
                         let held = hoisted.qubits.clone();
                         let hoisted = self.push_task(hoisted)?;
                         self.set_task_origin(hoisted, origin);
@@ -1693,7 +1761,7 @@ impl LowerCx<'_, '_> {
             .collect::<Vec<_>>();
         let producers = level
             .value_inputs(id)
-            .map(|input| (input.slot, input.producer))
+            .map(|input| (input.slot, input.value_ref().expect("runtime input")))
             .collect::<FxHashMap<_, _>>();
         let predicates = slots
             .iter()
@@ -1703,7 +1771,7 @@ impl LowerCx<'_, '_> {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut assignments = bloq_ir::lowering::PredicateAnalysis::new(level).values_up_to(
+        let mut assignments = bloq_ir::lowering::PredicateAnalysis::new(level).value_tuples_up_to(
             &predicates,
             self.config.max_quantum_variants.saturating_add(1),
         )?;
@@ -2067,7 +2135,17 @@ impl LowerCx<'_, '_> {
         let mut boundary_flows = Vec::new();
         for instance in &node.expect_quantum().instances {
             let template = &self.bloq.templates()[instance.template_id];
-            for flow in &template.boundary_flows {
+            // A syndrome has two half-flows. Compose the previous creator
+            // with the current consumer once. The first cycle instead uses
+            // the incoming seam detectors already composed by the IR edit.
+            for (previous, flow) in memory_pairs(&template.boundary_flows)? {
+                let [measurement] = previous.measurements.as_slice() else {
+                    return Err(LowerError::InvalidFrontier(previous.measurements.len()));
+                };
+                let record = self.lookup_record(InstanceMeasurement {
+                    instance: instance.id,
+                    measurement: *measurement,
+                })?;
                 let parity = self.instance_parity(
                     flow.measurements
                         .iter()
@@ -2075,16 +2153,17 @@ impl LowerCx<'_, '_> {
                             instance: instance.id,
                             measurement,
                         }),
-                    flow.sign,
+                    previous.sign ^ flow.sign,
                 )?;
                 boundary_flows.push(BoundaryFlow {
                     start: self.pauli_product(&flow.start, instance.offset)?,
-                    end: self.pauli_product(&flow.end, instance.offset)?,
-                    frontier_record: (parity.records.len() == 1).then_some(parity.records[0]),
+                    end: self.pauli_product(&previous.end, instance.offset)?,
+                    frontier_record: Some(record),
                     parity,
                 });
             }
         }
+        initialize_frontier(&mut initializers, &boundary_flows);
         Ok(MemoryCycle {
             round_duration: stream_duration(&alternative.stream)?,
             stream: alternative.stream.clone(),
@@ -3011,6 +3090,167 @@ mod tests {
             });
         }
         bloq.add_node(stage)
+    }
+
+    #[test]
+    fn corrected_and_flip_guards_wait_for_their_own_decoder_outputs() {
+        let mut bloq = Bloq::new();
+        let raw = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
+            expr: ClassicalExpr::Const(true),
+        }));
+        let observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(0)));
+        bloq.add_edge(raw, observable, BloqEdge::value(0));
+        let stage = guarded_stage(&mut bloq, 2);
+        bloq.add_edge(observable, stage, BloqEdge::value(0));
+        bloq.add_edge(observable, stage, BloqEdge::flip(1));
+        bloq.validate().unwrap();
+
+        let program = lower(&bloq, &LoweringConfig::default()).unwrap();
+        let (task, alternatives) = program
+            .tasks
+            .iter()
+            .find_map(|task| match &task.instruction {
+                Instruction::Quantum(quantum) => Some((task, &quantum.alternatives)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(alternatives.len(), 4);
+        for output in [ObservableOutput::Corrected, ObservableOutput::Flip] {
+            let (id, decoder) = program.tasks.iter().enumerate().find(|(_, task)| {
+                matches!(&task.instruction, Instruction::Decode(request) if request.output == output)
+            }).unwrap();
+            assert!(task.dependencies.contains(&(id as TaskId)));
+            let bit = decoder.output.unwrap();
+            assert!(
+                alternatives
+                    .iter()
+                    .all(|alt| alt.when.iter().any(|&(id, _)| id == bit))
+            );
+        }
+        // Raw parity is true, so corrected and flip disagree for either decision.
+        for accuracy in [0.0, 1.0] {
+            let result = program
+                .run(crate::runtime::RuntimeConfig {
+                    decoder: crate::decoder::MockDecoderConfig {
+                        acceptance_script: vec![true],
+                        accepted_accuracy: accuracy,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(result.artifact.decoder_decisions.len(), 1);
+        }
+    }
+
+    #[test]
+    fn inserted_memory_requires_exactly_one_creator_per_consumer() {
+        use bloq_ir::circuit::{Flow, Pauli};
+        let face = PauliMap::from_unique_entries([(IVec2::ZERO, Pauli::Z)]);
+        let create = Flow::new(PauliMap::empty(), face.clone());
+        let consume = Flow::new(face.clone(), PauliMap::empty());
+        for flows in [
+            vec![Flow::new(face.clone(), face)],
+            vec![create.clone(), create.clone(), consume.clone()],
+            vec![create.clone()],
+            vec![consume.clone()],
+            vec![create.clone(), consume.clone(), consume.clone()],
+        ] {
+            assert!(matches!(
+                memory_pairs(&flows),
+                Err(LowerError::UnmatchedMemoryFlow)
+            ));
+        }
+        assert_eq!(memory_pairs(&[create, consume]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn signed_zero_round_wait_supplies_the_creator_record() {
+        for creator in [1, 2] {
+            let mut initializers = [FrontierInitializer {
+                record: 1,
+                parity: RecordParity {
+                    records: [0].into(),
+                    constant: true,
+                },
+            }];
+            let flow = BoundaryFlow {
+                start: Default::default(),
+                end: Default::default(),
+                frontier_record: Some(creator),
+                parity: RecordParity {
+                    records: [1].into(),
+                    constant: true,
+                },
+            };
+            initialize_frontier(&mut initializers, &[flow]);
+            assert_eq!(initializers[0].record, creator);
+            assert_eq!(
+                initializers[0].parity,
+                RecordParity {
+                    records: [0].into(),
+                    constant: false
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn guarded_retry_and_terminal_seams_reject_dynamic_waits_before_padding() {
+        let mut bloq = Bloq::new();
+        let mut retry = BloqNode::region(RegionNode::RepeatUntilSuccess {
+            body: SubGraph::new(),
+            restart_source: None,
+            restart_condition: ClassicalExpr::Const(false),
+        });
+        retry.activation = Some(0);
+        let from = bloq.add_node(retry);
+        let to = guarded_stage(&mut bloq, 1);
+        bloq.add_edge(from, to, BloqEdge::quantum(vec![]));
+        assert!(matches!(
+            materialize_dynamic_waits(&mut bloq),
+            Err(LowerError::GuardedDynamicWait { .. })
+        ));
+
+        let mut bloq = Bloq::new();
+        let from = guarded_stage(&mut bloq, 0);
+        let to = guarded_stage(&mut bloq, 1);
+        let mut edge = BloqEdge::quantum(vec![]);
+        let BloqEdge::Quantum(seam) = &mut edge else {
+            unreachable!()
+        };
+        seam.guard = Some(from.into());
+        bloq.add_edge(from, to, edge);
+        bloq.set_logical_outputs(vec![bloq_ir::LogicalOutput {
+            port: IVec3::ZERO,
+            instance: TemplateInstanceId(0),
+            x: PauliMap::empty(),
+            z: PauliMap::empty(),
+        }]);
+        assert!(matches!(
+            materialize_terminal_holds(&mut bloq, &mut DynamicWaits::default()),
+            Err(LowerError::GuardedDynamicWait { .. })
+        ));
+    }
+
+    #[test]
+    fn guarded_dynamic_join_reports_the_seam_before_padding() {
+        let mut bloq = Bloq::new();
+        let from = guarded_stage(&mut bloq, 0);
+        let to = guarded_stage(&mut bloq, 0);
+        let control = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
+            expr: ClassicalExpr::Const(false),
+        }));
+        let mut seam = BloqEdge::quantum(Vec::new());
+        let BloqEdge::Quantum(quantum) = &mut seam else {
+            unreachable!()
+        };
+        quantum.guard = Some(control.into());
+        bloq.add_edge(from, to, seam);
+        bloq.add_edge(control, to, BloqEdge::Order);
+        assert!(matches!(lower(&bloq, &LoweringConfig::default()),
+            Err(LowerError::GuardedDynamicWait { from: a, to: b }) if a == from.0 && b == to.0
+        ));
     }
 
     #[test]

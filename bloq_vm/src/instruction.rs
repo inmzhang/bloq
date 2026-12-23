@@ -393,7 +393,9 @@ pub enum MomentKind {
 pub struct MemoryCycle {
     pub stream: QuantumStream,
     pub round_duration: f64,
+    /// Incoming seam checks, emitted once when the memory frontier starts.
     pub detectors: Box<[RecordParity]>,
+    /// Checks joining the previous raw frontier to the current measurements.
     pub boundary_flows: Box<[BoundaryFlow]>,
     /// Zero-cycle values for the padding frontier, derived from the exact
     /// source-to-padding detector rows materialized by IR seam composition.

@@ -61,7 +61,7 @@ impl Default for BooleanLimits {
     }
 }
 
-/// A Boolean operation exceeded its configured resource allowance.
+/// A Boolean operation exceeded a resource or decision-node bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{resource} requires {observed}, limit is {limit}")]
 pub struct BooleanResourceError {
@@ -622,13 +622,32 @@ impl BooleanDecisionDiagram {
     ///
     /// # Errors
     ///
-    /// Returns [`BooleanResourceError`] if allocation exceeds configured limits.
+    /// Returns [`BooleanResourceError`] if a child is out of bounds, a
+    /// nonterminal child tests a variable at or before `variable`, or
+    /// allocation exceeds configured limits.
     pub fn make_node(
         &mut self,
         variable: usize,
         low: DecisionId,
         high: DecisionId,
     ) -> Result<DecisionId, BooleanResourceError> {
+        for child in [low, high] {
+            let Some(index) = child.0.checked_sub(2) else {
+                continue;
+            };
+            let node = self.nodes.get(index).ok_or(BooleanResourceError {
+                resource: "Boolean child id",
+                observed: child.0,
+                limit: self.nodes.len() + 1,
+            })?;
+            if node.variable <= variable {
+                return Err(BooleanResourceError {
+                    resource: "Boolean variable order (parent must precede child)",
+                    observed: (variable - node.variable).saturating_add(1),
+                    limit: 0,
+                });
+            }
+        }
         if low == high {
             return Ok(low);
         }
@@ -2522,6 +2541,7 @@ impl BooleanRowSpace {
             diagram.charge(1)?;
             let row = self.rows[index].as_ref().expect("indexed row exists");
             let factor = diagram.apply(BooleanOp::And, row.active, row.get(column))?;
+            let factor = diagram.apply(BooleanOp::And, factor, pivot.active)?;
             self.xor_row(index, pivot, factor, diagram)?;
         }
         Ok(())
@@ -2565,6 +2585,7 @@ impl BooleanRowSpace {
                     diagram.apply(BooleanOp::Xor, sum, term)
                 })?;
             let factor = diagram.apply(BooleanOp::And, row.active, coefficient)?;
+            let factor = diagram.apply(BooleanOp::And, factor, pivot.active)?;
             self.xor_row(index, pivot, factor, diagram)?;
         }
         Ok(())
@@ -2653,6 +2674,48 @@ pub fn reduce_boolean_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn make_node_rejects_invalid_children_before_reduction() {
+        let mut diagram = BooleanDecisionDiagram::default();
+        let x = diagram.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let missing = DecisionId(usize::MAX);
+        diagram.make_node(0, x, x).unwrap_err();
+        diagram.make_node(0, x, DECISION_FALSE).unwrap_err();
+        diagram.make_node(1, DECISION_TRUE, x).unwrap_err();
+        diagram.make_node(0, missing, missing).unwrap_err();
+        diagram.make_node(0, DECISION_TRUE, missing).unwrap_err();
+        assert_eq!(diagram.nodes().len(), 1);
+
+        let last = diagram
+            .make_node(usize::MAX, DECISION_FALSE, DECISION_TRUE)
+            .unwrap();
+        let error = diagram.make_node(usize::MAX, last, last).unwrap_err();
+        assert!(error.observed > error.limit);
+    }
+
+    #[test]
+    fn reductions_only_apply_unmasked_pivots_where_active() {
+        let mut diagram = BooleanDecisionDiagram::default();
+        let guard = diagram.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
+        let pivot = BooleanRow::from_terms(guard, [(0, DECISION_TRUE), (1, DECISION_TRUE)]);
+        for linear in [false, true] {
+            let row =
+                BooleanRow::from_terms(DECISION_TRUE, [(0, DECISION_TRUE), (2, DECISION_TRUE)]);
+            let mut space = BooleanRowSpace::new(vec![row], &mut diagram).unwrap();
+            if linear {
+                space
+                    .reduce_linear(&[(0, DECISION_TRUE)], &pivot, &mut diagram)
+                    .unwrap();
+            } else {
+                space.reduce_column(0, &pivot, &mut diagram).unwrap();
+            }
+            let row = space.rows().next().unwrap();
+            assert_eq!(row.get(0), diagram.negate(guard).unwrap());
+            assert_eq!(row.get(1), guard);
+            assert_eq!(row.get(2), DECISION_TRUE);
+        }
+    }
 
     #[test]
     fn linear_reduction_matches_an_explicit_guarded_query_coordinate() {
