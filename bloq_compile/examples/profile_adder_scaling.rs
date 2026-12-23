@@ -18,6 +18,7 @@ struct ProgramStats {
     ir_edges: usize,
     classical_nodes: usize,
     readout_terms: usize,
+    recipe_references: usize,
     template_instances: usize,
     max_quantum_node_instances: usize,
     inline_detector_rows: usize,
@@ -29,6 +30,11 @@ struct ProgramStats {
 
 fn program_stats(bloq: &Bloq) -> ProgramStats {
     let mut stats = ProgramStats {
+        readout_terms: bloq
+            .recipes()
+            .iter()
+            .map(|(_, r)| r.measurements.len() + r.operators.len())
+            .sum(),
         bundle_definitions: bloq.detector_bundles().len(),
         bundle_rows: bloq
             .detector_bundles()
@@ -43,6 +49,7 @@ fn program_stats(bloq: &Bloq) -> ProgramStats {
         for (_, node) in level.nodes() {
             if let Some(classical) = node.try_classical() {
                 stats.classical_nodes += 1;
+                stats.recipe_references += classical.recipes().len();
                 stats.readout_terms += classical.measurements().len() + classical.operators().len();
             }
         }
@@ -113,7 +120,7 @@ fn main() {
             String::new()
         };
         println!(
-            "{{\"event\":\"result\",\"run\":\"{run}\",\"bits\":{bits},\"distance\":{distance},\"source_kind\":\"{source_kind}\"{source},\"compile_ms\":{compile_ms},\"quantum_nodes\":{},\"templates\":{},\"measurements\":{},\"template_instances\":{},\"max_quantum_node_instances\":{},\"inline_detector_rows\":{},\"bundle_definitions\":{},\"bundle_rows\":{},\"bundle_uses\":{},\"expanded_detector_rows\":{},\"ir_nodes\":{},\"ir_edges\":{},\"classical_nodes\":{},\"readout_terms\":{}}}",
+            "{{\"event\":\"result\",\"run\":\"{run}\",\"bits\":{bits},\"distance\":{distance},\"source_kind\":\"{source_kind}\"{source},\"compile_ms\":{compile_ms},\"quantum_nodes\":{},\"templates\":{},\"measurements\":{},\"template_instances\":{},\"max_quantum_node_instances\":{},\"inline_detector_rows\":{},\"bundle_definitions\":{},\"bundle_rows\":{},\"bundle_uses\":{},\"expanded_detector_rows\":{},\"ir_nodes\":{},\"ir_edges\":{},\"classical_nodes\":{},\"readout_terms\":{},\"recipes\":{},\"recipe_references\":{}}}",
             compiled.bloq.quantum_node_count(),
             compiled.bloq.templates().len(),
             compiled.bloq.measurement_count(),
@@ -127,7 +134,9 @@ fn main() {
             stats.ir_nodes,
             stats.ir_edges,
             stats.classical_nodes,
-            stats.readout_terms
+            stats.readout_terms,
+            compiled.bloq.recipes().len(),
+            stats.recipe_references
         );
     }
 }

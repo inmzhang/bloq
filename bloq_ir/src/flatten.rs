@@ -34,6 +34,9 @@ use crate::{
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FlattenError {
+    /// An observable references an absent readout recipe.
+    #[error("unknown readout recipe {0:?}")]
+    UnknownRecipe(crate::RecipeId),
     /// Appending flattened templates exhausted their `u32` pool ids.
     #[error("template id space exhausted while flattening")]
     TemplateIdOverflow,
@@ -427,6 +430,17 @@ impl Bloq {
     /// work; `self` remains unchanged.
     pub fn flatten_with_limits(&mut self, limits: FlattenLimits) -> Result<(), FlattenError> {
         let mut work = FlattenWork::new(limits);
+        // Instance measurement IDs survive flattening. Check references once
+        // per use and charge stored terms once without expanding shared payloads.
+        for (_, recipe) in self.recipes().iter() {
+            work.charge(
+                recipe
+                    .measurements
+                    .len()
+                    .saturating_add(recipe.operators.len())
+                    .saturating_add(1),
+            )?;
+        }
         // Bundle definitions are shared. Check their terms once, and preserve
         // their handles while instance-local template ids are repointed.
         for (_, bundle) in self.detector_bundles().iter() {
@@ -450,6 +464,14 @@ impl Bloq {
         let mut plan = FlattenPlan::default();
         for (_, level) in self.levels() {
             work.charge(level.node_count())?;
+            for node in level.nodes().filter_map(|(_, node)| node.try_classical()) {
+                work.charge(node.recipes().len())?;
+                for &id in node.recipes() {
+                    self.recipes()
+                        .get(id)
+                        .ok_or(FlattenError::UnknownRecipe(id))?;
+                }
+            }
             let defaults = bloq_utils::boolean::BooleanLimits::DEFAULT;
             let mut predicates = crate::membership::PredicateAnalysis::with_limits(
                 level,
@@ -1333,6 +1355,29 @@ mod tests {
                 &[q.instances[0].template_id]
             );
         }
+    }
+
+    #[test]
+    fn empty_recipes_and_their_references_consume_flatten_work() {
+        let mut program = Bloq::from_text(
+            "BLOQIR 2
+recipe r0 {
+}
+graph {
+ n0 observable 0 recipes r0 r0
+}
+",
+        )
+        .unwrap();
+        assert!(
+            program
+                .flatten_with_limits(FlattenLimits { max_work: 3 })
+                .unwrap_err()
+                .is_resource_limited()
+        );
+        program
+            .flatten_with_limits(FlattenLimits { max_work: 4 })
+            .unwrap();
     }
 
     #[test]

@@ -9,7 +9,7 @@
 //! # Layout
 //!
 //! ```text
-//! BLOQIR 1
+//! BLOQIR 2
 //! metadata bloq_compile.code_distance u64 3
 //! metadata bloq_compile.convention string fixed-bulk
 //! logical-input (0,0,0) instance i0 x X(8,0) z Z(8,0)
@@ -40,6 +40,11 @@
 //!   detector o0:m0 @ (0,1)             # owner slots are bundle-local
 //! }
 //!
+//! recipe r0 {
+//!   measurements i0:m0*i0:m2
+//!   operators i0 output Z(0,0)
+//! }
+//!
 //! graph {
 //!   n0 quantum {
 //!     timeline rounds 3 6                 # cumulative rounds per occupied z layer
@@ -50,7 +55,7 @@
 //!     restart i0:m0
 //!     from blocks (0,0,0) (1,0,0)
 //!   }
-//!   n2 observable fragment measurements i0:m0*i0:m2 from generator 0
+//!   n2 observable fragment recipes r0 from generator 0
 //!   n3 compute in0 ^ !(in1 & in2) from frame x (0,0,1)
 //!   n6 observable fragment operators i0 input X(0,0)*Z(0,1)
 //!   n7 observable 0
@@ -104,9 +109,8 @@ use crate::Bloq;
 
 pub use parse::TextParseError;
 
-/// The pre-release text format version. IR changes update the codec without
-/// bumping this value until the format is released.
-pub const BLOQ_TEXT_VERSION: u32 = 1;
+/// The only supported text format version.
+pub const BLOQ_TEXT_VERSION: u32 = 2;
 
 /// The conventional file extension for the text format.
 pub const BLOQ_TEXT_EXTENSION: &str = "bloqir";
@@ -201,7 +205,7 @@ mod tests {
     fn text_round_trip_is_lossless() {
         let bloq = sample_bloq();
         let text = bloq.to_text();
-        assert!(text.starts_with("BLOQIR 1\n"));
+        assert!(text.starts_with("BLOQIR 2\n"));
         let restored = Bloq::from_text(&text).unwrap_or_else(|error| {
             panic!("fixture text must parse: {error}\n---\n{text}");
         });
@@ -213,7 +217,7 @@ mod tests {
     #[test]
     fn detector_bundle_round_trips_preserve_sharing_and_guard() {
         let bloq = Bloq::from_text(
-            "BLOQIR 1\n\
+            "BLOQIR 2\n\
              template t0 {\n  circuit {\n    M (0,0):m0\n  }\n}\n\
              bundle b0 owners t0 {\n  detector -o0:m0 @ (1,2)\n}\n\
              graph {\n\
@@ -258,10 +262,10 @@ mod tests {
     #[test]
     fn malformed_bundle_tokens_return_parse_errors() {
         for text in [
-            "BLOQIR 1\nbundle b1 owners {\n}\ngraph {\n}\n",
-            "BLOQIR 1\nbundle b0 owners {\n detector i0:m0\n}\ngraph {\n}\n",
-            "BLOQIR 1\nbundle b0 owners {\n detector o4294967296:m0\n}\ngraph {\n}\n",
-            "BLOQIR 1\ngraph {\n n0 quantum {\n use b0 i0\n }\n}\n",
+            "BLOQIR 2\nbundle b1 owners {\n}\ngraph {\n}\n",
+            "BLOQIR 2\nbundle b0 owners {\n detector i0:m0\n}\ngraph {\n}\n",
+            "BLOQIR 2\nbundle b0 owners {\n detector o4294967296:m0\n}\ngraph {\n}\n",
+            "BLOQIR 2\ngraph {\n n0 quantum {\n use b0 i0\n }\n}\n",
         ] {
             assert!(Bloq::from_text(text).is_err(), "{text}");
         }
@@ -272,7 +276,7 @@ mod tests {
         use crate::DetectorBundleError;
 
         let bloq = Bloq::from_text(
-            "BLOQIR 1\n\
+            "BLOQIR 2\n\
              bundle b0 owners t0 t0 {\n detector o0:m0\n}\n\
              graph {\n n0 quantum {\n use b0 i0 @ (0,0)\n }\n}\n",
         )
@@ -287,7 +291,7 @@ mod tests {
         ));
 
         let bloq = Bloq::from_text(
-            "BLOQIR 1\n\
+            "BLOQIR 2\n\
              bundle b0 owners t0 {\n detector o1:m0\n}\n\
              graph {\n n0 quantum {\n use b0 i0 @ (0,0)\n }\n}\n",
         )
@@ -305,7 +309,7 @@ mod tests {
     fn text_rejects_nonfinite_coordinates_and_excessive_nesting() {
         for coordinate in ["NaN", "inf", "-inf", "1e999"] {
             let text = format!(
-                "BLOQIR 1\ntemplate t0 {{\n circuit {{\n  M (0,0):m0\n }}\n detector m0 @ ({coordinate})\n}}\ngraph {{\n}}"
+                "BLOQIR 2\ntemplate t0 {{\n circuit {{\n  M (0,0):m0\n }}\n detector m0 @ ({coordinate})\n}}\ngraph {{\n}}"
             );
             assert!(
                 Bloq::from_text(&text)
@@ -316,7 +320,7 @@ mod tests {
         }
         for prefix in ["!", "(", "xor("] {
             let text = format!(
-                "BLOQIR 1\ngraph {{\n n0 compute {}1\n}}",
+                "BLOQIR 2\ngraph {{\n n0 compute {}1\n}}",
                 prefix.repeat(10_000)
             );
             assert!(
@@ -328,7 +332,7 @@ mod tests {
         }
         let nested = "n0 rus 0 {\nbody {\n".repeat(10_000);
         assert!(
-            Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{nested}"))
+            Bloq::from_text(&format!("BLOQIR 2\ngraph {{\n{nested}"))
                 .unwrap_err()
                 .to_string()
                 .contains("nesting")
@@ -337,7 +341,7 @@ mod tests {
 
     #[test]
     fn deeply_fused_predicates_round_trip_through_text() {
-        let mut text = String::from("BLOQIR 1\ngraph {\n n0 observable fragment\n");
+        let mut text = String::from("BLOQIR 2\ngraph {\n n0 observable fragment\n");
         for i in 1..=100 {
             text.push_str(&format!(
                 " n{i} compute !in0\n n{} -> n{i} value 0\n",
@@ -388,7 +392,7 @@ mod tests {
             assert_same_program(&program, &Bloq::from_text(&text).unwrap());
             assert_same_program(&program, &Bloq::from_binary(&program.to_binary()).unwrap());
         }
-        let flat = Bloq::from_text("BLOQIR 1\ngraph {\n n0 compute in0 ^ in1 ^ in2\n}\n").unwrap();
+        let flat = Bloq::from_text("BLOQIR 2\ngraph {\n n0 compute in0 ^ in1 ^ in2\n}\n").unwrap();
         let ClassicalNode::Compute {
             expr: Xor(operands),
         } = flat[BloqNodeId(0)].try_classical().unwrap()
@@ -412,7 +416,7 @@ mod tests {
         ] {
             assert!(
                 Bloq::from_text(&format!(
-                    "BLOQIR 1\ngraph {{\n n0 compute {malformed}\n}}\n"
+                    "BLOQIR 2\ngraph {{\n n0 compute {malformed}\n}}\n"
                 ))
                 .is_err(),
                 "{malformed}"
@@ -458,7 +462,7 @@ mod tests {
                 repetitions: 2
             }]
         ));
-        Bloq::from_text("BLOQIR 1\ntemplate t0 {\ncircuit {\n}\ncircuit b1 {\n}\n}\ngraph {\n}\n")
+        Bloq::from_text("BLOQIR 2\ntemplate t0 {\ncircuit {\n}\ncircuit b1 {\n}\n}\ngraph {\n}\n")
             .unwrap_err();
     }
 
@@ -489,7 +493,7 @@ mod tests {
     #[test]
     fn spatial_port_provenance_round_trips() {
         let bloq = Bloq::from_text(
-            "BLOQIR 1\n\
+            "BLOQIR 2\n\
              template t0 {\n\
                circuit {\n\
                }\n\
@@ -525,7 +529,7 @@ mod tests {
     #[test]
     fn signed_parities_and_flows_round_trip() {
         let bloq = Bloq::from_text(
-            "BLOQIR 1\n\
+            "BLOQIR 2\n\
              template t0 {\n\
                circuit {\n\
                }\n\
@@ -565,7 +569,7 @@ mod tests {
     #[test]
     fn from_text_rejects_duplicate_metadata_keys() {
         let error = Bloq::from_text(
-            "BLOQIR 1\nmetadata key u64 1\nmetadata key string value\ngraph {\n}\n",
+            "BLOQIR 2\nmetadata key u64 1\nmetadata key string value\ngraph {\n}\n",
         )
         .expect_err("duplicate metadata key");
 
@@ -576,13 +580,13 @@ mod tests {
     #[test]
     fn output_declarations_have_explicit_defaults_and_reject_duplicates() {
         let program =
-            Bloq::from_text("BLOQIR 1\ngraph {\n n0 compute 1\n result false\n bindings\n}\n")
+            Bloq::from_text("BLOQIR 2\ngraph {\n n0 compute 1\n result false\n bindings\n}\n")
                 .unwrap();
         assert_eq!(program.value_output(), None);
         assert!(program.boundary_outputs().is_empty());
         assert!(!program.to_text().contains("result"));
         for declaration in ["result false\n result n0", "bindings\n bindings n0"] {
-            let source = format!("BLOQIR 1\ngraph {{\n n0 compute 1\n {declaration}\n}}\n");
+            let source = format!("BLOQIR 2\ngraph {{\n n0 compute 1\n {declaration}\n}}\n");
             assert!(
                 Bloq::from_text(&source)
                     .unwrap_err()
@@ -609,7 +613,7 @@ mod tests {
 
     #[test]
     fn output_ports_and_composition_round_trip_in_every_reference() {
-        let source = "BLOQIR 1\ngraph {\n\
+        let source = "BLOQIR 2\ngraph {\n\
           n0 observable 0\n\
           n1 observable fragment\n\
           n2 compute in0\n\
@@ -648,13 +652,15 @@ mod tests {
             "n0 compute 0\n n0 -> n0 value 0 raw",
             "n0 observable fragment\n n0 -> n0 compose 0 flip",
         ] {
-            let source = format!("BLOQIR 1\ngraph {{\n {statement}\n}}\n");
+            let source = format!("BLOQIR 2\ngraph {{\n {statement}\n}}\n");
             assert!(Bloq::from_text(&source).is_err(), "accepted {statement}");
         }
     }
 
     #[test]
     fn from_text_rejects_unknown_version() {
+        let error = Bloq::from_text("BLOQIR 1\ngraph {\n}\n").expect_err("old version");
+        assert!(error.to_string().contains("version 2"));
         let error =
             Bloq::from_text("BLOQIR 99\ngraph {\n}\n").expect_err("version 99 is unsupported");
         assert_eq!(error.line, 1);
@@ -663,13 +669,13 @@ mod tests {
     #[test]
     fn from_text_reports_line_numbers() {
         let error =
-            Bloq::from_text("BLOQIR 1\ngraph {\n  n0 wobble\n}\n").expect_err("unknown node kind");
+            Bloq::from_text("BLOQIR 2\ngraph {\n  n0 wobble\n}\n").expect_err("unknown node kind");
         assert_eq!(error.line, 3);
     }
 
     #[test]
     fn rus_without_body_local_restart_source_round_trips() {
-        let source = "BLOQIR 1\ngraph {\n n0 rus 0 {\n body {\n }\n }\n}\n";
+        let source = "BLOQIR 2\ngraph {\n n0 rus 0 {\n body {\n }\n }\n}\n";
         let program = Bloq::from_text(source).unwrap();
         program.validate().unwrap();
         assert!(!program.to_text().contains("source"));
@@ -680,20 +686,20 @@ mod tests {
     #[test]
     fn rus_unfed_restart_input_without_source_fails_validation() {
         let program =
-            Bloq::from_text("BLOQIR 1\ngraph {\n n0 rus in0 {\n body {\n }\n }\n}\n").unwrap();
+            Bloq::from_text("BLOQIR 2\ngraph {\n n0 rus in0 {\n body {\n }\n }\n}\n").unwrap();
         assert!(program.validate().is_err());
     }
 
     #[test]
     fn from_text_rejects_duplicate_node_at_its_line() {
-        let error = Bloq::from_text("BLOQIR 1\ngraph {\n  n0 observable 0\n  n0 observable 1\n}\n")
+        let error = Bloq::from_text("BLOQIR 2\ngraph {\n  n0 observable 0\n  n0 observable 1\n}\n")
             .expect_err("duplicate node id");
         assert_eq!(error.line, 4);
     }
 
     #[test]
     fn from_text_rejects_dangling_edge_endpoint_at_its_line() {
-        let error = Bloq::from_text("BLOQIR 1\ngraph {\n  n0 observable 0\n  n0 -> n7 order\n}\n")
+        let error = Bloq::from_text("BLOQIR 2\ngraph {\n  n0 observable 0\n  n0 -> n7 order\n}\n")
             .expect_err("edge endpoint is not a node");
         assert_eq!(error.line, 4);
     }
@@ -702,7 +708,7 @@ mod tests {
     /// vacant slots would cost O(id), an OOM lever on untrusted input.
     #[test]
     fn from_text_rejects_implausibly_sparse_node_ids() {
-        let error = Bloq::from_text("BLOQIR 1\ngraph {\n  n4294967295 observable 0\n}\n")
+        let error = Bloq::from_text("BLOQIR 2\ngraph {\n  n4294967295 observable 0\n}\n")
             .expect_err("sparse id space");
         assert_eq!(error.line, 3);
     }
@@ -710,7 +716,7 @@ mod tests {
     #[test]
     fn from_text_rejects_sparse_body_ids_without_allocating_to_the_id() {
         let error =
-            Bloq::from_text("BLOQIR 1\ntemplate t0 {\n  body b4294967295 {\n  }\n}\ngraph {\n}\n")
+            Bloq::from_text("BLOQIR 2\ntemplate t0 {\n  body b4294967295 {\n  }\n}\ngraph {\n}\n")
                 .expect_err("sparse body id");
         assert_eq!(error.line, 3);
     }
@@ -718,7 +724,7 @@ mod tests {
     #[test]
     fn from_text_rejects_empty_mpp_products() {
         let error = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\n  circuit {\n    MPP _:m0\n  }\n}\ngraph {\n}\n",
+            "BLOQIR 2\ntemplate t0 {\n  circuit {\n    MPP _:m0\n  }\n}\ngraph {\n}\n",
         )
         .expect_err("empty MPP product");
         assert_eq!(error.line, 4);
@@ -727,7 +733,7 @@ mod tests {
     #[test]
     fn zero_product_mpp_is_invalid_before_and_after_binary_round_trip() {
         let mut bloq = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\ncircuit {\n}\n}\ngraph {\nn0 quantum {\ninstance i0 t0 @ (0,0)\n}\n}\n",
+            "BLOQIR 2\ntemplate t0 {\ncircuit {\n}\n}\ngraph {\nn0 quantum {\ninstance i0 t0 @ (0,0)\n}\n}\n",
         ).unwrap();
         bloq.templates_mut()
             .make_mut(crate::TemplateId(0))
@@ -756,7 +762,7 @@ mod tests {
     #[test]
     fn cyclic_repeat_from_text_validates_as_an_error() {
         let bloq = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\n  circuit {\n    REPEAT 2 b0\n  }\n}\ngraph {\n  n0 quantum {\n    instance i0 t0 @ (0,0)\n  }\n}\n",
+            "BLOQIR 2\ntemplate t0 {\n  circuit {\n    REPEAT 2 b0\n  }\n}\ngraph {\n  n0 quantum {\n    instance i0 t0 @ (0,0)\n  }\n}\n",
         )
         .expect("cyclic repeat is semantic, not syntax");
         assert!(matches!(
@@ -773,7 +779,7 @@ mod tests {
     #[test]
     fn from_text_rejects_conflicting_measurement_records() {
         let error = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\n  circuit {\n    M (0,0):m0\n  }\n  \
+            "BLOQIR 2\ntemplate t0 {\n  circuit {\n    M (0,0):m0\n  }\n  \
              meas m0 @ (1,1)\n}\ngraph {\n}\n",
         )
         .expect_err("conflicting measurement qubits");
@@ -783,7 +789,7 @@ mod tests {
     #[test]
     fn from_text_rejects_conflicting_implied_measurements_at_op_line() {
         let error = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\n  circuit {\n    M (0,0):m0 (1,0):m0\n  }\n}\ngraph {\n}\n",
+            "BLOQIR 2\ntemplate t0 {\n  circuit {\n    M (0,0):m0 (1,0):m0\n  }\n}\ngraph {\n}\n",
         )
         .expect_err("one implied id cannot name two qubits");
 
@@ -794,15 +800,15 @@ mod tests {
     fn from_text_rejects_exhausted_measurement_outputs() {
         let cases = [
             (
-                "BLOQIR 1\ntemplate t0 {\n  meas m4294967295 @ (0,0)\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  meas m4294967295 @ (0,0)\n}\ngraph {\n}\n",
                 3,
             ),
             (
-                "BLOQIR 1\ntemplate t0 {\n  circuit {\n    M (0,0):m4294967295\n  }\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  circuit {\n    M (0,0):m4294967295\n  }\n}\ngraph {\n}\n",
                 4,
             ),
             (
-                "BLOQIR 1\ntemplate t0 {\n  circuit {\n    MPP X(0,0):m4294967295\n  }\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  circuit {\n    MPP X(0,0):m4294967295\n  }\n}\ngraph {\n}\n",
                 4,
             ),
         ];
@@ -821,7 +827,7 @@ mod tests {
     #[test]
     fn from_text_rejects_overflowing_instance_translation() {
         let error = Bloq::from_text(
-            "BLOQIR 1\ntemplate t0 {\n  circuit {\n    H (2147483647,0)\n  }\n}\ngraph {\n  n0 quantum {\n    instance i0 t0 @ (1,0)\n  }\n}\n",
+            "BLOQIR 2\ntemplate t0 {\n  circuit {\n    H (2147483647,0)\n  }\n}\ngraph {\n  n0 quantum {\n    instance i0 t0 @ (1,0)\n  }\n}\n",
         )
         .expect_err("translated coordinate exceeds i32");
 
@@ -831,7 +837,7 @@ mod tests {
     /// Id sigils are digits-only; `u32::from_str`'s leading `+` is malformed.
     #[test]
     fn from_text_rejects_plus_prefixed_ids() {
-        let error = Bloq::from_text("BLOQIR 1\ngraph {\n  n+0 observable 0\n}\n")
+        let error = Bloq::from_text("BLOQIR 2\ngraph {\n  n+0 observable 0\n}\n")
             .expect_err("`n+0` is not a node id");
         assert_eq!(error.line, 3);
     }
@@ -840,17 +846,17 @@ mod tests {
     fn from_text_rejects_plus_prefixed_correction_and_parity_ids() {
         let cases = [
             (
-                "BLOQIR 1\ntemplate t0 {\n  circuit {\n    CPAULI X[m+0]@(0,0)\n  }\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  circuit {\n    CPAULI X[m+0]@(0,0)\n  }\n}\ngraph {\n}\n",
                 4,
                 "expected `m<N>`",
             ),
             (
-                "BLOQIR 1\ntemplate t0 {\n  loop(b0,s0) init s+0 next 0\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  loop(b0,s0) init s+0 next 0\n}\ngraph {\n}\n",
                 3,
                 "expected `s<N>`",
             ),
             (
-                "BLOQIR 1\ntemplate t0 {\n  detector s+0\n}\ngraph {\n}\n",
+                "BLOQIR 2\ntemplate t0 {\n  detector s+0\n}\ngraph {\n}\n",
                 3,
                 "expected `s<N>`",
             ),

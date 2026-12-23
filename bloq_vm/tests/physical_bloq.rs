@@ -954,8 +954,7 @@ fn consumed_output_face_is_read_at_its_cut() {
         .nodes()
         .find_map(|(_, node)| {
             node.try_classical()?
-                .operators()
-                .iter()
+                .readout_operators(bloq.recipes())
                 .find(|operator| operator.face == bloq_ir::BoundaryFace::Output)
                 .map(|operator| operator.instance)
         })

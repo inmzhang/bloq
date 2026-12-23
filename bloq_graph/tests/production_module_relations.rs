@@ -322,7 +322,7 @@ module main {
                 "closed memory at x={x}, z={z} must retain its interior support"
             );
         }
-        let zx = ZXGraph::try_from(&plan.topology.source).unwrap();
+        let zx = ZXGraph::try_from(plan.topology.source.as_ref()).unwrap();
         for mask in 0..4 {
             let outcomes = BTreeMap::from([("enable0", mask & 1 != 0), ("enable1", mask & 2 != 0)]);
             for surface in 0..plan.surfaces.len() {

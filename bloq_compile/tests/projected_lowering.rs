@@ -228,8 +228,11 @@ fn selective_y_arm_keeps_spatial_hadamard_records() {
     assert!(
         bloq.nodes().any(|(id, node)| {
             let reads_wall = |node: &bloq_ir::BloqNode| {
-                matches!(node.try_classical(), Some(ClassicalNode::Observable { measurements, .. })
-                if measurements.iter().any(|record| record.instance == wall_instance))
+                node.try_classical().is_some_and(|classical| {
+                    classical
+                        .readout_measurements(bloq.recipes())
+                        .any(|record| record.instance == wall_instance)
+                })
             };
             reads_wall(node)
                 && node.activation.is_none_or(|slot| {

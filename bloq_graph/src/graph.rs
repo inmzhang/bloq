@@ -3009,18 +3009,20 @@ fn shown_surfaces(
         return Ok(None);
     };
     let shown = if source.branch_definitions().is_empty() {
-        source.clone()
+        Arc::clone(source)
     } else {
         // A local plan may belong to a module definition; its source is still
         // one flat body.
-        source.project_branches_impl(
-            source
-                .branch_definitions()
-                .iter()
-                .map(|branch| (branch.target, !absent.contains(&branch.target))),
-            true,
-            crate::branch::ProjectionContext::Graph,
-        )?
+        Arc::new(
+            source.project_branches_impl(
+                source
+                    .branch_definitions()
+                    .iter()
+                    .map(|branch| (branch.target, !absent.contains(&branch.target))),
+                true,
+                crate::branch::ProjectionContext::Graph,
+            )?,
+        )
     };
     let zx = ZXGraph::from_block_graph_for_analysis(&shown)?;
     Ok(Some(plan.materialize_surfaces(&zx, &values)))

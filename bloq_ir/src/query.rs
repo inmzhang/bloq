@@ -226,7 +226,7 @@ mod tests {
     fn program() -> Bloq {
         Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {
   circuit {

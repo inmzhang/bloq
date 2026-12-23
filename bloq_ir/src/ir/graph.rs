@@ -76,8 +76,8 @@ const MAX_EXTRA_VACANCIES: usize = 1 << 16;
 ///
 /// Node ids are honored exactly: ids missing below the last live one become
 /// vacant slots (a placeholder node is added at the slot, then removed).
-/// Edges are added in the given order, so incoming composition order survives
-/// a round trip. Vacancy past the last live node and the free-slot reuse
+/// Edges are added in wire order. Operand slots determine composition order.
+/// Vacancy past the last live node and the free-slot reuse
 /// order are *not* representable — non-semantic history that only affects
 /// the ids future `add_node`/`add_edge` calls hand out.
 ///
@@ -191,7 +191,7 @@ fn serialize_edges<S: serde::Serializer>(
         return edge_runs::serialize(graph, serializer);
     }
     let mut sequence = serializer.serialize_seq(Some(graph.edge_count()))?;
-    for edge in graph.wire_edges() {
+    for edge in graph.edges() {
         sequence.serialize_element(&(edge.source.0, edge.target.0, edge.edge))?;
     }
     sequence.end()
@@ -259,7 +259,7 @@ mod edge_runs {
             previous = next;
         }
         let mut sequence = serializer.serialize_seq(Some(count))?;
-        let mut edges = graph.wire_edges().peekable();
+        let mut edges = graph.edges().peekable();
         // One reusable run buffer, bounded by the largest consecutive fan-in.
         let mut sources = Vec::new();
         while let Some(edge) = edges.next() {
@@ -1022,27 +1022,6 @@ impl SubGraph {
         self.graph().edge_references().map(to_edge_ref)
     }
 
-    /// Edge slots can be reused after edits. Within each target's Compose
-    /// slots, emit factors in reverse incoming order because add_edge prepends
-    /// them on decode. All other slots (including packed Value runs) stay put.
-    pub(crate) fn wire_edges(&self) -> impl Iterator<Item = BloqEdgeRef<'_>> + '_ {
-        let mut factors = crate::FxMap::default();
-        self.edges().map(move |edge| {
-            if !matches!(edge.edge, BloqEdge::Compose { .. }) {
-                return edge;
-            }
-            factors
-                .entry(edge.target)
-                .or_insert_with(|| {
-                    self.incoming(edge.target)
-                        .filter(|input| matches!(input.edge, BloqEdge::Compose { .. }))
-                        .collect::<Vec<_>>()
-                })
-                .pop()
-                .expect("one incoming factor per Compose slot")
-        })
-    }
-
     /// Rewrite edge payloads without changing node identities or connectivity.
     pub fn for_each_edge_mut(&mut self, mut edit: impl FnMut(&mut BloqEdge)) {
         for edge in self.graph_mut().edge_weights_mut() {
@@ -1142,21 +1121,28 @@ impl SubGraph {
             .value_ref()
     }
 
-    /// Data operands, excluding a node's separate activation slot.
+    /// Data operands in ascending slot order, excluding the activation slot.
+    /// This fixes the multiplication order of noncommuting Compose factors
+    /// independently of insertion, deletion and edge storage reuse.
     pub fn data_inputs(&self, id: BloqNodeId) -> impl Iterator<Item = ValueInput<'_>> + '_ {
-        self.incoming(id).filter_map(move |edge| {
-            let (slot, role, output) = match edge.edge {
-                BloqEdge::Value { slot, role, output } => (*slot, role, Some(*output)),
-                BloqEdge::Compose { slot, role } => (*slot, role, None),
-                _ => return None,
-            };
-            (Some(slot) != self[id].activation).then_some(ValueInput {
-                slot,
-                producer: edge.source,
-                role,
-                output,
+        let mut inputs = self
+            .incoming(id)
+            .filter_map(move |edge| {
+                let (slot, role, output) = match edge.edge {
+                    BloqEdge::Value { slot, role, output } => (*slot, role, Some(*output)),
+                    BloqEdge::Compose { slot, role } => (*slot, role, None),
+                    _ => return None,
+                };
+                (Some(slot) != self[id].activation).then_some(ValueInput {
+                    slot,
+                    producer: edge.source,
+                    role,
+                    output,
+                })
             })
-        })
+            .collect::<smallvec::SmallVec<[_; 4]>>();
+        inputs.sort_unstable_by_key(|input| input.slot);
+        inputs.into_iter()
     }
 
     /// The consumers of `id`'s single `Value` output: `(consumer, slot)`.

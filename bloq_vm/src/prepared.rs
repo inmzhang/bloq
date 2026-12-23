@@ -143,7 +143,7 @@ impl PreparedProgramCore {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut boundary_operators = FxHashMap::default();
-        prepare_boundary_operators(bloq.top(), &layout, &mut boundary_operators)?;
+        prepare_boundary_operators(bloq.top(), bloq.recipes(), &layout, &mut boundary_operators)?;
 
         Ok(Self {
             bloq,
@@ -395,12 +395,13 @@ fn order_streams(
 
 fn prepare_boundary_operators(
     level: &SubGraph,
+    recipes: &bloq_ir::RecipePool,
     layout: &LayoutCtx<'_>,
     out: &mut FxHashMap<PauliMap, PauliString>,
 ) -> Result<(), ExecError> {
     for (_, node) in level.nodes() {
-        if let Some(ClassicalNode::Observable { operators, .. }) = node.try_classical() {
-            for operator in operators {
+        if let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() {
+            for operator in classical.readout_operators(recipes) {
                 if !out.contains_key(&operator.operator) {
                     let prepared = prepare_boundary_operator(&operator.operator, layout)?;
                     out.insert(operator.operator.clone(), prepared);
@@ -409,7 +410,7 @@ fn prepare_boundary_operators(
         }
         if let Some(region) = node.try_region() {
             for (_, body) in region.bodies() {
-                prepare_boundary_operators(body, layout, out)?;
+                prepare_boundary_operators(body, recipes, layout, out)?;
             }
         }
     }

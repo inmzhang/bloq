@@ -195,6 +195,9 @@ impl Assembly {
         physical: PhysicalProjection,
         program: Bloq,
     ) -> Result<RegistrationIndex, CompileError> {
+        // Only placed stages enter assembly. Shared readout payloads are
+        // allocated after all local instance IDs have become global.
+        debug_assert!(program.recipes().is_empty());
         let physical = Arc::new(physical);
         let mut templates = HashMap::default();
         for (old, template) in program.templates().iter_shared() {
@@ -589,38 +592,44 @@ impl Assembly {
             let previous = edges.entry((source, target, edge.clone())).or_insert(ZERO);
             *previous = topology.diagram.apply(BooleanOp::Or, *previous, *guard)?;
         }
-        let mut edges = edges.into_iter().collect::<Vec<_>>();
-        for (_, guard) in &mut edges {
-            *guard = topology.diagram.constrain(*guard, topology.domain)?;
-        }
-        // Stable sort identical to a key of `(from.0, to.0, guard.0, "{edge:?}")`;
-        // the debug strings are only formatted to break full ties, since every
-        // comparison would otherwise re-render each edge's pipes.
-        edges.sort_by(
-            |((from, to, edge), guard), ((prev_from, prev_to, prev_edge), prev_guard)| {
-                (from.0, to.0, guard.0)
-                    .cmp(&(prev_from.0, prev_to.0, prev_guard.0))
-                    .then_with(|| format!("{edge:?}").cmp(&format!("{prev_edge:?}")))
-            },
-        );
-        // One selected face seam owns all parallel pipes and their padding.
-        // Distinct guards must stay separate until membership is pinned.
-        edges.dedup_by(
-            |((from, to, edge), guard), ((prev_from, prev_to, prev), prev_guard)| {
-                if (from, to, guard) == (prev_from, prev_to, prev_guard)
-                    && let (BloqEdge::Quantum(edge), BloqEdge::Quantum(prev)) = (edge, prev)
-                {
-                    prev.pipes.append(&mut edge.pipes);
-                    true
-                } else {
-                    false
-                }
-            },
-        );
-        for ((source, target, mut edge), guard) in edges {
+        // Each registered edge carries one pipe. Merge parallel pipes only
+        // under the same guard, then order the seams by their physical data.
+        // Decision handles are local to the scheduling or solving arena.
+        let mut seams = HashMap::<_, Box<bloq_ir::QuantumEdge>>::default();
+        let mut ordered = Vec::with_capacity(edges.len());
+        for ((source, target, edge), guard) in edges {
+            let guard = topology.diagram.constrain(guard, topology.domain)?;
             if guard == ZERO {
                 continue;
             }
+            if let BloqEdge::Quantum(mut seam) = edge {
+                seams
+                    .entry((source, target, guard))
+                    .and_modify(|previous| previous.pipes.append(&mut seam.pipes))
+                    .or_insert(seam);
+            } else {
+                ordered.push((source, target, edge, guard));
+            }
+        }
+        let pipe_key = |seam: &PipeSeam| {
+            (
+                seam.pipe.src.to_array(),
+                seam.pipe.dst.to_array(),
+                seam.pipe.hadamard,
+                seam.padding
+                    .map(|p| (p.offset.to_array(), p.one_round, p.looped)),
+            )
+        };
+        for ((source, target, guard), mut seam) in seams {
+            seam.pipes.sort_unstable_by_key(pipe_key);
+            ordered.push((source, target, BloqEdge::Quantum(seam), guard));
+        }
+        // The same pipe between the same nodes already had all its guards
+        // ORed above, so the first pipe uniquely identifies a merged seam.
+        ordered.sort_unstable_by_key(|(source, target, edge, _)| {
+            (*source, *target, edge.pipes().first().map(pipe_key))
+        });
+        for (source, target, mut edge, guard) in ordered {
             if let BloqEdge::Quantum(quantum) = &mut edge
                 && guard != ONE
             {
@@ -984,7 +993,13 @@ impl Assembly {
                     .detectors
                     .push(index);
             }
-            for (guard, parity) in check.contributions {
+            // The flow engine assigns each term and the sign to exactly
+            // one coefficient, so these nonempty parities are distinct.
+            let mut contributions = check.contributions.into_iter().collect::<Vec<_>>();
+            contributions.sort_unstable_by(|(_, a), (_, b)| {
+                (a.sign(), a.terms()).cmp(&(b.sign(), b.terms()))
+            });
+            for (guard, parity) in contributions {
                 let producer = boolean.emit(guard, &topology.diagram, &mut self.bloq);
                 super::registration(&mut self.bloq, node, producer)?
                     .detector_parities
@@ -1300,11 +1315,12 @@ impl BooleanProgram {
     }
 
     fn variable(&mut self, index: usize, bloq: &mut Bloq) -> BloqNodeId {
-        *self.variables[index].get_or_insert_with(|| {
-            bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-                expr: ClassicalExpr::Const(false),
-            }))
-        })
+        // Until bind() wires in the named readout, represent each outcome
+        // by its own opaque bit. PredicateAnalysis treats an observable as
+        // independent. Replacing it by a one-to-one alias of the corrected
+        // measurement therefore preserves the entire membership function.
+        *self.variables[index]
+            .get_or_insert_with(|| bloq.add_node(BloqNode::classical(ClassicalNode::fragment())))
     }
 
     fn emit_compute(&mut self, expr: ClassicalExpr, bloq: &mut Bloq) -> BloqNodeId {
@@ -1415,6 +1431,140 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn parallel_pipes_and_guarded_checks_ignore_decision_allocation_order() {
+        let build = |order: [usize; 2], pipes| {
+            let mut topology = GuardedTopology::new(
+                &BlockGraph::new(),
+                bloq_graph::ModuleCertificationLimits::DEFAULT,
+            )
+            .unwrap();
+            topology.variables = ["a", "b"]
+                .map(|name| GuardedVariable::Outcome(name.into()))
+                .into();
+            let mut guards = [ZERO; 2];
+            for i in order {
+                guards[i] = topology.diagram.make_node(i, ZERO, ONE).unwrap();
+            }
+            let mut assembly = Assembly::new();
+            assembly.bloq = Bloq::from_text(
+                "BLOQIR 2\ntemplate t0 {\n circuit {\n  M (0,0):m0\n }\n}\ngraph {\n}\n",
+            )
+            .unwrap();
+            for i in 0..2 {
+                assembly.groups.new_set();
+                assembly.members.push(Member {
+                    instance: TemplateInstance::new(
+                        TemplateInstanceId(i),
+                        TemplateId(0),
+                        glam::ivec2(i as i32, 0),
+                    ),
+                    guard: ONE,
+                    nested: false,
+                });
+            }
+            if pipes {
+                for (x, guard) in [(2, guards[0]), (1, guards[1]), (0, guards[0])] {
+                    let src = IVec3::new(x, 0, 0);
+                    let edge = BloqEdge::quantum(vec![TemporalPipeRef {
+                        src,
+                        dst: src + IVec3::Z,
+                        hadamard: false,
+                    }]);
+                    assembly
+                        .edges
+                        .insert((Reference::Quantum(0), Reference::Quantum(1), edge), guard);
+                }
+            }
+            let mut boolean = assembly.build(&mut topology).unwrap();
+            if pipes {
+                assert_eq!(
+                    assembly
+                        .bloq
+                        .edges()
+                        .filter(|edge| !edge.edge.pipes().is_empty())
+                        .count(),
+                    2
+                );
+            } else {
+                let contributions = guards
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, guard)| {
+                        let measurement = bloq_ir::lowering::InstanceMeasurement {
+                            instance: TemplateInstanceId(index as u32),
+                            measurement: 0,
+                        };
+                        (
+                            guard,
+                            bloq_ir::NodeDetectorParity::from_measurements([measurement]),
+                        )
+                    })
+                    .collect();
+                let check = GuardedCheck {
+                    guard: ONE,
+                    parity: Default::default(),
+                    contributions,
+                    center: None,
+                    restart: false,
+                };
+                assembly
+                    .attach_checks(BloqNodeId(1), vec![check], &mut topology, &mut boolean)
+                    .unwrap();
+            }
+            assembly.bloq.validate().unwrap();
+            assembly.bloq.to_binary()
+        };
+        for pipes in [true, false] {
+            assert!(
+                build([0, 1], pipes) == build([1, 0], pipes),
+                "pipes={pipes}"
+            );
+        }
+    }
+
+    #[test]
+    fn outcome_binding_preserves_joint_membership_predicates() {
+        let source = BlockGraph::from_text(
+            "BLOG 1.0\n0: ZXZ [0,0,0]\n1: ZXZ [2,0,0]\na = measure 0\nb = measure 1\n",
+        )
+        .unwrap();
+        let mut topology =
+            GuardedTopology::new(&source, bloq_graph::ModuleCertificationLimits::DEFAULT).unwrap();
+        let mut bloq = Bloq::new();
+        let mut boolean = BooleanProgram::new(&topology, &mut bloq);
+        let [a, b] = ["a", "b"].map(|name| topology.condition(&bloq_graph::Expr::Var(name.into())));
+        let xor = topology.diagram.apply(BooleanOp::Xor, a, b).unwrap();
+        let both = topology.diagram.apply(BooleanOp::And, a, b).unwrap();
+        let guards =
+            [a, !a, b, xor, both].map(|guard| boolean.emit(guard, &topology.diagram, &mut bloq));
+        let tuples = |bloq: &Bloq| {
+            let mut values = bloq_ir::lowering::PredicateAnalysis::new(bloq.top())
+                .values_up_to(&guards, 8)
+                .unwrap();
+            values.sort();
+            values
+        };
+        let unbound = tuples(&bloq);
+        assert_eq!(unbound.len(), 4);
+        for values in &unbound {
+            let (a, b) = (values[0], values[2]);
+            assert_eq!(values.as_slice(), [a, !a, b, a ^ b, a && b]);
+        }
+        let readouts = ["b", "a"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                (
+                    name.to_owned(),
+                    bloq.add_node(BloqNode::classical(ClassicalNode::observable(i as u32))),
+                )
+            })
+            .collect();
+        boolean.bind(&topology, &readouts, &mut bloq).unwrap();
+        assert_eq!(tuples(&bloq), unbound);
     }
 
     #[test]

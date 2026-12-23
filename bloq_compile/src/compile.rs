@@ -346,6 +346,8 @@ impl TemplateRef {
 }
 
 /// A stage entered by a compilation. Stages can repeat if a planner retries.
+/// In a module compilation, placement and templates can overlap the
+/// correlation solve. Both finish before readout binding begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompileStage {
     /// Validate the source and target limits.
@@ -2846,22 +2848,19 @@ out q3: data = 8
         let mut indices = body
             .nodes()
             .filter_map(|(_, node)| match node.try_classical() {
-                Some(ClassicalNode::Observable {
-                    index: Some(index),
-                    measurements,
-                    operators,
-                }) => {
+                Some(
+                    classical @ ClassicalNode::Observable {
+                        index: Some(index), ..
+                    },
+                ) => {
+                    let mut records = classical.readout_measurements(program.recipes()).peekable();
+                    assert!(records.peek().is_some());
+                    assert!(records.all(|record| record.instance == escape_id));
                     assert!(
-                        measurements
-                            .iter()
-                            .all(|record| record.instance == escape_id)
-                    );
-                    assert!(
-                        operators
-                            .iter()
+                        classical
+                            .readout_operators(program.recipes())
                             .all(|operator| operator.instance == escape_id)
                     );
-                    assert!(!measurements.is_empty());
                     Some(*index)
                 }
                 _ => None,
@@ -4673,6 +4672,11 @@ module main {
             ("phase gradient", GalleryItem::PhaseGradientK4.build()),
             ("CCZ", GalleryItem::CCZGateTeleport.build()),
             ("continuing", continuing),
+            (
+                "controlled adder",
+                bloq_test::benchmark::controlled_adder(12),
+            ),
+            ("yoked memory", bloq_test::benchmark::yoked_memory(16)),
         ] {
             let serial_context = CompileContext::new(CompileConfig::default());
             let serial = serial_context
@@ -4685,10 +4689,9 @@ module main {
                 .and_then(|object| parallel_context.link_object(&object))
                 .unwrap();
 
-            assert_eq!(
-                serial.bloq.to_binary(),
-                parallel.bloq.to_binary(),
-                "{label}"
+            assert!(
+                serial.bloq.to_binary() == parallel.bloq.to_binary(),
+                "{label} serial and parallel wire programs differ"
             );
             let serial_signatures = serial_context
                 .cache

@@ -314,7 +314,7 @@ pub fn emit_isolated_t_attempts(
         .ok_or(StimEmissionError::MalformedGraph(
             "isolated-T RUS body has no quantum node",
         ))?;
-    let (gap_x, gap_z, gap_records) = isolated_gap_observables(body)?;
+    let (gap_x, gap_z, gap_records) = isolated_gap_observables(body, flat.recipes())?;
     let frames = flat.output_frames();
     if frames.len() != 1 || flat.logical_outputs().len() != 1 {
         return Err(StimEmissionError::MalformedGraph(
@@ -331,13 +331,13 @@ pub fn emit_isolated_t_attempts(
     ensure_attempt_alignment(&physical_s, &physical_t, &companion)?;
 
     let frame_x = isolated_frame_recipe(
-        flat.top(),
+        &flat,
         frames[0].x,
         &companion.measurement_columns,
         &gap_records,
     )?;
     let frame_z = isolated_frame_recipe(
-        flat.top(),
+        &flat,
         frames[0].z,
         &companion.measurement_columns,
         &gap_records,
@@ -466,6 +466,7 @@ type GapRecordSets = BTreeMap<u32, BTreeSet<InstanceMeasurement>>;
 
 fn isolated_gap_observables(
     body: &SubGraph,
+    recipes: &bloq_ir::RecipePool,
 ) -> Result<(u32, u32, GapRecordSets), StimEmissionError> {
     let mut indices = BTreeSet::new();
     for (_, node) in body.nodes() {
@@ -487,10 +488,10 @@ fn isolated_gap_observables(
     for index in indices {
         let observable = observable_node(body, index)?;
         let measurements = body
-            .resolve_classical(observable, ClassicalAssignment::Uniform(false))?
+            .resolve_classical(observable, ClassicalAssignment::Uniform(false), recipes)?
             .measurements;
         records.insert(index, measurements);
-        match observable_boundary_basis(body, observable)? {
+        match observable_boundary_basis(body, observable, recipes)? {
             Basis::X if gap_x.replace(index).is_none() => {}
             Basis::Z if gap_z.replace(index).is_none() => {}
             _ => {
@@ -529,6 +530,7 @@ fn observable_node(level: &SubGraph, index: u32) -> Result<BloqNodeId, StimEmiss
 fn observable_boundary_basis(
     level: &SubGraph,
     observable: BloqNodeId,
+    recipes: &bloq_ir::RecipePool,
 ) -> Result<Basis, StimEmissionError> {
     let mut basis = None;
     let mut stack = vec![observable];
@@ -537,7 +539,7 @@ fn observable_boundary_basis(
         if !visited.insert(producer) {
             continue;
         }
-        let Some(ClassicalNode::Observable { operators, .. }) = level[producer].try_classical()
+        let Some(classical @ ClassicalNode::Observable { .. }) = level[producer].try_classical()
         else {
             continue;
         };
@@ -547,7 +549,7 @@ fn observable_boundary_basis(
                 .filter(|input| input.output.is_none())
                 .map(|input| input.producer),
         );
-        for operator in operators {
+        for operator in classical.readout_operators(recipes) {
             for (_, pauli) in &operator.operator {
                 let next = match pauli {
                     Pauli::X => Basis::X,
@@ -573,7 +575,7 @@ fn observable_boundary_basis(
 }
 
 fn isolated_frame_recipe(
-    top: &SubGraph,
+    top: &Bloq,
     frame: BloqNodeId,
     columns: &FxHashMap<InstanceMeasurement, u32>,
     gap_records: &GapRecordSets,
@@ -1039,29 +1041,50 @@ type IndexedFace<'a> = (Rc<[u32]>, &'a InstanceBoundaryOperator);
 type BoundaryFaces = BTreeMap<u32, (PauliMap, PauliMap)>;
 
 impl<'a> StaticReadouts<'a> {
-    fn new(level: &'a SubGraph, order: &[BloqNodeId]) -> Result<Self, StimEmissionError> {
+    fn new(
+        level: &'a SubGraph,
+        order: &[BloqNodeId],
+        pool: &'a bloq_ir::RecipePool,
+    ) -> Result<Self, StimEmissionError> {
+        // Pool entries have the lowest ranks. References cancel in the same
+        // heap as composed fragments, before reading any physical records.
         let mut readouts = Self::default();
+        readouts
+            .recipes
+            .extend(pool.iter().map(|(_, recipe)| RecordRecipe {
+                measurements: &recipe.measurements,
+                inputs: Vec::new(),
+            }));
         let mut pending_faces = FxHashSet::default();
         let mut with_faces = Vec::new();
         for &id in order {
-            let Some(ClassicalNode::Observable {
-                measurements,
-                operators,
-                ..
-            }) = level[id].try_classical()
+            let Some(
+                classical @ ClassicalNode::Observable {
+                    measurements,
+                    recipes,
+                    ..
+                },
+            ) = level[id].try_classical()
             else {
                 continue;
             };
+            // Trusted emission skips validation, but a dangling ID must never
+            // be interpreted as the rank of another node or form a cycle.
+            if let Some(&recipe) = recipes.iter().find(|&&id| pool.get(id).is_none()) {
+                return Err(
+                    bloq_ir::BloqValidationError::UnknownRecipe { node: id, recipe }.into(),
+                );
+            }
             // A heavily shared record-only recipe never needs a copy of
             // its downstream observable indices, even in a mixed program.
-            if pending_faces.remove(&id) || !operators.is_empty() {
+            if pending_faces.remove(&id) || classical.readout_operators(pool).next().is_some() {
                 with_faces.push(id);
                 pending_faces.extend(level.compose_consumers(id).map(|(target, _)| target));
             }
             // Only bare Compose edges are XORs of static recipes. Value ports,
             // predicates and expressions still use the full classical resolver.
             if level[id].activation.is_none()
-                && let Some(inputs) = level
+                && let Some(mut inputs) = level
                     .data_inputs(id)
                     .map(|input| {
                         if input.output.is_some() {
@@ -1071,6 +1094,7 @@ impl<'a> StaticReadouts<'a> {
                     })
                     .collect::<Option<Vec<_>>>()
             {
+                inputs.extend(recipes.iter().map(|id| id.0 as usize));
                 readouts.ranks.insert(id, readouts.recipes.len());
                 readouts.recipes.push(RecordRecipe {
                     measurements,
@@ -1079,7 +1103,7 @@ impl<'a> StaticReadouts<'a> {
             }
         }
         if !with_faces.is_empty() {
-            readouts.index_faces(level, &with_faces)?;
+            readouts.index_faces(level, &with_faces, pool)?;
         }
         Ok(readouts)
     }
@@ -1109,6 +1133,7 @@ impl<'a> StaticReadouts<'a> {
         &mut self,
         level: &'a SubGraph,
         order: &[BloqNodeId],
+        recipes: &'a bloq_ir::RecipePool,
     ) -> Result<(), StimEmissionError> {
         let owners: FxHashMap<_, _> = level
             .quantum_nodes()
@@ -1116,9 +1141,8 @@ impl<'a> StaticReadouts<'a> {
             .collect();
         let mut consumers = FxHashMap::<BloqNodeId, Rc<[u32]>>::default();
         for &id in order.iter().rev() {
-            let Some(ClassicalNode::Observable {
-                index, operators, ..
-            }) = level[id].try_classical()
+            let Some(classical @ ClassicalNode::Observable { index, .. }) =
+                level[id].try_classical()
             else {
                 continue;
             };
@@ -1140,7 +1164,7 @@ impl<'a> StaticReadouts<'a> {
             if indices.is_empty() {
                 continue;
             }
-            for operator in operators {
+            for operator in classical.readout_operators(recipes) {
                 let owner =
                     *owners
                         .get(&operator.instance)
@@ -1327,7 +1351,7 @@ impl<'a> BloqStimEmitter<'a> {
         self.build_global_layout()?;
         self.build_global_measurements()?;
         self.build_global_loop_states()?;
-        self.readouts = StaticReadouts::new(self.level, order)?;
+        self.readouts = StaticReadouts::new(self.level, order, self.program.recipes())?;
         self.output
             .reserve(estimate_bloq_stim_capacity(self.program, self.layout.len()));
         self.emit_qubit_coords();
@@ -1839,9 +1863,11 @@ impl<'a> BloqStimEmitter<'a> {
                     .map(|run| &run[0]),
             )?;
         } else {
-            let value = self
-                .level
-                .resolve_classical(node_id, ClassicalAssignment::Uniform(false))?;
+            let value = self.level.resolve_classical(
+                node_id,
+                ClassicalAssignment::Uniform(false),
+                self.program.recipes(),
+            )?;
             self.emit_observable_records(index, value.measurements.iter())?;
         }
         if self.emitted_observables.insert(index) {
@@ -2870,6 +2896,7 @@ mod tests {
         );
         let quantum = graph.add_node(node);
         let read_observable = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: vec![InstanceMeasurement {
                 instance: TemplateInstanceId(0),
@@ -2916,6 +2943,7 @@ mod tests {
         let quantum = graph.add_node(quantum);
         let operator = [(qubit, Pauli::Z)].into_iter().collect::<PauliMap>();
         let observable = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(3),
             measurements: vec![
                 InstanceMeasurement {
@@ -2940,7 +2968,7 @@ mod tests {
         graph.add_edge(quantum, observable, BloqEdge::Order);
 
         assert_eq!(
-            observable_boundary_basis(graph.top(), observable),
+            observable_boundary_basis(graph.top(), observable, graph.recipes()),
             Ok(Basis::Z)
         );
         for aligned in [false, true] {
@@ -3376,7 +3404,7 @@ mod tests {
         };
         for repeat in ["REPEAT 0 b1", ""] {
             let program = Bloq::from_text(&format!(
-                "BLOQIR 1
+                "BLOQIR 2
 template t0 {{
  circuit {{
   {repeat}
@@ -3721,6 +3749,7 @@ graph {{
             let observable = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
                 index: Some(0),
                 measurements: vec![],
+                recipes: Vec::new(),
                 operators: vec![InstanceBoundaryOperator {
                     instance: TemplateInstanceId(0),
                     face: BoundaryFace::Output,
@@ -3819,6 +3848,7 @@ graph {{
         let quantum = template_node_with_circuit(&mut graph, circuit);
         let quantum = graph.add_node(quantum);
         let child = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: vec![],
             operators: vec![InstanceBoundaryOperator {
@@ -3849,6 +3879,65 @@ graph {{
                 "{text}"
             );
         }
+    }
+
+    const POOLED_FACES: &str = "BLOQIR 2
+template t0 {
+ circuit {
+  X (0,0)
+  M (1,0):m0
+ }
+}
+recipe r0 {
+ measurements i0:m0
+ operators i0 input Z(0,0), i0 output Z(0,0)
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable 0 recipes r0
+ n0 -> n1 order
+}
+";
+
+    #[test]
+    fn pooled_faces_bracket_the_owning_circuit() {
+        let program = Bloq::from_text(POOLED_FACES).unwrap();
+        program.validate().unwrap();
+        let text = emit_bloq_stim(&program).unwrap();
+        let faces = text
+            .match_indices("OBSERVABLE_INCLUDE(0) Z0")
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        assert_eq!(faces.len(), 2, "{text}");
+        let gate = text.find("X 0").unwrap();
+        assert!(faces[0] < gate && gate < faces[1], "{text}");
+        assert!(text.contains("OBSERVABLE_INCLUDE(0) rec[-1]"), "{text}");
+    }
+
+    #[test]
+    fn repeated_pooled_recipe_cancels_faces_and_records() {
+        let program =
+            Bloq::from_text(&POOLED_FACES.replace("recipes r0", "recipes r0 r0")).unwrap();
+        program.validate().unwrap();
+        let text = emit_bloq_stim(&program).unwrap();
+        assert!(!text.contains("OBSERVABLE_INCLUDE(0) Z0"), "{text}");
+        assert!(!text.contains("rec[-1]"), "{text}");
+    }
+
+    #[test]
+    fn trusted_emission_rejects_dangling_recipe_ids() {
+        let program = Bloq::from_text(&POOLED_FACES.replace("recipes r0", "recipes r1")).unwrap();
+        assert!(matches!(
+            emit_bloq_stim(&program),
+            Err(StimEmissionError::InvalidProgram(
+                bloq_ir::BloqValidationError::UnknownRecipe {
+                    node: BloqNodeId(1),
+                    recipe: bloq_ir::RecipeId(1),
+                }
+            ))
+        ));
     }
 
     #[test]
@@ -3948,7 +4037,7 @@ graph {{
     #[test]
     fn lazy_plan_matches_eager_flattening_for_aliased_repeat_records() {
         let mut program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   R (0,0) (1,0)
@@ -4012,7 +4101,7 @@ graph {
         ] {
             for (peer, offset) in [("t1", 2), ("t0", 0)] {
                 let text = format!(
-                    "BLOQIR 1
+                    "BLOQIR 2
 template t0 {{
  circuit {{
  R (0,0)

@@ -86,8 +86,9 @@ pub use ir::{
     InstanceProvenance, LogicalInput, LogicalOutput, MetadataValue, NodeDetector,
     NodeDetectorAddress, NodeDetectorParity, NodeDetectorView, NodeDetectors, NodeProvenance,
     ObservableOutput, PathScratch, PipePadding, PipeSeam, QuantumEdge, QuantumGuard, QuantumNode,
-    QuantumTimeline, RegionNode, SourceBlockRef, SpatialPortPart, SubGraph, TemplateDetector,
-    TemplateId, TemporalPipeRef, ValueInput, ValueRef, ValueRole,
+    QuantumTimeline, ReadoutRecipe, RecipeId, RecipePool, RegionNode, SourceBlockRef,
+    SpatialPortPart, SubGraph, TemplateDetector, TemplateId, TemporalPipeRef, ValueInput, ValueRef,
+    ValueRole,
 };
 pub use key::NodeKey;
 pub use pin::MembershipPinError;
@@ -132,7 +133,7 @@ pub mod lowering {
         TemplateRepeatState, TemplateRestart,
     };
     pub use crate::membership::{PredicateAnalysis, QuantumGuardIndex};
-    pub use crate::optimize::ReadoutWiring;
+    pub use crate::optimize::{ReadoutInput, ReadoutWiring};
 }
 
 /// Circuit vocabulary embedded by Bloq IR templates and annotations.

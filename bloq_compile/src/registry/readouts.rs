@@ -1,15 +1,17 @@
 //! One guarded readout DAG shared by selectors, feedback, and terminal frames.
 
+#[path = "readouts/bindings.rs"]
+mod bindings;
 #[path = "readouts/emission.rs"]
 mod emission;
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use bloq_graph::{
-    Action, Expr, GuardedReadoutPlan, GuardedSurfaceKind, Pauli, PauliBasis, StabilizerRowKind,
-    SurfaceSupport,
+    Action, Expr, GuardedReadoutPlan, GuardedSurfaceKind, PauliBasis, StabilizerRowKind,
 };
 use bloq_ir::lowering::{InstanceBoundaryOperator, InstanceMeasurement, TemplateInstanceId};
 use bloq_ir::{
@@ -17,19 +19,23 @@ use bloq_ir::{
 };
 use bloq_utils::boolean::{BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE, DecisionId};
 use glam::IVec3;
+use smallvec::SmallVec;
 
 use super::assembly::{Assembly, BooleanProgram, Profile};
 use super::physical::{GuardedDynamicAnchors, PhysicalProjection};
 use crate::block::LoweringTemplateId;
 use crate::lower::{ChunkSiteSource, FrameExprBuilder};
-use crate::{BlockLayout, CompileError, FxMap as HashMap, check_resource};
+use crate::{CompileError, FxMap as HashMap, check_resource};
+use bindings::{BindingRow, GatewayBindings};
 use emission::{Input, ReadoutEmission};
 
 // Emitted predicates keep their decision roots live in BooleanProgram::values.
 // Their IR identities survive collection; None denotes an unconditional value.
 type MeasurementCache = HashMap<(ParityPacket, Option<BloqNodeId>), Input>;
-type BoundaryCache = HashMap<(InstanceBoundaryOperator, Option<BloqNodeId>), BloqNodeId>;
-type PendingPackets = BTreeMap<TemplateInstanceId, HashMap<ParityPacket, DecisionId>>;
+type BoundaryCache = HashMap<(InstanceBoundaryOperator, Option<BloqNodeId>), Input>;
+// Most instances contribute a single parity. Keep that common case inline
+// and combine overlaps only within the same physical record namespace.
+type PendingPackets = HashMap<TemplateInstanceId, SmallVec<[(ParityPacket, DecisionId); 1]>>;
 
 // Bound reclamation headroom separately from the caller's witness quota.
 const READOUT_COLLECTION_TARGET: usize = 1_000_000;
@@ -97,32 +103,14 @@ fn accumulate_packet(
     diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
 ) -> Result<(), CompileError> {
     diagram.charge(1)?;
-    let previous = pending
-        .entry(packet.instance())
-        .or_default()
-        .entry(packet.clone())
-        .or_insert(ZERO);
-    *previous = diagram.apply(BooleanOp::Xor, *previous, guard)?;
+    let group = pending.entry(packet.instance()).or_default();
+    diagram.charge(group.len())?;
+    if let Some((_, previous)) = group.iter_mut().find(|(other, _)| other == packet) {
+        *previous = diagram.apply(BooleanOp::Xor, *previous, guard)?;
+    } else {
+        group.push((packet.clone(), guard));
+    }
     Ok(())
-}
-
-/// Complete concrete gateway inputs. Profile identities and selected anchor
-/// instances remain fixed when the Boolean arena is collected.
-#[derive(PartialEq, Eq, Hash)]
-struct LocalBindingKey {
-    profile: usize,
-    center: Pauli,
-    port: Pauli,
-    edges: Vec<((IVec3, IVec3), Pauli)>,
-    selective: Option<bool>,
-    logical: bool,
-    anchor: Option<LocalBindingAnchor>,
-}
-
-#[derive(PartialEq, Eq, Hash)]
-struct LocalBindingAnchor {
-    touches_dynamic: bool,
-    source_t: Option<(IVec3, bool, TemplateInstanceId)>,
 }
 
 /// A fragment's exact contribution to a source query. It retains record owners,
@@ -131,9 +119,29 @@ struct LocalBindingAnchor {
 struct FragmentBinding {
     packets: PendingPackets,
     operators: HashMap<InstanceBoundaryOperator, DecisionId>,
-    // A cached fragment can serve both a physical frame and a normalized
-    // logical observable. Index by the consumer's transport policy.
-    signs: [DecisionId; 2],
+    // Query fragments share a transport policy as well as their support.
+    sign: DecisionId,
+}
+
+impl Default for FragmentBinding {
+    fn default() -> Self {
+        Self {
+            packets: PendingPackets::default(),
+            operators: HashMap::default(),
+            sign: ZERO,
+        }
+    }
+}
+
+impl FragmentBinding {
+    fn guards_mut(&mut self) -> impl Iterator<Item = &mut DecisionId> {
+        self.packets
+            .values_mut()
+            .flatten()
+            .map(|(_, guard)| guard)
+            .chain(self.operators.values_mut())
+            .chain(std::iter::once(&mut self.sign))
+    }
 }
 
 fn merge_fragment(
@@ -142,10 +150,8 @@ fn merge_fragment(
     fragment: &FragmentBinding,
     diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
 ) -> Result<(), CompileError> {
-    for groups in fragment.packets.values() {
-        for (packet, &guard) in groups {
-            accumulate_packet(pending, packet, guard, diagram)?;
-        }
+    for (packet, guard) in fragment.packets.values().flatten() {
+        accumulate_packet(pending, packet, *guard, diagram)?;
     }
     for (operator, &guard) in &fragment.operators {
         diagram.charge(operator.operator.len())?;
@@ -189,12 +195,6 @@ fn order_independent_fragments(
         last = fragment.operators.keys().map(|op| op.instance).max();
     }
     Ok(true)
-}
-
-struct LocalBinding {
-    packets: Vec<ParityPacket>,
-    boundaries: Vec<InstanceBoundaryOperator>,
-    signs: [bool; 2],
 }
 
 /// Escape-gateway lookup for the T blocks among a profile set, keyed by block
@@ -242,6 +242,7 @@ pub(super) fn t_source_gateways(profiles: &[Profile]) -> TSourceGateways {
 #[cfg(test)]
 thread_local! {
     static FORCE_COLLECTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static COLLECT_DURING_BATCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static KEEP_QUERY_COEFFICIENTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static COLLECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FORCE_UNCACHED_BINDINGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -250,25 +251,257 @@ thread_local! {
     static BINDING_CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+fn row_kind(kind: &GuardedSurfaceKind) -> StabilizerRowKind {
+    match kind {
+        GuardedSurfaceKind::Readout { name, .. } => {
+            StabilizerRowKind::Measurement { name: name.clone() }
+        }
+        GuardedSurfaceKind::LogicalReadout | GuardedSurfaceKind::OutputFrame { .. } => {
+            StabilizerRowKind::Logical
+        }
+    }
+}
+
+type FixedFragments = Vec<(usize, Arc<FragmentBinding>)>;
+
+/// Serial binding keeps reusable fragment images across equations and can
+/// reclaim Boolean nodes in the middle of an arbitrarily wide equation.
+struct StreamingBindings<'a> {
+    profiles_at: &'a HashMap<[i32; 3], SmallVec<[usize; 2]>>,
+    last_fragment_use: HashMap<usize, usize>,
+    gateways: GatewayBindings<'a>,
+    fragments: HashMap<usize, Arc<FragmentBinding>>,
+    fragment_terms: usize,
+    witness_limit: usize,
+    next_collection: usize,
+}
+
+impl StreamingBindings<'_> {
+    fn collect<'a>(
+        &mut self,
+        plan: &mut GuardedReadoutPlan,
+        profiles: &mut [Profile],
+        anchors: &mut GuardedDynamicAnchors,
+        assembly: &mut Assembly,
+        boolean: &mut BooleanProgram,
+        pending: impl Iterator<Item = &'a mut DecisionId>,
+    ) -> Result<(), CompileError> {
+        // Fragment images own live guards. Their stable ids can be rebound.
+        self.fragments.clear();
+        self.fragment_terms = 0;
+        collect_boolean_garbage(plan, profiles, anchors, assembly, boolean, pending)?;
+        let retained = plan.topology.diagram.nodes().len();
+        check_resource(
+            "live physical readout Boolean nodes",
+            retained,
+            self.witness_limit,
+        )?;
+        self.next_collection = next_readout_collection(retained, self.witness_limit);
+        Ok(())
+    }
+
+    fn remember(
+        &mut self,
+        id: Option<usize>,
+        index: usize,
+        fragment: &Arc<FragmentBinding>,
+        diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+    ) -> Result<(), CompileError> {
+        let terms = fragment
+            .packets
+            .values()
+            .flatten()
+            .map(|(packet, _)| packet)
+            .fold(1usize, |sum, packet| {
+                sum.saturating_add(packet.records.len()).saturating_add(1)
+            })
+            .saturating_add(fragment.operators.keys().fold(0usize, |sum, operator| {
+                sum.saturating_add(operator.operator.len())
+                    .saturating_add(1)
+            }));
+        diagram.charge(terms)?;
+
+        // Shared payloads are optional. Oversized responses bind with
+        // the same topology and cumulative resource budget.
+        const MAX_FRAGMENT_TERMS: usize = 262_144;
+        // A response with no future consumer cannot produce a cache
+        // hit. Keep capacity for reusable fragments instead.
+        if let Some(id) = id.filter(|id| {
+            self.gateways.cache && terms <= MAX_FRAGMENT_TERMS && self.last_fragment_use[id] > index
+        }) {
+            if terms > MAX_FRAGMENT_TERMS.saturating_sub(self.fragment_terms) {
+                diagram.charge(self.fragment_terms)?;
+                self.fragments.clear();
+                self.fragment_terms = 0;
+            }
+            if self.fragments.len() == self.fragments.capacity() {
+                diagram.charge(self.fragment_terms)?;
+            }
+            self.fragments.insert(id, Arc::clone(fragment));
+            self.fragment_terms += terms;
+        }
+        Ok(())
+    }
+
+    fn bind(
+        &mut self,
+        index: usize,
+        plan: &mut GuardedReadoutPlan,
+        profiles: &mut [Profile],
+        anchors: &mut GuardedDynamicAnchors,
+        assembly: &mut Assembly,
+        boolean: &mut BooleanProgram,
+    ) -> Result<(FixedFragments, FragmentBinding), CompileError> {
+        // Named values and terminal frames compare the same source instrument.
+        // Removing H/Y transport here would change that instrument's branch.
+        // Only closed logical observables normalize their known offset.
+        let normalize_transport = matches!(
+            plan.surfaces[index].kind,
+            GuardedSurfaceKind::LogicalReadout
+        );
+        let mut fixed = Vec::new();
+        let mut row = FragmentBinding::default();
+        let profiles_at = self.profiles_at;
+        let row_kind = row_kind(&plan.surfaces[index].kind);
+        #[cfg(test)]
+        let queries = if self.gateways.cache {
+            plan.query_fragments(index)
+                .iter()
+                .map(|&id| (Some(id), plan.query_fragment(id)))
+                .collect::<Vec<_>>()
+        } else {
+            vec![(
+                None,
+                (
+                    index,
+                    plan.support_sites(index).into_iter().collect::<Arc<[_]>>(),
+                ),
+            )]
+        };
+        #[cfg(not(test))]
+        let queries = plan
+            .query_fragments(index)
+            .iter()
+            .map(|&id| (Some(id), plan.query_fragment(id)))
+            .collect::<Vec<_>>();
+        for (id, (representative, sites)) in queries {
+            let fragment = if let Some(fragment) = id.and_then(|id| self.fragments.get(&id)) {
+                #[cfg(test)]
+                FRAGMENT_CACHE_HITS.set(FRAGMENT_CACHE_HITS.get() + 1);
+                Arc::clone(fragment)
+            } else {
+                // A last-use adaptive fragment can write directly into its consumer.
+                let direct = !plan.topology.variables.is_empty()
+                    && id.is_none_or(|id| self.last_fragment_use[&id] == index);
+                let mut fragment = if direct {
+                    std::mem::take(&mut row)
+                } else {
+                    FragmentBinding::default()
+                };
+                for &profile_index in sites
+                    .iter()
+                    .flat_map(|position| profiles_at.get(position).into_iter().flatten())
+                {
+                    bloq_graph::CancellationToken::checkpoint()?;
+                    let collect = plan.topology.diagram.nodes().len() > self.next_collection;
+                    #[cfg(test)]
+                    let collect = collect || FORCE_COLLECTION.get();
+                    if collect {
+                        self.collect(
+                            plan,
+                            profiles,
+                            anchors,
+                            assembly,
+                            boolean,
+                            row.guards_mut().chain(fragment.guards_mut()),
+                        )?;
+                    }
+                    self.gateways.bind(
+                        &mut plan.local_queries(),
+                        (profile_index, &profiles[profile_index]),
+                        anchors,
+                        BindingRow {
+                            representative,
+                            index,
+                            kind: &row_kind,
+                            normalize_transport,
+                        },
+                        &mut fragment,
+                    )?;
+                }
+                if direct {
+                    row = fragment;
+                    continue;
+                }
+                let fragment = Arc::new(fragment);
+                self.remember(id, index, &fragment, &mut plan.topology.diagram)?;
+                fragment
+            };
+            if let Some(id) = id.filter(|_| plan.topology.variables.is_empty()) {
+                fixed.push((id, Arc::clone(&fragment)));
+            } else {
+                merge_fragment(
+                    &mut row.packets,
+                    &mut row.operators,
+                    &fragment,
+                    &mut plan.topology.diagram,
+                )?;
+            }
+            if fragment.sign != ZERO {
+                row.sign = plan
+                    .topology
+                    .diagram
+                    .apply(BooleanOp::Xor, row.sign, fragment.sign)?;
+            }
+        }
+        Ok((fixed, row))
+    }
+}
+
 pub(super) fn lower(
     plan: &mut GuardedReadoutPlan,
     profiles: &mut [Profile],
     assembly: &mut Assembly,
     boolean: &mut BooleanProgram,
-    distance: u32,
-    anchors: &mut GuardedDynamicAnchors,
+    jobs: NonZeroUsize,
     context: &crate::CompileContext,
 ) -> Result<(), CompileError> {
+    let distance = context.config.code_distance();
     let witness_limit = context.config.certification_limits().max_witness_nodes;
     check_resource("readout IDs", plan.surfaces.len(), u32::MAX as usize)?;
-    let mut profiles_at = HashMap::<_, Vec<_>>::default();
+    let mut profiles_at = HashMap::<_, SmallVec<[usize; 2]>>::default();
     for (index, profile) in profiles.iter().enumerate() {
         profiles_at
             .entry(profile.position.to_array())
             .or_default()
             .push(index);
     }
-    let t_sources = t_source_gateways(profiles);
+    // Only an isolated ZX center on a piped physical block can reach
+    // LocalSurfaceContext::needs_dynamic_anchor. Avoid solving global
+    // connectivity and T lineage for every ordinary connected graph.
+    let needs_anchors = plan.isolated_sites().any(|position| {
+        profiles_at
+            .get(&position.to_array())
+            .into_iter()
+            .flatten()
+            .any(|&index| {
+                profiles[index]
+                    .projection
+                    .physical
+                    .compiled
+                    .get(&position)
+                    .is_some_and(|site| !site.graph_connectivity.is_isolated())
+            })
+    });
+    let (mut anchors, t_sources) = if needs_anchors {
+        (
+            GuardedDynamicAnchors::new(&mut plan.topology, context.config.certification_limits())?,
+            t_source_gateways(profiles),
+        )
+    } else {
+        (GuardedDynamicAnchors::default(), TSourceGateways::default())
+    };
+    let anchors = &mut anchors;
     let actions = plan.topology.source.actions();
     let named_actions = actions
         .iter()
@@ -281,10 +514,6 @@ pub(super) fn lower(
     let mut accumulates = MeasurementCache::default();
     let mut emission = ReadoutEmission::default();
     let mut includes = BoundaryCache::default();
-    let mut bindings = HashMap::<LocalBindingKey, Arc<LocalBinding>>::default();
-    let mut binding_terms = 0usize;
-    let mut fragments = HashMap::<usize, Arc<FragmentBinding>>::default();
-    let mut fragment_terms = 0usize;
     #[cfg(test)]
     let cache_bindings = !FORCE_UNCACHED_BINDINGS.get();
     #[cfg(not(test))]
@@ -313,329 +542,73 @@ pub(super) fn lower(
     for (surface, consumer) in last_use.into_iter().enumerate() {
         releases[consumer].push(surface);
     }
-    let mut next_collection = next_readout_collection(0, witness_limit);
+    let mut batch = bindings::bind_adaptive(
+        plan,
+        profiles,
+        &profiles_at,
+        &t_sources,
+        anchors,
+        jobs,
+        context,
+    )?
+    .into_iter();
+    let mut streaming = StreamingBindings {
+        profiles_at: &profiles_at,
+        last_fragment_use,
+        gateways: GatewayBindings::new(&t_sources, distance, cache_bindings),
+        fragments: HashMap::default(),
+        fragment_terms: 0,
+        witness_limit,
+        next_collection: next_readout_collection(0, witness_limit),
+    };
     let mut fixed_recipes = HashMap::<usize, (Option<Input>, Vec<(Input, ValueRole)>)>::default();
     let mut visited = vec![usize::MAX; assembly.members.len()];
     for (index, finished_queries) in releases.into_iter().enumerate() {
-        // Named values and terminal frames compare the same source instrument.
-        // Removing H/Y transport here would change that instrument's branch.
-        // Only closed logical observables normalize their known offset.
-        let normalize_transport = matches!(
-            plan.surfaces[index].kind,
-            GuardedSurfaceKind::LogicalReadout
-        );
-        let row_kind = match &plan.surfaces[index].kind {
-            GuardedSurfaceKind::Readout { name, .. } => {
-                StabilizerRowKind::Measurement { name: name.clone() }
-            }
-            GuardedSurfaceKind::LogicalReadout | GuardedSurfaceKind::OutputFrame { .. } => {
-                StabilizerRowKind::Logical
-            }
-        };
-        let mut fixed = Vec::new();
-        let mut packets = PendingPackets::new();
-        let mut operators = HashMap::<InstanceBoundaryOperator, DecisionId>::default();
-        let mut reference_offset = ZERO;
-        #[cfg(test)]
-        let queries = if cache_bindings {
-            plan.query_fragments(index)
-                .iter()
-                .map(|&id| (Some(id), plan.query_fragment(id)))
-                .collect::<Vec<_>>()
+        context.check_cancellation()?;
+        let (mut fixed, mut pending, mut normalized) = if let Some(row) = batch.next() {
+            (
+                Vec::new(),
+                FragmentBinding {
+                    packets: PendingPackets::default(),
+                    operators: row.operators,
+                    sign: row.sign,
+                },
+                Some(row.packets),
+            )
         } else {
-            vec![(
-                None,
-                (
-                    index,
-                    plan.support_sites(index).into_iter().collect::<Arc<[_]>>(),
-                ),
-            )]
+            let (fixed, pending) =
+                streaming.bind(index, plan, profiles, anchors, assembly, boolean)?;
+            (fixed, pending, None)
         };
-        #[cfg(not(test))]
-        let queries = plan
-            .query_fragments(index)
-            .iter()
-            .map(|&id| (Some(id), plan.query_fragment(id)))
-            .collect::<Vec<_>>();
-        for (id, (representative, sites)) in queries {
-            let fragment = if let Some(fragment) = id.and_then(|id| fragments.get(&id)) {
-                #[cfg(test)]
-                FRAGMENT_CACHE_HITS.set(FRAGMENT_CACHE_HITS.get() + 1);
-                Arc::clone(fragment)
-            } else {
-                let mut fragment = FragmentBinding {
-                    packets: PendingPackets::new(),
-                    operators: HashMap::default(),
-                    signs: [ZERO; 2],
-                };
-                for &profile_index in sites
-                    .iter()
-                    .flat_map(|position| profiles_at.get(position).into_iter().flatten())
-                {
-                    // No returned local cases remain live here. The pending physical
-                    // parity is included in the same remap as every stage-owned cache.
-                    let collect = plan.topology.diagram.nodes().len() > next_collection;
-                    #[cfg(test)]
-                    let collect = collect || FORCE_COLLECTION.get();
-                    if collect {
-                        // Optional images own live guards. Drop them before remapping;
-                        // the stable source fragment ids need no Boolean cache keys.
-                        fragments.clear();
-                        fragment_terms = 0;
-                        collect_boolean_garbage(
-                            plan,
-                            profiles,
-                            anchors,
-                            assembly,
-                            boolean,
-                            packets
-                                .values_mut()
-                                .flat_map(HashMap::values_mut)
-                                .chain(operators.values_mut())
-                                .chain(std::iter::once(&mut reference_offset))
-                                .chain(fragment.packets.values_mut().flat_map(HashMap::values_mut))
-                                .chain(fragment.operators.values_mut())
-                                .chain(&mut fragment.signs),
-                        )?;
-                        let retained = plan.topology.diagram.nodes().len();
-                        check_resource(
-                            "live physical readout Boolean nodes",
-                            retained,
-                            witness_limit,
-                        )?;
-                        next_collection = next_readout_collection(retained, witness_limit);
-                    }
-                    let profile = &profiles[profile_index];
-                    let physical = &profile.projection.physical;
-                    let context = crate::lower::LocalSurfaceContext {
-                        graph: &physical.geometry.graph,
-                        compiled: &physical.compiled,
-                        ports: &physical.geometry.ports,
-                        port_templates: &physical.port_templates,
-                        wall_templates: &physical.wall_templates,
-                        pipe_templates: &physical.pipe_templates,
-                        pool: &physical.pool,
-                        instances: &profile.projection.sites,
-                        selectives: &profile.projection.selectives,
-                        layout: BlockLayout::new(distance),
-                    };
-                    for case in plan.local_cases(representative, profile.position, profile.guard)? {
-                        let alternatives =
-                            if context.needs_dynamic_anchor(profile.position, &case.surface) {
-                                anchors
-                                    .cases(&mut plan.topology, profile.position, case.guard)?
-                                    .into_iter()
-                                    .map(|(guard, anchor)| (guard, Some(anchor)))
-                                    .collect()
-                            } else {
-                                vec![(case.guard, None)]
-                            };
-                        for (guard, anchor) in alternatives {
-                            let anchor = anchor.map(|anchor| crate::lower::BoundDynamicAnchor {
-                                touches_dynamic: anchor.touches_dynamic,
-                                source_t: anchor.source_t.map(|(source, flipped)| {
-                                    let (physical, template, instance) = &t_sources[&source];
-                                    crate::lower::TSourceGateway {
-                                        source,
-                                        flipped,
-                                        gateway: &physical.pool[*template].observable_gateway,
-                                        instance: *instance,
-                                    }
-                                }),
-                            });
-                            let edge_count = case.surface.edges().count();
-                            plan.topology.diagram.charge(1usize.saturating_add(
-                                edge_count.saturating_mul(edge_count.max(1).ilog2() as usize + 3),
-                            ))?;
-                            let mut edges = case.surface.edges().collect::<Vec<_>>();
-                            edges.sort_unstable_by_key(|&((source, target), pauli)| {
-                                (source.to_array(), target.to_array(), pauli as u8)
-                            });
-                            let key = LocalBindingKey {
-                                profile: profile_index,
-                                center: case.surface.node_pauli(profile.position),
-                                port: case.surface.port_pauli(profile.position),
-                                edges,
-                                selective: case.selective,
-                                logical: matches!(row_kind, StabilizerRowKind::Logical),
-                                anchor: anchor.map(|anchor| LocalBindingAnchor {
-                                    touches_dynamic: anchor.touches_dynamic,
-                                    source_t: anchor.source_t.map(|source| {
-                                        (source.source, source.flipped, source.instance)
-                                    }),
-                                }),
-                            };
-                            let cached = cache_bindings.then(|| bindings.get(&key)).flatten();
-                            let binding = if let Some(binding) = cached {
-                                #[cfg(test)]
-                                BINDING_CACHE_HITS.set(BINDING_CACHE_HITS.get() + 1);
-                                Arc::clone(binding)
-                            } else {
-                                // Cache successes only: errors retain this readout's
-                                // original index and measurement name.
-                                let resolved = context.resolve(
-                                    &[profile.position],
-                                    &case.surface,
-                                    case.selective.map(|selected| (profile.position, selected)),
-                                    &row_kind,
-                                    index as u32,
-                                    anchor,
-                                )?;
-                                plan.topology.diagram.charge(resolved.measurements.len())?;
-                                let packets = resolved
-                                    .measurements
-                                    .chunk_by(|left, right| left.instance == right.instance)
-                                    .map(|records| {
-                                        ParityPacket::new(records, &mut plan.topology.diagram)
-                                    })
-                                    .collect::<Result<Vec<_>, _>>()?;
-                                let binding = Arc::new(LocalBinding {
-                                    packets,
-                                    signs: [false, true]
-                                        .map(|normalize| resolved.effective_sign(normalize)),
-                                    boundaries: resolved.boundaries,
-                                });
-                                let terms = 1usize
-                                    .saturating_add(key.edges.len())
-                                    .saturating_add(binding.packets.iter().fold(
-                                        0usize,
-                                        |sum, packet| {
-                                            sum.saturating_add(1)
-                                                .saturating_add(packet.records.len())
-                                        },
-                                    ))
-                                    .saturating_add(binding.boundaries.iter().fold(
-                                        0usize,
-                                        |sum, operator| {
-                                            sum.saturating_add(1)
-                                                .saturating_add(operator.operator.len())
-                                        },
-                                    ));
-                                plan.topology.diagram.charge(terms)?;
-                                // ponytail: bound payload terms; add eviction only if
-                                // measured workloads repeatedly fill this cache.
-                                const MAX_BINDING_TERMS: usize = 262_144;
-                                if cache_bindings && terms <= MAX_BINDING_TERMS {
-                                    if binding_terms + terms > MAX_BINDING_TERMS {
-                                        plan.topology.diagram.charge(binding_terms)?;
-                                        bindings.clear();
-                                        binding_terms = 0;
-                                    }
-                                    if bindings.len() == bindings.capacity() {
-                                        plan.topology.diagram.charge(binding_terms)?;
-                                    }
-                                    bindings.insert(key, Arc::clone(&binding));
-                                    binding_terms += terms;
-                                }
-                                binding
-                            };
-                            for (offset, sign) in fragment.signs.iter_mut().zip(binding.signs) {
-                                if sign {
-                                    *offset = plan.topology.diagram.apply(
-                                        BooleanOp::Xor,
-                                        *offset,
-                                        guard,
-                                    )?;
-                                }
-                            }
-                            for packet in &binding.packets {
-                                accumulate_packet(
-                                    &mut fragment.packets,
-                                    packet,
-                                    guard,
-                                    &mut plan.topology.diagram,
-                                )?;
-                            }
-                            for operator in &binding.boundaries {
-                                plan.topology.diagram.charge(operator.operator.len())?;
-                                let previous =
-                                    fragment.operators.entry(operator.clone()).or_insert(ZERO);
-                                *previous = plan.topology.diagram.apply(
-                                    BooleanOp::Xor,
-                                    *previous,
-                                    guard,
-                                )?;
-                            }
-                        }
-                    }
-                }
-                let terms = fragment
-                    .packets
-                    .values()
-                    .flat_map(HashMap::keys)
-                    .fold(1usize, |sum, packet| {
-                        sum.saturating_add(packet.records.len()).saturating_add(1)
-                    })
-                    .saturating_add(fragment.operators.keys().fold(0usize, |sum, operator| {
-                        sum.saturating_add(operator.operator.len())
-                            .saturating_add(1)
-                    }));
-                plan.topology.diagram.charge(terms)?;
-                let fragment = Arc::new(fragment);
-                // Shared payloads are optional. Oversized responses bind with
-                // the same topology and cumulative resource budget.
-                const MAX_FRAGMENT_TERMS: usize = 262_144;
-                // A response with no future consumer cannot produce a cache
-                // hit. Keep capacity for reusable fragments instead.
-                if let Some(id) = id.filter(|id| {
-                    cache_bindings && terms <= MAX_FRAGMENT_TERMS && last_fragment_use[id] > index
-                }) {
-                    if terms > MAX_FRAGMENT_TERMS.saturating_sub(fragment_terms) {
-                        plan.topology.diagram.charge(fragment_terms)?;
-                        fragments.clear();
-                        fragment_terms = 0;
-                    }
-                    if fragments.len() == fragments.capacity() {
-                        plan.topology.diagram.charge(fragment_terms)?;
-                    }
-                    fragments.insert(id, Arc::clone(&fragment));
-                    fragment_terms += terms;
-                }
-                fragment
-            };
-            if let Some(id) = id.filter(|_| plan.topology.variables.is_empty()) {
-                fixed.push((id, Arc::clone(&fragment)));
-            } else {
-                merge_fragment(
-                    &mut packets,
-                    &mut operators,
-                    &fragment,
-                    &mut plan.topology.diagram,
-                )?;
-            }
-            let offset = fragment.signs[usize::from(normalize_transport)];
-            if offset != ZERO {
-                reference_offset =
-                    plan.topology
-                        .diagram
-                        .apply(BooleanOp::Xor, reference_offset, offset)?;
-            }
-        }
-        // Cache hits can also allocate XOR guards while combining fragments.
-        // No fragment image remains borrowed at this query boundary.
-        if plan.topology.diagram.nodes().len() > next_collection {
-            fragments.clear();
-            fragment_terms = 0;
-            collect_boolean_garbage(
+        // Cache hits can also allocate XOR guards. Remap every not-yet-emitted
+        // equation, including rows imported from independent decision arenas.
+        let collect = plan.topology.diagram.nodes().len() > streaming.next_collection;
+        #[cfg(test)]
+        let collect =
+            collect || (!batch.as_slice().is_empty() && COLLECT_DURING_BATCH.replace(false));
+        if collect {
+            streaming.collect(
                 plan,
                 profiles,
                 anchors,
                 assembly,
                 boolean,
-                packets
-                    .values_mut()
-                    .flat_map(HashMap::values_mut)
-                    .chain(operators.values_mut())
-                    .chain(std::iter::once(&mut reference_offset)),
+                pending
+                    .guards_mut()
+                    .chain(normalized.iter_mut().flatten().map(|(_, guard)| guard))
+                    .chain(
+                        batch
+                            .as_mut_slice()
+                            .iter_mut()
+                            .flat_map(bindings::BoundReadout::guards_mut),
+                    ),
             )?;
-            let retained = plan.topology.diagram.nodes().len();
-            check_resource(
-                "live physical readout Boolean nodes",
-                retained,
-                witness_limit,
-            )?;
-            next_collection = next_readout_collection(retained, witness_limit);
         }
+        let FragmentBinding {
+            mut packets,
+            mut operators,
+            sign: reference_offset,
+        } = pending;
         let mut values = Vec::new();
         let share = order_independent_fragments(
             &mut fixed,
@@ -653,7 +626,11 @@ pub(super) fn lower(
                     boundaries.extend_from_slice(ops);
                 } else {
                     let inputs = emit_accumulates(
-                        fragment.packets.clone(),
+                        normalize_packets(
+                            fragment.packets.clone(),
+                            &mut plan.topology.diagram,
+                            plan.topology.domain,
+                        )?,
                         &mut accumulates,
                         &mut plan.topology,
                         assembly,
@@ -669,7 +646,7 @@ pub(super) fn lower(
                         assembly,
                         boolean,
                     )?;
-                    if last_fragment_use[&id] == index {
+                    if streaming.last_fragment_use[&id] == index {
                         values.extend(inputs);
                         boundaries.extend(ops);
                         continue;
@@ -697,7 +674,14 @@ pub(super) fn lower(
                 )?;
             }
             values = emit_accumulates(
-                packets,
+                match normalized {
+                    Some(normalized) => normalized,
+                    None => normalize_packets(
+                        packets,
+                        &mut plan.topology.diagram,
+                        plan.topology.domain,
+                    )?,
+                },
                 &mut accumulates,
                 &mut plan.topology,
                 assembly,
@@ -792,15 +776,8 @@ pub(super) fn lower(
     }
     // Pending leaves own the packet references they still need. Release lookup
     // keys and binding images before allocating final concatenated payloads.
-    drop((
-        accumulates,
-        includes,
-        bindings,
-        fragments,
-        fixed_recipes,
-        last_fragment_use,
-        profiles_at,
-    ));
+    drop((accumulates, includes, streaming, fixed_recipes));
+    drop(profiles_at);
     // Each physical equation retains its own raw/corrected decoder pair.
     // Back-substitute output dependencies as shared classical values instead
     // of expanding their physical witnesses into every preceding equation.
@@ -819,25 +796,30 @@ pub(super) fn lower(
         let active = predicate(plan.surfaces[index].activation(), &mut assembly.bloq);
         frame.finish(&mut assembly.bloq, active);
     }
-    // Shared packets must precede the VM's implicit discard barrier.
-    context.check_cancellation()?;
-    emission.finish(&mut assembly.bloq)?;
+    // Conditions may introduce outcomes used only by postselection.
+    let mut discards = Vec::new();
     for action in &actions {
         if let Action::DiscardIf(expr) = action {
-            let value = boolean.emit(
+            discards.push(boolean.emit(
                 plan.topology.condition(expr),
                 &plan.topology.diagram,
                 &mut assembly.bloq,
-            );
-            let discard = assembly
-                .bloq
-                .add_node(BloqNode::classical(ClassicalNode::Discard {
-                    condition: ClassicalExpr::In(0),
-                }));
-            assembly.bloq.add_edge(value, discard, BloqEdge::value(0));
+            ));
         }
     }
+    context.check_cancellation()?;
+    // Resolve placeholders before emission distinguishes Value from Compose.
     boolean.bind(&plan.topology, &readouts, &mut assembly.bloq)?;
+    // All shared fragments must precede the VM's implicit discard barrier.
+    emission.finish(&mut assembly.bloq)?;
+    for value in discards {
+        let discard = assembly
+            .bloq
+            .add_node(BloqNode::classical(ClassicalNode::Discard {
+                condition: ClassicalExpr::In(0),
+            }));
+        assembly.bloq.add_edge(value, discard, BloqEdge::value(0));
+    }
     Ok(())
 }
 
@@ -890,22 +872,20 @@ fn collect_boolean_garbage<'a>(
 // record-level cancellation. Constrain the final coefficient, after every XOR.
 fn normalize_packets(
     pending: PendingPackets,
-    topology: &mut bloq_graph::GuardedTopology,
+    diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+    domain: DecisionId,
 ) -> Result<Vec<(ParityPacket, DecisionId)>, CompileError> {
-    let mut groups = Vec::new();
-    for packets in pending.into_values() {
-        topology.diagram.charge(packets.len())?;
-        let mut packets = packets
-            .into_iter()
-            .filter(|(_, guard)| *guard != ZERO)
-            .collect::<Vec<_>>();
+    let mut groups = Vec::with_capacity(pending.len());
+    for mut packets in pending.into_values() {
+        diagram.charge(packets.len())?;
+        packets.retain(|(_, guard)| *guard != ZERO);
         #[cfg(test)]
         let reuse_packet = !FORCE_UNCACHED_BINDINGS.get();
         #[cfg(not(test))]
         let reuse_packet = true;
         if reuse_packet && packets.len() == 1 {
             let (packet, guard) = packets.pop().expect("one nonzero packet");
-            let guard = topology.diagram.constrain(guard, topology.domain)?;
+            let guard = diagram.constrain(guard, domain)?;
             if guard != ZERO {
                 groups.push((packet, guard));
             }
@@ -913,27 +893,27 @@ fn normalize_packets(
         }
         let mut records = BTreeMap::<InstanceMeasurement, DecisionId>::new();
         for (packet, guard) in packets {
-            topology.diagram.charge(packet.records.len())?;
+            diagram.charge(packet.records.len())?;
             for &record in packet.records.iter() {
                 let previous = records.entry(record).or_insert(ZERO);
-                *previous = topology.diagram.apply(BooleanOp::Xor, *previous, guard)?;
+                *previous = diagram.apply(BooleanOp::Xor, *previous, guard)?;
             }
         }
         let mut by_guard = BTreeMap::<DecisionId, Vec<InstanceMeasurement>>::new();
-        topology.diagram.charge(records.len())?;
+        diagram.charge(records.len())?;
         for (record, guard) in records {
-            let guard = topology.diagram.constrain(guard, topology.domain)?;
+            let guard = diagram.constrain(guard, domain)?;
             if guard != ZERO {
                 by_guard.entry(guard).or_default().push(record);
             }
         }
         for (guard, records) in by_guard {
-            groups.push((ParityPacket::new(&records, &mut topology.diagram)?, guard));
+            groups.push((ParityPacket::new(&records, diagram)?, guard));
         }
     }
     // Boolean allocation ids change during collection; physical records keep
     // the emitted readout's XOR operand order stable across that remapping.
-    topology.diagram.charge(
+    diagram.charge(
         groups
             .len()
             .saturating_mul(groups.len().max(1).ilog2() as usize + 1),
@@ -951,12 +931,11 @@ fn emit_operators(
     boolean: &mut BooleanProgram,
 ) -> Result<(), CompileError> {
     let mut operators = operators.into_iter().collect::<Vec<_>>();
-    operators.sort_by_cached_key(|(operator, guard)| {
+    operators.sort_by_cached_key(|(operator, _)| {
         (
             operator.instance.0,
             format!("{:?}", operator.face),
             format!("{}", operator.operator),
-            guard.0,
         )
     });
     for (operator, guard) in operators {
@@ -970,6 +949,16 @@ fn emit_operators(
             && let Some(&node) = includes.get(&key)
         {
             node
+        } else if guard == ONE {
+            let owner = (key.0.face == bloq_ir::BoundaryFace::Output)
+                .then(|| assembly.owners[&key.0.instance]);
+            let recipe = assembly.bloq.add_recipe(bloq_ir::ReadoutRecipe {
+                measurements: Vec::new(),
+                operators: vec![key.0.clone()],
+            });
+            let input = Input::Boundary(recipe, owner);
+            includes.insert(key, input);
+            input
         } else {
             let node = emit_guarded_value(
                 assembly,
@@ -985,17 +974,17 @@ fn emit_operators(
                     .bloq
                     .add_edge(assembly.owners[&operator.instance], node, BloqEdge::Order);
             }
-            includes.insert(key, node);
-            node
+            includes.insert(key, node.into());
+            node.into()
         };
-        values.push((node.into(), ValueRole::Data));
+        values.push((node, ValueRole::Data));
     }
     Ok(())
 }
 
 // Share each instance's exact, fully cancelled physical parity across readouts.
 fn emit_accumulates(
-    packets: PendingPackets,
+    packets: Vec<(ParityPacket, DecisionId)>,
     accumulates: &mut MeasurementCache,
     topology: &mut bloq_graph::GuardedTopology,
     assembly: &mut Assembly,
@@ -1005,7 +994,7 @@ fn emit_accumulates(
     let mut values = Vec::new();
     let mut groups = Vec::<(BloqNodeId, Vec<(Input, ValueRole)>)>::new();
     let mut by_guard = HashMap::default();
-    for (packet, guard) in normalize_packets(packets, topology)? {
+    for (packet, guard) in packets {
         // Retain the native selector on the physical leaf. The remaining
         // condition can then gate a whole shared parity at the consumer.
         let owner = assembly
@@ -1267,8 +1256,8 @@ mod tests {
                         let recipe = node
                             .try_classical()
                             .expect("Compose producer is observable");
-                        branch_records.extend(recipe.measurements().iter().copied());
-                        operators.extend(recipe.operators());
+                        branch_records.extend(recipe.readout_measurements(program.recipes()));
+                        operators.extend(recipe.readout_operators(program.recipes()));
                     }
                     // Shared unconditional recipes may lead to activated leaves,
                     // so inspect every Compose occurrence rather than one level.
@@ -1355,7 +1344,14 @@ mod tests {
             .nodes()
             .filter_map(|(_, node)| node.try_classical())
             .map(|node| node.measurements().len())
+            .chain(
+                shared
+                    .recipes()
+                    .iter()
+                    .map(|(_, recipe)| recipe.measurements.len()),
+            )
             .sum::<usize>();
+        assert!(!shared.recipes().is_empty());
         assert!(
             stored * 5 < expanded,
             "{stored} stored terms, {expanded} expanded"
@@ -1419,15 +1415,26 @@ mod tests {
                 .find(|(_, n)| matches!(n.try_classical(), Some(ClassicalNode::Discard { .. })))
                 .unwrap()
                 .0;
-            let has_shared_packet = shared.nodes().any(|(id, n)| {
-                n.activation.is_none()
-                    && matches!(n.try_classical(),
-                        Some(ClassicalNode::Observable { index: None, measurements, .. })
-                            if !measurements.is_empty())
-                    && shared.outgoing(id).count() > 1
-                    && !shared.has_path(id, discard)
-            });
-            assert!(has_shared_packet);
+            // Unconditional record packets now live in the recipe pool.
+            // Require two independent users unrelated to the discard.
+            assert!(shared.recipes().iter().any(|(recipe, payload)| {
+                !payload.measurements.is_empty()
+                    && shared
+                        .nodes()
+                        .filter(|(id, node)| {
+                            node.activation.is_none()
+                                && node
+                                    .try_classical()
+                                    .is_some_and(|data| data.recipes().contains(&recipe))
+                                && !shared.has_path(*id, discard)
+                        })
+                        .count()
+                        > 1
+            }));
+            assert_eq!(
+                shared.deterministic_emit_order().unwrap().last(),
+                Some(&discard)
+            );
             let run = |ir: &bloq_ir::Bloq| {
                 let options = bloq_vm::LoweringConfig::default();
                 let program = bloq_vm::lower(ir, &options).unwrap();
@@ -1511,6 +1518,28 @@ mod tests {
     }
 
     #[test]
+    fn collecting_imported_guards_preserves_later_adaptive_readouts() {
+        let source = bloq_test::benchmark::controlled_adder(16);
+        let compile = |jobs| {
+            let context = crate::CompileContext::new(crate::CompileConfig::default());
+            super::super::compile_hierarchy(&context, &source, NonZeroUsize::new(jobs).unwrap())
+                .unwrap()
+                .bloq
+        };
+        let serial = compile(1);
+        COLLECT_DURING_BATCH.set(true);
+        let parallel = compile(4);
+        assert!(
+            !COLLECT_DURING_BATCH.replace(false),
+            "no outstanding adaptive batch"
+        );
+        assert!(
+            serial.to_binary() == parallel.to_binary(),
+            "collection changed IR"
+        );
+    }
+
+    #[test]
     fn collection_between_every_local_binding_preserves_compiled_recipes() {
         BINDING_CACHE_HITS.set(0);
         FRAGMENT_CACHE_HITS.set(0);
@@ -1570,7 +1599,7 @@ mod tests {
         assert_ne!(left, right, "a fingerprint is not packet identity");
         let other_owner =
             ParityPacket::new(&[record(1, 0), record(1, 1)], &mut topology.diagram).unwrap();
-        let mut pending = PendingPackets::new();
+        let mut pending = PendingPackets::default();
         // Three equal contributions retain one; the other packet overlaps only
         // at record 1, whose final coefficient must be a XOR b.
         for _ in 0..3 {
@@ -1582,7 +1611,8 @@ mod tests {
         let restricted = topology.diagram.apply(BooleanOp::Or, a, b).unwrap();
         for domain in [ONE, restricted] {
             topology.domain = domain;
-            let groups = normalize_packets(pending.clone(), &mut topology).unwrap();
+            let groups =
+                normalize_packets(pending.clone(), &mut topology.diagram, topology.domain).unwrap();
             for assignment in 0..4 {
                 let evaluate = |root| {
                     topology
@@ -1652,7 +1682,7 @@ mod tests {
         };
         let mut observables = Vec::new();
         for last in 0..2 {
-            let mut packets = PendingPackets::new();
+            let mut packets = PendingPackets::default();
             for records in [
                 vec![record(0, 0), record(0, 1)],
                 vec![record(1, 0), record(1, 1)],
@@ -1662,7 +1692,7 @@ mod tests {
                 accumulate_packet(&mut packets, &packet, guard, &mut topology.diagram).unwrap();
             }
             let mut values = emit_accumulates(
-                packets,
+                normalize_packets(packets, &mut topology.diagram, topology.domain).unwrap(),
                 &mut cache,
                 &mut topology,
                 &mut assembly,

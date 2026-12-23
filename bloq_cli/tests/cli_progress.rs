@@ -162,7 +162,7 @@ fn redirected_progress_stays_on_stderr_and_quiet_suppresses_it() {
     );
     for output in [&normal.stdout, &quiet.stdout] {
         assert!(
-            output.starts_with(b"BLOQIR 1\n"),
+            output.starts_with(b"BLOQIR 2\n"),
             "stdout must start with IR"
         );
         assert!(

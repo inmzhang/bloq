@@ -314,11 +314,12 @@ impl<'a> Parser<'a> {
         let mut logical_outputs = Vec::new();
         let mut templates = BloqTemplatePool::new();
         let mut detector_bundles = DetectorBundlePool::new();
+        let mut recipes = crate::RecipePool::new();
         let mut top = None;
 
         while let Some(stmt) = self.next_stmt() {
             match stmt.next_token(
-                "`metadata`, `logical-input`, `logical-output`, `template`, `bundle`, or `graph`",
+                "`metadata`, `logical-input`, `logical-output`, `template`, `bundle`, `recipe`, or `graph`",
             )? {
                 "metadata" => {
                     let key_token = stmt.next_token("metadata key")?;
@@ -418,6 +419,15 @@ impl<'a> Parser<'a> {
                     stmt.finish()?;
                     detector_bundles.insert(self.parse_bundle(owner_templates)?);
                 }
+                "recipe" => {
+                    let id = parse_prefixed(&stmt, stmt.next_token("recipe id")?, 'r')?;
+                    if id as usize != recipes.len() {
+                        return Err(stmt.err(format!("recipe r{id} out of order: expected r{}", recipes.len())));
+                    }
+                    stmt.expect("{")?;
+                    stmt.finish()?;
+                    recipes.insert(self.parse_recipe()?);
+                }
                 "graph" => {
                     if top.is_some() {
                         return Err(stmt.err("duplicate graph block"));
@@ -435,6 +445,7 @@ impl<'a> Parser<'a> {
         let bloq = Bloq::from_parts(
             templates,
             detector_bundles,
+            recipes,
             top,
             metadata,
             logical_inputs,
@@ -446,6 +457,24 @@ impl<'a> Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    fn parse_recipe(&mut self) -> Result<crate::ReadoutRecipe> {
+        let mut recipe = crate::ReadoutRecipe::default();
+        loop {
+            let stmt = self.expect_stmt("recipe payload or `}`")?;
+            if stmt.is_close() {
+                return Ok(recipe);
+            }
+            match stmt.next_token("`measurements` or `operators`")? {
+                "measurements" => recipe
+                    .measurements
+                    .extend(parse_classical_measurements(&stmt)?),
+                "operators" => recipe.operators.extend(parse_classical_operators(&stmt)?),
+                other => return Err(stmt.err(format!("unknown recipe payload `{other}`"))),
+            }
+            stmt.finish()?;
+        }
+    }
+
     fn parse_bundle(&mut self, owner_templates: Vec<TemplateId>) -> Result<DetectorBundle> {
         let mut detectors = Vec::new();
         loop {
@@ -1237,10 +1266,22 @@ fn parse_classical_node(stmt: &Stmt<'_>, kind: &str) -> Result<BloqNode> {
             } else {
                 Vec::new()
             };
+            let mut recipes = Vec::new();
+            if stmt.peek() == Some("recipes") {
+                stmt.advance();
+                loop {
+                    let id = parse_prefixed(stmt, stmt.next_token("recipe id")?, 'r')?;
+                    recipes.push(crate::RecipeId(id));
+                    if matches!(stmt.peek(), None | Some("when" | "from")) {
+                        break;
+                    }
+                }
+            }
             ClassicalNode::Observable {
                 index,
                 measurements,
                 operators,
+                recipes,
             }
         }
         "discard" => ClassicalNode::Discard {
@@ -1273,7 +1314,7 @@ fn parse_classical_measurements(stmt: &Stmt<'_>) -> Result<Vec<InstanceMeasureme
     let Some(token) = stmt.peek() else {
         return Ok(Vec::new());
     };
-    if matches!(token, "operators" | "from" | "when") {
+    if matches!(token, "operators" | "recipes" | "from" | "when") {
         return Ok(Vec::new());
     }
     stmt.advance();
@@ -1286,7 +1327,7 @@ fn parse_classical_measurements(stmt: &Stmt<'_>) -> Result<Vec<InstanceMeasureme
 fn parse_classical_operators(stmt: &Stmt<'_>) -> Result<Vec<InstanceBoundaryOperator>> {
     // A trailing comma on a Pauli-map token means another operator follows.
     let mut operators = Vec::new();
-    while !matches!(stmt.peek(), None | Some("from" | "when")) {
+    while !matches!(stmt.peek(), None | Some("recipes" | "from" | "when")) {
         let instance =
             TemplateInstanceId(parse_prefixed(stmt, stmt.next_token("instance id")?, 'i')?);
         let face = match stmt.next_token("`input` or `output`")? {

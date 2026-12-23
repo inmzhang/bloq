@@ -84,6 +84,7 @@ impl AnchorIncidence {
 }
 
 /// One source-wide symbolic index; no selected full graph is retained here.
+#[derive(Default)]
 pub(crate) struct GuardedDynamicAnchors {
     sites: FxMap<IVec3, GuardedAnchor>,
     case_limit: usize,
@@ -288,17 +289,14 @@ impl GuardedDynamicAnchors {
     /// alternatives directly instead of enumerating a one-hot Cartesian tuple.
     pub(crate) fn cases(
         &self,
-        topology: &mut GuardedTopology,
+        diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+        domain: DecisionId,
         position: IVec3,
         enabled: DecisionId,
     ) -> Result<Vec<(DecisionId, DynamicAnchor)>, CompileError> {
         let site = &self.sites[&position];
-        topology
-            .diagram
-            .charge(site.sources.len().saturating_add(3))?;
-        let mut remaining = topology
-            .diagram
-            .apply(BooleanOp::And, enabled, topology.domain)?;
+        diagram.charge(site.sources.len().saturating_add(3))?;
+        let mut remaining = diagram.apply(BooleanOp::And, enabled, domain)?;
         let mut output = Vec::new();
         let mut push = |guard, anchor| -> Result<(), CompileError> {
             check_resource(
@@ -310,7 +308,7 @@ impl GuardedDynamicAnchors {
             Ok(())
         };
         for &(source, guard) in &site.sources {
-            let active = topology.diagram.apply(BooleanOp::And, remaining, guard)?;
+            let active = diagram.apply(BooleanOp::And, remaining, guard)?;
             if active == ZERO {
                 continue;
             }
@@ -321,12 +319,10 @@ impl GuardedDynamicAnchors {
                     source_t: Some(source),
                 },
             )?;
-            let absent = topology.diagram.negate(guard)?;
-            remaining = topology.diagram.apply(BooleanOp::And, remaining, absent)?;
+            let absent = diagram.negate(guard)?;
+            remaining = diagram.apply(BooleanOp::And, remaining, absent)?;
         }
-        let dynamic = topology
-            .diagram
-            .apply(BooleanOp::And, remaining, site.dynamic)?;
+        let dynamic = diagram.apply(BooleanOp::And, remaining, site.dynamic)?;
         if dynamic != ZERO {
             push(
                 dynamic,
@@ -336,16 +332,14 @@ impl GuardedDynamicAnchors {
                 },
             )?;
         }
-        let static_guard = topology.diagram.negate(site.dynamic)?;
-        let static_guard = topology
-            .diagram
-            .apply(BooleanOp::And, remaining, static_guard)?;
+        let static_guard = diagram.negate(site.dynamic)?;
+        let static_guard = diagram.apply(BooleanOp::And, remaining, static_guard)?;
         if static_guard != ZERO {
             push(static_guard, DynamicAnchor::default())?;
         }
-        topology.diagram.charge(output.len())?;
+        diagram.charge(output.len())?;
         for (guard, _) in &mut output {
-            *guard = topology.diagram.constrain(*guard, topology.domain)?;
+            *guard = diagram.constrain(*guard, domain)?;
         }
         Ok(output)
     }
@@ -372,7 +366,10 @@ mod tests {
                     topology.diagram.apply(BooleanOp::Or, guard, variant.guard)
                 })
                 .unwrap();
-            for (guard, anchor) in anchors.cases(&mut topology, position, enabled).unwrap() {
+            for (guard, anchor) in anchors
+                .cases(&mut topology.diagram, topology.domain, position, enabled)
+                .unwrap()
+            {
                 let graph = topology.project(guard).unwrap();
                 let (graph, ports) = crate::port::expand_port_topology(&graph, 3).unwrap();
                 let compiled = graph
@@ -467,7 +464,9 @@ resolve b if s
             let mut topology = GuardedTopology::new(&source, limits).unwrap();
             let anchors = GuardedDynamicAnchors::new(&mut topology, limits).unwrap();
             let position = ivec3(0, 1, 6);
-            let cases = anchors.cases(&mut topology, position, ONE).unwrap();
+            let cases = anchors
+                .cases(&mut topology.diagram, topology.domain, position, ONE)
+                .unwrap();
             assert_eq!(cases.len(), 2);
             for (guard, anchor) in cases {
                 let selected = topology.assignment(guard).unwrap().unwrap()[0].1;
@@ -518,7 +517,9 @@ resolve b if s
         let mut topology = GuardedTopology::new(&graph, limits).unwrap();
         let anchors = GuardedDynamicAnchors::new(&mut topology, limits).unwrap();
         assert_eq!(
-            anchors.cases(&mut topology, IVec3::ZERO, ONE).unwrap(),
+            anchors
+                .cases(&mut topology.diagram, topology.domain, IVec3::ZERO, ONE)
+                .unwrap(),
             [(ONE, DynamicAnchor::default())]
         );
     }
@@ -585,7 +586,7 @@ resolve b if s
         )
         .unwrap();
         assert!(
-            matches!(anchors.cases(&mut topology, ivec3(0, 1, 6), ONE), Err(CompileError::BooleanResource(error))
+            matches!(anchors.cases(&mut topology.diagram, topology.domain, ivec3(0, 1, 6), ONE), Err(CompileError::BooleanResource(error))
             if error.resource == "local dynamic anchor patterns" && error.observed == 2 && error.limit == 1)
         );
         assert!(

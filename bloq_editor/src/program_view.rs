@@ -525,11 +525,20 @@ fn build_node_view(
         .enumerate()
         .collect::<HashMap<_, _>>();
     let (source_elements, label, attributes, operator_table) = if details {
+        if let Some(classical) = node.try_classical() {
+            for &recipe in classical.recipes() {
+                eyre::ensure!(
+                    program.recipes().get(recipe).is_some(),
+                    "unknown readout recipe r{}",
+                    recipe.0
+                );
+            }
+        }
         (
             node_source_elements(node, source_graph, source_offset),
             node_label(id, node),
-            node_attributes(node),
-            node_operator_table(node),
+            node_attributes(node, program.recipes()),
+            node_operator_table(node, program.recipes()),
         )
     } else {
         (HashSet::new(), String::new(), Vec::new(), Vec::new())
@@ -561,12 +570,15 @@ fn checked_qubit_index(index: usize) -> eyre::Result<u32> {
 
 /// An `Observable` node's boundary operators as
 /// `(instance, face, operator)` table rows.
-fn node_operator_table(node: &BloqNode) -> Vec<(String, String, String)> {
-    let Some(ClassicalNode::Observable { operators, .. }) = node.try_classical() else {
+fn node_operator_table(
+    node: &BloqNode,
+    pool: &bloq_ir::RecipePool,
+) -> Vec<(String, String, String)> {
+    let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() else {
         return Vec::new();
     };
-    operators
-        .iter()
+    classical
+        .readout_operators(pool)
         .map(|operator| {
             (
                 format!("i{}", operator.instance.0),
@@ -578,7 +590,7 @@ fn node_operator_table(node: &BloqNode) -> Vec<(String, String, String)> {
 }
 
 /// Readable attributes for classical nodes and conditional quantum registries.
-fn node_attributes(node: &BloqNode) -> Vec<(String, String)> {
+fn node_attributes(node: &BloqNode, pool: &bloq_ir::RecipePool) -> Vec<(String, String)> {
     if let Some(quantum) = node
         .try_quantum()
         .filter(|quantum| !quantum.guards.is_empty())
@@ -642,26 +654,36 @@ fn node_attributes(node: &BloqNode) -> Vec<(String, String)> {
         return Vec::new();
     };
     match classical {
-        ClassicalNode::Observable {
-            index,
-            measurements,
-            operators,
-        } => vec![
+        ClassicalNode::Observable { index, recipes, .. } => vec![
             ("kind".into(), "Observable".into()),
             (
                 "index".into(),
                 index.map_or_else(|| "fragment".into(), |index| index.to_string()),
             ),
-            ("measurements".into(), measurements.len().to_string()),
             (
-                "sites".into(),
-                measurements
+                "recipes".into(),
+                recipes
                     .iter()
-                    .map(ToString::to_string)
+                    .map(|recipe| format!("r{}", recipe.0))
                     .collect::<Vec<_>>()
                     .join(", "),
             ),
-            ("operators".into(), operators.len().to_string()),
+            (
+                "measurements".into(),
+                classical.readout_measurements(pool).count().to_string(),
+            ),
+            (
+                "sites".into(),
+                classical
+                    .readout_measurements(pool)
+                    .map(|record| record.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+            (
+                "operators".into(),
+                classical.readout_operators(pool).count().to_string(),
+            ),
             (
                 "outputs".into(),
                 if index.is_some() {
@@ -1391,8 +1413,7 @@ mod tests {
         let quantum = program.add_node(node);
         // Observable lowering appends this classical node; it carries no circuit
         // but must still be built so the graph view can show it on toggle.
-        let observable = program.add_node(BloqNode::classical(ClassicalNode::Observable {
-            index: Some(0),
+        let recipe = program.add_recipe(bloq_ir::ReadoutRecipe {
             measurements: vec![InstanceMeasurement {
                 instance: TemplateInstanceId(0),
                 measurement: 0,
@@ -1402,6 +1423,12 @@ mod tests {
                 face: BoundaryFace::Input,
                 operator: [(ivec2(0, 0), Pauli::Z)].into_iter().collect(),
             }],
+        });
+        let observable = program.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: vec![recipe],
+            index: Some(0),
+            measurements: Vec::new(),
+            operators: Vec::new(),
         }));
         program.add_edge(quantum, observable, BloqEdge::Order);
         let fragment = program.add_node(BloqNode::classical(ClassicalNode::fragment()));
@@ -1439,6 +1466,7 @@ mod tests {
             vec![
                 ("kind".to_string(), "Observable".to_string()),
                 ("index".to_string(), "0".to_string()),
+                ("recipes".to_string(), "r0".to_string()),
                 ("measurements".to_string(), "1".to_string()),
                 ("sites".to_string(), "i0:m0".to_string()),
                 ("operators".to_string(), "1".to_string()),

@@ -84,6 +84,40 @@ fn geometry(
 
 type GeometryVariant = (Vec<IVec3>, DecisionId, Arc<PhysicalGeometry>);
 
+/// A case splits on guards in physical first-use order. Arena-local IDs
+/// identify repeated guards but must never determine the order of cases.
+struct Selectors {
+    roots: Vec<DecisionId>,
+    indices: crate::FxMap<DecisionId, usize>,
+}
+
+impl FromIterator<DecisionId> for Selectors {
+    fn from_iter<T: IntoIterator<Item = DecisionId>>(iter: T) -> Self {
+        let mut roots = Vec::new();
+        let mut indices = crate::FxMap::default();
+        for root in iter {
+            if root != ZERO
+                && root != ONE
+                && let std::collections::hash_map::Entry::Vacant(entry) = indices.entry(root)
+            {
+                entry.insert(roots.len());
+                roots.push(root);
+            }
+        }
+        Self { roots, indices }
+    }
+}
+
+impl Selectors {
+    fn value(&self, root: DecisionId, values: &[bool]) -> bool {
+        match root {
+            ZERO => false,
+            ONE => true,
+            _ => values[self.indices[&root]],
+        }
+    }
+}
+
 pub(super) struct ScheduledGeometry {
     geometry: Arc<PhysicalGeometry>,
     schedules: LayerScheduleMap,
@@ -97,7 +131,6 @@ pub(super) struct ScheduledFamily {
     pub sites: Vec<(IVec3, DecisionId, usize)>,
     pub t_sides: crate::FxMap<IVec3, Direction>,
     pub reference: Arc<PhysicalGeometry>,
-    pub anchors: GuardedDynamicAnchors,
 }
 
 fn reference_geometry(
@@ -131,7 +164,6 @@ impl ScheduledFamily {
     ) -> Result<Self, CompileError> {
         let distance = config.code_distance();
         let limits = config.certification_limits();
-        let anchors = GuardedDynamicAnchors::new(topology, limits)?;
         let (source, reference) = reference_geometry(topology, distance)?;
         let mut expanded = crate::FxMap::default();
         let envelope = ScheduleEnvelope::new(
@@ -170,29 +202,16 @@ impl ScheduledFamily {
                 sites,
                 t_sides: envelope.t_sides,
                 reference,
-                anchors,
             });
         }
         let mut sites = Vec::new();
         let variants =
             envelope.collect_coupled_variants(topology, &mut expanded, &source, &reference)?;
         for (positions, guard, geometry) in variants {
-            let roots = envelope.selectors(&geometry);
-            for (values, guard) in topology.cases(&roots, guard)? {
-                let values = roots
-                    .iter()
-                    .copied()
-                    .zip(values)
-                    .collect::<crate::FxMap<_, _>>();
-                let (schedules, incoming_cuts) = envelope.select(&geometry, |root| {
-                    if root == ZERO {
-                        false
-                    } else if root == ONE {
-                        true
-                    } else {
-                        values[&root]
-                    }
-                });
+            let selectors = envelope.selectors(&geometry);
+            for (values, guard) in topology.cases(&selectors.roots, guard)? {
+                let (schedules, incoming_cuts) =
+                    envelope.select(&geometry, |root| selectors.value(root, &values));
                 let case = if same_local_geometry(&reference, &geometry)
                     && schedules.iter().all(|(position, schedule)| {
                         cases[0].schedules.get(position) == Some(schedule)
@@ -219,7 +238,6 @@ impl ScheduledFamily {
             sites,
             t_sides: envelope.t_sides,
             reference,
-            anchors,
         })
     }
 }
@@ -834,7 +852,7 @@ impl ScheduleEnvelope {
             } else {
                 BTreeMap::new()
             };
-            let roots = context
+            let selectors = context
                 .keys()
                 .flat_map(|p| {
                     alternatives
@@ -843,11 +861,8 @@ impl ScheduleEnvelope {
                         .iter()
                         .map(|v| v.guard)
                 })
-                .filter(|&r| r != ONE)
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect::<Vec<_>>();
-            for (values, guard) in topology.cases(&roots, ONE)? {
+                .collect::<Selectors>();
+            for (values, guard) in topology.cases(&selectors.roots, ONE)? {
                 let selected: BTreeMap<_, _> = context
                     .keys()
                     .filter_map(|p| {
@@ -855,11 +870,7 @@ impl ScheduleEnvelope {
                             .get(p)
                             .unwrap_or(&topology.sites[p])
                             .iter()
-                            .find(|v| {
-                                v.guard == ONE
-                                    || values
-                                        [roots.binary_search(&v.guard).expect("component guard")]
-                            })
+                            .find(|v| selectors.value(v.guard, &values))
                             .map(|v| (*p, &v.graph))
                     })
                     .collect();
@@ -877,7 +888,7 @@ impl ScheduleEnvelope {
         Ok(variants)
     }
 
-    fn selectors(&self, geometry: &PhysicalGeometry) -> Vec<DecisionId> {
+    fn selectors(&self, geometry: &PhysicalGeometry) -> Selectors {
         geometry
             .positions
             .iter()
@@ -890,9 +901,6 @@ impl ScheduleEnvelope {
                 let tall = block.kind().is_cube() && block.height_cells() > 1;
                 [choice.wall, if tall { choice.incoming } else { ZERO }]
             })
-            .filter(|&root| root != ZERO && root != ONE)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
             .collect()
     }
 

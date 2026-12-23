@@ -28,6 +28,13 @@ fn counts(bloq: &Bloq) -> BTreeMap<String, usize> {
         .flat_map(|(_, node)| node.instances.iter())
         .map(|instance| (instance.id, instance.template_id))
         .collect();
+    // Count stored payloads once, even when many readouts share a recipe.
+    add("recipe_definitions", bloq.recipes().len());
+    let mut payloads = bloq
+        .recipes()
+        .iter()
+        .map(|(_, recipe)| (recipe.measurements.as_slice(), recipe.operators.as_slice()))
+        .collect::<Vec<_>>();
     for (_, level) in bloq.levels() {
         add("ir_nodes", level.node_count());
         add("ir_edges", level.edge_count());
@@ -58,59 +65,8 @@ fn counts(bloq: &Bloq) -> BTreeMap<String, usize> {
                 }
                 add("compute_value_inputs", level.value_inputs(id).count());
             }
-            let records = classical.measurements();
-            if !records.is_empty() {
-                add("record_packets", 1);
-                add("record_terms", records.len());
-                record_terms.extend(records);
-                for chunk in records.chunk_by(|a, b| a.instance == b.instance) {
-                    add("record_chunk_uses", 1);
-                    if record_chunks.insert(chunk) {
-                        add("unique_record_chunks", 1);
-                        add("pooled_record_chunk_terms", chunk.len());
-                    }
-                    let owner = chunk[0].instance;
-                    let key = (
-                        templates[&owner],
-                        chunk
-                            .iter()
-                            .map(|record| record.measurement)
-                            .collect::<Vec<_>>(),
-                    );
-                    let (shape, _) = chunk_shapes.get_key_value(&key).unwrap_or((&key, &()));
-                    // A local row plus its owner reconstructs the exact ordered
-                    // payload, including duplicates. This does not move reads
-                    // across activation or change the quantum dependency.
-                    assert!(chunk.iter().copied().eq(shape.1.iter().map(|&measurement| {
-                        InstanceMeasurement {
-                            instance: owner,
-                            measurement,
-                        }
-                    })));
-                    if chunk_shapes.insert(key, ()).is_none() {
-                        add("record_chunk_shapes", 1);
-                        add("record_chunk_shape_terms", chunk.len());
-                    }
-                }
-                if record_packets.insert(records) {
-                    add("unique_record_packets", 1);
-                    add("pooled_record_terms", records.len());
-                    add(
-                        "pooled_record_chunk_uses",
-                        records.chunk_by(|a, b| a.instance == b.instance).count(),
-                    );
-                }
-            }
-            let operators = classical.operators();
-            if !operators.is_empty() {
-                add("operator_packets", 1);
-                add("operator_terms", operators.len());
-                operator_terms.extend(operators);
-                if operator_packets.insert(operators) {
-                    add("unique_operator_packets", 1);
-                    add("pooled_operator_terms", operators.len());
-                }
-            }
+            add("recipe_references", classical.recipes().len());
+            payloads.push((classical.measurements(), classical.operators()));
         }
         for edge in level.edges() {
             match edge.edge {
@@ -145,6 +101,59 @@ fn counts(bloq: &Bloq) -> BTreeMap<String, usize> {
                         ValueRole::FeedbackFold { .. } => add("feedback_fold_edges", 1),
                     }
                 }
+            }
+        }
+    }
+    for (records, operators) in payloads {
+        if !records.is_empty() {
+            add("record_packets", 1);
+            add("record_terms", records.len());
+            record_terms.extend(records);
+            for chunk in records.chunk_by(|a, b| a.instance == b.instance) {
+                add("record_chunk_uses", 1);
+                if record_chunks.insert(chunk) {
+                    add("unique_record_chunks", 1);
+                    add("pooled_record_chunk_terms", chunk.len());
+                }
+                let owner = chunk[0].instance;
+                let key = (
+                    templates[&owner],
+                    chunk
+                        .iter()
+                        .map(|record| record.measurement)
+                        .collect::<Vec<_>>(),
+                );
+                let (shape, _) = chunk_shapes.get_key_value(&key).unwrap_or((&key, &()));
+                // A local row plus its owner reconstructs the exact ordered
+                // payload, including duplicates. This does not move reads
+                // across activation or change the quantum dependency.
+                assert!(chunk.iter().copied().eq(shape.1.iter().map(|&measurement| {
+                    InstanceMeasurement {
+                        instance: owner,
+                        measurement,
+                    }
+                })));
+                if chunk_shapes.insert(key, ()).is_none() {
+                    add("record_chunk_shapes", 1);
+                    add("record_chunk_shape_terms", chunk.len());
+                }
+            }
+            if record_packets.insert(records) {
+                add("unique_record_packets", 1);
+                add("pooled_record_terms", records.len());
+                add(
+                    "pooled_record_chunk_uses",
+                    records.chunk_by(|a, b| a.instance == b.instance).count(),
+                );
+            }
+        }
+        if !operators.is_empty() {
+            add("operator_packets", 1);
+            add("operator_terms", operators.len());
+            operator_terms.extend(operators);
+            if operator_packets.insert(operators) {
+                add("unique_operator_packets", 1);
+                add("pooled_operator_terms", operators.len());
             }
         }
     }

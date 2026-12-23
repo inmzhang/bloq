@@ -185,11 +185,11 @@ fn multiplex_port_lowers_to_a_corrected_physical_output() {
         .expect("virtual temporal input exists");
     let mut split_support = [false; 2];
     for (_, node) in bloq.nodes() {
-        let Some(ClassicalNode::Observable { operators, .. }) = node.try_classical() else {
+        let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() else {
             continue;
         };
-        for operator in operators
-            .iter()
+        for operator in classical
+            .readout_operators(bloq.recipes())
             .filter(|operator| operator.instance == second_virtual.id)
         {
             split_support[0] |= operator.face == BoundaryFace::Input

@@ -1,87 +1,90 @@
+use bloq_graph::{CancellationToken, ComputationCancelled};
 use bloq_ir::{Bloq, BloqEdge, BloqNode, BloqNodeId};
 use smallvec::SmallVec;
 use std::collections::{BTreeMap, hash_map::Entry};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::qubit_layout::{QubitRun, template_qubit_runs};
 
+// Different rows and x parities cannot share a qubit. Keep their
+// sweeps separate so long layouts sort only the local event lists.
+type OccupancyLines = crate::FxMap<(i32, i32), Vec<OccupancyEvent>>;
+
 #[derive(Clone, Copy)]
 struct OccupancyEvent {
-    y: i32,
-    parity: i32,
     x: i64,
     slot: u32,
     start: bool,
 }
 
-fn append_run_events(events: &mut Vec<OccupancyEvent>, slot: u32, run: QubitRun) {
+fn append_run_events(lines: &mut OccupancyLines, slot: u32, run: QubitRun) {
+    let events = lines.entry((run.y, run.parity)).or_default();
     for (x, start) in [(run.start, true), (run.end, false)] {
-        events.push(OccupancyEvent {
-            y: run.y,
-            parity: run.parity,
-            x,
-            slot,
-            start,
-        });
+        events.push(OccupancyEvent { x, slot, start });
     }
 }
 
 fn occupancy_pairs(
-    mut events: Vec<OccupancyEvent>,
-    mut allowed: impl FnMut(u32, u32, &[u32], Option<&crate::FxSet<u32>>, QubitRun) -> bool,
-) -> crate::FxSet<(u32, u32)> {
-    events.sort_unstable_by_key(|event| (event.y, event.parity, event.x));
+    lines: OccupancyLines,
+    mut allowed: impl FnMut(
+        u32,
+        u32,
+        &[u32],
+        Option<&crate::FxSet<u32>>,
+        QubitRun,
+    ) -> Result<bool, ComputationCancelled>,
+) -> Result<crate::FxSet<(u32, u32)>, ComputationCancelled> {
+    let mut lines = lines.into_iter().collect::<Vec<_>>();
+    lines.sort_unstable_by_key(|(key, _)| *key);
     let mut active = BTreeMap::<u32, usize>::new();
     let mut pairs = crate::FxSet::default();
     let mut users = SmallVec::<[u32; 8]>::new();
-    let mut first = 0;
-    while first < events.len() {
-        let event = events[first];
-        let mut end = first;
-        // Starts and ends at one coordinate change membership together.
-        // Counts retain a slot while another of its placements still covers it.
-        while end < events.len()
-            && (events[end].y, events[end].parity, events[end].x)
-                == (event.y, event.parity, event.x)
-        {
-            let update = events[end];
-            if update.start {
-                *active.entry(update.slot).or_default() += 1;
-            } else {
-                let count = active
-                    .get_mut(&update.slot)
-                    .expect("an ending run is active");
-                *count -= 1;
-                if *count == 0 {
-                    active.remove(&update.slot);
+    for ((y, parity), mut events) in lines {
+        events.sort_unstable_by_key(|event| event.x);
+        let mut first = 0;
+        while first < events.len() {
+            CancellationToken::checkpoint()?;
+            let event = events[first];
+            let mut end = first;
+            // Starts and ends at one coordinate change membership together.
+            // Counts retain a slot while another of its placements still covers it.
+            while end < events.len() && events[end].x == event.x {
+                let update = events[end];
+                if update.start {
+                    *active.entry(update.slot).or_default() += 1;
+                } else {
+                    let count = active
+                        .get_mut(&update.slot)
+                        .expect("an ending run is active");
+                    *count -= 1;
+                    if *count == 0 {
+                        active.remove(&update.slot);
+                    }
+                }
+                end += 1;
+            }
+            if end < events.len() && active.len() > 1 {
+                users.clear();
+                users.extend(active.keys().copied());
+                let user_slots =
+                    (users.len() > 8).then(|| users.iter().copied().collect::<crate::FxSet<_>>());
+                let span = QubitRun {
+                    y,
+                    parity,
+                    start: event.x,
+                    end: events[end].x,
+                };
+                for pair in users.windows(2) {
+                    if allowed(pair[0], pair[1], &users, user_slots.as_ref(), span)? {
+                        pairs.insert((pair[0], pair[1]));
+                    }
                 }
             }
-            end += 1;
+            first = end;
         }
-        if end < events.len()
-            && (events[end].y, events[end].parity) == (event.y, event.parity)
-            && active.len() > 1
-        {
-            users.clear();
-            users.extend(active.keys().copied());
-            let user_slots =
-                (users.len() > 8).then(|| users.iter().copied().collect::<crate::FxSet<_>>());
-            let span = QubitRun {
-                y: event.y,
-                parity: event.parity,
-                start: event.x,
-                end: events[end].x,
-            };
-            for pair in users.windows(2) {
-                if allowed(pair[0], pair[1], &users, user_slots.as_ref(), span) {
-                    pairs.insert((pair[0], pair[1]));
-                }
-            }
-        }
-        first = end;
+        debug_assert!(active.is_empty(), "every footprint run has an end");
     }
-    debug_assert!(active.is_empty(), "every footprint run has an end");
-    pairs
+    Ok(pairs)
 }
 
 fn neighbor_in_users(
@@ -108,7 +111,7 @@ fn neighbor_in_users(
 }
 
 /// Alternative guards under which a node uses each physical qubit.
-type QubitGuards = crate::FxMap<glam::IVec2, Vec<Option<bloq_ir::ValueRef>>>;
+type QubitGuards = crate::FxMap<glam::IVec2, SmallVec<[Option<bloq_ir::ValueRef>; 1]>>;
 
 #[derive(Default)]
 struct LiveQubitUses {
@@ -122,8 +125,8 @@ type GuardedPlacement = (bloq_ir::TemplateId, glam::IVec2, Option<bloq_ir::Value
 #[derive(Default)]
 struct LiveSupportCache {
     work: bloq_utils::boolean::BooleanDecisionDiagram,
-    nodes: crate::FxMap<bloq_ir::BloqNodeId, Rc<LiveQubitUses>>,
-    placements: crate::FxMap<Vec<GuardedPlacement>, Rc<LiveQubitUses>>,
+    nodes: crate::FxMap<bloq_ir::BloqNodeId, Arc<LiveQubitUses>>,
+    placements: crate::FxMap<Vec<GuardedPlacement>, Arc<LiveQubitUses>>,
 }
 
 struct EraNeighbors {
@@ -199,13 +202,13 @@ fn cache_live_uses(
                 .collect::<Vec<_>>();
             // Time and instance IDs do not change a quantum node's physical support.
             match supports.placements.entry(key) {
-                Entry::Occupied(entry) => Rc::clone(entry.get()),
+                Entry::Occupied(entry) => Arc::clone(entry.get()),
                 Entry::Vacant(entry) => {
-                    Rc::clone(entry.insert(Rc::new(quantum_live_uses(bloq, quantum, &guards)?)))
+                    Arc::clone(entry.insert(Arc::new(quantum_live_uses(bloq, quantum, &guards)?)))
                 }
             }
         } else {
-            Rc::new(live_qubit_uses_in_level(bloq, bloq.top(), id, id)?)
+            Arc::new(live_qubit_uses_in_level(bloq, bloq.top(), id, id)?)
         };
         entry.insert(support);
     }
@@ -528,8 +531,8 @@ fn walk_live_era(
         cache_live_uses(bloq, supports, id)?;
     }
     let (endpoint_support, reuser_support) = (
-        Rc::clone(&supports.nodes[&endpoint]),
-        Rc::clone(&supports.nodes[&reuser]),
+        Arc::clone(&supports.nodes[&endpoint]),
+        Arc::clone(&supports.nodes[&reuser]),
     );
     let mut qubits = direction
         .entry(&endpoint_support)
@@ -567,11 +570,11 @@ fn walk_live_era(
                 continue;
             }
             let mut continuing = Vec::new();
-            let current_support = Rc::clone(&supports.nodes[&current]);
+            let current_support = Arc::clone(&supports.nodes[&current]);
             let entries = direction
                 .entry(&current_support)
                 .get(&qubit)
-                .map_or(&[][..], Vec::as_slice);
+                .map_or(&[][..], SmallVec::as_slice);
             for &next in neighbors.get(&current).into_iter().flatten() {
                 cache_live_uses(bloq, supports, next)?;
                 let Some(outputs) = direction.exit(&supports.nodes[&next]).get(&qubit) else {
@@ -950,533 +953,587 @@ fn drop_implied_handoffs(pairs: &mut Vec<(BloqNodeId, BloqNodeId)>, rank: &[usiz
     });
 }
 
-/// Induce occupancy `Order` edges between physical-qubit eras: a terminating
-/// use must precede a later source on the same qubit — teardown then reinit.
-/// Other qubits may continue through the same nodes' quantum seams.
-/// Detector/observable composition has already run over `Temporal` seams
-/// only, so these pure-ordering edges only constrain emission order — they
-/// never change emitted detectors or observables.
-///
-/// Only era boundaries (terminal → source) are ordered. Moving patches use
-/// intervals bounded by their members and owned temporal seam endpoints; their
-/// input-only/output-only live support identifies teardown/initialization.
-/// Transit and reset-only qubits do not establish moving era boundaries.
-///
-/// The Clifford proxy was the first emitter to need this: a T column's
-/// source node hovers a layer gap above the previous era's terminating block
-/// on the same footprint, and a bare toposort emitted the later era's port
-/// MPP before the earlier era's readout of the same qubits.
-pub(super) fn induce_occupancy_order_edges(
-    bloq: &mut Bloq,
-    limits: bloq_utils::boolean::BooleanLimits,
-) -> Result<(), crate::CompileError> {
-    use bloq_ir::BloqEdgeRef;
+struct Footprint {
+    id: BloqNodeId,
+    z_min: i64,
+    z_max: i64,
+    placements: SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
+    moving: bool,
+}
 
-    struct Footprint {
-        id: BloqNodeId,
-        z_min: i64,
-        z_max: i64,
-        placements: SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
-        moving: bool,
-    }
+/// Candidate overlaps depend only on the placed footprints, quantum seams
+/// and membership predicates. Only path checks require the finished readouts.
+pub(crate) struct OccupancyPlan {
+    footprints: Vec<Footprint>,
+    slot_by_id: crate::FxMap<BloqNodeId, usize>,
+    neighbors: EraNeighbors,
+    candidate_slots: crate::FxSet<(u32, u32)>,
+    spanned_users: Vec<([BloqNodeId; 3], QubitRun)>,
+    live_supports: LiveSupportCache,
+}
 
-    /// Seam-probe direction, and the neighbour a seam edge reaches in it.
-    #[derive(Clone, Copy, PartialEq)]
-    enum Dir {
-        Incoming,
-        Outgoing,
-    }
-    fn seam_edges<'a>(
-        bloq: &'a Bloq,
-        of: BloqNodeId,
-        direction: Dir,
-    ) -> impl Iterator<Item = BloqEdgeRef<'a>> {
-        let (incoming, outgoing) = match direction {
-            Dir::Incoming => (Some(bloq.incoming(of)), None),
-            Dir::Outgoing => (None, Some(bloq.outgoing(of))),
-        };
-        incoming
-            .into_iter()
-            .flatten()
-            .chain(outgoing.into_iter().flatten())
-    }
-
-    // A region occupies its bodies' members. This keeps its block worldlines
-    // ordered across eras even though the region node carries no members.
-    // Virtual spatial Ports also occupy qubits, just before/after their source
-    // layer. Omitting them lets a later input reset a still-live earlier patch.
-    // Pipe nodes still carry no footprint.
-    fn collect_member_positions(node: &BloqNode, positions: &mut Vec<(glam::IVec3, i64)>) {
-        positions.extend(
-            node.block_members()
-                .iter()
-                .map(|m| (m.pos, 2 * i64::from(m.pos.z))),
-        );
-        if let Some(member) = node.block_members().first()
-            && let Some(end) = super::qubit_layout::timeline_end(node)
-        {
-            positions.push((member.pos, end));
-        }
-        if let bloq_ir::NodeProvenance::SpatialPortSubstitution { source, .. } = node.provenance {
-            positions.push((source, node.layer()));
-        }
-        if let Some(region) = node.try_region() {
-            for (_, body) in region.bodies() {
-                for (_, body_node) in body.nodes() {
-                    collect_member_positions(body_node, positions);
-                }
-            }
-        }
-    }
-
-    // Keep first-appearance order in `placements`, including across region bodies.
-    fn collect_footprint_placements(
+impl OccupancyPlan {
+    pub(crate) fn prepare(
         bloq: &Bloq,
-        node: &BloqNode,
-        placements: &mut SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
-        seen: &mut Option<crate::FxSet<(bloq_ir::TemplateId, glam::IVec2)>>,
-    ) {
-        if let Some(region) = node.try_region() {
-            for (_, body) in region.bodies() {
-                for (_, body_node) in body.nodes() {
-                    collect_footprint_placements(bloq, body_node, placements, seen);
+        limits: bloq_utils::boolean::BooleanLimits,
+    ) -> Result<Self, crate::CompileError> {
+        use bloq_ir::BloqEdgeRef;
+        /// Seam-probe direction, and the neighbour a seam edge reaches in it.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Dir {
+            Incoming,
+            Outgoing,
+        }
+        fn seam_edges<'a>(
+            bloq: &'a Bloq,
+            of: BloqNodeId,
+            direction: Dir,
+        ) -> impl Iterator<Item = BloqEdgeRef<'a>> {
+            let (incoming, outgoing) = match direction {
+                Dir::Incoming => (Some(bloq.incoming(of)), None),
+                Dir::Outgoing => (None, Some(bloq.outgoing(of))),
+            };
+            incoming
+                .into_iter()
+                .flatten()
+                .chain(outgoing.into_iter().flatten())
+        }
+
+        // A region occupies its bodies' members. This keeps its block worldlines
+        // ordered across eras even though the region node carries no members.
+        // Virtual spatial Ports also occupy qubits, just before/after their source
+        // layer. Omitting them lets a later input reset a still-live earlier patch.
+        // Pipe nodes still carry no footprint.
+        fn collect_member_positions(node: &BloqNode, positions: &mut Vec<(glam::IVec3, i64)>) {
+            positions.extend(
+                node.block_members()
+                    .iter()
+                    .map(|m| (m.pos, 2 * i64::from(m.pos.z))),
+            );
+            if let Some(member) = node.block_members().first()
+                && let Some(end) = super::qubit_layout::timeline_end(node)
+            {
+                positions.push((member.pos, end));
+            }
+            if let bloq_ir::NodeProvenance::SpatialPortSubstitution { source, .. } = node.provenance
+            {
+                positions.push((source, node.layer()));
+            }
+            if let Some(region) = node.try_region() {
+                for (_, body) in region.bodies() {
+                    for (_, body_node) in body.nodes() {
+                        collect_member_positions(body_node, positions);
+                    }
                 }
             }
-            return;
         }
-        let Some(quantum) = node.try_quantum() else {
-            return;
-        };
-        for instance in &quantum.instances {
-            let placement = (instance.template_id, instance.offset);
-            if bloq.templates().get(instance.template_id).is_none() {
-                continue;
+
+        // Keep first-appearance order in `placements`, including across region bodies.
+        fn collect_footprint_placements(
+            bloq: &Bloq,
+            node: &BloqNode,
+            placements: &mut SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
+            seen: &mut Option<crate::FxSet<(bloq_ir::TemplateId, glam::IVec2)>>,
+        ) {
+            if let Some(region) = node.try_region() {
+                for (_, body) in region.bodies() {
+                    for (_, body_node) in body.nodes() {
+                        collect_footprint_placements(bloq, body_node, placements, seen);
+                    }
+                }
+                return;
             }
-            if let Some(seen) = seen {
-                if seen.insert(placement) {
+            let Some(quantum) = node.try_quantum() else {
+                return;
+            };
+            for instance in &quantum.instances {
+                let placement = (instance.template_id, instance.offset);
+                if bloq.templates().get(instance.template_id).is_none() {
+                    continue;
+                }
+                if let Some(seen) = seen {
+                    if seen.insert(placement) {
+                        placements.push(placement);
+                    }
+                } else if !placements.contains(&placement) {
+                    if placements.len() == 4 {
+                        *seen = Some(placements.iter().copied().chain([placement]).collect());
+                    }
                     placements.push(placement);
                 }
-            } else if !placements.contains(&placement) {
-                if placements.len() == 4 {
-                    *seen = Some(placements.iter().copied().chain([placement]).collect());
-                }
-                placements.push(placement);
             }
         }
-    }
 
-    let mut footprints = Vec::new();
-    let mut positions = Vec::new();
-    for (id, node) in bloq.nodes() {
-        positions.clear();
-        collect_member_positions(node, &mut positions);
-        let Some(mut z_min) = positions.iter().map(|(_, layer)| *layer).min() else {
-            continue;
-        };
-        let mut z_max = positions
-            .iter()
-            .map(|(_, layer)| *layer)
-            .max()
-            .expect("z_min proved the member list is non-empty");
-        let endpoints = |direction| {
-            seam_edges(bloq, id, direction)
-                .filter_map(|edge| match edge.edge {
-                    BloqEdge::Quantum(edge) => Some(edge.pipes.as_slice()),
-                    _ => None,
-                })
-                .flatten()
-                .map(move |seam| match direction {
-                    Dir::Incoming => seam.pipe.dst,
-                    Dir::Outgoing => seam.pipe.src,
-                })
-        };
-        let endpoints: SmallVec<[glam::IVec3; 4]> = endpoints(Dir::Incoming)
-            .chain(endpoints(Dir::Outgoing))
-            .collect();
-        let moving = !endpoints.is_empty() && {
-            let member_columns: crate::FxSet<_> =
-                positions.iter().map(|(p, _)| p.truncate()).collect();
-            endpoints
-                .iter()
-                .any(|p| !member_columns.contains(&p.truncate()))
-        };
-        // Both stationary and displaced output faces can outlive the origin.
-        for endpoint in endpoints {
-            z_min = z_min.min(2 * i64::from(endpoint.z));
-            z_max = z_max.max(2 * i64::from(endpoint.z));
-        }
-        let mut placements = SmallVec::new();
-        collect_footprint_placements(bloq, node, &mut placements, &mut None);
-        footprints.push(Footprint {
-            id,
-            z_min,
-            z_max,
-            placements,
-            moving,
-        });
-    }
-    // Active slots inherit this order, avoiding one sort per interval.
-    footprints.sort_unstable_by_key(|footprint| (footprint.z_min, footprint.id.0));
-
-    // Per qubit, order its users by z and constrain each *consecutive* pair:
-    // teardown must precede the next era's reinit. A pair already ordered
-    // through the IR (a continuous piped column, possibly routing through
-    // other columns' seams) needs no edge; what this catches is footprint
-    // reuse across an era gap with *no* connecting path — e.g. a T column
-    // whose port/region source hovers two layers above the previous era's
-    // terminating measurement (the U17g proxy hit this first), or a
-    // selective measurement freeing a qubit that an adjacent era's merged
-    // patch reinits (the CCZ factories: the merged patch has quantum seams
-    // from *other* columns, so any-seam probes wrongly treat it as ordered).
-    //
-    // Both endpoints are judged per qubit: `lower` must have no outgoing
-    // quantum seam carrying *this* qubit (its worldline ends there — a
-    // node-level any-seam probe wrongly treats a merged patch that measures
-    // one column out while others continue as mid-column), and `upper` must
-    // have no incoming quantum seam carrying it (its worldline starts there).
-    // The CCZ factories hit both: their merged patches carry seams for other
-    // columns across every era boundary.
-    //
-    // Moving patches include transit qubits. Their era boundaries require
-    // actual live input/output support as well as disjoint source intervals.
-    let slot_by_id: crate::FxMap<BloqNodeId, usize> = footprints
-        .iter()
-        .enumerate()
-        .map(|(slot, footprint)| (footprint.id, slot))
-        .collect();
-    let mut template_runs = crate::FxMap::default();
-    let mut events = Vec::new();
-    for (slot, footprint) in footprints.iter().enumerate() {
-        #[cfg(debug_assertions)]
-        let mut qubits = crate::FxSet::default();
-        for &(template_id, offset) in &footprint.placements {
-            let template = &bloq.templates()[template_id];
-            let local = template_runs
-                .entry(template_id)
-                .or_insert_with(|| template_qubit_runs(template.qubits()));
-            for &run in local.iter() {
-                let run = match run.translated(offset) {
-                    Ok(run) => run,
-                    Err(_) => {
-                        // Run order differs from template qubit order. Earlier
-                        // placements passed their endpoint checks, so re-scan
-                        // only this placement to retain the first old error.
-                        let error = template
-                            .qubits()
-                            .iter()
-                            .find_map(|&qubit| {
-                                bloq_circuit::checked_translate_coordinate(qubit, offset).err()
-                            })
-                            .expect("a run endpoint overflowed");
-                        return Err(error.into());
-                    }
-                };
-                append_run_events(&mut events, slot as u32, run);
-                #[cfg(debug_assertions)]
-                for x in run.start..run.end {
-                    qubits.insert(glam::IVec2::new(
-                        (2 * x + i64::from(run.parity)) as i32,
-                        run.y,
-                    ));
-                }
-            }
-        }
-        #[cfg(debug_assertions)]
-        debug_assert_eq!(
-            qubits,
-            bloq.node_qubits(
-                bloq.node(footprint.id)
-                    .expect("footprint node still exists")
-            )?,
-            "run collection preserves the node's qubit set"
-        );
-    }
-    if events.is_empty() {
-        return Ok(());
-    }
-    drop(template_runs);
-    // Per slot and direction, the footprint slots of its quantum neighbours
-    // (looking through member-less pipe nodes, which carry no footprint).
-    // Resolved once so the per-(qubit, pair) probe below never walks edges.
-    let neighbor_slots = |direction: Dir| -> Vec<Vec<usize>> {
-        let quantum_neighbors = |of: BloqNodeId| {
-            seam_edges(bloq, of, direction)
-                .filter(|edge| matches!(edge.edge, BloqEdge::Quantum(_)))
-                .map(move |edge| match direction {
-                    Dir::Incoming => edge.source,
-                    Dir::Outgoing => edge.target,
-                })
-        };
-        footprints
-            .iter()
-            .map(|footprint| {
-                let mut slots = Vec::new();
-                for next in quantum_neighbors(footprint.id) {
-                    match slot_by_id.get(&next) {
-                        Some(&slot) => slots.push(slot),
-                        None => slots.extend(
-                            quantum_neighbors(next).filter_map(|hop| slot_by_id.get(&hop).copied()),
-                        ),
-                    }
-                }
-                slots.sort_unstable();
-                slots.dedup();
-                slots
-            })
-            .collect()
-    };
-    let outgoing_neighbor_slots = neighbor_slots(Dir::Outgoing);
-    let incoming_neighbor_slots = neighbor_slots(Dir::Incoming);
-    // Whether the current qubit's worldline continues across a quantum seam of
-    // the slot's node in `direction`: one of the quantum-neighbour footprint
-    // slots also appears in the qubit's inverse user list.
-    let worldline_continues =
-        |slot: usize, users: &[u32], user_slots: Option<&crate::FxSet<u32>>, direction: Dir| {
-            let neighbors = match direction {
-                Dir::Incoming => &incoming_neighbor_slots[slot],
-                Dir::Outgoing => &outgoing_neighbor_slots[slot],
+        let mut footprints = Vec::new();
+        let mut positions = Vec::new();
+        for (id, node) in bloq.nodes() {
+            positions.clear();
+            collect_member_positions(node, &mut positions);
+            let Some(mut z_min) = positions.iter().map(|(_, layer)| *layer).min() else {
+                continue;
             };
-            neighbor_in_users(neighbors, users, user_slots)
-        };
-    // Membership is constant between run endpoints, so the same qubit filters
-    // run once per interval. Sorted slots retain the old per-qubit user order;
-    // duplicate slots only added self-windows, which always failed the z-gap.
-    let conditional_members = footprints
-        .iter()
-        .map(|footprint| conditional_footprint(&bloq[footprint.id]))
-        .collect::<Vec<_>>();
-    let spatial_ports = footprints
-        .iter()
-        .map(|footprint| {
-            matches!(
-                bloq[footprint.id].provenance,
-                bloq_ir::NodeProvenance::SpatialPortSubstitution { .. }
-            )
-        })
-        .collect::<Vec<_>>();
-    let geometric_pair = |lower_slot: u32, upper_slot: u32| {
-        let (lower_slot, upper_slot) = (lower_slot as usize, upper_slot as usize);
-        let (lower, upper) = (&footprints[lower_slot], &footprints[upper_slot]);
-        lower.z_max < upper.z_min
-    };
-    let neighbor_ids = |slots: &[Vec<usize>]| {
-        footprints
+            let mut z_max = positions
+                .iter()
+                .map(|(_, layer)| *layer)
+                .max()
+                .expect("z_min proved the member list is non-empty");
+            let endpoints = |direction| {
+                seam_edges(bloq, id, direction)
+                    .filter_map(|edge| match edge.edge {
+                        BloqEdge::Quantum(edge) => Some(edge.pipes.as_slice()),
+                        _ => None,
+                    })
+                    .flatten()
+                    .map(move |seam| match direction {
+                        Dir::Incoming => seam.pipe.dst,
+                        Dir::Outgoing => seam.pipe.src,
+                    })
+            };
+            let endpoints: SmallVec<[glam::IVec3; 4]> = endpoints(Dir::Incoming)
+                .chain(endpoints(Dir::Outgoing))
+                .collect();
+            let moving = if positions.len() <= 4 {
+                endpoints
+                    .iter()
+                    .any(|p| positions.iter().all(|(q, _)| p.truncate() != q.truncate()))
+            } else {
+                let member_columns: crate::FxSet<_> =
+                    positions.iter().map(|(p, _)| p.truncate()).collect();
+                endpoints
+                    .iter()
+                    .any(|p| !member_columns.contains(&p.truncate()))
+            };
+            // Both stationary and displaced output faces can outlive the origin.
+            for endpoint in endpoints {
+                z_min = z_min.min(2 * i64::from(endpoint.z));
+                z_max = z_max.max(2 * i64::from(endpoint.z));
+            }
+            let mut placements = SmallVec::new();
+            collect_footprint_placements(bloq, node, &mut placements, &mut None);
+            footprints.push(Footprint {
+                id,
+                z_min,
+                z_max,
+                placements,
+                moving,
+            });
+        }
+        // Active slots inherit this order, avoiding one sort per interval.
+        footprints.sort_unstable_by_key(|footprint| (footprint.z_min, footprint.id.0));
+
+        // Per qubit, order its users by z and constrain each *consecutive* pair:
+        // teardown must precede the next era's reinit. A pair already ordered
+        // through the IR (a continuous piped column, possibly routing through
+        // other columns' seams) needs no edge; what this catches is footprint
+        // reuse across an era gap with *no* connecting path — e.g. a T column
+        // whose port/region source hovers two layers above the previous era's
+        // terminating measurement (the U17g proxy hit this first), or a
+        // selective measurement freeing a qubit that an adjacent era's merged
+        // patch reinits (the CCZ factories: the merged patch has quantum seams
+        // from *other* columns, so any-seam probes wrongly treat it as ordered).
+        //
+        // Both endpoints are judged per qubit: `lower` must have no outgoing
+        // quantum seam carrying *this* qubit (its worldline ends there — a
+        // node-level any-seam probe wrongly treats a merged patch that measures
+        // one column out while others continue as mid-column), and `upper` must
+        // have no incoming quantum seam carrying it (its worldline starts there).
+        // The CCZ factories hit both: their merged patches carry seams for other
+        // columns across every era boundary.
+        //
+        // Moving patches include transit qubits. Their era boundaries require
+        // actual live input/output support as well as disjoint source intervals.
+        let slot_by_id: crate::FxMap<BloqNodeId, usize> = footprints
             .iter()
             .enumerate()
-            .map(|(slot, footprint)| {
-                (
-                    footprint.id,
-                    slots[slot]
-                        .iter()
-                        .map(|&slot| footprints[slot].id)
-                        .collect(),
+            .map(|(slot, footprint)| (footprint.id, slot))
+            .collect();
+        let mut template_runs = crate::FxMap::default();
+        let mut events = OccupancyLines::default();
+        for (slot, footprint) in footprints.iter().enumerate() {
+            #[cfg(debug_assertions)]
+            let mut qubits = crate::FxSet::default();
+            for &(template_id, offset) in &footprint.placements {
+                let template = &bloq.templates()[template_id];
+                let local = template_runs
+                    .entry(template_id)
+                    .or_insert_with(|| template_qubit_runs(template.qubits()));
+                for &run in local.iter() {
+                    let run = match run.translated(offset) {
+                        Ok(run) => run,
+                        Err(_) => {
+                            // Run order differs from template qubit order. Earlier
+                            // placements passed their endpoint checks, so re-scan
+                            // only this placement to retain the first old error.
+                            let error = template
+                                .qubits()
+                                .iter()
+                                .find_map(|&qubit| {
+                                    bloq_circuit::checked_translate_coordinate(qubit, offset).err()
+                                })
+                                .expect("a run endpoint overflowed");
+                            return Err(error.into());
+                        }
+                    };
+                    append_run_events(&mut events, slot as u32, run);
+                    #[cfg(debug_assertions)]
+                    for x in run.start..run.end {
+                        qubits.insert(glam::IVec2::new(
+                            (2 * x + i64::from(run.parity)) as i32,
+                            run.y,
+                        ));
+                    }
+                }
+            }
+            #[cfg(debug_assertions)]
+            debug_assert_eq!(
+                qubits,
+                bloq.node_qubits(
+                    bloq.node(footprint.id)
+                        .expect("footprint node still exists")
+                )?,
+                "run collection preserves the node's qubit set"
+            );
+        }
+        drop(template_runs);
+        // Per slot and direction, the footprint slots of its quantum neighbours
+        // (looking through member-less pipe nodes, which carry no footprint).
+        // Resolved once so the per-(qubit, pair) probe below never walks edges.
+        let neighbor_slots = |direction: Dir| -> Vec<Vec<usize>> {
+            let quantum_neighbors = |of: BloqNodeId| {
+                seam_edges(bloq, of, direction)
+                    .filter(|edge| matches!(edge.edge, BloqEdge::Quantum(_)))
+                    .map(move |edge| match direction {
+                        Dir::Incoming => edge.source,
+                        Dir::Outgoing => edge.target,
+                    })
+            };
+            footprints
+                .iter()
+                .map(|footprint| {
+                    let mut slots = Vec::new();
+                    for next in quantum_neighbors(footprint.id) {
+                        match slot_by_id.get(&next) {
+                            Some(&slot) => slots.push(slot),
+                            None => slots.extend(
+                                quantum_neighbors(next)
+                                    .filter_map(|hop| slot_by_id.get(&hop).copied()),
+                            ),
+                        }
+                    }
+                    slots.sort_unstable();
+                    slots.dedup();
+                    slots
+                })
+                .collect()
+        };
+        let outgoing_neighbor_slots = neighbor_slots(Dir::Outgoing);
+        let incoming_neighbor_slots = neighbor_slots(Dir::Incoming);
+        // Whether the current qubit's worldline continues across a quantum seam of
+        // the slot's node in `direction`: one of the quantum-neighbour footprint
+        // slots also appears in the qubit's inverse user list.
+        let worldline_continues =
+            |slot: usize, users: &[u32], user_slots: Option<&crate::FxSet<u32>>, direction: Dir| {
+                let neighbors = match direction {
+                    Dir::Incoming => &incoming_neighbor_slots[slot],
+                    Dir::Outgoing => &outgoing_neighbor_slots[slot],
+                };
+                neighbor_in_users(neighbors, users, user_slots)
+            };
+        // Membership is constant between run endpoints, so the same qubit filters
+        // run once per interval. Sorted slots retain the old per-qubit user order;
+        // duplicate slots only added self-windows, which always failed the z-gap.
+        let conditional_members = footprints
+            .iter()
+            .map(|footprint| conditional_footprint(&bloq[footprint.id]))
+            .collect::<Vec<_>>();
+        let spatial_ports = footprints
+            .iter()
+            .map(|footprint| {
+                matches!(
+                    bloq[footprint.id].provenance,
+                    bloq_ir::NodeProvenance::SpatialPortSubstitution { .. }
                 )
             })
-            .collect()
-    };
-    let neighbors = EraNeighbors {
-        predecessors: neighbor_ids(&incoming_neighbor_slots),
-        successors: neighbor_ids(&outgoing_neighbor_slots),
-    };
-    let mut boundary_checks = Vec::new();
-    let mut spanned_users = Vec::new();
-    // Conditional users can disappear; moving users may only touch transit qubits.
-    let transparent =
-        |slot: u32| conditional_members[slot as usize] || footprints[slot as usize].moving;
-    let mut candidate_slots = occupancy_pairs(events, |lower, upper, users, user_slots, span| {
-        if lower == users[0] && users.len() > 2 {
-            for (i, &slot) in users.iter().enumerate() {
-                for &next in &outgoing_neighbor_slots[slot as usize] {
-                    if next.abs_diff(slot as usize) < 2 {
-                        continue;
-                    }
-                    if let Ok(j) = users.binary_search(&(next as u32)) {
-                        for &other in &users[i.min(j) + 1..i.max(j)] {
-                            let ids =
-                                [slot as usize, next, other as usize].map(|s| footprints[s].id);
-                            spanned_users.push((ids, span));
+            .collect::<Vec<_>>();
+        let geometric_pair = |lower_slot: u32, upper_slot: u32| {
+            let (lower_slot, upper_slot) = (lower_slot as usize, upper_slot as usize);
+            let (lower, upper) = (&footprints[lower_slot], &footprints[upper_slot]);
+            lower.z_max < upper.z_min
+        };
+        let neighbor_ids = |slots: &[Vec<usize>]| {
+            footprints
+                .iter()
+                .enumerate()
+                .map(|(slot, footprint)| {
+                    (
+                        footprint.id,
+                        slots[slot]
+                            .iter()
+                            .map(|&slot| footprints[slot].id)
+                            .collect(),
+                    )
+                })
+                .collect()
+        };
+        let neighbors = EraNeighbors {
+            predecessors: neighbor_ids(&incoming_neighbor_slots),
+            successors: neighbor_ids(&outgoing_neighbor_slots),
+        };
+        let mut boundary_checks = Vec::new();
+        let mut spanned_users = Vec::new();
+        // Conditional users can disappear; moving users may only touch transit qubits.
+        let transparent =
+            |slot: u32| conditional_members[slot as usize] || footprints[slot as usize].moving;
+        let mut candidate_slots =
+            occupancy_pairs(events, |lower, upper, users, user_slots, span| {
+                CancellationToken::checkpoint()?;
+                if lower == users[0] && users.len() > 2 {
+                    for (i, &slot) in users.iter().enumerate() {
+                        CancellationToken::checkpoint()?;
+                        for &next in &outgoing_neighbor_slots[slot as usize] {
+                            if next.abs_diff(slot as usize) < 2 {
+                                continue;
+                            }
+                            if let Ok(j) = users.binary_search(&(next as u32)) {
+                                for &other in &users[i.min(j) + 1..i.max(j)] {
+                                    let ids = [slot as usize, next, other as usize]
+                                        .map(|s| footprints[s].id);
+                                    spanned_users.push((ids, span));
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        let needs_boundary_check = users.iter().any(|&slot| transparent(slot));
-        if needs_boundary_check && lower == users[0] {
-            // Look through transparent runs so none hides a later era boundary.
-            for (index, &lower) in users.iter().enumerate() {
-                for upper_index in index + 1..users.len() {
-                    if upper_index > index + 1 && !transparent(users[upper_index - 1]) {
-                        break;
-                    }
-                    let upper = users[upper_index];
-                    if geometric_pair(lower, upper) {
-                        boundary_checks.push((lower, upper, span));
+                let needs_boundary_check = users.iter().any(|&slot| transparent(slot));
+                if needs_boundary_check && lower == users[0] {
+                    // Look through transparent runs so none hides a later era boundary.
+                    for (index, &lower) in users.iter().enumerate() {
+                        CancellationToken::checkpoint()?;
+                        for upper_index in index + 1..users.len() {
+                            if upper_index > index + 1 && !transparent(users[upper_index - 1]) {
+                                break;
+                            }
+                            let upper = users[upper_index];
+                            if geometric_pair(lower, upper) {
+                                boundary_checks.push((lower, upper, span));
+                            }
+                        }
                     }
                 }
+                if needs_boundary_check || !geometric_pair(lower, upper) {
+                    return Ok(false);
+                }
+                // Consecutive surgeries can reuse a feed patch while a neighboring
+                // patch continues through both. Shared node occupancy alone cannot
+                // tell which patch has a live connection across that boundary.
+                if spatial_ports[lower as usize] || spatial_ports[upper as usize] {
+                    boundary_checks.push((lower, upper, span));
+                    return Ok(false);
+                }
+                Ok(
+                    !worldline_continues(lower as usize, users, user_slots, Dir::Outgoing)
+                        && !worldline_continues(upper as usize, users, user_slots, Dir::Incoming),
+                )
+            })?;
+        // Overlap of member predicates is independent of quantum emission
+        // order. Reserve path-dependent decisions for the complete graph.
+        let mut live_supports = LiveSupportCache {
+            work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
+            ..Default::default()
+        };
+        let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
+        for (lower, upper, span) in boundary_checks {
+            CancellationToken::checkpoint()?;
+            if candidate_slots.contains(&(lower, upper)) {
+                continue;
             }
-        }
-        if needs_boundary_check || !geometric_pair(lower, upper) {
-            return false;
-        }
-        // Consecutive surgeries can reuse a feed patch while a neighboring
-        // patch continues through both. Shared node occupancy alone cannot
-        // tell which patch has a live connection across that boundary.
-        if spatial_ports[lower as usize] || spatial_ports[upper as usize] {
-            boundary_checks.push((lower, upper, span));
-            return false;
-        }
-        !worldline_continues(lower as usize, users, user_slots, Dir::Outgoing)
-            && !worldline_continues(upper as usize, users, user_slots, Dir::Incoming)
-    });
-    let mut live_supports = LiveSupportCache {
-        work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
-        ..Default::default()
-    };
-    if !spanned_users.is_empty() {
-        order_spanned_users(bloq, spanned_users, &neighbors, &mut live_supports, limits)?;
-    }
-    let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
-    for (lower, upper, span) in boundary_checks {
-        if candidate_slots.contains(&(lower, upper)) {
-            continue;
-        }
-        for x in span.start..span.end {
-            let qubit = glam::IVec2::new((2 * x + i64::from(span.parity)) as i32, span.y);
-            if guarded_era_boundary(
-                bloq,
-                [lower, upper].map(|slot| {
-                    let footprint = &footprints[slot as usize];
-                    (footprint.id, footprint.moving)
-                }),
-                qubit,
-                false,
-                &neighbors,
-                &mut live_supports,
-                &mut predicates,
-            )? {
-                candidate_slots.insert((lower, upper));
-                break;
-            }
-        }
-    }
-
-    /// Whether an edge `from -> to` already exists. An existing edge appears
-    /// in both `outgoing(from)` and `incoming(to)`, so scanning the two lists
-    /// in lockstep and stopping as soon as either runs dry costs
-    /// O(min(outdeg(from), indeg(to))) instead of a full out-list walk —
-    /// `from` nodes can have enormous out-degree.
-    fn has_edge(bloq: &Bloq, from: BloqNodeId, to: BloqNodeId) -> bool {
-        let mut outgoing = bloq.outgoing(from);
-        let mut incoming = bloq.incoming(to);
-        loop {
-            match (outgoing.next(), incoming.next()) {
-                (Some(edge), _) if edge.target == to => return true,
-                (_, Some(edge)) if edge.source == from => return true,
-                (Some(_), Some(_)) => {}
-                _ => return false,
-            }
-        }
-    }
-
-    // Initial-T control flow can reverse source time; certify the candidate union.
-    let mut candidate_pairs: Vec<_> = candidate_slots
-        .into_iter()
-        .map(|(lower, upper)| (footprints[lower as usize].id, footprints[upper as usize].id))
-        .collect();
-    candidate_pairs.retain(|&(from, to)| !has_edge(bloq, from, to));
-    let initial_order = bloq
-        .deterministic_emit_order()
-        .expect("lowered IR is acyclic before occupancy ordering");
-    let mut rank =
-        vec![0usize; initial_order.iter().map(|id| id.0).max().unwrap_or(0) as usize + 1];
-    for (index, id) in initial_order.into_iter().enumerate() {
-        rank[id.0 as usize] = index;
-    }
-    // An acyclic union certifies every candidate and every insertion prefix.
-    // Check it once instead of walking the graph for each backward candidate.
-    // A cyclic union needs individual ordering decisions below.
-    let batch_acyclic = candidate_pairs
-        .iter()
-        .all(|(from, to)| rank[from.0 as usize] < rank[to.0 as usize])
-        || bloq.is_acyclic_with_edges(&candidate_pairs);
-    if batch_acyclic {
-        drop_implied_handoffs(&mut candidate_pairs, &rank);
-    }
-    // Reset-only overlaps are preferences; settle data-bearing boundaries first.
-    let mut pairs = Vec::with_capacity(candidate_pairs.len());
-    let mut scratch = bloq.path_scratch();
-    let mut reversals = crate::FxMap::default();
-    for (from, to) in candidate_pairs {
-        let live = !batch_acyclic
-            && (bloq[from].try_region().is_some()
-                || bloq[to].try_region().is_some()
-                || shares_live_boundary(
+            for x in span.start..span.end {
+                CancellationToken::checkpoint()?;
+                let qubit = glam::IVec2::new((2 * x + i64::from(span.parity)) as i32, span.y);
+                if guarded_era_boundary(
                     bloq,
-                    [from, to].map(|id| (id, footprints[slot_by_id[&id]].moving)),
+                    [lower, upper].map(|slot| {
+                        let footprint = &footprints[slot as usize];
+                        (footprint.id, footprint.moving)
+                    }),
+                    qubit,
+                    false,
                     &neighbors,
                     &mut live_supports,
                     &mut predicates,
-                )?);
-        let forward = rank[from.0 as usize] < rank[to.0 as usize];
-        // Prove required orientations before committing unrelated source-time preferences.
-        let reversal_blocked = if live && !forward {
-            let plan = plan_live_era_reversal(
-                bloq,
-                from,
-                to,
-                &neighbors,
-                &mut live_supports,
-                &mut predicates,
-            )?;
-            let blocked = match resolve_era_reversal(bloq, &plan, &mut scratch) {
-                Ok(EraReversal::Feasible(_)) => false,
-                Ok(EraReversal::Cyclic) | Err(crate::CompileError::LiveQubitReuse { .. }) => true,
-                Err(error) => return Err(error),
-            };
-            reversals.insert((from, to), plan);
-            blocked
-        } else {
-            false
-        };
-        pairs.push((!live, !reversal_blocked, !forward, from, to));
-    }
-    pairs.sort_unstable();
-    // Forward edges cannot close a cycle until a backward edge is inserted.
-    let mut ranked = true;
-    for (_, _, backward, from, to) in pairs {
-        if has_edge(bloq, from, to) {
-            continue;
+                )? {
+                    candidate_slots.insert((lower, upper));
+                    break;
+                }
+            }
         }
-        if batch_acyclic
-            || (ranked && !backward)
-            || !bloq.has_path_backwards_with_scratch(to, from, &mut scratch)
-        {
-            bloq.add_edge(from, to, BloqEdge::Order);
-            ranked &= !backward;
-        } else {
-            ranked = false;
-            // Inserted edges only change graph paths, so a probed plan stays valid.
-            let plan = match reversals.remove(&(from, to)) {
-                Some(plan) => plan,
-                None => plan_live_era_reversal(
+
+        Ok(Self {
+            footprints,
+            slot_by_id,
+            neighbors,
+            candidate_slots,
+            spanned_users,
+            live_supports,
+        })
+    }
+
+    /// Induce occupancy `Order` edges between physical-qubit eras: a terminating
+    /// use must precede a later source on the same qubit — teardown then reinit.
+    /// Other qubits may continue through the same nodes' quantum seams.
+    /// Detector/observable composition has already run over `Temporal` seams
+    /// only, so these pure-ordering edges only constrain emission order — they
+    /// never change emitted detectors or observables.
+    ///
+    /// Only era boundaries (terminal → source) are ordered. Moving patches use
+    /// intervals bounded by their members and owned temporal seam endpoints; their
+    /// input-only/output-only live support identifies teardown/initialization.
+    /// Transit and reset-only qubits do not establish moving era boundaries.
+    ///
+    /// The Clifford proxy was the first emitter to need this: a T column's
+    /// source node hovers a layer gap above the previous era's terminating block
+    /// on the same footprint, and a bare toposort emitted the later era's port
+    /// MPP before the earlier era's readout of the same qubits.
+    pub(super) fn order(
+        self,
+        bloq: &mut Bloq,
+        limits: bloq_utils::boolean::BooleanLimits,
+    ) -> Result<(), crate::CompileError> {
+        let Self {
+            footprints,
+            slot_by_id,
+            neighbors,
+            candidate_slots,
+            spanned_users,
+            mut live_supports,
+        } = self;
+        if candidate_slots.is_empty() && spanned_users.is_empty() {
+            return Ok(());
+        }
+        if !spanned_users.is_empty() {
+            order_spanned_users(bloq, spanned_users, &neighbors, &mut live_supports, limits)?;
+        }
+        let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
+        /// Whether an edge `from -> to` already exists. An existing edge appears
+        /// in both `outgoing(from)` and `incoming(to)`, so scanning the two lists
+        /// in lockstep and stopping as soon as either runs dry costs
+        /// O(min(outdeg(from), indeg(to))) instead of a full out-list walk —
+        /// `from` nodes can have enormous out-degree.
+        fn has_edge(bloq: &Bloq, from: BloqNodeId, to: BloqNodeId) -> bool {
+            let mut outgoing = bloq.outgoing(from);
+            let mut incoming = bloq.incoming(to);
+            loop {
+                match (outgoing.next(), incoming.next()) {
+                    (Some(edge), _) if edge.target == to => return true,
+                    (_, Some(edge)) if edge.source == from => return true,
+                    (Some(_), Some(_)) => {}
+                    _ => return false,
+                }
+            }
+        }
+
+        // Initial-T control flow can reverse source time; certify the candidate union.
+        let mut candidate_pairs: Vec<_> = candidate_slots
+            .into_iter()
+            .map(|(lower, upper)| (footprints[lower as usize].id, footprints[upper as usize].id))
+            .collect();
+        candidate_pairs.retain(|&(from, to)| !has_edge(bloq, from, to));
+        let initial_order = bloq
+            .deterministic_emit_order()
+            .expect("lowered IR is acyclic before occupancy ordering");
+        let mut rank =
+            vec![0usize; initial_order.iter().map(|id| id.0).max().unwrap_or(0) as usize + 1];
+        for (index, id) in initial_order.into_iter().enumerate() {
+            rank[id.0 as usize] = index;
+        }
+        // An acyclic union certifies every candidate and every insertion prefix.
+        // Check it once instead of walking the graph for each backward candidate.
+        // A cyclic union needs individual ordering decisions below.
+        let batch_acyclic = candidate_pairs
+            .iter()
+            .all(|(from, to)| rank[from.0 as usize] < rank[to.0 as usize])
+            || bloq.is_acyclic_with_edges(&candidate_pairs);
+        if batch_acyclic {
+            drop_implied_handoffs(&mut candidate_pairs, &rank);
+        }
+        // Reset-only overlaps are preferences; settle data-bearing boundaries first.
+        let mut pairs = Vec::with_capacity(candidate_pairs.len());
+        let mut scratch = bloq.path_scratch();
+        let mut reversals = crate::FxMap::default();
+        for (from, to) in candidate_pairs {
+            let live = !batch_acyclic
+                && (bloq[from].try_region().is_some()
+                    || bloq[to].try_region().is_some()
+                    || shares_live_boundary(
+                        bloq,
+                        [from, to].map(|id| (id, footprints[slot_by_id[&id]].moving)),
+                        &neighbors,
+                        &mut live_supports,
+                        &mut predicates,
+                    )?);
+            let forward = rank[from.0 as usize] < rank[to.0 as usize];
+            // Prove required orientations before committing unrelated source-time preferences.
+            let reversal_blocked = if live && !forward {
+                let plan = plan_live_era_reversal(
                     bloq,
                     from,
                     to,
                     &neighbors,
                     &mut live_supports,
-                    &mut bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits),
-                )?,
+                    &mut predicates,
+                )?;
+                let blocked = match resolve_era_reversal(bloq, &plan, &mut scratch) {
+                    Ok(EraReversal::Feasible(_)) => false,
+                    Ok(EraReversal::Cyclic) | Err(crate::CompileError::LiveQubitReuse { .. }) => {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
+                reversals.insert((from, to), plan);
+                blocked
+            } else {
+                false
             };
-            let EraReversal::Feasible(edges) = resolve_era_reversal(bloq, &plan, &mut scratch)?
-            else {
-                return Err(cyclic_reversal_error(bloq, &plan, &mut scratch));
-            };
-            for (before, after) in edges {
-                bloq.add_edge(before, after, BloqEdge::Order);
+            pairs.push((!live, !reversal_blocked, !forward, from, to));
+        }
+        pairs.sort_unstable();
+        // Forward edges cannot close a cycle until a backward edge is inserted.
+        let mut ranked = true;
+        for (_, _, backward, from, to) in pairs {
+            if has_edge(bloq, from, to) {
+                continue;
+            }
+            if batch_acyclic
+                || (ranked && !backward)
+                || !bloq.has_path_backwards_with_scratch(to, from, &mut scratch)
+            {
+                bloq.add_edge(from, to, BloqEdge::Order);
+                ranked &= !backward;
+            } else {
+                ranked = false;
+                // Inserted edges only change graph paths, so a probed plan stays valid.
+                let plan = match reversals.remove(&(from, to)) {
+                    Some(plan) => plan,
+                    None => plan_live_era_reversal(
+                        bloq,
+                        from,
+                        to,
+                        &neighbors,
+                        &mut live_supports,
+                        &mut bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits),
+                    )?,
+                };
+                let EraReversal::Feasible(edges) = resolve_era_reversal(bloq, &plan, &mut scratch)?
+                else {
+                    return Err(cyclic_reversal_error(bloq, &plan, &mut scratch));
+                };
+                for (before, after) in edges {
+                    bloq.add_edge(before, after, BloqEdge::Order);
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1490,7 +1547,7 @@ mod tests {
     use glam::{ivec2, ivec3};
 
     fn induce_occupancy_order_edges(bloq: &mut Bloq) -> Result<(), crate::CompileError> {
-        super::induce_occupancy_order_edges(bloq, Default::default())
+        OccupancyPlan::prepare(bloq, Default::default())?.order(bloq, Default::default())
     }
 
     /// A one-qubit block-component node at `pos`, occupying layout qubit `(0,0)`
@@ -2112,7 +2169,9 @@ mod tests {
             max_steps: 0,
             ..Default::default()
         };
-        super::induce_occupancy_order_edges(&mut bloq, limited).unwrap_err();
+        OccupancyPlan::prepare(&bloq, limited)
+            .and_then(|plan| plan.order(&mut bloq, limited))
+            .unwrap_err();
         induce_occupancy_order_edges(&mut bloq).unwrap();
     }
 
@@ -2300,7 +2359,7 @@ mod tests {
             (13, vec![ivec2(-8, -1), ivec2(-6, -1)], ivec2(0, 0)),
         ]);
         placements.sort_by_key(|(slot, _, _)| *slot);
-        let mut events = Vec::new();
+        let mut events = OccupancyLines::default();
         let mut oracle = BTreeMap::<(i32, i32), Vec<u32>>::new();
         for (slot, qubits, offset) in placements {
             for &qubit in &qubits {
@@ -2334,15 +2393,20 @@ mod tests {
                 }
             }
             let actual = occupancy_pairs(events.clone(), |a, b, users, slots, _| {
-                allowed(a, b, users, slots)
-            });
+                Ok(allowed(a, b, users, slots))
+            })
+            .unwrap();
             assert_eq!(actual, expected, "walking={walking:?}");
             assert!(
                 !actual.contains(&(14, 15)),
                 "touching endpoints are disjoint"
             );
         }
-        assert!(occupancy_pairs(Vec::new(), |_, _, _, _, _| true).is_empty());
+        assert!(
+            occupancy_pairs(OccupancyLines::default(), |_, _, _, _, _| Ok(true))
+                .unwrap()
+                .is_empty()
+        );
 
         // Isolated cases cannot have a missing or spurious pair hidden by a
         // second shared coordinate elsewhere in the larger fixture.
@@ -2362,7 +2426,7 @@ mod tests {
             ],
         ];
         for placements in scenarios {
-            let mut events = Vec::new();
+            let mut events = OccupancyLines::default();
             let mut oracle = BTreeMap::<(i32, i32), Vec<u32>>::new();
             for (slot, qubits, offset) in placements {
                 for &qubit in &qubits {
@@ -2380,11 +2444,16 @@ mod tests {
                 .map(|pair| (pair[0], pair[1]))
                 .collect::<crate::FxSet<_>>();
             assert_eq!(
-                occupancy_pairs(events.clone(), |_, _, _, _, _| true),
+                occupancy_pairs(events.clone(), |_, _, _, _, _| Ok(true)).unwrap(),
                 expected
             );
-            events.reverse();
-            assert_eq!(occupancy_pairs(events, |_, _, _, _, _| true), expected);
+            for line in events.values_mut() {
+                line.reverse();
+            }
+            assert_eq!(
+                occupancy_pairs(events, |_, _, _, _, _| Ok(true)).unwrap(),
+                expected
+            );
         }
     }
 

@@ -146,6 +146,7 @@ pub enum BloqEdge {
         output: ObservableOutput,
     },
     /// Structural inclusion of an observable recipe or region boundary export.
+    /// Multiply factors in ascending slot order after the consumer's local payload.
     Compose {
         /// Consumer operand slot, sharing the value-slot namespace.
         slot: u32,

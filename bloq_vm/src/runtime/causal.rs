@@ -3036,7 +3036,7 @@ mod tests {
         // though both of its consumers are complete observables. The
         // unrelated n6 packet is still eligible for both of its uses.
         let ir = bloq_ir::Bloq::from_text(
-            r"BLOQIR 1
+            r"BLOQIR 2
 template t0 {
  circuit {
   M (0,0):m0 (1,0):m1

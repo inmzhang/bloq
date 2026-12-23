@@ -1075,7 +1075,7 @@ def test_emit_stim(y_memory_program, tmp_path):
 
 
 def test_checked_stim_emission_preserves_validation_error_type():
-    program = bloq.Bloq.from_text("BLOQIR 1\ngraph {\n  n0 compute in0\n}\n")
+    program = bloq.Bloq.from_text("BLOQIR 2\ngraph {\n  n0 compute in0\n}\n")
     for emit in (bloq.emit_stim, bloq.emit_stim_segments):
         with pytest.raises(bloq.BloqValidationError, match="WF-11"):
             emit(program, validate=True)
@@ -1142,7 +1142,7 @@ def test_dialect_codecs_round_trip_the_honest_t_tag():
 
 
 def test_empty_expanded_measurement_columns():
-    program = bloq.Bloq.from_text("BLOQIR 1\ngraph {\nn0 compute 0\n}\n")
+    program = bloq.Bloq.from_text("BLOQIR 2\ngraph {\nn0 compute 0\n}\n")
     columns = program.emission_plan(0).circuit.expanded_measurement_columns()
     assert columns.count == len(columns) == 0
     assert list(columns) == columns.keys() == []

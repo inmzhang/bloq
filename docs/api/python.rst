@@ -325,6 +325,10 @@ activation applies to the whole bundle use.
    :members:
    :undoc-members:
 
+.. autoclass:: bloq.ir.ReadoutRecipe
+   :members:
+   :undoc-members:
+
 .. autoclass:: bloq.ir.DetectorBundle
    :members:
    :undoc-members:

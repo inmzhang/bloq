@@ -157,12 +157,24 @@ pub(super) struct OutputBinding {
 }
 
 impl OutputBinding {
-    pub(super) fn operator<'a>(&self, bloq: &'a Bloq) -> &'a InstanceBoundaryOperator {
+    fn source<'a>(&self, bloq: &'a Bloq) -> &'a ClassicalNode {
         let level = bloq.level_at(&self.scope).expect("binding scope exists");
-        &level[self.node]
+        level[self.node]
             .try_classical()
             .expect("binding is classical")
-            .operators()[self.index]
+    }
+
+    pub(super) fn operator<'a>(&self, bloq: &'a Bloq) -> &'a InstanceBoundaryOperator {
+        self.source(bloq)
+            .readout_operators(bloq.recipes())
+            .nth(self.index)
+            .expect("binding operator exists")
+    }
+
+    // Both the recipe and the entire classical payload can be shared.
+    // Identify an occurrence at the node that actually bound it.
+    pub(super) fn matches(&self, scope: &LevelPath, node: BloqNodeId, index: usize) -> bool {
+        self.index == index && self.node == node && &self.scope == scope
     }
 }
 
@@ -170,6 +182,7 @@ impl OutputBinding {
 /// before path expansion keeps Input-only shared recipes linear in graph size.
 fn can_export_output(
     level: &SubGraph,
+    recipes: &bloq_ir::RecipePool,
     scope: &LevelPath,
     producer: BloqNodeId,
     reachable: &mut FxHashMap<(LevelPath, BloqNodeId), bool>,
@@ -215,9 +228,9 @@ fn can_export_output(
             );
         } else {
             let output = match node.try_classical() {
-                Some(ClassicalNode::Observable { operators, .. }) => {
-                    operators
-                        .iter()
+                Some(classical @ ClassicalNode::Observable { .. }) => {
+                    classical
+                        .readout_operators(recipes)
                         .any(|operator| operator.face == BoundaryFace::Output)
                         || children.iter().any(|(_, scope, child)| {
                             reachable.get(&(scope.clone(), *child)) == Some(&true)
@@ -242,19 +255,26 @@ fn can_export_output(
 fn collect_exported_boundary_operators<'a>(
     level: &'a SubGraph,
     scope: &LevelPath,
-    producer: BloqNodeId,
+    observable: BloqNodeId,
+    recipes: &'a bloq_ir::RecipePool,
     guards: &[(LevelPath, ValueRef)],
     out: &mut Vec<(OutputBinding, &'a InstanceBoundaryOperator)>,
-    expanded: &mut usize,
     reachable: &mut FxHashMap<(LevelPath, BloqNodeId), bool>,
 ) -> Result<(), ExecError> {
-    let mut stack = vec![(level, scope.clone(), producer, guards.to_vec(), false)];
+    // Include the observable's local outputs in this same query budget.
+    let mut expanded = out.len();
+    let mut stack = level
+        .data_inputs(observable)
+        .filter(|input| input.output.is_none())
+        .map(|input| (level, scope.clone(), input.producer, guards.to_vec(), false))
+        .collect::<Vec<_>>();
+    stack.reverse();
     while let Some((level, scope, producer, mut guards, nested_recipe)) = stack.pop() {
-        if !can_export_output(level, &scope, producer, reachable)? {
+        if !can_export_output(level, recipes, &scope, producer, reachable)? {
             continue;
         }
         if nested_recipe {
-            count_boundary_binding_work(expanded, 1)?;
+            count_boundary_binding_work(&mut expanded, 1)?;
         }
         let node = level.node(producer).ok_or(ExecError::MalformedGraph(
             "boundary export names missing producer",
@@ -275,22 +295,10 @@ fn collect_exported_boundary_operators<'a>(
         guards.sort_unstable();
         guards.dedup();
         match (node.try_classical(), node.try_region()) {
-            (Some(ClassicalNode::Observable { operators, .. }), _) => {
-                if nested_recipe {
-                    count_boundary_binding_work(
-                        expanded,
-                        operators
-                            .iter()
-                            .filter(|operator| operator.face == BoundaryFace::Output)
-                            .count(),
-                    )?;
-                }
+            (Some(classical @ ClassicalNode::Observable { .. }), _) => {
                 out.extend(
-                    operators
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, operator)| operator.face == BoundaryFace::Output)
-                        .map(|(index, operator)| {
+                    super::checked_outputs(classical, recipes, &mut expanded)?.map(
+                        |(index, operator)| {
                             (
                                 OutputBinding {
                                     scope: scope.clone(),
@@ -300,7 +308,8 @@ fn collect_exported_boundary_operators<'a>(
                                 },
                                 operator,
                             )
-                        }),
+                        },
+                    ),
                 );
                 let children = level
                     .data_inputs(producer)
@@ -338,12 +347,12 @@ fn collect_exported_boundary_operators<'a>(
 /// them, so neither can be invalidated by reopening one.
 fn folded_output_faces<'a>(
     level: &'a SubGraph,
+    recipes: &'a bloq_ir::RecipePool,
     scope: &LevelPath,
     observable: BloqNodeId,
     reachable: &mut FxHashMap<(LevelPath, BloqNodeId), bool>,
 ) -> Result<Vec<(OutputBinding, &'a InstanceBoundaryOperator)>, ExecError> {
     let mut operators = Vec::new();
-    let mut expanded = 0;
     let guards = level
         .node(observable)
         .ok_or(ExecError::MalformedGraph("observable node is missing"))?
@@ -367,40 +376,31 @@ fn folded_output_faces<'a>(
         })
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
-    operators.extend(
-        level[observable]
-            .try_classical()
-            .expect("observable is classical")
-            .operators()
-            .iter()
-            .enumerate()
-            .filter(|(_, operator)| operator.face == BoundaryFace::Output)
-            .map(|(index, operator)| {
-                (
-                    OutputBinding {
-                        scope: scope.clone(),
-                        node: observable,
-                        index,
-                        guards: guards.clone(),
-                    },
-                    operator,
-                )
-            }),
-    );
-    for input in level
-        .data_inputs(observable)
-        .filter(|input| input.output.is_none())
-    {
-        collect_exported_boundary_operators(
-            level,
-            scope,
-            input.producer,
-            &guards,
-            &mut operators,
-            &mut expanded,
-            reachable,
-        )?;
-    }
+    let classical = level[observable]
+        .try_classical()
+        .expect("observable is classical");
+    operators.extend(super::checked_outputs(classical, recipes, &mut 0)?.map(
+        |(index, operator)| {
+            (
+                OutputBinding {
+                    scope: scope.clone(),
+                    node: observable,
+                    index,
+                    guards: guards.clone(),
+                },
+                operator,
+            )
+        },
+    ));
+    collect_exported_boundary_operators(
+        level,
+        scope,
+        observable,
+        recipes,
+        &guards,
+        &mut operators,
+        reachable,
+    )?;
     Ok(operators)
 }
 
@@ -502,7 +502,13 @@ pub(super) fn plan_early_output_reads(
         ) {
             continue;
         }
-        let faces = folded_output_faces(bloq.top(), &LevelPath::default(), obs_id, &mut reachable)?;
+        let faces = folded_output_faces(
+            bloq.top(),
+            bloq.recipes(),
+            &LevelPath::default(),
+            obs_id,
+            &mut reachable,
+        )?;
         for (binding, operator) in &faces {
             let Some(&owner) = instance_position.get(&operator.instance) else {
                 continue;
@@ -692,7 +698,9 @@ fn check_level(
                 .ok_or(ExecError::MalformedGraph(
                     "observable has no scheduled position",
                 ))?;
-        for (binding, operator) in folded_output_faces(level, scope, obs_id, reachable)? {
+        for (binding, operator) in
+            folded_output_faces(level, bloq.recipes(), scope, obs_id, reachable)?
+        {
             if let Some(later) = later_touchers(
                 bloq,
                 schedule,
@@ -798,6 +806,7 @@ mod tests {
         assert!(
             folded_output_faces(
                 bloq.top(),
+                bloq.recipes(),
                 &LevelPath::default(),
                 observable,
                 &mut reachable
@@ -822,6 +831,52 @@ mod tests {
             .artifact;
         assert_eq!(artifact.observables[0].raw, Some(true));
         assert_eq!(artifact.observables[0].value, Some(true));
+    }
+
+    #[test]
+    fn repeated_pooled_bindings_are_bounded_before_expansion() {
+        for (face, composed) in [
+            (BoundaryFace::Output, false),
+            (BoundaryFace::Output, true),
+            // Input faces skip output closure but lower into physical bindings.
+            (BoundaryFace::Input, false),
+        ] {
+            let mut bloq = Bloq::new();
+            let template = one_qubit_template(&mut bloq, GateType::H);
+            let owner = bloq.add_node(support_node(template, 0));
+            let operator = InstanceBoundaryOperator {
+                face,
+                ..output_operator()
+            };
+            let recipe = bloq.add_recipe(bloq_ir::ReadoutRecipe {
+                measurements: Vec::new(),
+                operators: vec![operator; 1000],
+            });
+            let source = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+                index: (!composed).then_some(0),
+                measurements: Vec::new(),
+                operators: Vec::new(),
+                recipes: vec![recipe; 1001],
+            }));
+            bloq.add_edge(owner, source, BloqEdge::Order);
+            if composed {
+                let observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(0)));
+                bloq.add_edge(source, observable, BloqEdge::compose(0));
+            }
+            bloq.validate().unwrap();
+            if face == BoundaryFace::Output {
+                assert!(matches!(
+                    run_bloq(&bloq, 1, 7),
+                    Err(ExecError::BoundaryBindingExpansionLimit { .. })
+                ));
+            }
+            assert!(matches!(
+                crate::lower(&bloq, &crate::LoweringConfig::default()),
+                Err(crate::LowerError::Analysis(
+                    ExecError::BoundaryBindingExpansionLimit { .. }
+                ))
+            ));
+        }
     }
 
     #[test]
@@ -944,6 +999,7 @@ mod tests {
         let template = one_qubit_template(&mut bloq, GateType::H);
         let owner = bloq.add_node(support_node(template, 0));
         let observable = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: Vec::new(),
             operators: vec![output_operator()],
@@ -953,6 +1009,7 @@ mod tests {
         bloq.add_edge(observable, later, BloqEdge::Order);
         let faces = folded_output_faces(
             bloq.top(),
+            bloq.recipes(),
             &LevelPath::default(),
             observable,
             &mut FxHashMap::default(),
@@ -978,6 +1035,7 @@ mod tests {
         let mut body = SubGraph::new();
         let owner = body.add_node(support_node(template, 0));
         let observable = body.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: Vec::new(),
             operators: vec![output_operator()],
@@ -1006,6 +1064,7 @@ mod tests {
         let template = one_qubit_template(&mut bloq, GateType::H);
         let owner = bloq.add_node(support_node(template, 0));
         let observable = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
+            recipes: Vec::new(),
             index: Some(0),
             measurements: Vec::new(),
             operators: vec![output_operator()],

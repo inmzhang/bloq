@@ -12,7 +12,7 @@ use super::{BloqEdgeRef, PathScratch, ValueInput};
 use crate::{
     BloqEdge, BloqNode, BloqNodeId, BloqTemplate, BloqTemplatePool, DetectorBundle,
     DetectorBundleId, DetectorBundlePool, FxSet, LogicalInput, LogicalOutput, PipePadding,
-    QuantumNode, SubGraph, TemplateId,
+    QuantumNode, ReadoutRecipe, RecipeId, RecipePool, SubGraph, TemplateId,
 };
 
 /// A portable scalar stored in [`Bloq`] producer metadata.
@@ -54,6 +54,7 @@ impl From<String> for MetadataValue {
 pub struct Bloq {
     templates: BloqTemplatePool,
     detector_bundles: DetectorBundlePool,
+    recipes: RecipePool,
     top: SubGraph,
     /// Namespaced producer provenance. It never affects IR semantics.
     metadata: BTreeMap<String, MetadataValue>,
@@ -89,6 +90,7 @@ impl Bloq {
     pub(crate) fn from_parts(
         templates: BloqTemplatePool,
         detector_bundles: DetectorBundlePool,
+        recipes: RecipePool,
         top: SubGraph,
         metadata: BTreeMap<String, MetadataValue>,
         logical_inputs: Vec<LogicalInput>,
@@ -97,6 +99,7 @@ impl Bloq {
         Self {
             templates,
             detector_bundles,
+            recipes,
             top,
             metadata,
             logical_inputs,
@@ -211,6 +214,44 @@ impl Bloq {
     /// Program template pool.
     pub fn templates(&self) -> &BloqTemplatePool {
         &self.templates
+    }
+
+    /// Immutable readout payloads shared by observables and fragments at all levels.
+    pub fn recipes(&self) -> &RecipePool {
+        &self.recipes
+    }
+
+    /// A whole-program change of output cut applies to every occurrence of a
+    /// binding. Detach only affected recipes and keep their slot numbers stable.
+    pub(crate) fn retarget_recipe_operators(
+        &mut self,
+        replacement: impl Fn(&super::InstanceBoundaryOperator) -> Option<super::TemplateInstanceId>,
+    ) {
+        for recipe in &mut self.recipes.recipes {
+            if recipe.operators.iter().any(|op| replacement(op).is_some()) {
+                for op in &mut Arc::make_mut(recipe).operators {
+                    if let Some(new) = replacement(op) {
+                        op.instance = new;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Register an owned readout recipe.
+    ///
+    /// # Panics
+    /// Panics before insertion if the next ID exceeds `u32`.
+    pub fn add_recipe(&mut self, recipe: ReadoutRecipe) -> RecipeId {
+        self.recipes.insert(recipe)
+    }
+
+    /// Import a shared readout recipe.
+    ///
+    /// # Panics
+    /// Panics before insertion if the next ID exceeds `u32`.
+    pub fn add_shared_recipe(&mut self, recipe: Arc<ReadoutRecipe>) -> RecipeId {
+        self.recipes.insert_shared(recipe)
     }
 
     /// Reusable detector bundle pool.
@@ -712,7 +753,7 @@ mod tests {
     fn open_producer_queries_mirror_the_top_level() {
         let program = Bloq::from_text(
             "\
-BLOQIR 1
+BLOQIR 2
 
 template t0 {
   circuit {
@@ -787,7 +828,7 @@ graph {
     #[test]
     fn declared_outputs_survive_codecs_rewrites_and_snapshot_edits() {
         let original = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 graph {
  n0 compute 1
  n1 compute !in0

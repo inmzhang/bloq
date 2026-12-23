@@ -38,6 +38,7 @@ mod plan;
 mod qubit_layout;
 mod region;
 mod schedule;
+pub(crate) use schedule::OccupancyPlan;
 
 pub use qubit_layout::validate_bloq_qubit_layout_for_source;
 pub(crate) use qubit_layout::validate_bloq_qubit_layout_with_limits;
@@ -207,10 +208,11 @@ pub(crate) fn finish_program(
     bloq: &mut Bloq,
     optimize: fn(&mut Bloq) -> Result<(), bloq_ir::CycleDetected>,
     interface: LogicalInterface,
+    occupancy: OccupancyPlan,
     limits: bloq_utils::boolean::BooleanLimits,
 ) -> Result<(), CompileError> {
     // Port-adapter outcomes already enter readouts and frames through their gateways.
-    schedule::induce_occupancy_order_edges(bloq, limits)?;
+    occupancy.order(bloq, limits)?;
     optimize(bloq).map_err(|_| BloqValidationError::CyclicGraph)?;
     let inputs = logical_boundaries(
         bloq,
@@ -349,8 +351,11 @@ fn logical_faces(
                     .map(|instance| (instance.id, (instance.template_id, instance.offset))),
             );
         }
-        if let Some(ClassicalNode::Observable { operators, .. }) = cx.node.try_classical() {
-            for operator in operators.iter().filter(|operator| operator.face == face) {
+        if let Some(classical @ ClassicalNode::Observable { .. }) = cx.node.try_classical() {
+            for operator in classical
+                .readout_operators(bloq.recipes())
+                .filter(|operator| operator.face == face)
+            {
                 let entry = faces.entry(operator.instance).or_default();
                 match homogeneous_pauli(&operator.operator) {
                     Some(bloq_circuit::Pauli::X) => {

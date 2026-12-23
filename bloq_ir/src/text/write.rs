@@ -82,6 +82,21 @@ fn write_program(f: &mut String, bloq: &Bloq) -> fmt::Result {
     }
 
     writeln!(f)?;
+    for (id, recipe) in bloq.recipes().iter() {
+        writeln!(f, "recipe r{} {{", id.0)?;
+        if !recipe.measurements.is_empty() {
+            write!(f, "  measurements")?;
+            write_classical_measurements(f, &recipe.measurements)?;
+            writeln!(f)?;
+        }
+        if !recipe.operators.is_empty() {
+            write!(f, "  operators")?;
+            write_classical_operators(f, &recipe.operators)?;
+            writeln!(f)?;
+        }
+        writeln!(f, "}}")?;
+        writeln!(f)?;
+    }
     writeln!(f, "graph {{")?;
     write_level(f, bloq.top(), 1)?;
     writeln!(f, "}}")?;
@@ -286,7 +301,7 @@ fn write_level(f: &mut String, level: &SubGraph, depth: usize) -> fmt::Result {
     for (id, node) in level.nodes() {
         write_node(f, id, node, depth)?;
     }
-    for edge in level.wire_edges() {
+    for edge in level.edges() {
         write_edge(f, edge, depth)?;
     }
     let pad = Indent(depth);
@@ -424,6 +439,7 @@ fn write_classical(f: &mut String, node: &ClassicalNode) -> fmt::Result {
             index,
             measurements,
             operators,
+            recipes,
         } => {
             write!(f, "observable ")?;
             match index {
@@ -437,6 +453,12 @@ fn write_classical(f: &mut String, node: &ClassicalNode) -> fmt::Result {
             if !operators.is_empty() {
                 write!(f, " operators")?;
                 write_classical_operators(f, operators)?;
+            }
+            if !recipes.is_empty() {
+                write!(f, " recipes")?;
+                for id in recipes {
+                    write!(f, " r{}", id.0)?;
+                }
             }
         }
         ClassicalNode::Discard { condition } => {

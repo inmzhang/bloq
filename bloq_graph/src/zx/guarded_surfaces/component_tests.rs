@@ -278,7 +278,7 @@ fn assert_complete_plan_matches_global_reduction(program: &crate::BlockGraph) {
     expected
         .plan_causal_readouts_with_fast_path::<true, true, false>(usize::MAX)
         .unwrap();
-    super::tests::assert_same_raw_plan(&actual, &expected);
+    super::tests::assert_same_expanded_plan(&mut actual, &mut expected);
 }
 
 #[test]

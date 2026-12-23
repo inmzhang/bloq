@@ -3,7 +3,8 @@
 //! Layout: a 4-byte magic (`b"BLOQ"`), one version byte, then the whole
 //! [`Bloq`] postcard-encoded (varint integers, length-prefixed sequences).
 //! The payload is the IR's serde representation — self-contained (templates,
-//! shared detector bundles, instance ids, side tables, `boundary_flows`), and it round-trips all
+//! shared detector bundles, readout recipes, instance ids, side tables,
+//! `boundary_flows`), and it round-trips all
 //! provenance channels, so a save/load loses nothing.
 //!
 //! Node ids are preserved exactly, holes included: [`SubGraph`] serializes live
@@ -13,10 +14,9 @@
 //! The deterministic schedule (keyed on node slot index) is identical after a
 //! round trip; vacant edge slots are not preserved.
 //!
-//! The version stays at 1 during rapid development, even when the serialized
-//! shape changes. A reader rejects other version bytes, but the shared version
-//! does not promise compatibility with older pre-release payloads. Postcard is
-//! not self-describing, so artifacts must match the current IR field layout.
+//! This reader accepts only version 2. Postcard carries no field names, so
+//! artifacts must match the current IR layout. Recompile older source programs
+//! to produce new artifacts.
 
 use crate::Bloq;
 
@@ -110,8 +110,8 @@ pub(crate) mod instance_measurements {
 /// File magic prefixing every binary `.bloq` artifact.
 pub const BLOQ_BINARY_MAGIC: [u8; 4] = *b"BLOQ";
 
-/// Pre-release binary format version; stays at 1 during rapid development.
-pub const BLOQ_BINARY_VERSION: u8 = 1;
+/// The only supported binary format version.
+pub const BLOQ_BINARY_VERSION: u8 = 2;
 
 /// The conventional file extension for the binary format.
 pub const BLOQ_BINARY_EXTENSION: &str = "bloq";
@@ -232,7 +232,7 @@ mod tests {
         postcard::from_bytes::<RegionNode>(&[0]).unwrap_err();
         serde_json::from_str::<RegionNode>(r#"{"Cond":{"condition":{"Const":false},"body":{}}}"#)
             .unwrap_err();
-        Bloq::from_text("BLOQIR 1\ngraph {\n n0 cond 0 {\n body {\n }\n }\n}").unwrap_err();
+        Bloq::from_text("BLOQIR 2\ngraph {\n n0 cond 0 {\n body {\n }\n }\n}").unwrap_err();
     }
 
     #[test]
@@ -266,7 +266,7 @@ mod tests {
             assert_eq!(postcard::to_extend(&restored, Vec::new()).unwrap(), bytes);
             assert_eq!(
                 serde_json::to_value(&node).unwrap(),
-                serde_json::json!({"Observable": {"index": null, "measurements": measurements, "operators": []}})
+                serde_json::json!({"Observable": {"index": null, "measurements": measurements, "operators": [], "recipes": []}})
             );
             assert_eq!(
                 serde_json::from_value::<ClassicalNode>(serde_json::to_value(&node).unwrap())
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn codecs_preserve_signed_compose_order_after_edge_slot_reuse() {
         let mut bloq = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
 template t0 {
  circuit {
   R (0,0)
@@ -349,8 +349,8 @@ graph {
                 phase = (phase + product.product_phase(op)) % 4;
                 product = &product ^ op;
             }
-            assert_eq!(slots, [2, 1, 8]);
-            assert_eq!(phase, 2, "XZX = -Z");
+            assert_eq!(slots, [1, 2, 8]);
+            assert_eq!(phase, 0, "ZXX = +Z");
             assert_eq!(restored.to_binary(), bloq.to_binary());
             assert_eq!(restored.to_text(), bloq.to_text());
         }
@@ -360,7 +360,7 @@ graph {
     fn binary_round_trip_preserves_ids_edges_and_bytes() {
         let bloq = sample_bloq();
         let bytes = bloq.to_binary();
-        assert_eq!(&bytes[..5], b"BLOQ\x01");
+        assert_eq!(&bytes[..5], b"BLOQ\x02");
         let restored = Bloq::from_binary(&bytes).expect("round trip decodes");
 
         // Node ids survive exactly, hole included (the fixture removes n1).
@@ -406,6 +406,13 @@ graph {
             Err(BinaryDecodeError::Truncated)
         ));
         let mut bytes = sample_bloq().to_binary();
+        bytes[4] = 1;
+        let legacy = Bloq::from_binary(&bytes).unwrap_err();
+        assert!(matches!(
+            legacy,
+            BinaryDecodeError::UnsupportedVersion { found: 1 }
+        ));
+        assert!(legacy.to_string().contains("version 2"));
         bytes[4] = 99;
         assert!(matches!(
             Bloq::from_binary(&bytes),

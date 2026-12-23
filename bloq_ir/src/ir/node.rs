@@ -211,6 +211,8 @@ pub enum ClassicalNode {
         measurements: Vec<InstanceMeasurement>,
         /// Boundary bindings with physical ownership.
         operators: Vec<InstanceBoundaryOperator>,
+        /// Shared payloads appended after inline terms, before Compose operands.
+        recipes: Vec<super::RecipeId>,
     },
     /// Reject the shot when the condition holds.
     Discard {
@@ -226,6 +228,7 @@ impl ClassicalNode {
             index: Some(index),
             measurements: Vec::new(),
             operators: Vec::new(),
+            recipes: Vec::new(),
         }
     }
 
@@ -238,6 +241,7 @@ impl ClassicalNode {
             index: None,
             measurements,
             operators,
+            recipes: Vec::new(),
         }
     }
 

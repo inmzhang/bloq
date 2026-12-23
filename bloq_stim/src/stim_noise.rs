@@ -458,7 +458,7 @@ mod tests {
 
     fn trailing_mpp() -> Bloq {
         let program = Bloq::from_text(
-            "BLOQIR 1
+            "BLOQIR 2
             template t0 {
               circuit {
                 R (1,0)

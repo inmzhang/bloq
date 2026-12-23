@@ -532,9 +532,17 @@ the emitted classical program performs the back-substitution. Expanding every
 earlier equation through every later pivot instead can make the Boolean
 coefficients grow exponentially.
 
-Each frame equation has its own decoder flip: the XOR of its corrected and raw
+Each frame equation has its own decoder flip, the XOR of its corrected and raw
 observables. The raw terms are exactly the surface's physical parity, so the
 frame reads the corrected observable directly.
+
+The raw indexed equations for an `OutputFrame` can change basis.
+For example, `shorten_output_rows` can replace $r_i$ by
+$r_i \oplus g r_j$ for $j>i$ when this makes the row sparser.
+This unit upper-triangular operation is invertible for either value of the
+guard $g$. Back-substitution applies the same combination to the feedback
+signs. The expanded corrections (`frame_x`, `frame_z`) and `logical_bloch`
+therefore stay invariant even when individual decoder parities change.
 
 ### Feedback
 
@@ -590,3 +598,10 @@ using the guarded and causal rules above. Classical bindings and feedback can
 create dependencies across modules. Named readouts are checked both within
 their definitions and after composition to ensure they still close before
 live outputs.
+
+When the named coordinates uniquely determine every zero-output surface
+after the selective fills, Bloq keeps the reduced equations between waves.
+Only newly available constraints release rows into the next solve. With full
+output and fill pivots, the planner can then clear the named coordinates of
+the output equations in reverse causal order. A private kernel or conditional
+rank calls for the general elimination and normalization described above.

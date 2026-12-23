@@ -85,6 +85,7 @@ pub(super) fn build_t_region(
         let generator = NodeProvenance::Generator { ordinal: index };
         let observable = body.add_node(
             BloqNode::classical(ClassicalNode::Observable {
+                recipes: Vec::new(),
                 index: Some(index),
                 measurements: measurements
                     .into_iter()
