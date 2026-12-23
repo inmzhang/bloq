@@ -10,7 +10,7 @@ use super::{
     scaled_spatial_pipe_height,
 };
 use crate::gltf::{FaceStyle, GltfData, TextLabel};
-use crate::{
+use bloq_graph::{
     Block, BlockGraph, BlockGraphError, BlockKind, PatchRotationKind, Pipe, Stabilizer,
     StabilizerGenerator, StabilizerRowKind, WalkingKind, ZXGraph,
 };
@@ -19,15 +19,16 @@ use crate::{
 ///
 /// # Errors
 ///
-/// Returns a [`BlockGraphError`] if the stabilizer cannot be resolved against
+/// Returns a [`crate::VizError`] if the stabilizer cannot be resolved against
 /// the graph's derived faces.
 pub fn stabilizer_as_gltf_data(
     generator: &StabilizerGenerator,
     g: &BlockGraph,
     pipe_length: f32,
-) -> Result<GltfData, BlockGraphError> {
+) -> Result<GltfData, crate::VizError> {
     let measurement_label = if let StabilizerRowKind::Measurement { name } = &generator.kind {
-        ZXGraph::try_from(g)?
+        ZXGraph::try_from(g)
+            .map_err(BlockGraphError::from)?
             .measurement_outcome_position(name)
             .map(|position| (position, name.clone()))
     } else {
@@ -54,7 +55,7 @@ pub fn stabilizer_as_gltf_data(
 
 fn get_surface_normal(g: &BlockGraph, pipe: &Pipe, p: Pauli) -> Vec3 {
     let inferred = g.infer_pipe_basis(pipe);
-    let pipe_dir = pipe.dir.as_udirection();
+    let pipe_dir = pipe.dir().as_udirection();
 
     UDirection::iter()
         .filter(|&d| d != pipe_dir)
@@ -87,7 +88,7 @@ fn generate_interior_edge_surfaces(
             .get_pipe_between_blocks(a, b)
             .ok_or(BlockGraphError::PipeNotFound(a, b))?;
         let (u, v) = pipe.endpoints();
-        let other = if pipe.hadamard { p.flip() } else { p };
+        let other = if pipe.is_hadamard() { p.flip() } else { p };
         let forward = g
             .get_endpoint_block(u)
             .is_some_and(|block| block.pos() == a);
@@ -102,7 +103,7 @@ fn generate_interior_edge_surfaces(
         let dir_vec = (v - u).as_vec3();
         let center = (u.as_vec3() + v.as_vec3()) * 0.5 * stride;
 
-        let segment_len = if pipe.hadamard {
+        let segment_len = if pipe.is_hadamard() {
             pipe_length * 0.5
         } else {
             pipe_length
@@ -112,7 +113,7 @@ fn generate_interior_edge_surfaces(
 
         for pauli in p.iter_xz() {
             let normal = get_surface_normal(g, pipe, pauli);
-            let offset = if pipe.hadamard {
+            let offset = if pipe.is_hadamard() {
                 -0.5 * segment_len * dir_vec
             } else {
                 Vec3::ZERO
@@ -128,7 +129,7 @@ fn generate_interior_edge_surfaces(
                 FaceStyle::Fill,
             );
 
-            if pipe.hadamard {
+            if pipe.is_hadamard() {
                 let p_flipped = pauli.flip();
                 let color_flipped = correlation_surface_color(p_flipped);
                 let seg_center = center - offset + scaled_pipe_center_offset;
@@ -447,7 +448,7 @@ fn generate_interior_node_surfaces(
             .ok_or(BlockGraphError::BlockNotFound(pos))?;
         let center = pos.as_vec3() * stride;
 
-        if let BlockKind::PatchRotation(kind) = block.kind
+        if let BlockKind::PatchRotation(kind) = block.kind()
             && kind.is_planar()
             && p != Pauli::I
         {
@@ -456,7 +457,7 @@ fn generate_interior_node_surfaces(
         }
 
         for pauli in p.iter_xz() {
-            match block.kind {
+            match block.kind() {
                 BlockKind::Walking(kind) => {
                     add_walking_node_surface(pos, kind, pauli, stride, data);
                 }
@@ -484,7 +485,7 @@ fn generate_interior_node_surfaces(
                     }
                 }
                 BlockKind::Cube(_) | BlockKind::Port => {
-                    let is_cube = block.kind.is_cube();
+                    let is_cube = block.kind().is_cube();
                     let height = cube_stabilizer_height(block, stride);
                     let center = if is_cube {
                         cube_stabilizer_center(block, stride)
@@ -506,7 +507,8 @@ fn generate_interior_node_surfaces(
                             // when this node sits on the pipe's dst side. The face
                             // color still uses the un-flipped local `pauli`, which
                             // is this node's own correlation surface.
-                            let effective_pauli = if pipe.hadamard && (endpoint != pipe.src) {
+                            let effective_pauli = if pipe.is_hadamard() && (endpoint != pipe.src())
+                            {
                                 pauli.flip()
                             } else {
                                 pauli

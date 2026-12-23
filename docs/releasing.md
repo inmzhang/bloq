@@ -218,6 +218,7 @@ crates.io. Then publish that crate with
 cargo publish -p bloq_utils --locked
 cargo publish -p bloq_circuit --locked
 cargo publish -p bloq_graph --locked
+cargo publish -p bloq_viz --locked
 cargo publish -p bloq_ir --locked
 cargo publish -p bloq_compile --locked
 cargo publish -p bloq_stim --locked
@@ -228,7 +229,7 @@ cargo publish -p bloq --locked
 ```
 
 Wait for registry indexing between dependent uploads. Do not publish `bloq_py`,
-`bloq_test`, or `xtask`. After all ten crates and the Python uploads below are
+`bloq_test`, or `xtask`. After all publishable crates and the Python uploads below are
 verified, create and push only the `v0.1.1` tag, then create the stable GitHub
 release. Prepare reviewed notes in a local file and pass them with `--notes-file`:
 
@@ -350,7 +351,7 @@ version-specific upstream notices and declared license texts recorded in
 
 ## Verify uploads and install the release
 
-Confirm all ten Rust packages list `0.1.1` under the expected owners,
+Confirm all publishable Rust packages list `0.1.1` under the expected owners,
 PyPI lists `bloq-py==0.1.1` with all supported wheels and the source archive,
 and the GitHub release contains CLI/editor archives and checksums. Verify
 installation in a fresh environment, outside the source checkout:

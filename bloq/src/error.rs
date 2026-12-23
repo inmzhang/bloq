@@ -78,6 +78,8 @@ macro_rules! impl_from {
 }
 
 impl_from! {
+    #[cfg(feature = "viz")]
+    bloq_viz::VizError,
     bloq_graph::BlockGraphError,
     bloq_graph::BlockError,
     bloq_graph::InvalidBlockGraphError,

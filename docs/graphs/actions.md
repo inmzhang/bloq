@@ -153,6 +153,8 @@ that changes its sign.
 ```
 :::
 :::{md-tab-item} Rust
+Enable the [`viz` feature](../guide.md#render-a-graph) for the `ActionDagVizExt` method.
+
 ```{literalinclude} ../../bloq/examples/action_dag.rs
 :language: rust
 :start-after: "[dag-start]"

@@ -94,7 +94,7 @@ pub(crate) fn palette(preset: ThemePreset) -> &'static ThemePalette {
 /// entries use a color-blind-friendly qualitative palette; larger programs
 /// continue around the hue wheel instead of silently reusing a swatch.
 pub(crate) fn module_color(index: usize) -> Color32 {
-    let color = bloq_graph::module_color(index);
+    let color = bloq_viz::module_color(index);
     Color32::from_rgb(color.r, color.g, color.b)
 }
 

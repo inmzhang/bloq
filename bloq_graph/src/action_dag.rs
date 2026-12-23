@@ -1,7 +1,6 @@
 //! Validated classical-action dependencies and reachable value domains.
 
 pub(crate) mod hierarchy;
-mod svg;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -381,7 +380,7 @@ impl ActionDag {
 
     /// Returns the validated terminal region owned by `target`, if this DAG
     /// was built against a source graph containing that branch action.
-    pub(crate) fn branch_region(&self, target: IVec3) -> Option<&BranchRegion> {
+    pub fn branch_region(&self, target: IVec3) -> Option<&BranchRegion> {
         self.branch_regions
             .iter()
             .find(|region| region.target == target)
@@ -490,7 +489,13 @@ impl ActionDag {
         self.graph.add_edge(predecessor, consumer, dependency);
     }
 
-    fn validate_semantics(&self) -> Result<(), BlockGraphError> {
+    /// Checks action syntax, variable references, targets and dependency order.
+    /// This does not validate geometry or derive missing dependencies.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first invalid action or dependency cycle.
+    pub fn validate_semantics(&self) -> Result<(), BlockGraphError> {
         let mut defined_vars = self.inputs.iter().cloned().collect::<HashSet<_>>();
         let mut resolve_targets = HashSet::new();
         let mut branch_targets = HashSet::new();
@@ -951,7 +956,7 @@ fn ensure_measure_target_is_valid(
 
 #[cfg(test)]
 mod tests {
-    use super::{ResolveDomainError, SetMeasurementObservableError};
+    use super::{ActionDependency, ResolveDomainError, SetMeasurementObservableError};
     use bloq_utils::boolean::{BooleanLimits, BooleanResourceError};
     use glam::ivec3;
 
@@ -1469,5 +1474,116 @@ mod tests {
             }
             other => panic!("expected DependencyCycle, got: {other:?}"),
         }
+    }
+
+    #[test]
+    fn common_cube_readout_waits_for_an_optional_surgery_cut() {
+        for control in ["enable", "s"] {
+            let driver = if control == "enable" {
+                "in enable"
+            } else {
+                "4: ZXZ [4,0,0]\n s = measure 4"
+            };
+            let source = format!(
+                "BLOG 1.0
+module main {{
+ {driver}
+ 0: ZXZ [0,0,0]
+ 1: ZXZ [0,0,-1]
+ 2: ZXZ [1,0,-1]
+ 1 -> 0
+ branch b {{
+  false {{
+   10: ZXZ [1,0,0]
+   2 -> 10
+  }}
+  true {{
+   11: ZXZ [1,0,0]
+   2 -> 11
+   0 -> 11
+  }}
+ }}
+ resolve b if {control}
+ result = measure 0
+}}"
+            );
+            let graph = crate::BlockGraph::from_text(&source)
+                .unwrap()
+                .flatten()
+                .unwrap();
+            let dag = graph.analyze_action_graph().unwrap();
+            let branch = usize::from(control == "s");
+            assert!(
+                dag.dependencies()
+                    .any(|edge| edge == (branch, branch + 1, ActionDependency::BranchSupport))
+            );
+            assert!(
+                !dag.dependencies().any(
+                    |(_, to, kind)| to == branch + 1 && kind == ActionDependency::ReadoutParity
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn continuing_branch_analysis_waits_for_the_selected_physical_readout() {
+        let source = crate::BlockGraph::from_text(
+            r#"BLOG 1.0
+module main {
+  in driver: data = 0
+  0: Port [2, 0, -1] role=input
+  1: ZXZ [2, 0, 0]
+  0 -> +Z
+  2: ZXZ [0, 0, 0]
+  3: ZXZ [0, 0, 2]
+  branch middle {
+    false {
+      4: ZXZ [0, 0, 1]
+      [0, 0, 0] -> +Z
+      [0, 0, 1] -> +Z
+    }
+    true {
+      5: XZX [0, 0, 1]
+      [0, 0, 0] -H> +Z
+      [0, 0, 1] -H> +Z
+    }
+  }
+  selector = measure 1
+  resolve middle if selector
+  result = measure 3
+}
+"#,
+        )
+        .unwrap();
+        let flat = source.flatten().unwrap();
+        let before = flat.to_blog_text();
+        let dag = flat.analyze_action_graph().unwrap();
+        assert!(dag.is_analyzed());
+        assert!(
+            dag.dependencies()
+                .any(|edge| edge == (1, 2, ActionDependency::BranchSupport))
+        );
+        assert!(
+            !dag.dependencies()
+                .any(|edge| edge == (0, 2, ActionDependency::ReadoutParity))
+        );
+        assert_eq!(flat.to_blog_text(), before);
+        let mut constant = flat.clone();
+        let mut actions = constant.actions();
+        if let Action::Branch { condition, .. } = &mut actions[1] {
+            *condition = Expr::Binary(
+                crate::BinaryOp::Xor,
+                Box::new(Expr::Var("selector".into())),
+                Box::new(Expr::Var("selector".into())),
+            );
+        }
+        constant.set_actions(actions).unwrap();
+        assert!(
+            constant
+                .analyze_action_graph()
+                .unwrap()
+                .dependencies()
+                .any(|edge| edge == (1, 2, ActionDependency::BranchSupport))
+        );
     }
 }

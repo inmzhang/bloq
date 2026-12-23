@@ -34,9 +34,9 @@
 //!
 //! Default features are empty, so library use pulls in no CLI dependencies.
 //! The separate `bloq-cli` package provides the `bloq` command-line binary
-//! and the shared runner used by Python. `vm` exposes physical execution. `gltf` and
-//! `verify` forward to
-//! `bloq_graph/gltf` and `bloq_stim/verify` respectively. `graph-verify` exposes
+//! and the shared runner used by Python. `vm` exposes physical execution. Enable
+//! `viz` for glTF, HTML and action DAG export via `bloq::viz` and the prelude.
+//! `verify` enables `bloq_stim/verify`. `graph-verify` exposes
 //! graph-level logical verification without requiring the native Stim backend.
 
 pub use bloq_circuit as circuit;
@@ -45,6 +45,8 @@ pub use bloq_graph as graph;
 pub use bloq_ir as ir;
 pub use bloq_stim as stim;
 pub use bloq_utils as utils;
+#[cfg(feature = "viz")]
+pub use bloq_viz as viz;
 #[cfg(feature = "vm")]
 pub use bloq_vm as vm;
 
@@ -107,6 +109,9 @@ pub mod prelude {
     pub use bloq_ir::Bloq;
     #[doc(no_inline)]
     pub use bloq_stim::prelude::*;
+    #[cfg(feature = "viz")]
+    #[doc(no_inline)]
+    pub use bloq_viz::prelude::*;
 
     #[doc(no_inline)]
     pub use crate::{Error, Result, compile_to_stim};
@@ -122,6 +127,7 @@ pub mod prelude {
 mod documentation {
     #[doc = include_str!("../../README.md")]
     mod readme {}
+    #[cfg(feature = "viz")]
     #[doc = include_str!("../../docs/guide.md")]
     mod guide {}
     #[doc = include_str!("../../docs/releasing.md")]

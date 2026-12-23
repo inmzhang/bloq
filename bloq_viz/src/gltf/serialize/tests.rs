@@ -117,7 +117,7 @@ fn module_faces_keep_the_shared_opaque_color_and_unlit_brightness() {
 
 #[test]
 fn module_toggles_preserve_original_faces_opacity_and_seams() {
-    let source = crate::GalleryItem::ThreeBitAdder.build();
+    let source = bloq_graph::GalleryItem::ThreeBitAdder.build();
     let graph = source.flatten().unwrap();
     let modules = crate::ModuleView::from_graph(&source, &graph).unwrap();
     let (data, ranges) = module_html_geometry(&graph, 2.0, &[], Some(&modules));

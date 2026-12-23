@@ -3,8 +3,7 @@
 //! This crate provides the core data structures for expressing quantum
 //! computations as graphs of surface code blocks connected by pipes
 //! (lattice surgery operations). It includes the `.blog` DSL parser,
-//! a block-graph gallery of standard circuits, ZX-calculus stabilizer
-//! analysis, and GLTF export for 3D visualization.
+//! a gallery of standard circuits and ZX-calculus stabilizer analysis.
 //!
 //! # Public dependency: `glam`
 //!
@@ -28,13 +27,10 @@ mod cancellation;
 #[doc(hidden)]
 pub mod composition;
 mod gallery;
-#[cfg(feature = "gltf")]
-mod gltf;
 mod graph;
 mod guarded;
 mod height;
 pub use composition::ModuleJoinOptions;
-mod module_view;
 mod parser;
 mod program;
 mod summary;
@@ -63,20 +59,12 @@ pub use bloq_utils::{
 pub use branch::{Branch, BranchArm, BranchCut, BranchProjection, BranchRegion};
 pub use cancellation::{CancellationToken, ComputationCancelled};
 pub use gallery::{GalleryCategory, GalleryEntry, GalleryItem};
-#[cfg(feature = "gltf")]
-pub use gltf::{
-    EDITOR_AMBIENT_BRIGHTNESS, EDITOR_DIRECTIONAL_ILLUMINANCE, GltfData, GltfFaceSelector,
-    block_as_gltf_data, block_as_gltf_data_with_pipe_length, block_graph_as_gltf_data,
-    block_graph_as_gltf_data_with_popped_faces, pipe_as_gltf_data,
-    pipe_between_positions_as_gltf_data, stabilizer_as_gltf_data,
-};
 pub use graph::{
     BlockGraph, BlockLayerView, BranchSnapshot, DefinitionSnapshot, SOURCE_SNAPSHOT_VERSION,
     SnapshotError, SourceSnapshot,
 };
 pub use guarded::{GuardedProjection, GuardedTopology, GuardedVariable, selective_selector_name};
 pub use height::{CubeHeight, MAX_CUBE_HEIGHT_CELLS};
-pub use module_view::{ModuleView, ModuleViewModule, module_color};
 #[cfg(test)]
 pub(crate) use parser::parse_inline_graph;
 pub(crate) use parser::parse_inline_graph_with_limits;
@@ -232,10 +220,6 @@ pub enum BlockGraphError {
     /// Stabilizer construction or analysis failed.
     #[error("{0}")]
     Stabilizer(#[from] zx::StabilizerError),
-    #[cfg(feature = "gltf")]
-    /// glTF JSON serialization failed.
-    #[error("glTF JSON serialization failed")]
-    GltfSerialize(#[source] Arc<gltf_json::Error>),
     /// Dynamic blocks support rotation only around the time axis.
     #[error("T and Selective blocks can only rotate around the time axis")]
     RotationUnsupportedDynamicBlocks,

@@ -34,10 +34,11 @@ workspace = true
 bloq_cli.workspace = true
 bloq_circuit.workspace = true
 bloq_compile.workspace = true
-bloq_graph = { workspace = true, features = ["gltf"] }
+bloq_graph.workspace = true
 bloq_ir.workspace = true
 # Flow verification stays Rust-only; Python can use the PyPI stim package.
 bloq_stim.workspace = true
+bloq_viz.workspace = true
 bloq_utils.workspace = true
 bloq_vm.workspace = true
 # Maturin enables extension-module; standalone stub_gen must link libpython.

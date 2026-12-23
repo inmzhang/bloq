@@ -5,7 +5,7 @@ use bloq_utils::{Basis, Direction, RGBA, UDirection};
 use glam::{IVec3, Vec3, vec3};
 
 use super::{FaceStyle, GltfData, GltfFaceSelector, ModuleFaceRanges};
-use crate::{Block, BlockGraph, BlockKind, PatchRotationKind, Pipe, WalkingKind};
+use bloq_graph::{Block, BlockGraph, BlockKind, PatchRotationKind, Pipe, WalkingKind};
 
 mod surfaces;
 #[cfg(test)]
@@ -23,7 +23,7 @@ fn next_axis(u: UDirection) -> UDirection {
     }
 }
 
-fn get_basis(dir: UDirection, kind: crate::CubeKind) -> Basis {
+fn get_basis(dir: UDirection, kind: bloq_graph::CubeKind) -> Basis {
     match dir {
         UDirection::X => kind.x(),
         UDirection::Y => kind.y(),
@@ -257,7 +257,7 @@ fn patch_rotation_bounds(movement: IVec3, stride: f32) -> (Vec3, Vec3) {
 }
 
 fn has_pipe_toward(graph: &BlockGraph, position: IVec3, offset: IVec3) -> bool {
-    crate::checked_add_position(position, offset)
+    bloq_graph::checked_add_position(position, offset)
         .is_ok_and(|neighbor| graph.has_pipe_between(position, neighbor))
 }
 
@@ -280,10 +280,10 @@ pub fn block_as_gltf_data_with_pipe_length(
     pipe_length: f32,
 ) -> GltfData {
     let mut data = GltfData::default();
-    let p = block.pos;
+    let p = block.pos();
     let center = Vec3::ZERO;
 
-    match block.kind {
+    match block.kind() {
         BlockKind::Port => {
             data.add_cube(
                 center,
@@ -373,14 +373,14 @@ fn add_tall_cube_faces(
     data: &mut GltfData,
     graph: &BlockGraph,
     pos: IVec3,
-    kind: crate::CubeKind,
+    kind: bloq_graph::CubeKind,
     height_cells: u32,
     pipe_length: f32,
 ) {
     let stride = pipe_length + 1.0;
     let min = vec3(-0.5, -0.5, -0.5);
     let max = vec3(0.5, 0.5, (height_cells - 1) as f32 * stride + 0.5);
-    let top = crate::checked_add_position(pos, IVec3::new(0, 0, height_cells as i32 - 1)).ok();
+    let top = bloq_graph::checked_add_position(pos, IVec3::new(0, 0, height_cells as i32 - 1)).ok();
     let prism = Prism::bounds(min, max);
     for dir in [XMINUS, XPLUS, YMINUS, YPLUS, ZMINUS, ZPLUS] {
         let endpoint = if dir == ZPLUS { top } else { Some(pos) };
@@ -399,7 +399,7 @@ pub fn pipe_as_gltf_data(
     g: &BlockGraph,
     pipe_length: f32,
 ) -> GltfData {
-    let (src, dst) = pipe.try_endpoints().unwrap_or((u.pos, v.pos));
+    let (src, dst) = pipe.try_endpoints().unwrap_or((u.pos(), v.pos()));
     pipe_between_positions_as_gltf_data(src, dst, pipe, g, pipe_length)
 }
 
@@ -429,7 +429,7 @@ pub fn pipe_between_positions_as_gltf_data(
     };
 
     let inferred_bases = g.infer_pipe_basis(pipe);
-    let pipe_dir_u = pipe.dir.as_udirection();
+    let pipe_dir_u = pipe.dir().as_udirection();
 
     let size = Vec3::ONE + main_axis.abs() * (pipe_length - 1.0) + Vec3::Z * (pipe_height - 1.0);
     data.add_cube(center, size, RGBA::LINE_BLACK, FaceStyle::Outline);
@@ -444,8 +444,12 @@ pub fn pipe_between_positions_as_gltf_data(
         // instead of silently masquerading as an X boundary.
         let (color_start, color_end, strip_color) = match inferred_bases[dir.index()] {
             Some(basis) => {
-                let basis_end = if pipe.hadamard { basis.flip() } else { basis };
-                let strip = if pipe.hadamard {
+                let basis_end = if pipe.is_hadamard() {
+                    basis.flip()
+                } else {
+                    basis
+                };
+                let strip = if pipe.is_hadamard() {
                     RGBA::H_YELLOW
                 } else {
                     basis.into()
@@ -517,7 +521,7 @@ fn scaled_spatial_pipe_height(
     g: &BlockGraph,
     pipe_length: f32,
 ) -> Option<f32> {
-    if !pipe.dir.is_spatial() {
+    if !pipe.dir().is_spatial() {
         return None;
     }
     let u = g.get_endpoint_block(u_pos)?;
@@ -594,7 +598,7 @@ fn build_module_geometry(
     let stride = pipe_length + 1.0;
 
     for block in g.blocks() {
-        let p = block.pos;
+        let p = block.pos();
         let center = p.as_vec3() * stride;
         let directions = popped_faces
             .iter()

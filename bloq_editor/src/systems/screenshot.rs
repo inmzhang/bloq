@@ -47,8 +47,8 @@ fn cutaway_geometry(
     graph: &bloq_graph::BlockGraph,
     length: f32,
     faces: &[bloq_graph::Direction],
-) -> bloq_graph::GltfData {
-    use bloq_graph::{
+) -> bloq_viz::GltfData {
+    use bloq_viz::{
         GltfData, block_as_gltf_data_with_pipe_length, pipe_between_positions_as_gltf_data,
     };
     let mut data = GltfData::default();
@@ -342,7 +342,7 @@ mod tests {
         );
         let surface = graph.stabilizers().unwrap().remove(0);
         assert!(
-            !bloq_graph::stabilizer_as_gltf_data(&surface, &graph, 2.0)
+            !bloq_viz::stabilizer_as_gltf_data(&surface, &graph, 2.0)
                 .unwrap()
                 .triangles
                 .is_empty()

@@ -2177,6 +2177,7 @@ dependencies = [
  "bloq_ir",
  "bloq_stim",
  "bloq_utils",
+ "bloq_viz",
  "bloq_vm",
  "glam",
  "serde_json",
@@ -2194,6 +2195,7 @@ dependencies = [
  "bloq_graph",
  "bloq_ir",
  "bloq_stim",
+ "bloq_viz",
  "clap",
  "clap_complete",
  "color-eyre",
@@ -2253,6 +2255,7 @@ dependencies = [
  "bloq_graph",
  "bloq_ir",
  "bloq_stim",
+ "bloq_viz",
  "color-eyre",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
@@ -2282,12 +2285,10 @@ name = "bloq_graph"
 version = "0.2.1-dev"
 dependencies = [
  "ariadne",
- "base64",
  "bloq_test",
  "bloq_utils",
  "chumsky",
  "glam",
- "gltf-json",
  "petgraph 0.8.3",
  "postcard",
  "quizx",
@@ -2328,6 +2329,7 @@ dependencies = [
  "bloq_ir",
  "bloq_stim",
  "bloq_utils",
+ "bloq_viz",
  "bloq_vm",
  "cfg_eval",
  "pyo3",
@@ -2377,6 +2379,18 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "strum 0.28.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bloq_viz"
+version = "0.2.1-dev"
+dependencies = [
+ "base64",
+ "bloq_graph",
+ "bloq_utils",
+ "glam",
+ "gltf-json",
  "thiserror 2.0.21",
 ]
 

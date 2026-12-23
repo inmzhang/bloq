@@ -14,8 +14,8 @@ name = "bloq"
 
 [features]
 default = []
-# glTF export in the re-exported `graph` module (forwards `bloq_graph/gltf`).
-gltf = ["bloq_graph/gltf"]
+# Graph visualization and action DAG rendering.
+viz = ["dep:bloq_viz"]
 # Stim-based flow verification in the re-exported `stim` module.
 verify = ["bloq_stim/verify"]
 # Pure-Rust graph verification, independently usable without native Stim.
@@ -29,6 +29,7 @@ bloq_compile.workspace = true
 bloq_graph.workspace = true
 bloq_ir.workspace = true
 bloq_stim.workspace = true
+bloq_viz = { workspace = true, optional = true }
 bloq_vm = { workspace = true, optional = true }
 bloq_utils.workspace = true
 # `glam` is public API here: the prelude re-exports `IVec3`, the coordinate type
@@ -38,7 +39,11 @@ serde_json = { workspace = true, optional = true }
 strum.workspace = true
 thiserror.workspace = true
 
-# docs.rs builds with every feature so the gltf/verify surfaces show up.
+[[example]]
+name = "action_dag"
+required-features = ["viz"]
+
+# Include optional visualization, verification and VM APIs.
 [package.metadata.docs.rs]
 all-features = true
 

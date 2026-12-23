@@ -22,6 +22,13 @@ define the computation's external inputs and outputs, and its classical outputs
 expose named logical results. The other named definitions form its reusable
 component library.
 
+The module viewer groups instances by definition. With the Rust
+[`viz` feature](../guide.md#render-a-graph) and `bloq::prelude::*`, call
+`graph.write_module_html_viewer(2.0, "modules.html", &[])?` for an interactive
+legend or `graph.write_module_gltf_file(2.0, "modules.gltf", &[])?` for a
+colored model. Python exposes the same views through `module_view=True` on
+`export_html_viewer` and `export_gltf`. Both leave the authored hierarchy intact.
+
 ## Module structure
 
 | Part | BLOG spelling | Purpose |

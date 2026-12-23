@@ -35,7 +35,7 @@ fn main() -> Result {
     let graph = build_graph()?;
     graph.validate_source()?;
     graph.to_file("module-controlled-adder.blog")?;
-    #[cfg(feature = "gltf")]
+    #[cfg(feature = "viz")]
     graph.write_module_html_viewer(2.0, "module-controlled-adder.html", &[])?;
     Ok(())
 }

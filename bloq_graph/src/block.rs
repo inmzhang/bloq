@@ -1390,7 +1390,7 @@ impl Pipe {
     }
 
     /// Outgoing direction viewed from either incident endpoint.
-    pub(crate) fn direction_from(&self, endpoint: IVec3) -> Option<Direction> {
+    pub fn direction_from(&self, endpoint: IVec3) -> Option<Direction> {
         if endpoint == self.src {
             Some(self.dir)
         } else {

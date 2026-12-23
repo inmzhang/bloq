@@ -3557,7 +3557,7 @@ mod tests {
             stabilizer_signatures(&expected)
         );
         for generator in &actual {
-            bloq_graph::stabilizer_as_gltf_data(generator, &shown, 2.0)
+            bloq_viz::stabilizer_as_gltf_data(generator, &shown, 2.0)
                 .expect("the planned surface fits the displayed arm");
         }
     }

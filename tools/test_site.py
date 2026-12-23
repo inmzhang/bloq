@@ -56,6 +56,7 @@ class SiteAssemblyTest(unittest.TestCase):
                 '<a href="provider_lib::config::Limits">Limits</a>'
                 '<a href="provider_lib::config::Limits::bounded">Constructor</a>'
                 '<a href="provider_lib::config::Action::Decode">Variant</a>'
+                '<a href="bloq_viz::svg::ActionDagVizExt::to_svg">Render</a>'
             )
             for filename, anchor in (
                 ("struct.Limits.html", "method.bounded"),
@@ -64,7 +65,11 @@ class SiteAssemblyTest(unittest.TestCase):
                 target = rustdoc / "provider_lib" / "config" / filename
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(f'<h1 id="{anchor}">API</h1>')
+            trait = rustdoc / "bloq_viz" / "svg" / "trait.ActionDagVizExt.html"
+            trait.parent.mkdir(parents=True)
+            trait.write_text('<h1 id="tymethod.to_svg">to_svg</h1>')
             site.fix_rustdoc_links(site.ROOT, rustdoc)
+            self.assertIn("trait.ActionDagVizExt.html#tymethod.to_svg", caller.read_text())
             site.check_links_and_privacy(rustdoc)
             caller.write_text('<a href="provider_lib::config::Missing">Missing</a>')
             site.fix_rustdoc_links(site.ROOT, rustdoc)

@@ -43,7 +43,7 @@ use bevy::render::render_resource::{Face, PrimitiveTopology};
 use bevy::render::view::Tonemapping;
 use bevy::window::{PrimaryWindow, WindowBackendScaleFactorChanged};
 use bevy_egui::{EguiContext, EguiOutput, EguiPostUpdateSet, PrimaryEguiContext, egui};
-use bloq_graph::{EDITOR_AMBIENT_BRIGHTNESS, EDITOR_DIRECTIONAL_ILLUMINANCE};
+use bloq_viz::{EDITOR_AMBIENT_BRIGHTNESS, EDITOR_DIRECTIONAL_ILLUMINANCE};
 
 /// Length of each world-axis bar drawn from the origin.
 const AXIS_LENGTH: f32 = 1000.0;

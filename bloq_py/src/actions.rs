@@ -13,12 +13,14 @@ use std::str::FromStr;
 
 use bloq_graph::{Action, ActionDag, Expr, FeedbackTarget, MeasureTarget};
 use bloq_utils::PauliBasis;
+use bloq_viz::ActionDagVizExt;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pymethods};
 
 use crate::errors;
+use crate::graph::viz_err;
 use crate::primitives::{DirectionLike, PyDirection, PyPauliBasis};
 
 type PosTuple = (i32, i32, i32);
@@ -721,8 +723,7 @@ impl PyActionDag {
     ///     BlockGraphError: If action syntax, names or dependency cycles are invalid.
     fn to_svg(&self, py: Python<'_>) -> PyResult<String> {
         let dag = &self.0;
-        py.detach(move || dag.to_svg())
-            .map_err(|error| errors::BlockGraphError::new_err(error.to_string()))
+        py.detach(move || dag.to_svg()).map_err(viz_err)
     }
 
     fn __len__(&self) -> usize {

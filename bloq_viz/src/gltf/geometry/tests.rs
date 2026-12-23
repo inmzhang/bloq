@@ -2,8 +2,8 @@ use super::surfaces::{
     add_patch_rotation_node_surface, correlation_surface_color, pipe_for_node_direction,
 };
 use super::*;
-use crate::{GalleryItem, WalkingBoundaryKind, parse_blog_to_graph};
-use crate::{Pauli, Stabilizer, StabilizerGenerator, StabilizerRowKind};
+use bloq_graph::{GalleryItem, WalkingBoundaryKind, parse_blog_to_graph};
+use bloq_graph::{Pauli, Stabilizer, StabilizerGenerator, StabilizerRowKind};
 use bloq_utils::PauliString;
 use glam::{IVec2, ivec2};
 
@@ -14,7 +14,7 @@ fn lerp(min: f32, max: f32, t: f32) -> f32 {
 
 #[test]
 fn product_surface_keeps_cube_between_supported_pipes() {
-    let graph = crate::GalleryItem::CNOT
+    let graph = bloq_graph::GalleryItem::CNOT
         .build()
         .materialize_root_graph()
         .expect("gallery flat projection");
@@ -111,9 +111,12 @@ fn popping_selected_faces_leaves_other_elements_closed() {
     let mut graph = BlockGraph::new();
     graph.add_block(Block::new(
         IVec3::ZERO,
-        BlockKind::Cube(crate::CubeKind::ZXZ),
+        BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
     ));
-    graph.add_block(Block::new(IVec3::X, BlockKind::Cube(crate::CubeKind::ZXZ)));
+    graph.add_block(Block::new(
+        IVec3::X,
+        BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
+    ));
     graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
 
     let triangle_count = |data: &GltfData| data.triangles.values().map(Vec::len).sum::<usize>();
@@ -149,7 +152,7 @@ fn connected_port_omits_its_pipe_face_but_keeps_the_outline() {
     let mut graph = BlockGraph::new();
     graph.add_block(Block::new(
         IVec3::ZERO,
-        BlockKind::Cube(crate::CubeKind::ZXZ),
+        BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
     ));
     graph.add_block(port.clone());
     graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::ZPLUS));
@@ -319,7 +322,7 @@ fn assert_patch_rotation_colors(basis: Basis, movement: IVec2) {
 #[test]
 fn boundary_blocks_render_with_overflowing_neighbor_directions_absent() {
     for position in [IVec3::splat(i32::MIN), IVec3::splat(i32::MAX)] {
-        let block = Block::new(position, BlockKind::Cube(crate::CubeKind::ZXZ));
+        let block = Block::new(position, BlockKind::Cube(bloq_graph::CubeKind::ZXZ));
         let mut graph = BlockGraph::new();
         graph.try_add_block(block.clone()).unwrap();
 
@@ -329,7 +332,7 @@ fn boundary_blocks_render_with_overflowing_neighbor_directions_absent() {
 
     let scaled = Block::new(
         IVec3::new(i32::MAX, 0, 0),
-        BlockKind::Cube(crate::CubeKind::ZXZ),
+        BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
     )
     .with_height("2d".parse().expect("valid height"))
     .unwrap();
@@ -463,12 +466,12 @@ fn patch_rotation_visualization_mixed_side_matches_construction_table() {
 fn spatial_pipe_between_scaled_cubes_matches_cube_height() {
     let mut graph = BlockGraph::new();
     graph.add_block(
-        Block::new(IVec3::ZERO, BlockKind::Cube(crate::CubeKind::ZXZ))
+        Block::new(IVec3::ZERO, BlockKind::Cube(bloq_graph::CubeKind::ZXZ))
             .with_height("2d".parse().expect("valid height"))
             .expect("valid scaled cube"),
     );
     graph.add_block(
-        Block::new(IVec3::X, BlockKind::Cube(crate::CubeKind::ZXZ))
+        Block::new(IVec3::X, BlockKind::Cube(bloq_graph::CubeKind::ZXZ))
             .with_height("2d".parse().expect("valid height"))
             .expect("valid scaled cube"),
     );
@@ -500,7 +503,7 @@ fn standalone_pipe_rendering_handles_distant_coordinate_extremes() {
 fn stabilizer_visualization_scales_cube_node_surface_height() {
     let mut graph = BlockGraph::new();
     graph.add_block(
-        Block::new(IVec3::ZERO, BlockKind::Cube(crate::CubeKind::ZXZ))
+        Block::new(IVec3::ZERO, BlockKind::Cube(bloq_graph::CubeKind::ZXZ))
             .with_height("2d".parse().expect("valid height"))
             .expect("valid scaled cube"),
     );
@@ -544,12 +547,12 @@ fn measurement_generator_label_is_derived_at_render_time() {
 fn stabilizer_visualization_scales_spatial_pipe_between_scaled_cubes() {
     let mut graph = BlockGraph::new();
     graph.add_block(
-        Block::new(IVec3::ZERO, BlockKind::Cube(crate::CubeKind::ZXZ))
+        Block::new(IVec3::ZERO, BlockKind::Cube(bloq_graph::CubeKind::ZXZ))
             .with_height("2d".parse().expect("valid height"))
             .expect("valid scaled cube"),
     );
     graph.add_block(
-        Block::new(IVec3::X, BlockKind::Cube(crate::CubeKind::ZXZ))
+        Block::new(IVec3::X, BlockKind::Cube(bloq_graph::CubeKind::ZXZ))
             .with_height("2d".parse().expect("valid height"))
             .expect("valid scaled cube"),
     );

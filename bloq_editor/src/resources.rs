@@ -69,14 +69,14 @@ impl GraphHistoryEntry {
 
 /// Editor adapter for the shared definition-ownership view.
 #[derive(Debug, Clone)]
-pub(crate) struct ModuleViewState(bloq_graph::ModuleView);
+pub(crate) struct ModuleViewState(bloq_viz::ModuleView);
 
 impl ModuleViewState {
     pub(crate) fn from_graph(program: &BlockGraph, graph: &BlockGraph) -> Option<Self> {
-        bloq_graph::ModuleView::from_graph(program, graph).map(Self)
+        bloq_viz::ModuleView::from_graph(program, graph).map(Self)
     }
 
-    pub(crate) fn modules(&self) -> &[bloq_graph::ModuleViewModule] {
+    pub(crate) fn modules(&self) -> &[bloq_viz::ModuleViewModule] {
         self.0.modules()
     }
 

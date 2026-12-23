@@ -892,7 +892,6 @@ mod tests {
             zx.edge_at(ivec3(1, 1, 0), Direction::XPLUS).unwrap().id,
             column
         );
-        #[cfg(feature = "gltf")]
         assert_eq!(
             zx.measurement_outcome_position("m"),
             Some(glam::vec3(1.5, 1., 0.))

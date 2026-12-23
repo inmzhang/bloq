@@ -6,10 +6,15 @@ use std::ops::Range;
 use bloq_utils::{Direction, RGBA};
 use glam::{IVec3, Vec3, vec3};
 
+mod export;
 mod geometry;
 mod html;
 mod serialize;
 
+pub use export::{
+    BlockGraphVizExt, write_module_gltf_file, write_module_html_viewer, write_to_gltf_file,
+    write_to_gltf_html_viewer,
+};
 pub use geometry::{
     block_as_gltf_data, block_as_gltf_data_with_pipe_length, block_graph_as_gltf_data,
     block_graph_as_gltf_data_with_popped_faces, pipe_as_gltf_data,

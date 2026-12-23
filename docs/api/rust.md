@@ -21,6 +21,7 @@ create a wrapper around `bloq_ir`.
 | `bloq::circuit` | Physical operations, coordinates, noise models, and Clifford flows |
 | `bloq::stim` | Static emission, segments, and Stim/clifft text dialects |
 | `bloq::utils` | Pauli algebra, geometry vocabulary, and shared supporting types |
+| `bloq::viz` | Graph geometry, module views and action DAG SVG export with feature `viz` |
 | `bloq::vm` | Dynamic physical execution and verification; requires `vm` |
 
 The [feature reference](../guide.md#cargo-feature-flags) lists the optional
