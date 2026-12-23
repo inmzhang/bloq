@@ -2359,7 +2359,7 @@ dependencies = [
  "pyo3-stub-gen",
  "rand 0.10.5",
  "rustc-hash 2.1.5",
- "serde_json",
+ "serde",
  "stim",
 ]
 

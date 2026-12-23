@@ -476,8 +476,8 @@ impl PyStimSegments {
     }
 
     /// The header and every chunk concatenated — the whole-program Stim text.
-    fn to_text(&self) -> String {
-        self.0.to_text()
+    fn to_text(&self, py: Python<'_>) -> String {
+        py.detach(|| self.0.to_text())
     }
 
     fn __len__(&self) -> usize {

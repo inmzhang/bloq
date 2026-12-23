@@ -88,6 +88,7 @@ def test_input_release_and_idle_rate_units():
 
     derived = timed.run(seed=17)
     trace = derived.trace
+    assert trace == json.loads(derived.to_json())
     assert trace["metadata"]["decoder_latency_rounds"] == 3
     assert trace["metadata"]["idle_error_rate"] == pytest.approx(0.008)
     ordinary_deadlines = [
@@ -134,6 +135,8 @@ def test_native_cultivation_factory_release_gap_and_retry_discard():
         seed=18, accepted_accuracy=0, rejected_accuracy=0, max_attempts=1,
     )
     assert discarded.discarded
+    for result in (accepted, discarded):
+        assert result.trace == json.loads(result.to_json())
     with pytest.raises(bloq.RuntimeError):
         discarded.logical_bloch()
 

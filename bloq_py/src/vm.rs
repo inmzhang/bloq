@@ -11,11 +11,43 @@ use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
+use serde::Serialize;
 
 use crate::compile::{optional_uniform_noise, probability};
 use crate::errors::{self, invalid_argument};
 use crate::ir::PyBloq;
 use crate::primitives::py_bool;
+
+// Keep the original JSON field order for callers iterating the dictionaries.
+#[derive(Serialize)]
+struct NoiselessReport {
+    all_detectors_constant: bool,
+    detectors: Vec<Detector>,
+    discarded: usize,
+    execution: &'static str,
+    ideal_boundary_capture: bool,
+    input_state: LogicalInputState,
+    output_ports: Vec<[i32; 3]>,
+    peak_rank: usize,
+    samples: Vec<Sample>,
+    shots: usize,
+}
+
+#[derive(Serialize)]
+struct Detector {
+    constant: bool,
+    per_shot: Vec<bool>,
+    value: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct Sample {
+    captured_output_ports: Vec<[i32; 3]>,
+    logical_bloch: Vec<(f64, f64, f64)>,
+    logical_signature: Option<Vec<f64>>,
+    named_selectors: Vec<(String, bool)>,
+    shot: usize,
+}
 
 fn noiseless_payload(
     program: &bloq_ir::Bloq,
@@ -23,7 +55,7 @@ fn noiseless_payload(
     seed: u64,
     input_state: LogicalInputState,
     include_signature: bool,
-) -> Result<serde_json::Value, bloq_vm::ExecError> {
+) -> Result<NoiselessReport, bloq_vm::ExecError> {
     let mut samples = Vec::new();
     let report = bloq_vm::run_bloq_with_io_and_captured_outputs(
         program,
@@ -60,34 +92,48 @@ fn noiseless_payload(
             let signature = include_signature
                 .then(|| bloq_vm::verify::logical_signature(sim, &corrected))
                 .transpose()?;
-            samples.push(serde_json::json!({
-                "shot": context.shot,
-                "logical_bloch": bloch,
-                "logical_signature": signature,
-                "captured_output_ports": context.saved_outputs.iter()
-                    .map(|output| output.port.to_array()).collect::<Vec<_>>(),
-                "named_selectors": context.named_branch_selectors,
-            }));
+            samples.push(Sample {
+                shot: context.shot,
+                logical_bloch: bloch,
+                logical_signature: signature,
+                captured_output_ports: context
+                    .saved_outputs
+                    .iter()
+                    .map(|output| output.port.to_array())
+                    .collect(),
+                named_selectors: context
+                    .named_branch_selectors
+                    .iter()
+                    .map(|&(name, value)| (name.to_owned(), value))
+                    .collect(),
+            });
             Ok(())
         },
     )?;
-    Ok(serde_json::json!({
-        "execution": "noiseless",
-        "ideal_boundary_capture": true,
-        "input_state": match input_state {
-            LogicalInputState::Plus => "plus", LogicalInputState::Zero => "zero",
-        },
-        "shots": report.shots,
-        "discarded": report.discarded,
-        "peak_rank": report.max_rank,
-        "all_detectors_constant": report.all_detectors_constant(),
-        "detectors": report.detectors.iter().map(|detector| serde_json::json!({
-            "constant": detector.constant, "value": detector.value, "per_shot": detector.per_shot,
-        })).collect::<Vec<_>>(),
-        "output_ports": program.logical_outputs().iter()
-            .map(|output| output.port.to_array()).collect::<Vec<_>>(),
-        "samples": samples,
-    }))
+    Ok(NoiselessReport {
+        execution: "noiseless",
+        ideal_boundary_capture: true,
+        input_state,
+        shots: report.shots,
+        discarded: report.discarded,
+        peak_rank: report.max_rank,
+        all_detectors_constant: report.all_detectors_constant(),
+        detectors: report
+            .detectors
+            .into_iter()
+            .map(|detector| Detector {
+                constant: detector.constant,
+                value: detector.value,
+                per_shot: detector.per_shot,
+            })
+            .collect(),
+        output_ports: program
+            .logical_outputs()
+            .iter()
+            .map(|output| output.port.to_array())
+            .collect(),
+        samples,
+    })
 }
 
 /// Execute compiled physical circuits without added noise or hardware timing.
@@ -150,9 +196,7 @@ fn run_noiseless(
     let payload = py
         .detach(move || noiseless_payload(source, shots, seed, input_state, include_signature))
         .map_err(|error| errors::RuntimeError::new_err(error.to_string()))?;
-    let json = serde_json::to_string(&payload)
-        .map_err(|error| errors::RuntimeError::new_err(error.to_string()))?;
-    Ok(py.import("json")?.call_method1("loads", (json,))?.unbind())
+    crate::py_serde::to_object(py, &payload)
 }
 
 const MIN_GATE_DURATION: f64 = 1e-9;
@@ -253,10 +297,10 @@ impl PyVmProgram {
     ///     InvalidArgumentError: If ``indent`` is neither ``None`` nor ``2``.
     ///     RuntimeError: If JSON serialization fails.
     #[pyo3(signature = (*, indent=None))]
-    fn to_json(&self, indent: Option<i32>) -> PyResult<String> {
+    fn to_json(&self, py: Python<'_>, indent: Option<i32>) -> PyResult<String> {
         let result = match indent {
-            None => self.program.to_json(),
-            Some(2) => self.program.to_json_pretty(),
+            None => py.detach(|| self.program.to_json()),
+            Some(2) => py.detach(|| self.program.to_json_pretty()),
             Some(_) => return Err(invalid_argument("indent must be None or 2")),
         };
         result.map_err(|error| errors::RuntimeError::new_err(error.to_string()))
@@ -374,13 +418,7 @@ impl PyVmRunResult {
     )]
     #[getter]
     fn trace(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let json = self
-            .artifact
-            .to_json()
-            .map_err(|error| errors::RuntimeError::new_err(error.to_string()))?;
-        py.import("json")?
-            .call_method1("loads", (json,))
-            .map(Bound::unbind)
+        crate::py_serde::to_object(py, &self.artifact)
     }
 
     /// Whether the shot ended without a committed result.
@@ -410,10 +448,10 @@ impl PyVmRunResult {
     ///     InvalidArgumentError: If ``indent`` is neither ``None`` nor ``2``.
     ///     RuntimeError: If JSON serialization fails.
     #[pyo3(signature = (*, indent=None))]
-    fn to_json(&self, indent: Option<i32>) -> PyResult<String> {
+    fn to_json(&self, py: Python<'_>, indent: Option<i32>) -> PyResult<String> {
         let result = match indent {
-            None => self.artifact.to_json(),
-            Some(2) => self.artifact.to_json_pretty(),
+            None => py.detach(|| self.artifact.to_json()),
+            Some(2) => py.detach(|| self.artifact.to_json_pretty()),
             Some(_) => return Err(invalid_argument("indent must be None or 2")),
         };
         result.map_err(|error| errors::RuntimeError::new_err(error.to_string()))
