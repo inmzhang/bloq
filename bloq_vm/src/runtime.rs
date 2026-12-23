@@ -2,16 +2,14 @@
 
 mod causal;
 
-use std::collections::HashSet;
-
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 
-use crate::backend::{Gate1Q, Pauli as BackendPauli, PauliBasis, PauliString, SimError, Simulator};
+use crate::backend::{self, SimError, Simulator, framed_logical_axes, pauli_product};
 use crate::decoder::{DecoderDecision, DecoderError, MockDecoderConfig};
 use crate::instruction::{
-    BitId, BoolOp, Clifford1, Instruction, LogicalOutput, MemoryCycle, Pauli, PauliProduct,
-    Program, QuantumOp, QuantumStream, RecordId, RecordParity, ResourceId, SourceRole, Stream,
-    TaskId, TaskOrigin,
+    BitId, BoolOp, Instruction, LogicalOutput, MemoryCycle, PauliProduct, Program, QuantumOp,
+    QuantumStream, RecordId, RecordParity, ResourceId, SourceRole, Stream, TaskId, TaskOrigin,
 };
 
 pub(crate) const TIME_EPSILON: f64 = 1e-9;
@@ -89,7 +87,7 @@ impl RunResult {
     ///
     /// Returns a fixed-register or backend error.
     pub fn expectation(&self, operator: &PauliProduct) -> Result<f64, RuntimeError> {
-        let operator = engine_pauli_product(operator, self.simulator.num_qubits())?;
+        let operator = pauli_product(operator, self.simulator.num_qubits())?;
         Ok(self.simulator.peek_observable_expectation(&operator)?)
     }
 
@@ -100,32 +98,22 @@ impl RunResult {
     /// Returns [`RuntimeError::MissingBit`] for an unavailable frame or a
     /// fixed-register/backend error for malformed logical operators.
     pub fn logical_bloch(&self, output: &LogicalOutput) -> Result<(f64, f64, f64), RuntimeError> {
-        let frame_x = self
-            .artifact
-            .final_bits
-            .get(output.frame_x as usize)
-            .copied()
-            .flatten()
-            .ok_or(RuntimeError::MissingBit(output.frame_x))?;
-        let frame_z = self
-            .artifact
-            .final_bits
-            .get(output.frame_z as usize)
-            .copied()
-            .flatten()
-            .ok_or(RuntimeError::MissingBit(output.frame_z))?;
+        let frame_bit = |id: BitId| {
+            self.artifact
+                .final_bits
+                .get(id as usize)
+                .copied()
+                .flatten()
+                .ok_or(RuntimeError::MissingBit(id))
+        };
+        let frame = (frame_bit(output.frame_x)?, frame_bit(output.frame_z)?);
         let width = self.simulator.num_qubits();
-        let mut logical_x = engine_pauli_product(&output.x, width)?;
-        let mut logical_z = engine_pauli_product(&output.z, width)?;
-        logical_x.phase_shift(2 * i32::from(frame_z));
-        logical_z.phase_shift(2 * i32::from(frame_x));
-        let mut logical_y = &logical_x * &logical_z;
-        logical_y.phase_shift(1);
-        Ok((
-            self.simulator.peek_observable_expectation(&logical_x)?,
-            self.simulator.peek_observable_expectation(&logical_y)?,
-            self.simulator.peek_observable_expectation(&logical_z)?,
-        ))
+        let axes = framed_logical_axes(
+            pauli_product(&output.x, width)?,
+            pauli_product(&output.z, width)?,
+            frame,
+        );
+        Ok(backend::logical_bloch(&self.simulator, &axes)?)
     }
 }
 
@@ -154,7 +142,7 @@ pub struct ExecutionArtifact {
     pub stop_reason: Option<StopReason>,
     /// Physical stop time.
     pub finished_at: f64,
-    /// Highest stabilizer-frame rank reached by the selected engine.
+    /// Highest [`Simulator::rank`] reached by the live simulation.
     pub peak_rank: usize,
     /// Final dense classical registers; all unavailable on a discarded shot.
     pub final_bits: Vec<Option<bool>>,
@@ -263,8 +251,7 @@ pub struct ObservableResult {
     pub task: TaskId,
     /// SEM-OBS dataflow parity, excluding boundary bindings.
     pub raw: Option<bool>,
-    /// Physical report value after one signed joint boundary measurement.
-    /// Full physical report value, including deferred boundary bindings.
+    /// Physical report value including the signed joint boundary measurement.
     pub value: Option<bool>,
     /// RUS attempt epoch, if any.
     pub attempt: Option<u64>,
@@ -628,9 +615,9 @@ fn validate_program(program: &Program) -> Result<(), RuntimeError> {
         return Err(RuntimeError::InvalidProgram("invalid task origin table"));
     }
     validate_stream(&program.entry, tasks, bits)?;
-    let mut input_tasks = HashSet::new();
+    let mut input_tasks = FxHashSet::default();
     for input in &program.inputs {
-        let mut data_qubits = HashSet::new();
+        let mut data_qubits = FxHashSet::default();
         if input.task as usize >= tasks
             || program.tasks[input.task as usize].source != Some(SourceRole::LogicalInput)
             || !input_tasks.insert(input.task)
@@ -689,7 +676,7 @@ fn validate_rus_isolation(
     else {
         return Ok(());
     };
-    let owned = owned_qubits.iter().copied().collect::<HashSet<_>>();
+    let owned = owned_qubits.iter().copied().collect::<FxHashSet<_>>();
     let outside_operation =
         |operation: &QuantumOp| operation.qubits().any(|qubit| !owned.contains(&qubit));
     let outside_stream = |stream: &QuantumStream| {
@@ -720,7 +707,7 @@ fn validate_rus_isolation(
         ));
     }
 
-    let mut members = HashSet::new();
+    let mut members = FxHashSet::default();
     for &member in &body.tasks {
         if !members.insert(member) {
             continue;
@@ -1015,12 +1002,10 @@ fn validate_quantum_op(
 }
 
 fn validate_product(product: &PauliProduct, qubits: usize) -> Result<(), RuntimeError> {
-    let mut seen = HashSet::new();
-    if product
-        .terms
-        .iter()
-        .any(|&(qubit, _)| qubit as usize >= qubits || !seen.insert(qubit))
-    {
+    let mut seen = FxHashSet::default();
+    if product.terms.iter().any(|&(qubit, _)| {
+        qubit as usize >= qubits || (product.terms.len() > 1 && !seen.insert(qubit))
+    }) {
         Err(RuntimeError::InvalidProgram("invalid Pauli operand"))
     } else {
         Ok(())
@@ -1143,73 +1128,10 @@ fn max_time(left: Option<f64>, right: Option<f64>) -> Option<f64> {
     }
 }
 
-fn basis(pauli: Pauli) -> PauliBasis {
-    match pauli {
-        Pauli::X => PauliBasis::X,
-        Pauli::Y => PauliBasis::Y,
-        Pauli::Z => PauliBasis::Z,
-    }
-}
-
-fn backend_pauli(pauli: Pauli) -> BackendPauli {
-    match pauli {
-        Pauli::X => BackendPauli::X,
-        Pauli::Y => BackendPauli::Y,
-        Pauli::Z => BackendPauli::Z,
-    }
-}
-
-fn set_pauli(product: &mut PauliString, qubit: usize, pauli: Pauli) {
-    product.set(qubit, backend_pauli(pauli));
-}
-
-fn engine_pauli_product(
-    product: &PauliProduct,
-    qubit_count: usize,
-) -> Result<PauliString, RuntimeError> {
-    let mut out = PauliString::new(qubit_count);
-    let mut seen = HashSet::new();
-    for &(qubit, axis) in &product.terms {
-        if (qubit as usize) >= qubit_count || !seen.insert(qubit) {
-            return Err(RuntimeError::InvalidProgram("invalid Pauli operand"));
-        }
-        set_pauli(&mut out, qubit as usize, axis);
-    }
-    if product.negative {
-        out.phase_shift(2);
-    }
-    Ok(out)
-}
-
-fn gate1(gate: Clifford1) -> Gate1Q {
-    match gate {
-        Clifford1::H => Gate1Q::H,
-        Clifford1::H_XY => Gate1Q::Hxy,
-        Clifford1::H_YZ => Gate1Q::Hyz,
-        Clifford1::H_NXY => Gate1Q::Hnxy,
-        Clifford1::H_NXZ => Gate1Q::Hnxz,
-        Clifford1::H_NYZ => Gate1Q::Hnyz,
-        Clifford1::SQRT_X => Gate1Q::SqrtX,
-        Clifford1::SQRT_X_DAG => Gate1Q::SqrtXDag,
-        Clifford1::SQRT_Y => Gate1Q::SqrtY,
-        Clifford1::SQRT_Y_DAG => Gate1Q::SqrtYDag,
-        Clifford1::S => Gate1Q::S,
-        Clifford1::S_DAG => Gate1Q::SDag,
-        Clifford1::C_XYZ => Gate1Q::Cxyz,
-        Clifford1::C_ZYX => Gate1Q::Czyx,
-        Clifford1::C_NXYZ => Gate1Q::Cnxyz,
-        Clifford1::C_XNYZ => Gate1Q::Cxnyz,
-        Clifford1::C_XYNZ => Gate1Q::Cxynz,
-        Clifford1::C_NZYX => Gate1Q::Cnzyx,
-        Clifford1::C_ZNYX => Gate1Q::Cznyx,
-        Clifford1::C_ZYNX => Gate1Q::Czynx,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instruction::{Moment, QuantumAlternative, QuantumTask, Task};
+    use crate::instruction::{Moment, Pauli, QuantumAlternative, QuantumTask, Task};
 
     #[test]
     fn select_evaluates_unselected_arm_strictly() {
@@ -1349,78 +1271,86 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn fixed_register_rejects_out_of_range_quantum_operand() {
+    fn run_single_op(operation: QuantumOp) -> Result<RunResult, RuntimeError> {
+        let stream = QuantumStream {
+            moments: Box::new([Moment {
+                operations: Box::new([operation]),
+                ..Moment::default()
+            }]),
+        };
         let program = Program {
             qubit_count: 1,
+            record_count: 1,
             tasks: vec![Task {
                 release: 0.0,
                 source: None,
                 dependencies: Box::default(),
                 activation: None,
                 output: None,
-                qubits: Box::default(),
+                qubits: Box::new([0]),
                 duration: 0.0,
-                label: "bad reset".into(),
+                label: "single op".into(),
                 instruction: Instruction::Quantum(QuantumTask {
-                    alternatives: vec![QuantumAlternative {
-                        when: Box::default(),
-                        stream: QuantumStream {
-                            moments: vec![Moment {
-                                kind: None,
-                                duration: 0.0,
-                                operations: vec![QuantumOp::Reset {
-                                    basis: Pauli::Z,
-                                    qubit: 1,
-                                }]
-                                .into_boxed_slice(),
-                            }]
-                            .into_boxed_slice(),
-                        },
-                        selected_records: Box::default(),
-                        excluded_records: Box::default(),
-                        detectors: Box::default(),
-                        restarts: Box::default(),
-                    }]
-                    .into_boxed_slice(),
+                    alternatives: Box::new([QuantumAlternative {
+                        stream,
+                        ..QuantumAlternative::default()
+                    }]),
                 }),
             }],
             entry: Stream {
-                tasks: vec![0].into_boxed_slice(),
+                tasks: Box::new([0]),
                 ..Stream::default()
             },
-            decoder_latency_rounds: 10,
             ..Program::default()
         };
-        assert!(matches!(
-            run(&program, RuntimeConfig::default()),
-            Err(RuntimeError::InvalidProgram("invalid quantum operand"))
-        ));
-        assert!(matches!(
-            validate_product(
-                &PauliProduct {
-                    negative: false,
-                    terms: vec![(0, Pauli::X), (0, Pauli::Z)].into_boxed_slice(),
-                },
-                1,
-            ),
-            Err(RuntimeError::InvalidProgram("invalid Pauli operand"))
-        ));
+        run(&program, RuntimeConfig::default())
     }
 
     #[test]
-    fn vm_y_product_keeps_the_backend_hermitian_phase() {
-        let product = engine_pauli_product(
-            &PauliProduct {
-                negative: true,
-                terms: vec![(0, Pauli::Y)].into_boxed_slice(),
-            },
-            1,
-        )
-        .unwrap();
-        Simulator::with_seed(1, 0)
-            .measure_observable(&product)
-            .unwrap();
+    fn fixed_register_rejects_invalid_quantum_operands() {
+        assert!(matches!(
+            run_single_op(QuantumOp::Reset {
+                basis: Pauli::Z,
+                qubit: 1
+            }),
+            Err(RuntimeError::InvalidProgram("invalid quantum operand"))
+        ));
+        for terms in [vec![(1, Pauli::Z)], vec![(0, Pauli::X), (0, Pauli::Z)]] {
+            assert!(matches!(
+                run_single_op(QuantumOp::Measure {
+                    observable: PauliProduct {
+                        negative: false,
+                        terms: terms.into()
+                    },
+                    records: Box::new([0]),
+                    flip_probability: 0.0,
+                }),
+                Err(RuntimeError::InvalidProgram("invalid Pauli operand"))
+            ));
+        }
+    }
+
+    #[test]
+    fn vm_y_product_keeps_sign_and_readout_errors_separate() {
+        for negative in [false, true] {
+            let observable = PauliProduct {
+                negative,
+                terms: Box::new([(0, Pauli::Y)]),
+            };
+            for flip in [false, true] {
+                let result = run_single_op(QuantumOp::Measure {
+                    observable: observable.clone(),
+                    records: Box::new([0]),
+                    flip_probability: f64::from(flip),
+                })
+                .unwrap();
+                let minus = result.artifact.measurements[0].value ^ flip;
+                assert_eq!(
+                    result.expectation(&observable).unwrap(),
+                    if minus { -1.0 } else { 1.0 }
+                );
+            }
+        }
     }
 
     #[test]

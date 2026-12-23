@@ -16,6 +16,7 @@ rust:
   - 'bloq*/benches/**'
   - 'bloq*/examples/**'
   - 'bloq*/assets/**'
+  - 'bloq_sim/README.md'
   - 'bloq_editor/desktop/**'
   - 'THIRD-PARTY-NOTICES.txt'
   - 'bloq_py/THIRD-PARTY-NOTICES.txt'
@@ -25,10 +26,12 @@ rust:
   - 'docs/fixtures/**'
   - '!bloq_py/tests/**'
 
-# Embedded by the facade only for doctests, not native/editor builds.
+# Markdown examples covered by the facade and simulator doctests.
 doctests:
   - 'README.md'
+  - 'bloq_sim/README.md'
   - 'docs/{guide,releasing}.md'
+  - 'docs/api/rust.md'
 
 python:
   - *cargo
@@ -51,6 +54,7 @@ site:
   - 'bloq_editor/**'
   - 'bloq_editor_worker/**'
   - '!bloq_py/**'
+  - '!bloq_sim/**'
   - '!bloq_vm/**'
   - '!bloq_cli/**'
   - '!bloq_test/**'

@@ -286,8 +286,6 @@ def fix_rustdoc_links(root, rustdoc):
         fixed = re.sub(r'href="([^"\n]*::[^"\n]*)"', replace, original)
         if 'href="crate#per-style"' in fixed:
             fixed = fixed.replace('href="crate#per-style"', f'href="https://docs.rs/yansi/{versions["yansi"]}/yansi/#per-style"')
-        if path.relative_to(rustdoc).as_posix() == "bloq_vm/struct.Simulator.html":
-            fixed = fixed.replace('href="self"', f'href="https://docs.rs/ticit/{versions["ticit"]}/ticit/tableau_simulator/index.html"')
         if fixed != original:
             path.write_text(fixed)
 

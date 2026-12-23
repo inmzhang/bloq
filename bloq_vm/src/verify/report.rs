@@ -63,10 +63,10 @@ pub struct VerifyReport {
     pub detectors: Vec<DetectorReport>,
     /// One entry per input observable, in order.
     pub observables: Vec<ObservableReport>,
-    /// The largest stabilizer rank reached in any shot, sampled once per
-    /// replayed instruction, so an `Op` carrying
-    /// several `T` targets does not hide the intermediate ranks it passed
-    /// through.
+    /// Largest [`Simulator::rank`](crate::Simulator::rank) over the shots,
+    /// including intermediate instructions within a batch. Independent
+    /// components contribute their largest rank, with one for a Clifford
+    /// state and zero when there were no shots.
     pub max_rank: usize,
     /// Terminal Pauli-frame signs per output — the correction channel for raw
     /// observables.

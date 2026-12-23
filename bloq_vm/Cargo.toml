@@ -1,7 +1,7 @@
 [package]
 name = "bloq_vm"
 version.workspace = true
-description = "Execute Bloq IR with ticit."
+description = "Execute Bloq IR with the Bloq tableau simulator."
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
@@ -11,13 +11,13 @@ readme.workspace = true
 
 [dependencies]
 bloq_ir.workspace = true
+bloq_sim = { workspace = true, features = ["runtime-simd"] }
 glam.workspace = true
 rand.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-ticit.workspace = true
 
 [dev-dependencies]
 bloq_compile.workspace = true

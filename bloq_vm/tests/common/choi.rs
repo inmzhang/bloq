@@ -35,15 +35,6 @@ fn evaluate(expr: &Expr, values: &HashMap<String, bool>, aliases: &HashMap<&str,
     }
 }
 
-pub(super) fn widen(pauli: &EnginePauliString, width: usize) -> EnginePauliString {
-    let mut result = EnginePauliString::from_terms(
-        width,
-        (0..pauli.nqubits).map(|qubit| (qubit, pauli.get(qubit))),
-    );
-    result.set_phase(pauli.phase_exponent());
-    result
-}
-
 /// Each sampled branch must satisfy a complete linearly independent Choi stabilizer
 /// set. By linearity this checks the open map on arbitrary joint inputs,
 /// including all of its CCZ resources, without expanding their tensor product.
@@ -284,7 +275,7 @@ pub(crate) fn assert_channel_with_seed(
                     .expect("logical output has its compiled frame pair");
                 let reference_z =
                     EnginePauliString::single(sim.num_qubits(), reference, EnginePauli::Z);
-                let operator = &reference_z * &widen(&outputs[output].logical_z, sim.num_qubits());
+                let operator = reference_z * outputs[output].logical_z.resized(sim.num_qubits());
                 let expected = if frame.x.expect("output X frame is available") {
                     -1.0
                 } else {
@@ -323,7 +314,7 @@ pub(crate) fn assert_channel_with_seed(
                     if pauli & Pauli::X
                         && let Some(&output) = multiplex.get(&port)
                     {
-                        operator = &operator * &widen(&outputs[output].logical_x, sim.num_qubits());
+                        operator *= &outputs[output].logical_x.resized(sim.num_qubits());
                         columns.insert(2 * (references.len() + output));
                         if correct_outputs {
                             flip ^= frames
@@ -347,19 +338,19 @@ pub(crate) fn assert_channel_with_seed(
                         .find(|frame| frame.port == port)
                         .expect("logical output has its compiled frame pair");
                     if pauli & Pauli::X {
-                        operator = &operator * &widen(&output.logical_x, sim.num_qubits());
+                        operator *= &output.logical_x.resized(sim.num_qubits());
                         if correct_outputs {
                             flip ^= frame.z.expect("output Z frame is available");
                         }
                     }
                     if pauli & Pauli::Z {
-                        operator = &operator * &widen(&output.logical_z, sim.num_qubits());
+                        operator *= &output.logical_z.resized(sim.num_qubits());
                         if correct_outputs {
                             flip ^= frame.x.expect("output X frame is available");
                         }
                     }
                     if pauli == Pauli::Y {
-                        operator.set_phase(operator.phase_exponent() + 1);
+                        operator.phase_shift(1);
                     }
                     references.len() + index
                 };

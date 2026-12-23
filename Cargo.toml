@@ -10,6 +10,7 @@ members = [
   "bloq_circuit",
   "bloq_ir",
   "bloq_compile",
+  "bloq_sim",
   "bloq_vm",
   "bloq_stim",
   "bloq_viz",
@@ -27,6 +28,7 @@ default-members = [
   "bloq_circuit",
   "bloq_ir",
   "bloq_compile",
+  "bloq_sim",
   "bloq_vm",
   "bloq_stim",
   "bloq_viz",
@@ -61,6 +63,7 @@ bloq_compile = { path = "bloq_compile", version = "=0.2.1-dev" }
 bloq_editor_worker = { path = "bloq_editor_worker", version = "=0.2.1-dev", default-features = false }
 bloq_graph = { path = "bloq_graph", version = "=0.2.1-dev" }
 bloq_ir = { path = "bloq_ir", version = "=0.2.1-dev" }
+bloq_sim = { path = "bloq_sim", version = "=0.2.1-dev" }
 bloq_stim = { path = "bloq_stim", version = "=0.2.1-dev" }
 bloq_viz = { path = "bloq_viz", version = "=0.2.1-dev" }
 bloq_vm = { path = "bloq_vm", version = "=0.2.1-dev" }
@@ -72,6 +75,7 @@ chumsky = { version = "0.14", default-features = false, features = ["std", "prat
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = "4.6.11"
 color-eyre = "0.6.5"
+cpu-dispatch = "0.3.0"
 criterion = "0.8.2"
 eyre = "0.6.14"
 getrandom = "0.4.2"
@@ -88,8 +92,6 @@ js-sys = "0.3"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
-# The quantum engine used by `bloq_vm`.
-ticit = { version = "0.2.0", default-features = false }
 petgraph = "0.8.3"
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 quizx = "0.4.0"
@@ -145,7 +147,7 @@ debug = "line-tables-only"
 [profile.dev.package]
 insta.opt-level = 3
 # Optimize the simulation engine while retaining the dev profile's checks.
-ticit.opt-level = 3
+bloq_sim.opt-level = 3
 
 [profile.release]
 lto = "thin"

@@ -34,8 +34,10 @@
 //!
 //! Default features are empty, so library use pulls in no CLI dependencies.
 //! The separate `bloq-cli` package provides the `bloq` command-line binary
-//! and the shared runner used by Python. `vm` exposes physical execution. Enable
-//! `viz` for glTF, HTML and action DAG export via `bloq::viz` and the prelude.
+//! and the shared runner used by Python. Enable `sim` for interactive simulation
+//! through `bloq::sim`. The `vm` feature includes `sim` and adds physical IR
+//! execution. Enable `viz` for glTF, HTML and action DAG export via `bloq::viz`
+//! and the prelude.
 //! `verify` enables `bloq_stim/verify`. `graph-verify` exposes
 //! graph-level logical verification without requiring the native Stim backend.
 
@@ -43,6 +45,8 @@ pub use bloq_circuit as circuit;
 pub use bloq_compile as compile;
 pub use bloq_graph as graph;
 pub use bloq_ir as ir;
+#[cfg(feature = "sim")]
+pub use bloq_sim as sim;
 pub use bloq_stim as stim;
 pub use bloq_utils as utils;
 #[cfg(feature = "viz")]
@@ -130,6 +134,9 @@ mod documentation {
     #[cfg(feature = "viz")]
     #[doc = include_str!("../../docs/guide.md")]
     mod guide {}
+    #[cfg(feature = "sim")]
+    #[doc = include_str!("../../docs/api/rust.md")]
+    mod rust_api {}
     #[doc = include_str!("../../docs/releasing.md")]
     mod releasing {}
 }

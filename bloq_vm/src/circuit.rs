@@ -1,22 +1,21 @@
 //! Translate a flattened [`CoordCircuit`] op stream into engine instructions,
 //! and replay it.
 //!
-//! The IR addresses qubits by [`IVec2`] coordinate and measurements by circuit-
+//! The IR addresses qubits by [`glam::IVec2`] coordinate and measurements by circuit-
 //! local id; the engine addresses both by dense index. Nothing about that
 //! translation depends on the shot, so it happens once — in [`prepare_ops`] —
 //! and every shot replays the result through
-//! [`Simulator::apply_batch`](crate::backend::Simulator::apply_batch).
+//! [`Simulator::apply_batch_into`].
 
-use bloq_ir::circuit::{
-    ConditionalCorrection, CoordCircuit, Op, Pauli as BloqPauli, PauliBasis, PauliMap,
-};
+use bloq_ir::circuit::{ConditionalCorrection, CoordCircuit, Op};
 use bloq_ir::lowering::validate_template_circuit;
-use glam::IVec2;
 use rustc_hash::FxHashMap;
 
 use super::ExecError;
-use super::gate_table::single_qubit_instruction;
-use crate::backend::{Instruction, Pauli, PauliBasis as EnginePauliBasis, PauliString, Simulator};
+use crate::backend::{
+    BatchOutcome, Instruction, LayoutCtx, Simulator, pauli_error, sim_basis,
+    single_qubit_instruction,
+};
 
 /// The measurement outcomes of one shot, indexed by (global) measurement id.
 ///
@@ -65,22 +64,6 @@ impl ShotRecord {
     }
 }
 
-/// Resolve global circuit coordinates to engine indices.
-pub(crate) struct LayoutCtx<'a> {
-    pub(crate) coord_to_index: &'a FxHashMap<IVec2, u32>,
-    pub(crate) qubit_count: usize,
-}
-
-impl LayoutCtx<'_> {
-    /// Engine index of a global coordinate.
-    pub(crate) fn index(&self, coord: IVec2) -> Result<usize, ExecError> {
-        self.coord_to_index
-            .get(&coord)
-            .map(|&i| i as usize)
-            .ok_or(ExecError::UnknownCoord(coord))
-    }
-}
-
 // ==============================================================================
 // Translation
 // ==============================================================================
@@ -89,7 +72,7 @@ impl LayoutCtx<'_> {
 /// each of its measurements produces.
 ///
 /// The two vectors are parallel by construction — `record_ids[i]` names the
-/// `i`-th [`Instruction::Measure`] of `instructions`, which is exactly the
+/// `i`-th measurement in `instructions`, which is exactly the
 /// indexing [`crate::backend::BatchOutcome::records`] uses.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct PreparedOps {
@@ -99,18 +82,17 @@ pub(crate) struct PreparedOps {
 
 impl PreparedOps {
     /// Replay the stream on `sim`, binding each outcome to its global record
-    /// id. Returns the peak stabilizer rank the batch passed through.
+    /// id. Returns the largest component rank reached in the batch.
     ///
     /// # Errors
-    /// Propagates engine errors. A failure aborts the batch where it happened
-    /// and no outcome is recorded, which is fine because an engine error ends
-    /// the run: nothing downstream ever reads a half-populated record set.
+    /// Propagates engine errors without committing any records.
     pub(crate) fn run(
         &self,
         sim: &mut Simulator,
         record: &mut ShotRecord,
+        outcome: &mut BatchOutcome,
     ) -> Result<usize, ExecError> {
-        let outcome = sim.apply_batch(&self.instructions)?;
+        sim.apply_batch_into(&self.instructions, outcome)?;
         debug_assert_eq!(
             outcome.records.len(),
             self.record_ids.len(),
@@ -141,7 +123,7 @@ impl PreparedOps {
 /// measurement the same stream has not produced yet.
 pub(crate) fn prepare_ops(
     ops: &[Op],
-    layout: &LayoutCtx<'_>,
+    layout: LayoutCtx<'_>,
     remap: &impl Fn(u32) -> u32,
 ) -> Result<PreparedOps, ExecError> {
     let mut prepared = PreparedOps::default();
@@ -155,9 +137,7 @@ pub(crate) fn prepare_ops(
     for op in ops {
         match op {
             Op::Gate { gate, qubits } => {
-                if gate.is_two_qubit_gate() {
-                    let (control, target) =
-                        gate.two_qubit_bases().expect("two-qubit gate has bases");
+                if let Some((control, target)) = gate.two_qubit_bases() {
                     debug_assert!(qubits.len().is_multiple_of(2), "two-qubit gate arg count");
                     for pair in qubits.as_chunks::<2>().0 {
                         prepared.instructions.push(Instruction::Gate2 {
@@ -169,7 +149,7 @@ pub(crate) fn prepare_ops(
                     }
                 } else {
                     for &coord in qubits {
-                        let index = layout.index(coord)?;
+                        let index = layout.qubit(coord)?;
                         prepared
                             .instructions
                             .extend(single_qubit_instruction(*gate, index));
@@ -183,14 +163,16 @@ pub(crate) fn prepare_ops(
                 flip_probability,
             } => {
                 for (coord, &id) in qubits.iter().zip(measurements) {
-                    let obs = basis_pauli(*basis, layout.index(*coord)?, layout.qubit_count);
                     push_measurement(
                         &mut prepared,
                         &mut produced,
                         id,
                         remap(id),
-                        obs,
-                        *flip_probability,
+                        Instruction::MeasureBasis {
+                            basis: sim_basis(*basis),
+                            qubit: layout.index(*coord)?,
+                            flip_probability: *flip_probability,
+                        },
                     );
                 }
             }
@@ -199,8 +181,14 @@ pub(crate) fn prepare_ops(
                 measurements,
             } => {
                 for (product, &id) in products.iter().zip(measurements) {
-                    let obs = product_pauli(product, layout)?;
-                    push_measurement(&mut prepared, &mut produced, id, remap(id), obs, 0.0);
+                    let obs = layout.observable(product)?;
+                    push_measurement(
+                        &mut prepared,
+                        &mut produced,
+                        id,
+                        remap(id),
+                        Instruction::Measure(obs),
+                    );
                 }
             }
             Op::ConditionalPauli(corrections) => {
@@ -214,16 +202,11 @@ pub(crate) fn prepare_ops(
                 probability,
                 qubits,
             } => {
-                let probabilities = vec![probability / 3.0; 3];
                 for &qubit in qubits {
-                    let qubit = layout.index(qubit)?;
-                    push_random_pauli(
-                        &mut prepared,
-                        probabilities.clone(),
-                        [Pauli::X, Pauli::Y, Pauli::Z]
-                            .map(|pauli| PauliString::single(layout.qubit_count, qubit, pauli))
-                            .into(),
-                    );
+                    prepared.instructions.push(Instruction::Depolarize1 {
+                        qubit: layout.index(qubit)?,
+                        probability: *probability,
+                    });
                 }
             }
             Op::Depolarize2 {
@@ -232,20 +215,11 @@ pub(crate) fn prepare_ops(
             } => {
                 debug_assert!(qubits.len().is_multiple_of(2), "two-qubit noise arg count");
                 for pair in qubits.as_chunks::<2>().0 {
-                    let first = layout.index(pair[0])?;
-                    let second = layout.index(pair[1])?;
-                    let mut alternatives = Vec::with_capacity(15);
-                    for a in [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z] {
-                        for b in [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z] {
-                            if a != Pauli::I || b != Pauli::I {
-                                alternatives.push(PauliString::from_terms(
-                                    layout.qubit_count,
-                                    [(first, a), (second, b)],
-                                ));
-                            }
-                        }
-                    }
-                    push_random_pauli(&mut prepared, vec![probability / 15.0; 15], alternatives);
+                    prepared.instructions.push(Instruction::Depolarize2 {
+                        first: layout.index(pair[0])?,
+                        second: layout.index(pair[1])?,
+                        probability: *probability,
+                    });
                 }
             }
             Op::PauliError {
@@ -253,11 +227,12 @@ pub(crate) fn prepare_ops(
                 pauli,
                 qubits,
             } => {
-                let pauli: Pauli = sim_basis(*pauli).into();
                 for &qubit in qubits {
-                    let alternative =
-                        PauliString::single(layout.qubit_count, layout.index(qubit)?, pauli);
-                    push_random_pauli(&mut prepared, vec![*probability], vec![alternative]);
+                    prepared.instructions.push(pauli_error(
+                        sim_basis(*pauli),
+                        layout.index(qubit)?,
+                        *probability,
+                    ));
                 }
             }
             Op::Tick => {}
@@ -272,38 +247,16 @@ fn push_measurement(
     produced: &mut FxHashMap<u32, usize>,
     local: u32,
     global: u32,
-    observable: PauliString,
-    flip_probability: f64,
+    instruction: Instruction,
 ) {
     produced.insert(local, prepared.record_ids.len());
     prepared.record_ids.push(global);
-    if flip_probability == 0.0 {
-        prepared.instructions.push(Instruction::Measure(observable));
-    } else {
-        prepared
-            .instructions
-            .push(Instruction::MeasureWithReadoutError {
-                observable,
-                probability: flip_probability,
-            });
-    }
-}
-
-fn push_random_pauli(
-    prepared: &mut PreparedOps,
-    probabilities: Vec<f64>,
-    alternatives: Vec<PauliString>,
-) {
-    prepared.instructions.push(Instruction::RandomPauli {
-        probabilities,
-        alternatives,
-        heralded: false,
-    });
+    prepared.instructions.push(instruction);
 }
 
 fn conditional(
     correction: &ConditionalCorrection,
-    layout: &LayoutCtx<'_>,
+    layout: LayoutCtx<'_>,
     remap: &impl Fn(u32) -> u32,
     produced: &FxHashMap<u32, usize>,
 ) -> Result<Instruction, ExecError> {
@@ -343,45 +296,6 @@ pub(crate) fn validate_record_remap(
     Ok(())
 }
 
-/// Build the joint Pauli observable of an MPP product.
-///
-/// The terms sit on distinct coordinates, so this is a set of sites, not a
-/// Pauli product: no phase bookkeeping, and a `PauliMap` never carries
-/// identity.
-pub(super) fn product_pauli(
-    product: &PauliMap,
-    layout: &LayoutCtx<'_>,
-) -> Result<PauliString, ExecError> {
-    if product.is_empty() {
-        return Err(ExecError::EmptyMppProduct);
-    }
-    prepare_boundary_operator(product, layout)
-}
-
-/// Prepare a positive-Hermitian boundary map once for exact physical folds.
-pub(super) fn prepare_boundary_operator(
-    product: &PauliMap,
-    layout: &LayoutCtx<'_>,
-) -> Result<PauliString, ExecError> {
-    let mut pauli = PauliString::new(layout.qubit_count);
-    for (coord, bloq) in product.iter() {
-        pauli.set(layout.index(*coord)?, bloq_pauli(*bloq));
-    }
-    Ok(pauli)
-}
-
-/// Pad an engine operator with trailing identity sites during program
-/// preparation. The coefficient is preserved exactly.
-pub(super) fn widen_pauli(pauli: &PauliString, nqubits: usize) -> PauliString {
-    debug_assert!(nqubits >= pauli.nqubits);
-    let mut widened = PauliString::from_terms(
-        nqubits,
-        (0..pauli.nqubits).map(|qubit| (qubit, pauli.get(qubit))),
-    );
-    widened.set_phase(pauli.phase_exponent());
-    widened
-}
-
 // ==============================================================================
 // Flat single-circuit executor
 // ==============================================================================
@@ -419,14 +333,11 @@ impl CircuitExecutor {
         validate_template_circuit(circuit).map_err(ExecError::InvalidCircuit)?;
         let coord_to_index = circuit.build_coord_to_index();
         let qubit_count = coord_to_index.len();
-        let layout = LayoutCtx {
-            coord_to_index: &coord_to_index,
-            qubit_count,
-        };
+        let layout = LayoutCtx(&coord_to_index);
         let body = circuit
             .body(circuit.entry_body())
             .expect("entry body always exists on a CoordCircuit");
-        let prepared = prepare_ops(body.ops(), &layout, &|id| id)?;
+        let prepared = prepare_ops(body.ops(), layout, &|id| id)?;
         Ok(Self {
             qubit_count,
             prepared,
@@ -439,50 +350,26 @@ impl CircuitExecutor {
         self.qubit_count
     }
 
-    /// Run one shot on `sim` (which must have at least [`qubit_count`] qubits),
-    /// consuming classical inputs for `Value`-slot conditional corrections.
+    /// Run one shot on `sim`. Conditional corrections read earlier records
+    /// from this shot.
     ///
     /// # Errors
-    /// See [`ExecError`]; propagates engine errors (e.g. rank overflow).
-    ///
-    /// [`qubit_count`]: Self::qubit_count
+    /// Propagates simulator errors such as rank overflow.
     pub fn run_shot(&self, sim: &mut Simulator) -> Result<ShotRecord, ExecError> {
         let mut record = ShotRecord::default();
-        self.prepared.run(sim, &mut record)?;
+        self.prepared
+            .run(sim, &mut record, &mut BatchOutcome::default())?;
         Ok(record)
-    }
-}
-
-/// A single-qubit basis observable at engine index `idx`.
-fn basis_pauli(basis: PauliBasis, idx: usize, n: usize) -> PauliString {
-    PauliString::single(n, idx, sim_basis(basis).into())
-}
-
-/// The engine's spelling of a Bloq IR Pauli (never identity in a `PauliMap`).
-pub(crate) fn bloq_pauli(pauli: BloqPauli) -> Pauli {
-    match pauli {
-        BloqPauli::X => Pauli::X,
-        BloqPauli::Y => Pauli::Y,
-        BloqPauli::Z => Pauli::Z,
-        BloqPauli::I => unreachable!("PauliMap omits identity terms"),
-    }
-}
-
-/// The engine's spelling of a layout basis. Both enums name the same three
-/// axes; only the workspace's copy carries the serde derives the IR needs.
-pub(super) fn sim_basis(basis: PauliBasis) -> EnginePauliBasis {
-    match basis {
-        PauliBasis::X => EnginePauliBasis::X,
-        PauliBasis::Y => EnginePauliBasis::Y,
-        PauliBasis::Z => EnginePauliBasis::Z,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloq_ir::circuit::{GateType, Pauli};
+    use crate::backend::PauliString;
+    use bloq_ir::circuit::{GateType, Pauli, PauliBasis, PauliMap};
     use bloq_ir::lowering::NodeTemplateInstanceMergeError;
+    use glam::IVec2;
 
     /// Push a raw op onto the entry body (for ops without a `CoordCircuit`
     /// helper).
@@ -587,10 +474,7 @@ mod tests {
     fn conditional_pauli_reading_ahead_is_rejected_at_preparation() {
         let q = IVec2::ZERO;
         let coord_to_index: FxHashMap<IVec2, u32> = [(q, 0)].into_iter().collect();
-        let layout = LayoutCtx {
-            coord_to_index: &coord_to_index,
-            qubit_count: 1,
-        };
+        let layout = LayoutCtx(&coord_to_index);
         let correction = Op::ConditionalPauli(vec![ConditionalCorrection {
             pauli: PauliBasis::X,
             control: 4,
@@ -604,12 +488,12 @@ mod tests {
         };
 
         assert!(matches!(
-            prepare_ops(&[correction.clone(), measure.clone()], &layout, &|id| id
+            prepare_ops(&[correction.clone(), measure.clone()], layout, &|id| id
                 + 10),
             Err(ExecError::MissingRecord(14))
         ));
         // The same two ops in emit order translate cleanly.
-        let prepared = prepare_ops(&[measure, correction], &layout, &|id| id + 10)
+        let prepared = prepare_ops(&[measure, correction], layout, &|id| id + 10)
             .expect("a correction after its control resolves");
         assert_eq!(prepared.record_ids(), [14]);
     }
@@ -648,14 +532,13 @@ mod tests {
     }
 
     #[test]
-    fn explicit_noise_ops_lower_to_backend_channels() {
+    fn compact_channels_replay_the_seeded_pauli_mixture() {
+        use crate::backend::Pauli::{I, X, Y, Z};
+
         let q0 = IVec2::ZERO;
         let q1 = IVec2::X;
         let coord_to_index = [(q0, 0), (q1, 1)].into_iter().collect();
-        let layout = LayoutCtx {
-            coord_to_index: &coord_to_index,
-            qubit_count: 2,
-        };
+        let layout = LayoutCtx(&coord_to_index);
         let prepared = prepare_ops(
             &[
                 Op::Depolarize1 {
@@ -678,35 +561,53 @@ mod tests {
                     flip_probability: 0.25,
                 },
             ],
-            &layout,
+            layout,
             &|id| id,
         )
         .unwrap();
 
-        let channel_sizes: Vec<_> = prepared
-            .instructions
-            .iter()
-            .filter_map(|instruction| match instruction {
-                Instruction::RandomPauli {
-                    probabilities,
-                    alternatives,
-                    heralded,
-                } => Some((probabilities.len(), alternatives.len(), *heralded)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            channel_sizes,
-            [(3, 3, false), (15, 15, false), (1, 1, false)]
-        );
-        assert!(matches!(
-            prepared.instructions.last(),
-            Some(Instruction::MeasureWithReadoutError {
-                probability,
-                ..
-            }) if *probability == 0.25
-        ));
-        assert_eq!(prepared.record_ids(), [0]);
+        let reference = [
+            Instruction::RandomPauli {
+                probabilities: vec![0.3 / 3.0; 3],
+                alternatives: [X, Y, Z].map(|axis| PauliString::single(2, 0, axis)).into(),
+                heralded: false,
+            },
+            Instruction::RandomPauli {
+                probabilities: vec![0.15 / 15.0; 15],
+                alternatives: [I, X, Y, Z]
+                    .into_iter()
+                    .flat_map(|a| {
+                        [I, X, Y, Z].map(|b| PauliString::from_terms(2, [(0, a), (1, b)]))
+                    })
+                    .skip(1)
+                    .collect(),
+                heralded: false,
+            },
+            Instruction::RandomPauli {
+                probabilities: vec![0.4],
+                alternatives: vec![PauliString::single(2, 1, Y)],
+                heralded: false,
+            },
+            Instruction::MeasureWithReadoutError {
+                observable: PauliString::single(2, 0, Z),
+                probability: 0.25,
+            },
+        ];
+        for seed in 0..256 {
+            let mut actual = Simulator::with_seed(2, seed);
+            actual.h(1);
+            let mut expected = actual.clone();
+            let mut record = ShotRecord::default();
+            let mut outcome = BatchOutcome::default();
+            prepared
+                .run(&mut actual, &mut record, &mut outcome)
+                .unwrap();
+            let expected_outcome = expected.apply_batch(&reference).unwrap();
+            assert_eq!(record.get(0), Some(expected_outcome.records[0].outcome));
+            assert_eq!(actual.peek_z(0).unwrap(), expected.peek_z(0).unwrap());
+            assert_eq!(actual.peek_x(1).unwrap(), expected.peek_x(1).unwrap());
+            assert_eq!(actual.rng_state(), expected.rng_state());
+        }
     }
 
     #[test]

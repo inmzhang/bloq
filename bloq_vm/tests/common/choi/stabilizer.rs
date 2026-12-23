@@ -23,7 +23,7 @@ pub(crate) fn pauli_expectation(
     outputs: &[(&OutputLogical, (bool, bool))],
     logical: &EnginePauliString,
 ) -> f64 {
-    assert_eq!(logical.nqubits, outputs.len());
+    assert_eq!(logical.num_qubits(), outputs.len());
     let mut product = EnginePauliString::new(sim.num_qubits());
     // The engine already includes i for every Y in i^phase X^x Z^z.
     product.set_phase(logical.phase_exponent());
@@ -31,12 +31,12 @@ pub(crate) fn pauli_expectation(
         assert!(!output.consumed, "capture logical outputs before reuse");
         let axis = logical.get(index);
         if matches!(axis, EnginePauli::X | EnginePauli::Y) {
-            product = &product * &super::widen(&output.logical_x, sim.num_qubits());
-            product.set_phase(product.phase_exponent() + 2 * i32::from(*z));
+            product *= &output.logical_x.resized(sim.num_qubits());
+            product.phase_shift(2 * i32::from(*z));
         }
         if matches!(axis, EnginePauli::Z | EnginePauli::Y) {
-            product = &product * &super::widen(&output.logical_z, sim.num_qubits());
-            product.set_phase(product.phase_exponent() + 2 * i32::from(*x));
+            product *= &output.logical_z.resized(sim.num_qubits());
+            product.phase_shift(2 * i32::from(*x));
         }
     }
     sim.peek_observable_expectation(&product)
@@ -52,7 +52,6 @@ pub(crate) fn check_stabilizers(
     let operators = outputs
         .iter()
         .flat_map(|(output, _)| [&output.logical_x, &output.logical_z])
-        .map(|operator| super::widen(operator, sim.num_qubits()))
         .collect::<Vec<_>>();
     for (i, left) in operators.iter().enumerate() {
         for (j, right) in operators.iter().enumerate().skip(i + 1) {

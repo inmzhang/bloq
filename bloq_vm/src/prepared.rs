@@ -11,10 +11,8 @@ use rustc_hash::FxHashMap;
 use std::{cell::RefCell, rc::Rc};
 
 use super::ExecError;
-use super::circuit::{
-    LayoutCtx, PreparedOps, prepare_boundary_operator, prepare_ops, validate_record_remap,
-};
-use crate::backend::PauliString;
+use super::circuit::{PreparedOps, prepare_ops, validate_record_remap};
+use crate::backend::{LayoutCtx, PauliString};
 
 type ScopedNode = (LevelPath, BloqNodeId);
 
@@ -128,22 +126,17 @@ impl PreparedProgramCore {
         // program shares one un-shifted layout — the same one every shot runs
         // against, which is why the translation below can be hoisted out of the
         // shot loop entirely.
-        let layout = LayoutCtx {
-            coord_to_index: &coord_index,
-            qubit_count: coord_index.len(),
-        };
+        let layout = LayoutCtx(&coord_index);
         let prepared = node_streams
             .iter()
             .map(|stream| {
                 // `collect_streams` proved the remap total over this stream's
                 // records, so the lookup cannot miss.
-                prepare_ops(&stream.ops, &layout, &|local| {
-                    stream.local_to_global[&local]
-                })
+                prepare_ops(&stream.ops, layout, &|local| stream.local_to_global[&local])
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut boundary_operators = FxHashMap::default();
-        prepare_boundary_operators(bloq.top(), bloq.recipes(), &layout, &mut boundary_operators)?;
+        prepare_boundary_operators(bloq.top(), bloq.recipes(), layout, &mut boundary_operators)?;
 
         Ok(Self {
             bloq,
@@ -157,6 +150,10 @@ impl PreparedProgramCore {
             boundary_operators,
             selected: RefCell::default(),
         })
+    }
+
+    pub(super) fn layout(&self) -> LayoutCtx<'_> {
+        LayoutCtx(&self.coord_index)
     }
 
     pub(super) fn selected_ops(
@@ -202,13 +199,9 @@ impl PreparedProgramCore {
             .expect("entry body exists")
             .ops();
         validate_record_remap(ops, &local_to_global)?;
-        let layout = LayoutCtx {
-            coord_to_index: &self.coord_index,
-            qubit_count: self.coord_index.len(),
-        };
         let prepared = Rc::new(SelectedOps {
             quantum: selected.expect_quantum().clone(),
-            ops: prepare_ops(ops, &layout, &|local| local_to_global[&local])?,
+            ops: prepare_ops(ops, self.layout(), &|local| local_to_global[&local])?,
             aliases,
         });
         let mut cache = self.selected.borrow_mut();
@@ -396,14 +389,14 @@ fn order_streams(
 fn prepare_boundary_operators(
     level: &SubGraph,
     recipes: &bloq_ir::RecipePool,
-    layout: &LayoutCtx<'_>,
+    layout: LayoutCtx<'_>,
     out: &mut FxHashMap<PauliMap, PauliString>,
 ) -> Result<(), ExecError> {
     for (_, node) in level.nodes() {
         if let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() {
             for operator in classical.readout_operators(recipes) {
                 if !out.contains_key(&operator.operator) {
-                    let prepared = prepare_boundary_operator(&operator.operator, layout)?;
+                    let prepared = layout.pauli_map(&operator.operator)?;
                     out.insert(operator.operator.clone(), prepared);
                 }
             }

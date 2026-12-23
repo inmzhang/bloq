@@ -5,8 +5,8 @@
 //! spatial directions ([`Direction`], [`UDirection`]), and block-graph colors
 //! ([`RGBA`]).
 //!
-//! This crate owns no quantum engine. Graph verification uses QuiZX, while
-//! compiled-circuit execution uses `ticit`; both stay in their owning crates.
+//! Graph verification lives in `bloq_graph` with QuiZX. The VM uses `bloq_sim`
+//! to execute compiled physical circuits.
 
 pub mod boolean;
 mod color;

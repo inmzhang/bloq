@@ -2175,6 +2175,7 @@ dependencies = [
  "bloq_compile",
  "bloq_graph",
  "bloq_ir",
+ "bloq_sim",
  "bloq_stim",
  "bloq_utils",
  "bloq_viz",
@@ -2360,6 +2361,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloq_sim"
+version = "0.2.1-dev"
+dependencies = [
+ "cpu-dispatch",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bloq_stim"
 version = "0.2.1-dev"
 dependencies = [
@@ -2420,6 +2429,7 @@ dependencies = [
  "bloq_compile",
  "bloq_graph",
  "bloq_ir",
+ "bloq_sim",
  "bloq_stim",
  "bloq_test",
  "glam",
@@ -2431,7 +2441,6 @@ dependencies = [
  "serde_json",
  "stim",
  "thiserror 2.0.21",
- "ticit",
 ]
 
 [[package]]
@@ -2962,6 +2971,12 @@ dependencies = [
  "web-sys",
  "windows",
 ]
+
+[[package]]
+name = "cpu-dispatch"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb73bb7c38702f9240b25ef5ce8c9ae72554a8cf835f72a73865795a343f1335"
 
 [[package]]
 name = "cpufeatures"
@@ -3591,12 +3606,6 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
-
-[[package]]
-name = "fearless_simd"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4beca3cb2444e3304ac30843cc091f44ed58932353cd492ce740067bfce6b12"
 
 [[package]]
 name = "find-msvc-tools"
@@ -7296,18 +7305,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ticit"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "925c3d779798700dce9ac0b6cc7411ed130f5253df69e23ff7594e2958f1e72b"
-dependencies = [
- "fearless_simd 0.7.0",
- "num-complex",
- "rustc-hash 2.1.5",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "tiff"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7814,7 +7811,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2e9aed918117e8152c9eddfd8362d73c465c23f26c44786aa331707b8a64fa2"
 dependencies = [
  "bytemuck",
- "fearless_simd 0.4.1",
+ "fearless_simd",
  "guillotiere",
  "log",
  "peniko",

@@ -127,14 +127,14 @@ impl_from! {
     bloq_stim::StimVerifyError,
     #[cfg(feature = "verify")]
     bloq_stim::StimNoiseError,
+    #[cfg(feature = "sim")]
+    bloq_sim::SimError,
     #[cfg(feature = "vm")]
     bloq_vm::LowerError,
     #[cfg(feature = "vm")]
     bloq_vm::RuntimeError,
     #[cfg(feature = "vm")]
     bloq_vm::ExecError,
-    #[cfg(feature = "vm")]
-    bloq_vm::SimError,
     #[cfg(feature = "vm")]
     bloq_vm::decoder::DecoderError,
     #[cfg(feature = "vm")]

@@ -12,7 +12,8 @@ API; enabling one does not make compilation run extra verification automatically
 | `viz` | Export glTF scenes, HTML viewers and action DAG SVGs through `bloq::viz` |
 | `graph-verify` | Verify source logical maps using QuiZX, without native Stim bindings |
 | `verify` | Verify physical Clifford flows through `bloq::stim`; adds the native Stim dependency |
-| `vm` | Lower and execute physical IR through `bloq::vm`, including adaptive control and non-Clifford verification |
+| `sim` | Apply gates, measure, and inspect Pauli expectations interactively through [`bloq::sim`](api/rust.md#interactive-simulation) |
+| `vm` | Lower and execute physical IR through `bloq::vm`, including adaptive control and non-Clifford verification. Enables `sim` |
 
 To export the three-bit adder's action DAG as SVG, run the example from the
 root of a Bloq checkout.

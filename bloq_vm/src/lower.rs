@@ -6,7 +6,7 @@ mod readouts;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bloq_ir::circuit::{DetectorParity, GateType, NoiseModel, Op, PauliBasis, PauliMap};
+use bloq_ir::circuit::{DetectorParity, NoiseModel, Op, PauliMap};
 use bloq_ir::lowering::{
     InstanceMeasurement, InstantiationOptions, NodeEmissionPlan, NodeTemplateInstanceMergeError,
     TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
@@ -20,6 +20,7 @@ use bloq_ir::{
 use glam::{IVec2, IVec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::gate_table::{pauli_basis, pauli_map_basis, single_qubit_op};
 use crate::instruction::*;
 
 /// Default maximum number of reachable alternatives for one interacting group of guards.
@@ -2137,26 +2138,20 @@ impl LowerCx<'_, '_> {
                     }
                 }
                 Op::Repeat { .. } => return Err(LowerError::Unflattened("circuit repeat")),
-                Op::Gate { gate, qubits } if gate.is_two_qubit_gate() => {
-                    timed = true;
-                    let (control_basis, target_basis) = gate
-                        .two_qubit_bases()
-                        .expect("two-qubit gate has Pauli bases");
-                    for pair in qubits.as_chunks::<2>().0 {
-                        current.push(QuantumOp::Gate2 {
-                            control_basis: pauli(control_basis),
-                            target_basis: pauli(target_basis),
-                            control: self.qubit(pair[0], offset)?,
-                            target: self.qubit(pair[1], offset)?,
-                        });
-                    }
-                }
                 Op::Gate { gate, qubits } => {
                     timed = true;
-                    for &qubit in qubits {
-                        let qubit = self.qubit(qubit, offset)?;
-                        if let Some(op) = gate1(*gate, qubit) {
-                            current.push(op);
+                    if let Some((control, target)) = gate.two_qubit_bases() {
+                        for pair in qubits.as_chunks::<2>().0 {
+                            current.push(QuantumOp::Gate2 {
+                                control_basis: pauli_basis(control),
+                                target_basis: pauli_basis(target),
+                                control: self.qubit(pair[0], offset)?,
+                                target: self.qubit(pair[1], offset)?,
+                            });
+                        }
+                    } else {
+                        for &qubit in qubits {
+                            current.extend(single_qubit_op(*gate, self.qubit(qubit, offset)?));
                         }
                     }
                 }
@@ -2171,7 +2166,10 @@ impl LowerCx<'_, '_> {
                         current.push(QuantumOp::Measure {
                             observable: PauliProduct {
                                 negative: false,
-                                terms: Box::new([(self.qubit(qubit, offset)?, pauli(*basis))]),
+                                terms: Box::new([(
+                                    self.qubit(qubit, offset)?,
+                                    pauli_basis(*basis),
+                                )]),
                             },
                             records: records[measurement].clone(),
                             flip_probability: *flip_probability,
@@ -2195,7 +2193,7 @@ impl LowerCx<'_, '_> {
                     timed |= !corrections.is_empty();
                     for correction in corrections {
                         current.push(QuantumOp::ConditionalPauli {
-                            basis: pauli(correction.pauli),
+                            basis: pauli_basis(correction.pauli),
                             qubit: self.qubit(correction.target, offset)?,
                             control: records[&correction.control][0],
                         });
@@ -2242,7 +2240,7 @@ impl LowerCx<'_, '_> {
                     qubits,
                 } => current.push(QuantumOp::PauliError {
                     probability: *probability,
-                    basis: pauli(*basis),
+                    basis: pauli_basis(*basis),
                     qubits: qubits
                         .iter()
                         .map(|&qubit| self.qubit(qubit, offset))
@@ -2571,7 +2569,6 @@ impl LowerCx<'_, '_> {
             negative: false,
             terms: product
                 .iter()
-                .filter(|(_, basis)| **basis != bloq_ir::circuit::Pauli::I)
                 .map(|(coordinate, basis)| {
                     Ok((self.qubit(*coordinate, offset)?, pauli_map_basis(*basis)))
                 })
@@ -2868,23 +2865,6 @@ fn lower_expr(
     })
 }
 
-fn pauli(basis: PauliBasis) -> Pauli {
-    match basis {
-        PauliBasis::X => Pauli::X,
-        PauliBasis::Y => Pauli::Y,
-        PauliBasis::Z => Pauli::Z,
-    }
-}
-
-fn pauli_map_basis(basis: bloq_ir::circuit::Pauli) -> Pauli {
-    match basis {
-        bloq_ir::circuit::Pauli::X => Pauli::X,
-        bloq_ir::circuit::Pauli::Y => Pauli::Y,
-        bloq_ir::circuit::Pauli::Z => Pauli::Z,
-        bloq_ir::circuit::Pauli::I => unreachable!("identity was filtered"),
-    }
-}
-
 fn vm_moment_kind(op: &Op) -> Option<MomentKind> {
     Some(match bloq_ir::lowering::op_moment_kind(op)? {
         bloq_ir::MomentKind::Reset => MomentKind::Reset,
@@ -2894,133 +2874,11 @@ fn vm_moment_kind(op: &Op) -> Option<MomentKind> {
     })
 }
 
-fn gate1(gate: GateType, qubit: QubitId) -> Option<QuantumOp> {
-    use Clifford1 as C;
-    use GateType as G;
-    Some(match gate {
-        G::RX => QuantumOp::Reset {
-            basis: Pauli::X,
-            qubit,
-        },
-        G::RY => QuantumOp::Reset {
-            basis: Pauli::Y,
-            qubit,
-        },
-        G::RZ => QuantumOp::Reset {
-            basis: Pauli::Z,
-            qubit,
-        },
-        G::I => return None,
-        G::X => QuantumOp::Pauli {
-            basis: Pauli::X,
-            qubit,
-        },
-        G::Y => QuantumOp::Pauli {
-            basis: Pauli::Y,
-            qubit,
-        },
-        G::Z => QuantumOp::Pauli {
-            basis: Pauli::Z,
-            qubit,
-        },
-        G::T_YZ | G::T_YZ_DAG => QuantumOp::T {
-            basis: Pauli::X,
-            qubit,
-            adjoint: gate == G::T_YZ_DAG,
-        },
-        G::T_XZ | G::T_XZ_DAG => QuantumOp::T {
-            basis: Pauli::Y,
-            qubit,
-            adjoint: gate == G::T_XZ_DAG,
-        },
-        G::T | G::T_DAG => QuantumOp::T {
-            basis: Pauli::Z,
-            qubit,
-            adjoint: gate == G::T_DAG,
-        },
-        G::H => QuantumOp::Gate1 { gate: C::H, qubit },
-        G::H_XY => QuantumOp::Gate1 {
-            gate: C::H_XY,
-            qubit,
-        },
-        G::H_YZ => QuantumOp::Gate1 {
-            gate: C::H_YZ,
-            qubit,
-        },
-        G::H_NXY => QuantumOp::Gate1 {
-            gate: C::H_NXY,
-            qubit,
-        },
-        G::H_NXZ => QuantumOp::Gate1 {
-            gate: C::H_NXZ,
-            qubit,
-        },
-        G::H_NYZ => QuantumOp::Gate1 {
-            gate: C::H_NYZ,
-            qubit,
-        },
-        G::SQRT_X => QuantumOp::Gate1 {
-            gate: C::SQRT_X,
-            qubit,
-        },
-        G::SQRT_X_DAG => QuantumOp::Gate1 {
-            gate: C::SQRT_X_DAG,
-            qubit,
-        },
-        G::SQRT_Y => QuantumOp::Gate1 {
-            gate: C::SQRT_Y,
-            qubit,
-        },
-        G::SQRT_Y_DAG => QuantumOp::Gate1 {
-            gate: C::SQRT_Y_DAG,
-            qubit,
-        },
-        G::S => QuantumOp::Gate1 { gate: C::S, qubit },
-        G::S_DAG => QuantumOp::Gate1 {
-            gate: C::S_DAG,
-            qubit,
-        },
-        G::C_XYZ => QuantumOp::Gate1 {
-            gate: C::C_XYZ,
-            qubit,
-        },
-        G::C_ZYX => QuantumOp::Gate1 {
-            gate: C::C_ZYX,
-            qubit,
-        },
-        G::C_NXYZ => QuantumOp::Gate1 {
-            gate: C::C_NXYZ,
-            qubit,
-        },
-        G::C_XNYZ => QuantumOp::Gate1 {
-            gate: C::C_XNYZ,
-            qubit,
-        },
-        G::C_XYNZ => QuantumOp::Gate1 {
-            gate: C::C_XYNZ,
-            qubit,
-        },
-        G::C_NZYX => QuantumOp::Gate1 {
-            gate: C::C_NZYX,
-            qubit,
-        },
-        G::C_ZNYX => QuantumOp::Gate1 {
-            gate: C::C_ZNYX,
-            qubit,
-        },
-        G::C_ZYNX => QuantumOp::Gate1 {
-            gate: C::C_ZYNX,
-            qubit,
-        },
-        G::XCX | G::XCY | G::XCZ | G::YCX | G::YCY | G::YCZ | G::CX | G::CY | G::CZ => {
-            unreachable!("two-qubit gates are handled first")
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    use bloq_ir::circuit::GateType;
 
     use super::*;
 

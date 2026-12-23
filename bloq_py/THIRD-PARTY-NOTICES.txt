@@ -164,6 +164,12 @@ Declared license: MIT
 Declared authors: rutrum <dave@rutrum.net>
   [e100f7104b0df01d9ca81432d47c21ec30c86ab8b3d706f6c5c61f5a3c0a661c] convert_case@0.10.0/LICENSE
 
+cpu-dispatch@0.3.0
+Declared license: 0BSD OR Apache-2.0
+Declared authors: Hacer-Bark <hacer.bark@proton.me>
+  [07fc8c89031b8990e41c2a30397e4aa8d217ea763c283e7b327170f2af4048d9] cpu-dispatch@0.3.0/LICENSE-0BSD
+  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] cpu-dispatch@0.3.0/LICENSE-APACHE
+
 cpufeatures@0.3.1
 Declared license: MIT OR Apache-2.0
 Declared authors: RustCrypto Developers
@@ -213,12 +219,6 @@ Declared license: Apache-2.0 OR MIT
 Declared authors: Stjepan Glavina <stjepang@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] fastrand@2.5.0/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] fastrand@2.5.0/LICENSE-MIT
-
-fearless_simd@0.7.0
-Declared license: Apache-2.0 OR MIT
-Declared authors: Raph Levien <raph.levien@gmail.com>
-  [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] fearless_simd@0.7.0/LICENSE-APACHE
-  [23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e] fearless_simd@0.7.0/LICENSE-MIT
 
 fixedbitset@0.5.7
 Declared license: MIT OR Apache-2.0
@@ -376,18 +376,6 @@ Declared authors: Frommi <daniil.liferenko@gmail.com>; oyvindln <oyvindln@users.
   [bb28c48e3e078166e91cfc2b6db7ffebb8a0973b9e23b3df060561292d8d69ec] miniz_oxide@0.9.1/LICENSE-APACHE.md
   [799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d] miniz_oxide@0.9.1/LICENSE-MIT.md
   [0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39] miniz_oxide@0.9.1/LICENSE-ZLIB.md
-
-num-complex@0.4.6
-Declared license: MIT OR Apache-2.0
-Declared authors: The Rust Project Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] num-complex@0.4.6/LICENSE-APACHE
-  [6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb] num-complex@0.4.6/LICENSE-MIT
-
-num-traits@0.2.19
-Declared license: MIT OR Apache-2.0
-Declared authors: The Rust Project Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] num-traits@0.2.19/LICENSE-APACHE
-  [6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb] num-traits@0.2.19/LICENSE-MIT
 
 object@0.40.0
 Declared license: Apache-2.0 OR MIT
@@ -644,10 +632,6 @@ Declared authors: Amanieu d'Antras <amanieu@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] thread_local@1.1.10/LICENSE-APACHE
   [c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5] thread_local@1.1.10/LICENSE-MIT
 
-ticit@0.2.3
-Declared license: Apache-2.0
-  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] ticit@0.2.3/LICENSE
-
 tracing@0.1.44
 Declared license: MIT
 Declared authors: Eliza Weisman <eliza@buoyant.io>; Tokio Contributors <team@tokio.rs>
@@ -846,6 +830,22 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+
+--- 07fc8c89031b8990e41c2a30397e4aa8d217ea763c283e7b327170f2af4048d9 ---
+
+Copyright (c) 2026 Hacer-Bark <hacer.bark@proton.me>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
 
 
 --- 0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39 ---
@@ -1765,35 +1765,6 @@ license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
 at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
-
-
---- 23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e ---
-
-Copyright (c) 2018 Raph Levien
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 
 --- 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3 ---

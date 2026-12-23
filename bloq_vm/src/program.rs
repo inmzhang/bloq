@@ -42,13 +42,13 @@
 //! Paulis. Feedforward byproducts therefore remain visible; callers combine the
 //! raw value with the terminal frame sign when they need a deterministic logical
 //! value. `Input` faces are source endpoints already closed by composition and
-//! are not folded. Because output faces are read from the terminal simulator
-//! state, preparation rejects a later quantum node that consumes one.
+//! are not folded. When a later node reuses an output patch, its face is
+//! read or captured immediately before the first consumer.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use bloq_ir::circuit::{DetectorParity, PauliMap};
+use bloq_ir::circuit::DetectorParity;
 #[cfg(test)]
 use bloq_ir::lowering::TemplateDetectorScope;
 use bloq_ir::lowering::{
@@ -64,7 +64,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::circuit::ShotRecord;
 use super::prepared::PreparedProgramCore;
 use super::{ExecError, count_boundary_binding_work};
-use crate::backend::{Pauli, PauliString, Simulator};
+use crate::backend::{BatchOutcome, Pauli, PauliString, SimRng, Simulator};
 use crate::evaluation::{multiply_boundary, readout, resolve_records, signed_parity};
 use crate::verify::{FramePairReport, ObservableReport, VerifyReport, detector_report};
 
@@ -77,8 +77,8 @@ use crate::verify::{FramePairReport, ObservableReport, VerifyReport, detector_re
 pub const DEFAULT_RUS_ATTEMPT_CAP: u32 = 100;
 
 /// How far `|⟨P⟩|` may sit below 1 and still count as a definite face value.
-/// Stabilizer expectations land exactly on ±1; the slack is for the amplitude
-/// map a `T` introduces.
+/// Stabilizer expectations land exactly on ±1. Non-Clifford components use
+/// floating-point amplitudes.
 const DETERMINISTIC_EXPECTATION_TOLERANCE: f64 = 1e-9;
 
 /// Immutable, shot-independent program data.
@@ -92,8 +92,8 @@ struct Program {
     /// terminal state. Empty for every program whose outputs stay live to the
     /// end, which is most of them.
     early_reads: Vec<super::closure::EarlyOutputRead>,
-    /// Possible first consumers, aligned with logical-output metadata.
-    output_cuts: Vec<Vec<(LevelPath, BloqNodeId)>>,
+    /// Resolve each output's physical axes once for both captures and hooks.
+    outputs: Vec<OutputLogical>,
     /// Consumed logical outputs to swap onto private ancillas at their cuts.
     /// Empty unless the caller requested captured outputs.
     early_output_captures: Vec<EarlyOutputCapture>,
@@ -102,46 +102,19 @@ struct Program {
 struct EarlyOutputCapture {
     before: Vec<(LevelPath, BloqNodeId)>,
     instance: TemplateInstanceId,
-    port: IVec3,
-    operators: Vec<EarlyOutputPaulis>,
+    output: usize,
 }
 
-struct EarlyOutputPaulis {
-    logical_x: PauliString,
-    logical_z: PauliString,
-    ancilla_x: PauliString,
-    ancilla_z: PauliString,
-}
-
-#[derive(Clone, Copy)]
-enum RunMode {
-    Plain,
-    PrepareInputs,
-    CaptureOutputs,
-    PrepareInputsAndCaptureOutputs,
-}
-
-impl RunMode {
-    fn prepares_inputs(self) -> bool {
-        matches!(
-            self,
-            Self::PrepareInputs | Self::PrepareInputsAndCaptureOutputs
-        )
-    }
-
-    fn captures_outputs(self) -> bool {
-        matches!(
-            self,
-            Self::CaptureOutputs | Self::PrepareInputsAndCaptureOutputs
-        )
-    }
+#[derive(Clone, Copy, Default)]
+struct RunMode {
+    prepare_inputs: bool,
+    capture_outputs: bool,
 }
 
 /// Shot-independent data needed to validate terminal folds and build reports.
 struct ProgramReportLayout {
     detectors: Vec<(LevelPath, ResolvedDetector)>,
     observable_nodes: Vec<BloqNodeId>,
-    outputs: Vec<OutputLogical>,
     frames: Vec<bloq_ir::FramePair>,
 }
 
@@ -230,21 +203,16 @@ impl PreparationContext<'_> {
 /// Per-shot mutable state.
 struct Shot {
     sim: Simulator,
+    /// Outcome storage is reused across all nodes and retry attempts. Only
+    /// `record` carries measurement results between batches.
+    batch: BatchOutcome,
     staged_inputs: StagedInputSeeds,
     injected_inputs: Vec<bool>,
     deferred_ccz: Vec<DeferredCcz>,
     record: ShotRecord,
     discarded: bool,
-    /// Peak stabilizer rank reached during the shot (a `T` grows it before a
-    /// post-selection measurement can collapse it back).
-    ///
-    /// Sampled once per *instruction*, which is finer than the once-per-`Op`
-    /// sampling this used before the batch rewiring: an `Op` carrying several
-    /// `T` targets is one op but several rank-moving steps, and the old reading
-    /// could only see where that op ended. The rank timeline itself is
-    /// unchanged — Clifford instructions never touch the amplitude map — so
-    /// this only ever reports a peak the shot genuinely passed through. It runs
-    /// about 2x higher on the non-Clifford gallery fixtures as a result.
+    /// Peak component rank across batches, deferred CCZ resources and
+    /// boundary projections.
     peak_rank: usize,
     /// Instances excluded by membership guards or inactive regions this shot.
     /// Their measurement terms are dropped; a missing record for any other
@@ -355,8 +323,8 @@ fn collect_bound_operators<'a>(
     Ok(())
 }
 
-/// Pre-body state reused by every retry. `clone_from` preserves the live
-/// simulator/hash-map allocations instead of reallocating them each attempt.
+/// Pre-body state reused by every retry. Batch scratch space is reset by
+/// the next replay and never needs to be snapshotted.
 struct ShotSnapshot {
     sim: Simulator,
     injected_inputs: Vec<bool>,
@@ -528,14 +496,7 @@ impl ShotContext<'_> {
 /// # Errors
 /// See [`ExecError`].
 pub fn run_bloq(bloq: &Bloq, shots: usize, seed: u64) -> Result<VerifyReport, ExecError> {
-    run_bloq_internal(
-        bloq,
-        shots,
-        seed,
-        RunMode::Plain,
-        &mut |_, _| Ok(()),
-        &mut |_, _| Ok(()),
-    )
+    run_bloq_with_hook(bloq, shots, seed, |_, _| Ok(()))
 }
 
 /// Run [`run_bloq`] with a per-shot hook.
@@ -566,7 +527,7 @@ where
         bloq,
         shots,
         seed,
-        RunMode::Plain,
+        RunMode::default(),
         &mut |_, _| Ok(()),
         &mut hook,
     )
@@ -596,7 +557,10 @@ where
         bloq,
         shots,
         seed,
-        RunMode::PrepareInputs,
+        RunMode {
+            prepare_inputs: true,
+            ..RunMode::default()
+        },
         &mut prepare,
         &mut peek,
     )
@@ -628,7 +592,10 @@ where
         bloq,
         shots,
         seed,
-        RunMode::CaptureOutputs,
+        RunMode {
+            capture_outputs: true,
+            ..RunMode::default()
+        },
         &mut |_, _| Ok(()),
         &mut hook,
     )
@@ -660,7 +627,10 @@ where
         bloq,
         shots,
         seed,
-        RunMode::PrepareInputsAndCaptureOutputs,
+        RunMode {
+            prepare_inputs: true,
+            capture_outputs: true,
+        },
         &mut prepare,
         &mut hook,
     )
@@ -692,10 +662,10 @@ where
     let mut max_rank = 0usize;
     let mut branch_selectors: Vec<bool> = Vec::new();
     for shot in 0..shots {
-        let mut completed = program.execute_shot(shot, seed, mode.prepares_inputs(), prepare)?;
-        max_rank = max_rank.max(completed.state.peak_rank);
+        let mut completed = program.execute_shot(shot, seed, mode.prepare_inputs, prepare)?;
         branch_selectors.extend(completed.state.branch_choices.iter().copied());
         if completed.state.discarded {
+            max_rank = max_rank.max(completed.state.peak_rank);
             discarded += 1;
             continue;
         }
@@ -730,7 +700,7 @@ where
                 .zip(&completed.state.saved_outputs)
                 .filter_map(|(capture, &qubit)| {
                     qubit.map(|qubit| SavedOutput {
-                        port: capture.port,
+                        port: program.outputs[capture.output].port,
                         qubit,
                     })
                 })
@@ -757,7 +727,7 @@ where
                 record: &completed.state.record,
                 branch_selectors: &completed.state.branch_choices,
                 named_branch_selectors: &named_branch_selectors,
-                outputs: &layout.outputs,
+                outputs: &program.outputs,
                 frames: &shot_frames,
                 saved_outputs: &saved_outputs,
                 qubit_count: completed.state.sim.num_qubits(),
@@ -788,6 +758,7 @@ where
                 }
             }
         }
+        max_rank = max_rank.max(completed.state.peak_rank);
         for (i, frame) in layout.frames.iter().enumerate() {
             frame_x[i].push(completed.top_values.get(&frame.x.0).copied().flatten());
             frame_z[i].push(completed.top_values.get(&frame.z.0).copied().flatten());
@@ -825,23 +796,40 @@ impl Program {
         let schedule = super::closure::execution_schedule(&core.bloq)?;
         let early_reads = super::closure::plan_early_output_reads(&core.bloq, &schedule)?;
         let output_cuts = super::closure::logical_output_cuts(&core.bloq, &schedule)?;
+        let layout = core.layout();
+        let mut outputs = Vec::with_capacity(output_cuts.len());
+        let mut early_output_captures = Vec::new();
+        for (output, before) in core.bloq.logical_outputs().iter().zip(output_cuts) {
+            let consumed = !before.is_empty();
+            if consumed && mode.capture_outputs {
+                early_output_captures.push(EarlyOutputCapture {
+                    before,
+                    instance: output.instance,
+                    output: outputs.len(),
+                });
+            }
+            outputs.push(OutputLogical {
+                port: output.port,
+                logical_x: layout.observable(&output.x)?,
+                logical_z: layout.observable(&output.z)?,
+                consumed,
+            });
+        }
         let mut program = Self {
             core,
             inputs: Vec::new(),
             rus_restarts,
             early_reads,
-            output_cuts,
-            early_output_captures: Vec::new(),
+            outputs,
+            early_output_captures,
         };
-        if mode.prepares_inputs() {
+        if mode.prepare_inputs {
             program.inputs = program.input_patches()?;
-        }
-        if mode.captures_outputs() {
-            program.early_output_captures = program.plan_early_output_captures()?;
         }
         if program.early_output_captures.is_empty() {
             program.validate_early_read_compatibility()?;
         }
+        super::closure::guard_decode_observable_closure(&program.core.bloq, &schedule)?;
         Ok(program)
     }
 
@@ -852,10 +840,9 @@ impl Program {
             .map(|read| {
                 let mut product = PauliString::new(self.core.coord_index.len());
                 for binding in &read.bindings {
-                    product = &product
-                        * self
-                            .core
-                            .boundary_operator(&binding.operator(&self.core.bloq).operator)?;
+                    product *= self
+                        .core
+                        .boundary_operator(&binding.operator(&self.core.bloq).operator)?;
                 }
                 Ok(product)
             })
@@ -883,49 +870,48 @@ impl Program {
             self.core.bloq.top(),
             &self.core.global_meas,
         )?;
-        let mut owners = FxHashMap::default();
-        for (_, level) in self.core.bloq.levels() {
-            for (_, node) in level.nodes() {
-                if let Some(quantum) = node.try_quantum() {
-                    owners.extend(
-                        quantum
-                            .instances
-                            .iter()
-                            .map(|instance| (instance.id, quantum)),
-                    );
+        if !self.inputs.is_empty() {
+            let mut owners = FxHashMap::default();
+            for (_, level) in self.core.bloq.levels() {
+                for (_, node) in level.nodes() {
+                    if let Some(quantum) = node.try_quantum() {
+                        owners.extend(
+                            quantum
+                                .instances
+                                .iter()
+                                .map(|instance| (instance.id, quantum)),
+                        );
+                    }
                 }
             }
-        }
-        // Injection precedes the whole owning component, including its walls.
-        let input_cuts = self
-            .inputs
-            .iter()
-            .filter_map(|input| {
-                let consumers = input
-                    .prepare_before
-                    .iter()
-                    .filter_map(|instance| owners.get(instance))
-                    .flat_map(|quantum| quantum.instances.iter().map(|instance| instance.id))
-                    .collect::<FxHashSet<_>>();
-                // An input fused into its consumers (or prepared before itself)
-                // executes after injection, so no old records cross this cut.
-                (!consumers.contains(&input.input_instance))
-                    .then_some((input.input_instance, consumers))
-            })
-            .collect::<Vec<_>>();
-        detectors.retain(|(_, detector)| {
-            !input_cuts.iter().any(|(input, consumers)| {
-                detector.terms.iter().any(|(instance, _)| instance == input)
-                    && detector
-                        .terms
+            // Injection precedes the whole owning component, including its walls.
+            let input_cuts = self
+                .inputs
+                .iter()
+                .filter_map(|input| {
+                    let consumers = input
+                        .prepare_before
                         .iter()
-                        .any(|(instance, _)| consumers.contains(instance))
-            })
-        });
+                        .filter_map(|instance| owners.get(instance))
+                        .flat_map(|quantum| quantum.instances.iter().map(|instance| instance.id))
+                        .collect::<FxHashSet<_>>();
+                    // An input fused into its consumers (or prepared before itself)
+                    // executes after injection, so no old records cross this cut.
+                    (!consumers.contains(&input.input_instance))
+                        .then_some((input.input_instance, consumers))
+                })
+                .collect::<Vec<_>>();
+            detectors.retain(|(_, detector)| {
+                !input_cuts.iter().any(|(input, consumers)| {
+                    detector.terms.iter().any(|(instance, _)| instance == input)
+                        && detector
+                            .terms
+                            .iter()
+                            .any(|(instance, _)| consumers.contains(instance))
+                })
+            });
+        }
         let observable_nodes = collect_observables(&self.core.bloq);
-        let schedule = super::closure::execution_schedule(&self.core.bloq)?;
-        super::closure::guard_decode_observable_closure(&self.core.bloq, &schedule)?;
-        let outputs = self.output_logicals()?;
         let frames = self.core.bloq.output_frames();
         for output in self.core.bloq.logical_outputs() {
             if !frames.iter().any(|frame| frame.port == output.port) {
@@ -937,7 +923,6 @@ impl Program {
         Ok(ProgramReportLayout {
             detectors,
             observable_nodes,
-            outputs,
             frames,
         })
     }
@@ -954,10 +939,14 @@ impl Program {
     {
         let shot_seed = seed ^ shot as u64;
         let base_qubits = self.core.coord_index.len();
+        // Each private seed has a known index. Size the tableau once even
+        // when the seed register spans several machine words.
+        let seed_qubits = if stage_inputs { self.inputs.len() } else { 0 };
         let mut state = Shot {
-            sim: Simulator::with_seed(base_qubits, shot_seed),
+            sim: Simulator::with_seed(base_qubits + seed_qubits, shot_seed),
+            batch: BatchOutcome::default(),
             staged_inputs: StagedInputSeeds::default(),
-            injected_inputs: vec![false; self.inputs.len()],
+            injected_inputs: vec![false; seed_qubits],
             deferred_ccz: Vec::new(),
             record: ShotRecord::with_len(self.core.record_count),
             discarded: false,
@@ -972,9 +961,9 @@ impl Program {
             seed: shot_seed,
         };
         if stage_inputs {
-            let mut seeds = Vec::with_capacity(self.inputs.len());
-            for input in &self.inputs {
-                let qubit = state.sim.num_qubits();
+            let mut seeds = Vec::with_capacity(seed_qubits);
+            for (index, input) in self.inputs.iter().enumerate() {
+                let qubit = base_qubits + index;
                 state.sim.reset_x(qubit)?;
                 seeds.push(InputSeed {
                     port: input.port,
@@ -1106,7 +1095,11 @@ impl Program {
                         }
                         state.record.select_aliases(&selected.aliases);
                         self.inject_input_seeds(&selected.quantum, state)?;
-                        let rank = selected.ops.run(&mut state.sim, &mut state.record)?;
+                        let rank = selected.ops.run(
+                            &mut state.sim,
+                            &mut state.record,
+                            &mut state.batch,
+                        )?;
                         state.peak_rank = state.peak_rank.max(rank);
                     }
                 }
@@ -1247,7 +1240,7 @@ impl Program {
 
             if !(restart_detector || restart_predicate) {
                 // Attempt-local draws must not perturb the parent RNG stream.
-                state.sim.restore_rng_from(&snapshot.sim);
+                state.sim.set_rng_state(snapshot.sim.rng_state());
                 values.insert(id.0, bound_body_value(body, &body_values));
                 bindings.insert(
                     id.0,
@@ -1279,6 +1272,7 @@ impl Program {
             {
                 let [a, b, c] = preparation.seeds;
                 state.sim.ccz(a, b, c)?;
+                state.peak_rank = state.peak_rank.max(state.sim.rank());
                 preparation.prepared = true;
             }
         }
@@ -1305,10 +1299,11 @@ impl Program {
         scope: &LevelPath,
         state: &mut Shot,
     ) -> Result<(), ExecError> {
-        let max_rank = self
-            .core
-            .prepared_ops(scope, id)?
-            .run(&mut state.sim, &mut state.record)?;
+        let max_rank = self.core.prepared_ops(scope, id)?.run(
+            &mut state.sim,
+            &mut state.record,
+            &mut state.batch,
+        )?;
         state.peak_rank = state.peak_rank.max(max_rank);
         Ok(())
     }
@@ -1459,55 +1454,9 @@ impl Program {
             }
         }
         if let Some(pauli) = terminal_operator {
-            value ^= Self::measure_boundary_pauli(&pauli, &mut state.sim)?;
+            value ^= Self::measure_boundary_pauli(&pauli, state)?;
         }
         Ok(Some(value))
-    }
-
-    fn plan_early_output_captures(&self) -> Result<Vec<EarlyOutputCapture>, ExecError> {
-        let captures = self
-            .core
-            .bloq
-            .logical_outputs()
-            .iter()
-            .zip(&self.output_cuts)
-            .filter(|(_, cuts)| !cuts.is_empty())
-            .map(|(output, cuts)| {
-                Ok((
-                    cuts.clone(),
-                    output.instance,
-                    output.port,
-                    self.joint_pauli(&output.x)?,
-                    self.joint_pauli(&output.z)?,
-                ))
-            })
-            .collect::<Result<Vec<_>, ExecError>>()?;
-        let base_width = self.core.coord_index.len();
-        let variant_count = captures.len();
-        // ponytail: C² width variants keep the shot path allocation-free;
-        // replace them if captured-output counts grow beyond small verifier fixtures.
-        Ok(captures
-            .into_iter()
-            .map(
-                |(before, instance, port, logical_x, logical_z)| EarlyOutputCapture {
-                    before,
-                    instance,
-                    port,
-                    operators: (0..variant_count)
-                        .map(|extra| {
-                            let qubit = base_width + extra;
-                            let width = qubit + 1;
-                            EarlyOutputPaulis {
-                                logical_x: super::circuit::widen_pauli(&logical_x, width),
-                                logical_z: super::circuit::widen_pauli(&logical_z, width),
-                                ancilla_x: PauliString::single(width, qubit, Pauli::X),
-                                ancilla_z: PauliString::single(width, qubit, Pauli::Z),
-                            }
-                        })
-                        .collect(),
-                },
-            )
-            .collect())
     }
 
     /// Swap a logical output away immediately before another node reuses its
@@ -1529,37 +1478,16 @@ impl Program {
                 continue;
             }
             let qubit = state.sim.num_qubits();
-            let widened;
-            let operators = if let Some(operators) = capture
-                .operators
-                .get(qubit.saturating_sub(self.core.coord_index.len()))
-            {
-                operators
-            } else {
-                // Prepared inputs and caller-owned reference ancillas may
-                // precede the captured output's private qubit.
-                let base = capture.operators.first().ok_or(ExecError::MalformedGraph(
-                    "early-output capture has no prepared operators",
-                ))?;
-                let width = qubit + 1;
-                widened = EarlyOutputPaulis {
-                    logical_x: super::circuit::widen_pauli(&base.logical_x, width),
-                    logical_z: super::circuit::widen_pauli(&base.logical_z, width),
-                    ancilla_x: PauliString::single(width, qubit, Pauli::X),
-                    ancilla_z: PauliString::single(width, qubit, Pauli::Z),
-                };
-                &widened
-            };
+            let output = &self.outputs[capture.output];
+            // The fresh ancilla may follow caller-owned reference qubits.
+            // Controlled Paulis implicitly pad the shorter logical operand.
+            let mut ancilla = PauliString::single(qubit + 1, qubit, Pauli::X);
             state.sim.reset(qubit)?;
-            state
-                .sim
-                .controlled_pauli(&operators.logical_z, &operators.ancilla_x)?;
-            state
-                .sim
-                .controlled_pauli(&operators.ancilla_z, &operators.logical_x)?;
-            state
-                .sim
-                .controlled_pauli(&operators.logical_z, &operators.ancilla_x)?;
+            state.sim.controlled_pauli(&output.logical_z, &ancilla)?;
+            ancilla.set(qubit, Pauli::Z);
+            state.sim.controlled_pauli(&ancilla, &output.logical_x)?;
+            ancilla.set(qubit, Pauli::X);
+            state.sim.controlled_pauli(&output.logical_z, &ancilla)?;
             state.saved_outputs[slot] = Some(qubit);
         }
         Ok(())
@@ -1699,13 +1627,13 @@ impl Program {
                 continue;
             }
             let bit = if let [operator] = operators.as_slice() {
-                self.measure_boundary(operator, &mut state.sim)?
+                self.measure_boundary(operator, state)?
             } else {
                 let mut pauli = PauliString::new(self.core.coord_index.len());
                 for operator in operators {
-                    pauli = &pauli * self.core.boundary_operator(&operator.operator)?;
+                    pauli *= self.core.boundary_operator(&operator.operator)?;
                 }
-                Self::measure_boundary_pauli(&pauli, &mut state.sim)?
+                Self::measure_boundary_pauli(&pauli, state)?
             };
             state.early_faces[slot] = Some(bit);
         }
@@ -1726,7 +1654,7 @@ impl Program {
     fn measure_boundary(
         &self,
         operator: &bloq_ir::lowering::InstanceBoundaryOperator,
-        sim: &mut Simulator,
+        state: &mut Shot,
     ) -> Result<bool, ExecError> {
         if !self.core.instance_offset.contains_key(&operator.instance) {
             return Err(ExecError::MalformedGraph(
@@ -1737,35 +1665,24 @@ impl Program {
             return Err(ExecError::EmptyMppProduct);
         }
         let pauli = self.core.boundary_operator(&operator.operator)?;
-        Self::measure_boundary_pauli(pauli, sim)
+        Self::measure_boundary_pauli(pauli, state)
     }
 
-    fn measure_boundary_pauli(pauli: &PauliString, sim: &mut Simulator) -> Result<bool, ExecError> {
-        let expectation = sim.peek_observable_expectation(pauli)?;
+    fn measure_boundary_pauli(pauli: &PauliString, state: &mut Shot) -> Result<bool, ExecError> {
+        let expectation = state.sim.peek_observable_expectation(pauli)?;
         if (1.0 - expectation.abs()) < DETERMINISTIC_EXPECTATION_TOLERANCE {
             return Ok(expectation < 0.0);
         }
-        Ok(sim.measure_observable(pauli)?.outcome)
-    }
-
-    /// Build the joint Pauli of a `PauliMap` in global engine indices. The map's
-    /// coordinates must already be instance-global — boundary operators are
-    /// translated by their instance offset at lowering (see
-    /// [`bloq_ir::InstanceBoundaryOperator`]) — so the layout carries no offset;
-    /// a caller holding patch-local coordinates translates them first.
-    fn joint_pauli(&self, map: &PauliMap) -> Result<PauliString, ExecError> {
-        super::circuit::product_pauli(
-            map,
-            &super::circuit::LayoutCtx {
-                coord_to_index: &self.core.coord_index,
-                qubit_count: self.core.coord_index.len(),
-            },
-        )
+        let outcome = state.sim.measure_observable(pauli)?.outcome;
+        // A joint projection can merge factors that the very next read splits.
+        state.peak_rank = state.peak_rank.max(state.sim.rank());
+        Ok(outcome)
     }
 
     /// Physical patches and logical operators for every compiler-authored
     /// program input.
     fn input_patches(&self) -> Result<Vec<InputPatch>, ExecError> {
+        let layout = self.core.layout();
         let mut placements = FxHashMap::default();
         let mut spatial_cubes: FxHashMap<_, Vec<_>> = FxHashMap::default();
         let mut spatial_waits = FxHashMap::default();
@@ -1855,17 +1772,11 @@ impl Program {
                 data.sort_by_key(glam::IVec2::to_array);
                 let data_qubits = data
                     .into_iter()
-                    .map(|coordinate| {
-                        self.core
-                            .coord_index
-                            .get(&coordinate)
-                            .map(|&index| index as usize)
-                            .ok_or(ExecError::UnknownCoord(coordinate))
-                    })
+                    .map(|coordinate| layout.index(coordinate))
                     .collect::<Result<Vec<_>, _>>()?;
                 let stabilizers = maps
                     .iter()
-                    .map(|map| self.joint_pauli(map))
+                    .map(|map| layout.observable(map))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(InputPatch {
                     input_instance: input.instance,
@@ -1878,28 +1789,8 @@ impl Program {
                     port: input.port,
                     data_qubits,
                     stabilizers,
-                    logical_x: self.joint_pauli(&input.x)?,
-                    logical_z: self.joint_pauli(&input.z)?,
-                })
-            })
-            .collect()
-    }
-
-    /// The logical operators of every program output, for the per-shot hook.
-    ///
-    /// The IR stores both operators in layout-global coordinates; this method
-    /// only resolves those coordinates to engine indices.
-    fn output_logicals(&self) -> Result<Vec<OutputLogical>, ExecError> {
-        let outputs = self.core.bloq.logical_outputs();
-        outputs
-            .iter()
-            .zip(&self.output_cuts)
-            .map(|(output, cuts)| {
-                Ok(OutputLogical {
-                    port: output.port,
-                    logical_x: self.joint_pauli(&output.x)?,
-                    logical_z: self.joint_pauli(&output.z)?,
-                    consumed: !cuts.is_empty(),
+                    logical_x: layout.observable(&input.x)?,
+                    logical_z: layout.observable(&input.z)?,
                 })
             })
             .collect()
@@ -2253,20 +2144,13 @@ fn xor_records(
 }
 
 fn rus_attempt_seed(seed: u64, scope: &LevelPath, attempt: u32) -> u64 {
-    let mut state = splitmix64(seed ^ 0x5255_535F_5254_5259);
+    let mix = |value| SimRng::new(value).next_u64();
+    let mut state = mix(seed ^ 0x5255_535F_5254_5259);
     for segment in scope.segments() {
-        state = splitmix64(state ^ u64::from(segment.region.0));
-        state = splitmix64(state);
+        state = mix(state ^ u64::from(segment.region.0));
+        state = mix(state);
     }
-    splitmix64(state ^ u64::from(attempt))
-}
-
-#[inline]
-const fn splitmix64(mut value: u64) -> u64 {
-    value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    value ^ (value >> 31)
+    mix(state ^ u64::from(attempt))
 }
 
 #[cfg(test)]
@@ -2303,7 +2187,7 @@ mod tests {
                 },
             );
             bloq.validate().unwrap();
-            let program = Program::prepare(&bloq, RunMode::Plain).unwrap();
+            let program = Program::prepare(&bloq, RunMode::default()).unwrap();
             let mut completed = program
                 .execute_shot(0, 0, false, &mut |_, _| Ok(()))
                 .unwrap();
@@ -2801,7 +2685,7 @@ graph {
     }
 
     /// A RUS region's attempts draw from their own reseeded RNG stream and hand
-    /// the parent stream back untouched (`restore_rng_from`), so a retrying RUS
+    /// the parent stream back untouched, so a retrying RUS
     /// prefix must not shift the randomness of anything scheduled after it. The
     /// prefix here retries a shot-dependent number of times; its downstream
     /// selectors must still match the program without the prefix.
@@ -2895,13 +2779,14 @@ graph {
             Vec::new(),
             vec![operator.clone()],
         )));
-        let program = Program::prepare(&bloq, RunMode::Plain).unwrap();
+        let program = Program::prepare(&bloq, RunMode::default()).unwrap();
 
-        // Prepare |1> so Z reads the −1 eigenvalue (outcome `true`) deterministically.
-        let mut sim = Simulator::with_seed(1, 0);
-        sim.x(0);
+        // The X gate prepares |1>, so Z reads the −1 eigenvalue deterministically.
+        let mut completed = program
+            .execute_shot(0, 0, false, &mut |_, _| Ok(()))
+            .unwrap();
         let outcome = program
-            .measure_boundary(&operator, &mut sim)
+            .measure_boundary(&operator, &mut completed.state)
             .expect("boundary resolves at the true global coordinate (24, 0)");
         assert!(outcome, "Z on |1> is the −1 eigenvalue");
     }
@@ -3138,6 +3023,33 @@ graph {
                     assert_eq!(frame.z_bits, [Some(false); 4]);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_staged_shots_reserve_private_input_qubits() {
+        let mut bloq = Bloq::new();
+        let template = one_qubit_template(&mut bloq, GateType::H);
+        bloq.add_node(quantum_node(template, 0, IVec2::ZERO));
+        bloq.set_logical_inputs(vec![bloq_ir::LogicalInput {
+            port: IVec3::ZERO,
+            instance: TemplateInstanceId(0),
+            x: [(IVec2::ZERO, CircuitPauli::X)].into_iter().collect(),
+            z: [(IVec2::ZERO, CircuitPauli::Z)].into_iter().collect(),
+        }]);
+        let program = Program::prepare(
+            &bloq,
+            RunMode {
+                prepare_inputs: true,
+                ..RunMode::default()
+            },
+        )
+        .unwrap();
+        for (stage, width) in [(false, 1), (true, 2)] {
+            let shot = program
+                .execute_shot(0, 0, stage, &mut |_, _| Ok(()))
+                .unwrap();
+            assert_eq!(shot.state.sim.num_qubits(), width);
         }
     }
 
@@ -3389,7 +3301,14 @@ graph {
             .compile(&graph)
             .unwrap()
             .bloq;
-        let prepared = Program::prepare(&bloq, RunMode::PrepareInputs).unwrap();
+        let prepared = Program::prepare(
+            &bloq,
+            RunMode {
+                prepare_inputs: true,
+                ..RunMode::default()
+            },
+        )
+        .unwrap();
         let input = &prepared.inputs[0];
         let records = prepared
             .core
@@ -3661,6 +3580,42 @@ graph {
                     .unwrap();
                 assert_eq!(result.artifact.observables[0].value, Some(negative));
             }
+        }
+    }
+
+    #[test]
+    fn early_and_terminal_boundary_projections_record_intermediate_rank() {
+        // XXX joins three independent rank-two magic states into a rank-four
+        // component. Reading X next shrinks it again, even before any reset.
+        for reuse in [false, true] {
+            let mut bloq = Bloq::from_text(
+                "BLOQIR 2
+template t0 {
+ circuit {
+  H (0,0) (1,0) (2,0)
+  TICK
+  T (0,0) (1,0) (2,0)
+ }
+}
+graph {
+ n0 quantum {
+  instance i0 t0 @ (0,0)
+ }
+ n1 observable 0 operators i0 output X(0,0), i0 output X(1,0), i0 output X(2,0)
+ n2 observable 1 operators i0 output X(0,0)
+ n0 -> n1 order
+ n1 -> n2 order
+}",
+            )
+            .unwrap();
+            if reuse {
+                let template = one_qubit_template(&mut bloq, GateType::RZ);
+                let reset = bloq.add_node(quantum_node(template, 1, IVec2::ZERO));
+                bloq.add_edge(BloqNodeId(0), reset, BloqEdge::Order);
+                bloq.add_edge(reset, BloqNodeId(1), BloqEdge::Order);
+            }
+            bloq.validate().unwrap();
+            assert_eq!(run_bloq(&bloq, 1, 0).unwrap().max_rank, 4, "reuse={reuse}");
         }
     }
 

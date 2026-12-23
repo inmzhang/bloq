@@ -60,10 +60,9 @@
 //! Prefer the root path for those; reach into the module for the rest of the
 //! vocabulary. Everything in the private modules has exactly one path.
 //!
-//! The engine (`ticit`) vocabulary is re-exported at the root only, under
-//! `Engine`-prefixed aliases where its names would otherwise collide with this
-//! crate's own ([`EnginePauli`] against [`instruction::Pauli`],
-//! [`EngineInstruction`] against [`Instruction`]).
+//! [`Simulator`], [`EnginePauli`], [`EnginePauliString`] and [`SimError`] name
+//! the simulator types used by the VM. Use [`sim`] for the full simulator API,
+//! including [`sim::Instruction`] for batches on a single register.
 mod backend;
 mod circuit;
 mod closure;
@@ -79,11 +78,9 @@ pub mod runtime;
 mod test_support;
 pub mod verify;
 
-// The engine's own vocabulary, re-exported so consumers of `bloq_vm` need
-// not name `ticit` directly.
-pub use backend::{
-    BatchOutcome, Gate1Q, Instruction as EngineInstruction, MeasureResult, Pauli as EnginePauli,
-    PauliBasis, PauliString as EnginePauliString, SimError, Simulator,
+pub use bloq_sim as sim;
+pub use bloq_sim::{
+    Pauli as EnginePauli, PauliString as EnginePauliString, SimError, TableauSimulator as Simulator,
 };
 pub use circuit::{CircuitExecutor, ShotRecord};
 pub use instruction::{
@@ -255,8 +252,8 @@ pub enum ExecError {
     #[error("{0}")]
     DetectorBundle(#[from] bloq_ir::DetectorBundleError),
 
-    /// The full logical Pauli signature does not fit the platform's index width.
-    #[error("the 4^{outputs} logical Pauli signature size overflows usize")]
+    /// The full logical Pauli signature exceeds the platform's capacity.
+    #[error("cannot allocate a logical Pauli signature for {outputs} outputs")]
     LogicalSignatureTooLarge {
         /// Number of logical outputs requested.
         outputs: usize,

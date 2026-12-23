@@ -2098,6 +2098,64 @@ fn independent_sources_keep_their_own_moment_lengths() {
 }
 
 #[test]
+fn noisy_actor_resumes_its_own_stream_across_interleaved_moments() {
+    let mut circuit = CoordCircuit::new();
+    let pair = [IVec2::ZERO, IVec2::X];
+    circuit.do_gate(GateType::RZ, pair).unwrap();
+    circuit.tick();
+    circuit.do_gate(GateType::H, [pair[0]]).unwrap();
+    circuit.tick();
+    circuit.do_gate(GateType::CX, pair).unwrap();
+    circuit.tick();
+    let ids = circuit.measure(PauliBasis::Y, pair);
+    let noisy = NoiseModel::uniform_depolarizing(0.2)
+        .noisy_circuit(&circuit)
+        .unwrap();
+    let flat = bloq_vm::CircuitExecutor::new(&noisy).unwrap();
+
+    // Actor zero starts at the root seed. Another actor takes draws between
+    // each of its moments on a disjoint pair.
+    let mut bloq = Bloq::new();
+    let template = bloq.add_template(BloqTemplate::new(noisy));
+    bloq.add_node(quantum_node(template, 0));
+    let mut other = quantum_node(template, 1);
+    other.expect_quantum_mut().instances[0].offset = IVec2::new(4, 0);
+    bloq.add_node(other);
+    let program = lower(&bloq, &LoweringConfig::default()).unwrap();
+    for seed in 0..32 {
+        let result = program
+            .run(RuntimeConfig {
+                seed,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(result.artifact.metadata.backend, "bloq_sim");
+        assert_eq!(result.artifact.measurements.len(), 4);
+        let mut sim = bloq_vm::Simulator::with_seed(flat.qubit_count(), seed);
+        let expected = flat.run_shot(&mut sim).unwrap();
+        let measured = result
+            .artifact
+            .measurements
+            .iter()
+            .filter(|row| row.task == 0)
+            .map(|row| row.value)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            measured,
+            ids.iter()
+                .map(|&id| expected.require(id).unwrap())
+                .collect::<Vec<_>>()
+        );
+        for (q, &physical) in program.tasks[0].qubits.iter().enumerate() {
+            assert_eq!(
+                result.simulator.peek_y(physical as usize).unwrap(),
+                sim.peek_y(q).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
 fn standalone_noise_keeps_its_zero_time_stream_and_effect() {
     let mut error = CoordCircuit::new();
     let entry = error.entry_body();

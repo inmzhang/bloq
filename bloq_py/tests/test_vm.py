@@ -35,6 +35,11 @@ def test_lower_once_run_and_inspect(vm):
     )
     lowered = json.loads(vm.to_json())
     assert json.loads(vm.to_json(indent=2)) == lowered
+    assert sources == [
+        {"task": i, "role": task["source"], "release": task["release"], "duration": task["duration"]}
+        for i, task in enumerate(lowered["tasks"])
+        if task["source"] is not None
+    ]
     quantum = [
         task["instruction"]["Quantum"]
         for task in lowered["tasks"]
@@ -63,6 +68,7 @@ def test_lower_once_run_and_inspect(vm):
     assert not shot.discarded
     assert "discarded=False" in repr(shot)
     assert trace["metadata"]["seed"] == 17
+    assert trace["metadata"]["backend"] == "bloq_sim"
     assert trace["events"] and trace["timing"]
     assert shot.finished_at >= max(span["end"] for span in trace["timing"])
     assert shot.peak_rank > 1

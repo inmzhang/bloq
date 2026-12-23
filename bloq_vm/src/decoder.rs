@@ -13,9 +13,8 @@
 //! decision, keeping corrected and flip outputs causally identical. Confidence
 //! acceptance does not itself restart a region; its explicit predicate owns that decision.
 
-use std::collections::HashMap;
-
 use rand::{RngExt, SeedableRng, rngs::StdRng};
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 /// Identifies one observable solve in one dynamic attempt.
@@ -124,7 +123,7 @@ pub struct MockStreamingDecoder {
     config: MockDecoderConfig,
     seed: u64,
     latency_rounds: u32,
-    decisions: HashMap<DecodeKey, DecoderDecision>,
+    decisions: FxHashMap<DecodeKey, DecoderDecision>,
     solves: usize,
 }
 
@@ -145,7 +144,7 @@ impl MockStreamingDecoder {
             config,
             seed,
             latency_rounds,
-            decisions: HashMap::new(),
+            decisions: FxHashMap::default(),
             solves: 0,
         })
     }
@@ -268,6 +267,24 @@ impl MockStreamingDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unscripted_solves_are_independent_of_execution_order() {
+        let solve = |tasks: [u32; 3]| {
+            let mut decoder =
+                MockStreamingDecoder::new(MockDecoderConfig::default(), 0, 0).unwrap();
+            tasks.map(|observable_task| {
+                let key = DecodeKey {
+                    observable_task,
+                    attempt: 1,
+                };
+                decoder.request_at(key, false, None, 0.).unwrap()
+            })
+        };
+        let [a, b, c] = solve([0, 1, 2]);
+        assert_eq!(solve([2, 0, 1]), [c, a, b]);
+        assert_ne!(a.confidence_gap, b.confidence_gap);
+    }
 
     #[test]
     fn solve_is_cached_and_uses_configured_latency() {

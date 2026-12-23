@@ -24,10 +24,10 @@ check-no-default:
 doc-check:
     RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --workspace --all-features --no-deps --locked
 
-# Check the Markdown examples embedded by the facade without building the editor.
+# Check the facade and simulator Markdown examples without building the editor.
 [group('development')]
 doc-test:
-    cargo test --doc -p bloq --all-features --locked
+    cargo test --doc -p bloq -p bloq_sim --all-features --locked
 
 # Check the inherited workspace MSRV by selecting the facade by name.
 [group('development')]
@@ -208,7 +208,7 @@ machete:
 
 [group('development')]
 cloc:
-    cloc bloq bloq_cli bloq_circuit bloq_compile bloq_vm bloq_editor bloq_editor_worker bloq_graph bloq_ir bloq_stim bloq_test bloq_utils bloq_viz bloq_py xtask docs --exclude-ext svg --exclude-dir=.venv,build
+    cloc bloq bloq_cli bloq_circuit bloq_compile bloq_sim bloq_vm bloq_editor bloq_editor_worker bloq_graph bloq_ir bloq_stim bloq_test bloq_utils bloq_viz bloq_py xtask docs --exclude-ext svg --exclude-dir=.venv,build
 
 # build + install bloq (editable) into the uv-managed bloq_py/.venv,
 # with locked dev dependencies

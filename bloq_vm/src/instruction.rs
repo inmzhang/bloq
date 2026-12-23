@@ -615,26 +615,24 @@ pub enum QuantumOp {
 }
 
 impl QuantumOp {
-    pub(crate) fn qubits(&self) -> Box<dyn Iterator<Item = QubitId> + '_> {
-        match self {
+    pub(crate) fn qubits(&self) -> impl Iterator<Item = QubitId> + '_ {
+        (0..).map_while(move |index| match self {
             QuantumOp::Gate1 { qubit, .. }
             | QuantumOp::Pauli { qubit, .. }
             | QuantumOp::T { qubit, .. }
             | QuantumOp::Reset { qubit, .. }
-            | QuantumOp::ConditionalPauli { qubit, .. } => Box::new(std::iter::once(*qubit)),
+            | QuantumOp::ConditionalPauli { qubit, .. } => (index == 0).then_some(*qubit),
             QuantumOp::Gate2 {
                 control, target, ..
-            } => Box::new([*control, *target].into_iter()),
-            QuantumOp::Measure { observable, .. } => {
-                Box::new(observable.terms.iter().map(|(qubit, _)| *qubit))
-            }
+            } => [*control, *target].get(index).copied(),
+            QuantumOp::Measure { observable, .. } => observable.terms.get(index).map(|&(q, _)| q),
             QuantumOp::Depolarize1 { qubits, .. } | QuantumOp::PauliError { qubits, .. } => {
-                Box::new(qubits.iter().copied())
+                qubits.get(index).copied()
             }
             QuantumOp::Depolarize2 { pairs, .. } => {
-                Box::new(pairs.iter().flat_map(|&(left, right)| [left, right]))
+                pairs.get(index / 2).map(|&(a, b)| [a, b][index % 2])
             }
-        }
+        })
     }
 }
 

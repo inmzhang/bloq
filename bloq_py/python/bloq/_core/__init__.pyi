@@ -5001,7 +5001,7 @@ class VmProgram:
         """
     def run(self, *, seed: builtins.int = 0, input_state: builtins.str = 'plus', decoder_acceptance: builtins.float = 0.8, accepted_accuracy: builtins.float = 0.999, rejected_accuracy: builtins.float = 0.9, gap_threshold: builtins.float = 0.5, idle_error_rate: typing.Optional[builtins.float] = None, max_steps: builtins.int = 1000000, max_attempts: builtins.int = 100) -> VmRunResult:
         r"""
-        Runs one dynamic shot with the Ticit tableau backend.
+        Runs one dynamic shot with the ``bloq_sim`` tableau simulator.
 
         Args:
             seed: Root seed for physical noise and mock-decoder draws.
@@ -5044,7 +5044,7 @@ class VmRunResult:
     @property
     def peak_rank(self) -> builtins.int:
         r"""
-        Highest stabilizer-frame rank reached by the backend.
+        Largest number of nonzero amplitudes in any one simulator component during the shot.
         """
     def to_json(self, *, indent: typing.Optional[builtins.int] = None) -> builtins.str:
         r"""
@@ -5976,7 +5976,9 @@ def run_noiseless(program: Bloq, *, shots: builtins.int = 1, seed: builtins.int 
     Returns:
         A JSON-ready dictionary with ``shots``, ``discarded``, ``peak_rank``,
         ``output_ports``, ``detectors``, ``all_detectors_constant``, and accepted
-        ``samples``. Each sample contains corrected ``logical_bloch`` vectors,
+        ``samples``. The ``peak_rank`` field gives the largest number of nonzero
+        amplitudes in any one simulator component across all shots.
+        Each sample contains corrected ``logical_bloch`` vectors,
         ``captured_output_ports``, ``named_selectors``, and an optional
         ``logical_signature``. Output order matches ``program.logical_outputs()``.
         Signature index ``k - 1`` is Pauli word ``k`` in base four, with output

@@ -34,6 +34,7 @@ dependency PRs, dependency changes on `main`, and new advisories each week.
 | Distribution | Name |
 | --- | --- |
 | Rust library | `bloq` |
+| Standalone Rust simulator | `bloq_sim` |
 | Rust CLI package / executable | `bloq-cli` / `bloq` |
 | Headless editor library and web worker | `bloq_editor_worker` |
 | Desktop editor package / executable | `bloq_editor` |
@@ -84,7 +85,7 @@ in progress or a local release-plz command. Do not curate until both are idle.
 
 The configuration follows [git-cliff's scoped template](https://github.com/orhun/git-cliff/blob/v2.14.2/examples/scoped.toml):
 Conventional Commit scopes group entries into Python API (`python` or `py`),
-Rust API and compiler (`rust`, `graph`, `compile`, `ir`, `stim`, `vm`), editor,
+Rust API and compiler (`rust`, `graph`, `compile`, `ir`, `stim`, `sim`, `vm`), editor,
 CLI, workflows and packaging (`ci`, `build`, `workflows`, `release`), documentation
 (`docs`), and dependencies (`deps`). Each area has Added, Fixed, Changed, or
 Performance subsections. Unscoped `docs` and `ci` commits use their corresponding
@@ -226,6 +227,7 @@ cargo publish -p bloq_stim --locked
 cargo publish -p bloq-cli --locked
 cargo publish -p bloq_editor_worker --locked
 cargo publish -p bloq_editor --locked
+cargo publish -p bloq_sim --locked
 cargo publish -p bloq_vm --locked
 cargo publish -p bloq --locked
 ```
