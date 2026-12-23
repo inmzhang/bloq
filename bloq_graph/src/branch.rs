@@ -32,6 +32,7 @@ pub(crate) fn branch_values(
 
 /// Blocks and pipes authored as one arm of a named branch region.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct BranchArm {
     blocks: Vec<Block>,
     pipes: Vec<Pipe>,

@@ -37,6 +37,14 @@ pub(crate) struct ResolvedSurface {
     pub invert: bool,
 }
 
+impl ResolvedSurface {
+    /// Only closed logical observables normalize H/Y transport. Frames
+    /// and named measurements retain the physical instrument's polarity.
+    pub(crate) fn effective_sign(&self, normalize_transport: bool) -> bool {
+        self.invert ^ (normalize_transport && self.transport_sign)
+    }
+}
+
 pub(crate) struct LocalSurfaceContext<'a> {
     pub graph: &'a BlockGraph,
     pub compiled: &'a CompiledTemplateMap,

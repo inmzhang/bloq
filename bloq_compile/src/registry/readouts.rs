@@ -21,7 +21,7 @@ use glam::IVec3;
 use super::assembly::{Assembly, BooleanProgram, Profile};
 use super::physical::{GuardedDynamicAnchors, PhysicalProjection};
 use crate::block::LoweringTemplateId;
-use crate::lower::ChunkSiteSource;
+use crate::lower::{ChunkSiteSource, FrameExprBuilder};
 use crate::{BlockLayout, CompileError, FxMap as HashMap, check_resource};
 use emission::{Input, ReadoutEmission};
 
@@ -131,8 +131,9 @@ struct LocalBindingAnchor {
 struct FragmentBinding {
     packets: PendingPackets,
     operators: HashMap<InstanceBoundaryOperator, DecisionId>,
-    offset: DecisionId,
-    invert: DecisionId,
+    // A cached fragment can serve both a physical frame and a normalized
+    // logical observable. Index by the consumer's transport policy.
+    signs: [DecisionId; 2],
 }
 
 fn merge_fragment(
@@ -193,8 +194,7 @@ fn order_independent_fragments(
 struct LocalBinding {
     packets: Vec<ParityPacket>,
     boundaries: Vec<InstanceBoundaryOperator>,
-    sign: bool,
-    invert: bool,
+    signs: [bool; 2],
 }
 
 /// Escape-gateway lookup for the T blocks among a profile set, keyed by block
@@ -366,8 +366,7 @@ pub(super) fn lower(
                 let mut fragment = FragmentBinding {
                     packets: PendingPackets::new(),
                     operators: HashMap::default(),
-                    offset: ZERO,
-                    invert: ZERO,
+                    signs: [ZERO; 2],
                 };
                 for &profile_index in sites
                     .iter()
@@ -396,7 +395,7 @@ pub(super) fn lower(
                                 .chain(std::iter::once(&mut reference_offset))
                                 .chain(fragment.packets.values_mut().flat_map(HashMap::values_mut))
                                 .chain(fragment.operators.values_mut())
-                                .chain([&mut fragment.offset, &mut fragment.invert]),
+                                .chain(&mut fragment.signs),
                         )?;
                         let retained = plan.topology.diagram.nodes().len();
                         check_resource(
@@ -474,12 +473,7 @@ pub(super) fn lower(
                             } else {
                                 // Cache successes only: errors retain this readout's
                                 // original index and measurement name.
-                                let crate::lower::ResolvedSurface {
-                                    measurements,
-                                    boundaries,
-                                    transport_sign: sign,
-                                    invert,
-                                } = context.resolve(
+                                let resolved = context.resolve(
                                     &[profile.position],
                                     &case.surface,
                                     case.selective.map(|selected| (profile.position, selected)),
@@ -487,8 +481,9 @@ pub(super) fn lower(
                                     index as u32,
                                     anchor,
                                 )?;
-                                plan.topology.diagram.charge(measurements.len())?;
-                                let packets = measurements
+                                plan.topology.diagram.charge(resolved.measurements.len())?;
+                                let packets = resolved
+                                    .measurements
                                     .chunk_by(|left, right| left.instance == right.instance)
                                     .map(|records| {
                                         ParityPacket::new(records, &mut plan.topology.diagram)
@@ -496,9 +491,9 @@ pub(super) fn lower(
                                     .collect::<Result<Vec<_>, _>>()?;
                                 let binding = Arc::new(LocalBinding {
                                     packets,
-                                    boundaries,
-                                    sign,
-                                    invert,
+                                    signs: [false, true]
+                                        .map(|normalize| resolved.effective_sign(normalize)),
+                                    boundaries: resolved.boundaries,
                                 });
                                 let terms = 1usize
                                     .saturating_add(key.edges.len())
@@ -534,19 +529,14 @@ pub(super) fn lower(
                                 }
                                 binding
                             };
-                            if binding.sign {
-                                fragment.offset = plan.topology.diagram.apply(
-                                    BooleanOp::Xor,
-                                    fragment.offset,
-                                    guard,
-                                )?;
-                            }
-                            if binding.invert {
-                                fragment.invert = plan.topology.diagram.apply(
-                                    BooleanOp::Xor,
-                                    fragment.invert,
-                                    guard,
-                                )?;
+                            for (offset, sign) in fragment.signs.iter_mut().zip(binding.signs) {
+                                if sign {
+                                    *offset = plan.topology.diagram.apply(
+                                        BooleanOp::Xor,
+                                        *offset,
+                                        guard,
+                                    )?;
+                                }
                             }
                             for packet in &binding.packets {
                                 accumulate_packet(
@@ -613,20 +603,12 @@ pub(super) fn lower(
                     &mut plan.topology.diagram,
                 )?;
             }
-            if normalize_transport {
-                reference_offset = plan.topology.diagram.apply(
-                    BooleanOp::Xor,
-                    reference_offset,
-                    fragment.offset,
-                )?;
-            }
-            // Native gateway polarity applies to named values and frames too.
-            if fragment.invert != ZERO {
-                reference_offset = plan.topology.diagram.apply(
-                    BooleanOp::Xor,
-                    reference_offset,
-                    fragment.invert,
-                )?;
+            let offset = fragment.signs[usize::from(normalize_transport)];
+            if offset != ZERO {
+                reference_offset =
+                    plan.topology
+                        .diagram
+                        .apply(BooleanOp::Xor, reference_offset, offset)?;
             }
         }
         // Cache hits can also allocate XOR guards while combining fragments.
@@ -731,9 +713,8 @@ pub(super) fn lower(
                 boolean,
             )?;
         }
-        let kind = plan.surfaces[index].kind.clone();
-        let feedbacks = plan.surfaces[index].feedbacks.clone();
-        for (ordinal, guard) in feedbacks {
+        let surface = &plan.surfaces[index];
+        for &(ordinal, guard) in &surface.feedbacks {
             let node = boolean.emit(guard, &plan.topology.diagram, &mut assembly.bloq);
             values.push((node.into(), ValueRole::FeedbackFold { action: ordinal }));
         }
@@ -745,11 +726,11 @@ pub(super) fn lower(
                 ValueRole::Data,
             ));
         }
-        match kind {
+        match &surface.kind {
             GuardedSurfaceKind::Readout { name, folds } => {
                 for (predecessor, guard) in folds {
-                    let value = plan.topology.condition(&Expr::Var(predecessor));
-                    let value = plan.topology.diagram.apply(BooleanOp::And, guard, value)?;
+                    let value = plan.topology.condition(&Expr::Var(predecessor.clone()));
+                    let value = plan.topology.diagram.apply(BooleanOp::And, *guard, value)?;
                     values.push((
                         boolean
                             .emit(value, &plan.topology.diagram, &mut assembly.bloq)
@@ -764,39 +745,35 @@ pub(super) fn lower(
                     .node_mut(observable)
                     .expect("newly emitted readout node exists")
                     .provenance = NodeProvenance::Action { ordinal };
-                readouts.insert(name, observable);
+                readouts.insert(name.clone(), observable);
             }
-            GuardedSurfaceKind::OutputFrame { port, basis, .. } => {
-                let inputs = if plan.surfaces[index].activation() != ZERO {
-                    let observable = emission.readout(assembly, values)?;
-                    // The complete observable already supplies the corrected
-                    // physical parity of this frame equation.
-                    vec![observable]
+            &GuardedSurfaceKind::OutputFrame {
+                port,
+                basis,
+                ref folds,
+            } => {
+                // Allocate the decoder before its frame to preserve node order.
+                let input = if surface.activation() != ZERO {
+                    Some(emission.readout(assembly, values)?)
                 } else {
-                    // A prepared output can lack an axis relation. Retain its
-                    // zero frame without inventing an empty decoder problem.
+                    // A prepared output can lack an axis relation.
                     debug_assert!(values.is_empty());
-                    Vec::new()
+                    None
                 };
-                let expr = ClassicalExpr::parity(0..inputs.len() as u32, false);
-                let node = assembly.bloq.add_node(
-                    BloqNode::classical(ClassicalNode::Compute { expr }).with_provenance(
-                        NodeProvenance::OutputFrame {
-                            port,
-                            basis: if basis == PauliBasis::X {
-                                bloq_ir::Basis::X
-                            } else {
-                                bloq_ir::Basis::Z
-                            },
-                        },
-                    ),
-                );
-                frames.insert((port, basis), node);
-                pending_frames.push((index, node, inputs.len() as u32));
-                for (slot, producer) in inputs.into_iter().enumerate() {
-                    assembly
-                        .bloq
-                        .add_edge(producer, node, BloqEdge::value(slot as u32));
+                let axis = if basis == PauliBasis::X {
+                    bloq_ir::Basis::X
+                } else {
+                    bloq_ir::Basis::Z
+                };
+                let mut frame = FrameExprBuilder::new(&mut assembly.bloq, port, axis);
+                frames.insert((port, basis), frame.node);
+                if let Some(input) = input {
+                    frame.add(&mut assembly.bloq, input, false);
+                    if folds.is_empty() && surface.activation() == ONE {
+                        frame.finish(&mut assembly.bloq, None);
+                    } else {
+                        pending_frames.push((index, frame));
+                    }
                 }
             }
             GuardedSurfaceKind::LogicalReadout => {
@@ -815,52 +792,32 @@ pub(super) fn lower(
     }
     // Pending leaves own the packet references they still need. Release lookup
     // keys and binding images before allocating final concatenated payloads.
-    drop((accumulates, includes, bindings, fragments));
+    drop((
+        accumulates,
+        includes,
+        bindings,
+        fragments,
+        fixed_recipes,
+        last_fragment_use,
+        profiles_at,
+    ));
     // Each physical equation retains its own raw/corrected decoder pair.
     // Back-substitute output dependencies as shared classical values instead
     // of expanding their physical witnesses into every preceding equation.
-    for (index, node, mut slot) in pending_frames.into_iter().rev() {
+    for (index, mut frame) in pending_frames.into_iter().rev() {
         let GuardedSurfaceKind::OutputFrame { folds, .. } = &plan.surfaces[index].kind else {
             unreachable!()
         };
         plan.topology.diagram.charge(folds.len())?;
-        let mut terms = vec![ClassicalExpr::parity(0..slot, false)];
+        let mut predicate = |guard, bloq: &mut bloq_ir::Bloq| {
+            (guard != ONE).then(|| boolean.emit(guard, &plan.topology.diagram, bloq))
+        };
         for &(port, basis, guard) in folds {
-            let producer = frames[&(port, basis)];
-            assembly
-                .bloq
-                .add_edge(producer, node, BloqEdge::value(slot));
-            let value = ClassicalExpr::In(slot);
-            slot += 1;
-            let value = if guard == ONE {
-                value
-            } else {
-                let predicate = boolean.emit(guard, &plan.topology.diagram, &mut assembly.bloq);
-                assembly
-                    .bloq
-                    .add_edge(predicate, node, BloqEdge::value(slot));
-                slot += 1;
-                ClassicalExpr::And(Box::new([ClassicalExpr::In(slot - 1), value]))
-            };
-            terms.push(value);
+            let guard = predicate(guard, &mut assembly.bloq);
+            frame.fold(&mut assembly.bloq, frames[&(port, basis)], guard);
         }
-        let mut expression = ClassicalExpr::xor(terms);
-        let active = plan.surfaces[index].activation();
-        if active == ZERO {
-            expression = ClassicalExpr::Const(false);
-        } else if active != ONE {
-            let predicate = boolean.emit(active, &plan.topology.diagram, &mut assembly.bloq);
-            assembly
-                .bloq
-                .add_edge(predicate, node, BloqEdge::value(slot));
-            expression = ClassicalExpr::And(Box::new([ClassicalExpr::In(slot), expression]));
-        }
-        assembly
-            .bloq
-            .node_mut(node)
-            .expect("newly emitted frame node exists")
-            .kind =
-            bloq_ir::BloqNodeKind::Classical(ClassicalNode::Compute { expr: expression }.into());
+        let active = predicate(plan.surfaces[index].activation(), &mut assembly.bloq);
+        frame.finish(&mut assembly.bloq, active);
     }
     // Shared packets must precede the VM's implicit discard barrier.
     context.check_cancellation()?;

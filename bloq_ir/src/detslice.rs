@@ -21,9 +21,9 @@ use thiserror::Error;
 
 use crate::instantiation::InstantiationOptions;
 use crate::{
-    Bloq, BloqNodeId, BloqNodeKind, BloqValidationError, BodySelector, BoundaryFace, ClassicalExpr,
-    ClassicalNode, CycleDetected, FlattenError, InstanceMeasurement, LevelPath, NodeDetectorParity,
-    SubGraph, TemplateInstanceId, ValidatedPlans,
+    Bloq, BloqNodeId, BloqNodeKind, BloqValidationError, BodySelector, BoundaryFace, ClassicalNode,
+    CycleDetected, FlattenError, InstanceMeasurement, LevelPath, NodeDetectorParity, SubGraph,
+    TemplateInstanceId, ValidatedPlans,
 };
 
 // ==============================================================================
@@ -45,17 +45,10 @@ pub enum MomentKind {
 
 /// Which moment bucket an op belongs to, or `None` if it is timeline-invisible.
 ///
-/// Mirrors `bloq_editor::program_view::op_kind` with two deliberate deltas so
-/// the tracker sees exactly the ops that carry stabilizer flow:
-///
-/// - [`Op::MPP`] joins the [`Measurement`](MomentKind::Measurement) bucket. A
-///   product measurement births a region, and the editor consumes this same
-///   bucketing function so its visible MPP moments cannot drift from the tape.
-/// - [`Op::ConditionalPauli`] has no visible moment kind. Measurement-controlled
-///   corrections are folded into an adjacent visible moment by
-///   [`moment_segments`] so the reverse tracker sees them; value-controlled
-///   corrections remain transparent.
-fn op_moment_kind(op: &Op) -> Option<MomentKind> {
+/// Shared by timeline segmentation and VM lowering. Product measurements
+/// start a measurement run. Conditional corrections attach to an adjacent
+/// visible run and never create a new one.
+pub fn op_moment_kind(op: &Op) -> Option<MomentKind> {
     match op {
         Op::Gate { gate, .. } if gate.is_reset() => Some(MomentKind::Reset),
         Op::Gate { gate, .. } if gate.is_two_qubit_gate() => Some(MomentKind::Interaction),
@@ -519,62 +512,29 @@ fn add_level_to_tape(
     Ok(())
 }
 
-fn evaluate_expression(
+/// Only local Compute nodes can prove an activation constant. Treat other
+/// producers and cycles as unknown, without crossing a region boundary.
+fn pinned_value(
     level: &SubGraph,
-    path: &LevelPath,
     node: BloqNodeId,
-    expr: &ClassicalExpr,
+    cache: &mut FxHashMap<BloqNodeId, Option<bool>>,
 ) -> Option<bool> {
-    evaluate_expression_cached(level, path, node, expr, &mut FxHashMap::default())
-}
-
-fn evaluate_expression_cached(
-    level: &SubGraph,
-    path: &LevelPath,
-    node: BloqNodeId,
-    expr: &ClassicalExpr,
-    cache: &mut FxHashMap<NodeRef, Option<bool>>,
-) -> Option<bool> {
-    expr.eval(&mut |slot| {
-        let producer = level
-            .value_inputs(node)
-            .find(|input| input.slot == slot)?
-            .producer;
-        evaluate_producer(level, path, producer, cache)
-    })
-}
-
-fn evaluate_producer(
-    level: &SubGraph,
-    path: &LevelPath,
-    producer: BloqNodeId,
-    cache: &mut FxHashMap<NodeRef, Option<bool>>,
-) -> Option<bool> {
-    let node_ref = NodeRef {
-        path: path.clone(),
-        node: producer,
-    };
-    if let Some(value) = cache.get(&node_ref) {
-        return *value;
+    if let Some(&bit) = cache.get(&node) {
+        return bit;
     }
-    cache.insert(node_ref.clone(), None);
-    let active = level[producer].activation.map_or(Some(true), |slot| {
-        evaluate_expression_cached(level, path, producer, &ClassicalExpr::In(slot), cache)
-    });
-    if active == Some(false) {
-        cache.insert(node_ref, Some(false));
-        return Some(false);
-    }
-    let value = match level[producer].try_classical()? {
-        ClassicalNode::Compute { expr } => {
-            evaluate_expression_cached(level, path, producer, expr, cache)
-        }
-        ClassicalNode::Observable { .. } | ClassicalNode::Discard { .. } => None,
+    cache.insert(node, None);
+    let mut input = |slot| pinned_value(level, level.value_input(node, slot)?.node, cache);
+    let active = level[node].activation.map_or(Some(true), &mut input);
+    let value = if active == Some(false) {
+        Some(false)
+    } else if let Some(ClassicalNode::Compute { expr }) = level[node].try_classical() {
+        // With an unknown guard only a false value agrees on both paths.
+        expr.eval(&mut input)
+            .filter(|&bit| !bit || active == Some(true))
+    } else {
+        None
     };
-    // An inactive producer yields false. With an unknown guard only a
-    // false active value agrees on both paths.
-    let value = value.filter(|&bit| !bit || active == Some(true));
-    cache.insert(node_ref, value);
+    cache.insert(node, value);
     value
 }
 
@@ -981,10 +941,12 @@ struct ObservableCollector {
 
 impl ObservableCollector {
     /// Skip a recipe when its pinned dataflow proves its activation false.
-    fn inactive(&self, level: &SubGraph, path: &LevelPath, node: BloqNodeId) -> bool {
-        level[node].activation.is_some_and(|slot| {
-            evaluate_expression(level, path, node, &ClassicalExpr::In(slot)) == Some(false)
-        })
+    fn inactive(level: &SubGraph, node: BloqNodeId) -> bool {
+        level[node]
+            .activation
+            .and_then(|slot| level.value_input(node, slot))
+            .and_then(|guard| pinned_value(level, guard.node, &mut FxHashMap::default()))
+            == Some(false)
     }
 
     fn inputs(
@@ -994,7 +956,7 @@ impl ObservableCollector {
         node: BloqNodeId,
     ) -> Result<ObservableContent, ProgramSliceError> {
         let mut content = ObservableContent::default();
-        if self.inactive(level, path, node) {
+        if Self::inactive(level, node) {
             return Ok(content);
         }
         if let Some(ClassicalNode::Observable {
@@ -1057,7 +1019,7 @@ impl ObservableCollector {
             return Ok(content.clone());
         }
         let mut content = ObservableContent::default();
-        if self.inactive(level, path, producer) {
+        if Self::inactive(level, producer) {
             self.cache.insert(key, content.clone());
             return Ok(content);
         }
@@ -1207,8 +1169,8 @@ mod tests {
     use super::*;
     use crate::test_fixture::instance_measurement;
     use crate::{
-        BloqEdge, BloqNode, BloqTemplate, InstanceBoundaryOperator, RegionNode, TemplateDetector,
-        TemplateDetectorScope, TemplateInstance, TemplateRepeatState,
+        BloqEdge, BloqNode, BloqTemplate, ClassicalExpr, InstanceBoundaryOperator, RegionNode,
+        TemplateDetector, TemplateDetectorScope, TemplateInstance, TemplateRepeatState,
     };
 
     /// A one-measurement `M Z` template at `q`.

@@ -1135,6 +1135,13 @@ impl SubGraph {
         })
     }
 
+    /// A runtime input, retaining the selected output port of its producer.
+    pub(crate) fn value_input(&self, id: BloqNodeId, slot: u32) -> Option<super::ValueRef> {
+        self.value_inputs(id)
+            .find(|input| input.slot == slot)?
+            .value_ref()
+    }
+
     /// Data operands, excluding a node's separate activation slot.
     pub fn data_inputs(&self, id: BloqNodeId) -> impl Iterator<Item = ValueInput<'_>> + '_ {
         self.incoming(id).filter_map(move |edge| {

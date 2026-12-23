@@ -26,6 +26,10 @@ pub use detslice::{
     SliceDetector, SliceRegionSeed, detector_slices_with_seeds,
 };
 pub use error::{CircuitError, CoordinateOverflowError, FlowError, MeasurementFrameError};
+// Shared with the native compiler. Keep the circuit API independent of
+// the compiler's instance ids and diagnostics.
+#[doc(hidden)]
+pub use flow_engine::guarded as guarded_flow;
 pub use flow_engine::{
     CompletedFlow, ComposedChain, FlowEngine, FlowEngineMeasurements, FlowKey, OffsetFlows,
     PendingLoopDetectorStates, ResidualFlow,

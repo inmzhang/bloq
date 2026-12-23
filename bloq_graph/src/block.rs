@@ -75,6 +75,7 @@ pub enum BlockError {
 /// A cube block's boundary orientation, named by the Pauli basis (`X` or `Z`)
 /// assigned to each of the three axes in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, EnumString, Display)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CubeKind {
     /// X boundary on x; Z boundaries on y and z.
     XZZ,
@@ -164,6 +165,7 @@ impl TryFrom<[Basis; 3]> for CubeKind {
 /// Boundary orientation of a walking block, restricted to the four temporal
 /// (non-spatial) cube orientations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, EnumString, Display)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WalkingBoundaryKind {
     /// X boundary on x; Z boundaries on y and z.
     XZZ,
@@ -241,8 +243,10 @@ impl From<WalkingBoundaryKind> for CubeKind {
 /// A walking block: a boundary orientation plus a diagonal in-plane movement
 /// that advances one time layer while shifting the patch by `movement`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WalkingKind {
     boundary: WalkingBoundaryKind,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "checked_step"))]
     movement: IVec2,
 }
 
@@ -321,6 +325,14 @@ impl WalkingKind {
     }
 }
 
+#[cfg(feature = "serde")]
+fn checked_step<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<IVec2, D::Error> {
+    let step = <IVec2 as serde::Deserialize>::deserialize(deserializer)?;
+    is_neighboring_step(step)
+        .then_some(step)
+        .ok_or_else(|| serde::de::Error::custom("invalid patch movement"))
+}
+
 const fn is_neighboring_step(movement: IVec2) -> bool {
     matches!(movement.x, -1..=1)
         && matches!(movement.y, -1..=1)
@@ -373,8 +385,10 @@ impl Ord for WalkingKind {
 /// Rotates a patch by 90 degrees. An axial step spans two time cells.
 /// A diagonal step crosses a 2-by-2 footprint in one time cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PatchRotationKind {
     basis: Basis,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "checked_step"))]
     movement: IVec2,
 }
 
@@ -573,6 +587,7 @@ impl Ord for PatchRotationKind {
     parse_err_ty = String,
     parse_err_fn = invalid_selective_kind
 )]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SelectiveKind {
     /// Select between X when true and Y when false.
     XY,
@@ -612,6 +627,7 @@ impl SelectiveKind {
 /// The kind of a [`Block`], determining its surface code semantics and lattice
 /// footprint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Display, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BlockKind {
     /// A single-cell cube with a fixed boundary orientation.
     #[strum(to_string = "{0}")]
@@ -1322,6 +1338,7 @@ impl Block {
 /// # Ok::<(), bloq_graph::BlockGraphError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Pipe {
     pub(crate) src: IVec3,
     pub(crate) dir: Direction,

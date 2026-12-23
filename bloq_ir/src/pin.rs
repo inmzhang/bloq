@@ -117,9 +117,7 @@ fn membership_input(
     slot: u32,
 ) -> Result<ValueRef, MembershipPinError> {
     level
-        .value_inputs(node)
-        .find(|input| input.slot == slot)
-        .map(|input| input.value_ref().expect("runtime input"))
+        .value_input(node, slot)
         .ok_or(NodeTemplateInstanceMergeError::MissingMembershipInput(slot).into())
 }
 
@@ -162,6 +160,24 @@ fn fixed_values(
     Ok(known)
 }
 
+fn known_inputs(
+    level: &SubGraph,
+    node: BloqNodeId,
+    known: &FxMap<ValueRef, bool>,
+) -> FxMap<u32, Option<bool>> {
+    level
+        .value_inputs(node)
+        .map(|input| {
+            (
+                input.slot,
+                known
+                    .get(&input.value_ref().expect("runtime input"))
+                    .copied(),
+            )
+        })
+        .collect()
+}
+
 fn known_values(level: &SubGraph, forced: &FxMap<ValueRef, bool>) -> FxMap<ValueRef, bool> {
     let mut known = forced.clone();
     for node in level
@@ -171,19 +187,9 @@ fn known_values(level: &SubGraph, forced: &FxMap<ValueRef, bool>) -> FxMap<Value
         if known.contains_key(&node.into()) {
             continue;
         }
-        let active = level[node]
-            .activation
-            .map(|slot| {
-                level
-                    .value_inputs(node)
-                    .find(|input| input.slot == slot)
-                    .and_then(|input| {
-                        known
-                            .get(&input.value_ref().expect("runtime input"))
-                            .copied()
-                    })
-            })
-            .unwrap_or(Some(true));
+        let active = level[node].activation.map_or(Some(true), |slot| {
+            known.get(&level.value_input(node, slot)?).copied()
+        });
         if active == Some(false) {
             known.insert(node.into(), false);
             if matches!(
@@ -201,17 +207,7 @@ fn known_values(level: &SubGraph, forced: &FxMap<ValueRef, bool>) -> FxMap<Value
             continue;
         }
         if let Some(ClassicalNode::Compute { expr }) = level[node].try_classical() {
-            let inputs = level
-                .value_inputs(node)
-                .map(|input| {
-                    (
-                        input.slot,
-                        known
-                            .get(&input.value_ref().expect("runtime input"))
-                            .copied(),
-                    )
-                })
-                .collect();
+            let inputs = known_inputs(level, node, &known);
             let value = simplified(expr, &inputs).eval(&mut |_| None);
             if let Some(value) = value
                 && (active == Some(true) || !value)
@@ -443,17 +439,7 @@ fn fold_constants(level: &mut SubGraph) {
         .deterministic_emit_order()
         .expect("pinning preserves acyclicity")
     {
-        let mut inputs = level
-            .value_inputs(id)
-            .map(|input| {
-                (
-                    input.slot,
-                    known
-                        .get(&input.value_ref().expect("runtime input"))
-                        .copied(),
-                )
-            })
-            .collect::<FxMap<_, _>>();
+        let mut inputs = known_inputs(level, id, &known);
         let activation = level[id].activation;
         let expr = match &level[id].kind {
             BloqNodeKind::Region(crate::RegionNode::RepeatUntilSuccess {

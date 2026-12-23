@@ -53,6 +53,35 @@ pub(crate) struct PhysicalPlacements {
     pub regions: crate::FxMap<IVec3, BloqNodeId>,
 }
 
+impl PhysicalPlacements {
+    /// Attribute nested instances to their enclosing region at this level.
+    pub(crate) fn instance_owners(
+        level: &SubGraph,
+    ) -> crate::FxMap<TemplateInstanceId, BloqNodeId> {
+        let mut owners = crate::FxMap::default();
+        for (id, node) in level.nodes() {
+            Self::visit_instances(node, &mut |instance| {
+                owners.insert(instance, id);
+            });
+        }
+        owners
+    }
+
+    pub(crate) fn visit_instances(node: &BloqNode, visit: &mut impl FnMut(TemplateInstanceId)) {
+        if let Some(quantum) = node.try_quantum() {
+            for instance in &quantum.instances {
+                visit(instance.id);
+            }
+        } else if let Some(region) = node.try_region() {
+            for (_, body) in region.bodies() {
+                for (_, child) in body.nodes() {
+                    Self::visit_instances(child, visit);
+                }
+            }
+        }
+    }
+}
+
 /// Physical nodes and their source ownership, ready for semantic lowering.
 pub(crate) struct PhysicalProgram {
     pub bloq: Bloq,
@@ -385,17 +414,7 @@ fn block_component_timeline(
 /// region arm. Cross-boundary predecessor instances are intentionally absent
 /// from `owners`; the parent quantum cut edge orders those before the region.
 fn induce_detector_order_edges(body: &mut SubGraph) {
-    let owners = body
-        .nodes()
-        .flat_map(|(node, weight)| {
-            weight.try_quantum().into_iter().flat_map(move |quantum| {
-                quantum
-                    .instances
-                    .iter()
-                    .map(move |instance| (instance.id, node))
-            })
-        })
-        .collect::<crate::FxMap<_, _>>();
+    let owners = PhysicalPlacements::instance_owners(body);
     let mut order = Vec::new();
     for (target, weight) in body.nodes() {
         let Some(quantum) = weight.try_quantum() else {
@@ -410,6 +429,7 @@ fn induce_detector_order_edges(body: &mut SubGraph) {
             for measurement in parity.measurements() {
                 if let Some(&owner) = owners.get(&measurement.instance)
                     && owner != target
+                    && body[owner].try_quantum().is_some()
                 {
                     order.push((owner, target));
                 }

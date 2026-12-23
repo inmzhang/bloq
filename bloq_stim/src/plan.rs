@@ -15,21 +15,18 @@
 
 use std::collections::BTreeMap;
 
-use bloq_circuit::{
-    BodyId, CircuitError, ConditionalCorrection, CoordCircuit, GateType, MeasurementFrameError, Op,
-    Pauli, PauliBasis, PauliMap, measurement_gate_name,
-};
+use bloq_circuit::CircuitError;
 use bloq_ir::lowering::{InstanceMeasurement, NodeEmissionPlan};
 use glam::IVec2;
 use rustc_hash::FxHashMap;
 
-use crate::dialect::{HONEST_T_TAG, StimDialect};
+use crate::dialect::StimDialect;
 use crate::emit::{
-    StimEmissionError, check_repeat_depth, conditional_pauli_gate_name, pauli_error_gate_name,
+    GateEmitPolicy, MeasurementIds, StimEmissionError, StimEmitContext, StimEmitOptions,
+    emit_stim_circuit,
 };
 use crate::layout::QubitLayout;
-use crate::measurement_frame::{MAX_STIM_RECORD_LOOKBACK, stim_record_lookback};
-use crate::text_utils::{push_int, push_number_prefer_int, write_stim_tag};
+use crate::measurement_frame::MeasurementFrame;
 
 /// How [`emit_plan_stim`] should render a plan.
 #[derive(Debug, Clone, Copy)]
@@ -95,7 +92,7 @@ pub struct PlanStim {
 
 /// Lower one node's emission plan to standalone Stim text.
 ///
-/// Every [`Op`] variant is handled, so a plan is never rejected for containing
+/// Every [`Op`](bloq_circuit::Op) variant is handled, so a plan is never rejected for containing
 /// an operation this does not know about. Two conventions are worth naming
 /// because they are not the only defensible choices:
 ///
@@ -136,17 +133,40 @@ pub fn emit_plan_stim(
     options: &PlanStimOptions<'_>,
 ) -> Result<PlanStim, StimEmissionError> {
     let layout = QubitLayout::new(options.qubit_map.clone())?;
-    check_repeat_depth(&plan.circuit)?;
-    let mut emitter = PlanStimEmitter {
-        circuit: &plan.circuit,
-        layout: &layout,
-        dialect: options.dialect,
-        tag: options.tag,
-        text: String::new(),
-        columns: FxHashMap::default(),
-        count: 0,
-    };
-    emitter.emit_body(plan.circuit.entry_body())?;
+    let mut frame = MeasurementFrame::sparse();
+    let mut text = String::new();
+    emit_stim_circuit(
+        &plan.circuit,
+        None,
+        &mut StimEmitContext {
+            layout: &layout,
+            frame: &mut frame,
+            resolved_loop_detector_states: &mut Default::default(),
+            output: &mut text,
+            indent: 0,
+        },
+        MeasurementIds::Standalone,
+        StimEmitOptions {
+            gates: match options.dialect {
+                StimDialect::Stim => GateEmitPolicy::TaggedT,
+                StimDialect::Clifft => GateEmitPolicy::Literal,
+            },
+            tag: options.tag,
+            unroll_repeats: true,
+            decompose_conditional_y: true,
+            sort_mpp_by_qubit: false,
+            skip_empty_mpp: true,
+            ..StimEmitOptions::default()
+        },
+    )
+    .map_err(|error| match error {
+        StimEmissionError::Circuit(CircuitError::InvalidMeasurementId(_)) => {
+            StimEmissionError::MalformedGraph(
+                "conditional Pauli control is read before its measurement is emitted",
+            )
+        }
+        other => other,
+    })?;
 
     // The standalone column walk and this emitter unroll the same circuit by
     // different routes (closed-form there, literal repetition here). They can
@@ -156,265 +176,37 @@ pub fn emit_plan_stim(
         plan.circuit
             .expanded_measurement_columns()
             .map(|expanded| expanded.count()),
-        Ok(emitter.count),
+        Ok(frame.emitted_count()),
         "plan lowering and the column walk disagree on the record count",
     );
 
-    let measurement_columns =
-        plan.measurements
-            .iter()
-            .map(|(&measurement, local)| {
-                let column = emitter.columns.get(local).copied().ok_or(
-                    StimEmissionError::MalformedGraph(
-                        "emission plan names a measurement its circuit never emits",
-                    ),
-                )?;
-                Ok((measurement, column))
-            })
-            .collect::<Result<BTreeMap<_, _>, StimEmissionError>>()?;
+    let measurement_columns = plan
+        .measurements
+        .iter()
+        .map(|(&measurement, local)| {
+            let column = frame.resolve_absolute_measurement(*local).map_err(|_| {
+                StimEmissionError::MalformedGraph(
+                    "emission plan names a measurement its circuit never emits",
+                )
+            })?;
+            Ok((measurement, column))
+        })
+        .collect::<Result<BTreeMap<_, _>, StimEmissionError>>()?;
 
     Ok(PlanStim {
-        text: emitter.text,
+        text,
         measurement_columns,
-        measurement_count: emitter.count,
+        measurement_count: frame.emitted_count(),
     })
-}
-
-struct PlanStimEmitter<'a> {
-    circuit: &'a CoordCircuit,
-    layout: &'a QubitLayout,
-    dialect: StimDialect,
-    tag: Option<&'a str>,
-    text: String,
-    /// Emitted column of each measurement id's latest occurrence so far —
-    /// what a feedback control resolves against, and what the finished map is
-    /// built from.
-    /// Unlike whole-program emission, standalone plans may retain sparse local
-    /// ids near u32::MAX. A dense MeasurementFrame would allocate by that id.
-    columns: FxHashMap<u32, u32>,
-    count: u32,
-}
-
-impl PlanStimEmitter<'_> {
-    fn emit_body(&mut self, body: BodyId) -> Result<(), StimEmissionError> {
-        // Copied out so the op borrow is on the circuit, not on `self`.
-        let circuit = self.circuit;
-        let source = circuit
-            .body(body)
-            .ok_or(CircuitError::InvalidCircuitBody(body))?;
-        for op in source.ops() {
-            self.emit_op(op)?;
-        }
-        Ok(())
-    }
-
-    fn emit_op(&mut self, op: &Op) -> Result<(), StimEmissionError> {
-        match op {
-            Op::Gate { gate, qubits } => self.emit_gate(*gate, qubits),
-            Op::Measure {
-                basis,
-                qubits,
-                measurements,
-                flip_probability,
-            } => {
-                self.record_measurements(measurements)?;
-                let arg = (*flip_probability != 0.0).then_some(*flip_probability);
-                self.write_qubit_line(measurement_gate_name(*basis), self.tag, arg, qubits)
-            }
-            Op::MPP {
-                products,
-                measurements,
-            } => {
-                self.record_measurements(measurements)?;
-                self.emit_mpp(products)
-            }
-            Op::ConditionalPauli(corrections) => self.emit_conditional_paulis(corrections),
-            Op::Depolarize1 {
-                probability,
-                qubits,
-            } => self.write_qubit_line("DEPOLARIZE1", self.tag, Some(*probability), qubits),
-            Op::Depolarize2 {
-                probability,
-                qubits,
-            } => self.write_qubit_line("DEPOLARIZE2", self.tag, Some(*probability), qubits),
-            Op::PauliError {
-                probability,
-                pauli,
-                qubits,
-            } => self.write_qubit_line(
-                pauli_error_gate_name(*pauli),
-                self.tag,
-                Some(*probability),
-                qubits,
-            ),
-            Op::Tick => self.write_qubit_line("TICK", self.tag, None, &[]),
-            Op::Repeat { body, repetitions } => {
-                for _ in 0..*repetitions {
-                    self.emit_body(*body)?;
-                }
-                Ok(())
-            }
-        }
-    }
-
-    fn emit_gate(&mut self, gate: GateType, qubits: &[IVec2]) -> Result<(), StimEmissionError> {
-        let (name, tag) = match (self.dialect, gate) {
-            (StimDialect::Stim, GateType::T) => ("S", Some(HONEST_T_TAG)),
-            (StimDialect::Stim, GateType::T_DAG) => ("S_DAG", Some(HONEST_T_TAG)),
-            // The other non-Cliffords have no Stim spelling at all — not even
-            // a tagged proxy — so emitting them would produce text Stim
-            // rejects. The Clifft dialect writes them literally.
-            (StimDialect::Stim, gate) if gate.is_non_clifford() => {
-                return Err(StimEmissionError::UnsupportedGate(gate));
-            }
-            (_, gate) => (gate.into(), self.tag),
-        };
-        self.write_qubit_line(name, tag, None, qubits)
-    }
-
-    /// One `MPP X0*X1 Z2*Z3` line: each product's Paulis joined by `*`,
-    /// products separated by a space, in the products' own coordinate order.
-    /// A plan with no Pauli targets writes nothing rather than a bare `MPP`,
-    /// which Stim rejects.
-    fn emit_mpp(&mut self, products: &[PauliMap]) -> Result<(), StimEmissionError> {
-        let mut targets = String::new();
-        for product in products {
-            let mut first = true;
-            for (coord, pauli) in product.iter().filter(|&(_, &pauli)| pauli != Pauli::I) {
-                let qubit = self.qubit(*coord)?;
-                targets.push(if first { ' ' } else { '*' });
-                first = false;
-                targets.push(match pauli {
-                    Pauli::X => 'X',
-                    Pauli::Y => 'Y',
-                    Pauli::Z => 'Z',
-                    Pauli::I => unreachable!("identity Paulis are filtered out above"),
-                });
-                targets.push_str(self.layout.label(qubit));
-            }
-        }
-        if targets.is_empty() {
-            return Ok(());
-        }
-        self.write_instruction_prefix("MPP", self.tag, None);
-        self.text.push_str(&targets);
-        self.text.push('\n');
-        Ok(())
-    }
-
-    fn emit_conditional_paulis(
-        &mut self,
-        corrections: &[ConditionalCorrection],
-    ) -> Result<(), StimEmissionError> {
-        for correction in corrections {
-            let lookback = self.lookback_to(correction.control)?;
-            let qubit = self.qubit(correction.target)?;
-            match correction.pauli {
-                // A record-controlled `Y` is written as its `X` and `Z`
-                // factors. The control is classical, so the phase separating
-                // `Y` from `XZ` is constant over the branch and unobservable —
-                // and the artifacts this reproduces were built this way.
-                PauliBasis::Y => {
-                    self.write_feedback("CX", lookback, qubit);
-                    self.write_feedback("CZ", lookback, qubit);
-                }
-                pauli => self.write_feedback(conditional_pauli_gate_name(pauli), lookback, qubit),
-            }
-        }
-        Ok(())
-    }
-
-    /// Claim the next columns for `measurements`, in order. A repeated
-    /// occurrence overwrites the earlier one, so a control or a plan lookup
-    /// always resolves to the latest — the rule the emission frame and
-    /// `CoordCircuit::flatten` both use.
-    fn record_measurements(&mut self, measurements: &[u32]) -> Result<(), StimEmissionError> {
-        for &measurement in measurements {
-            let next = self.count.checked_add(1).ok_or_else(|| {
-                CircuitError::from(MeasurementFrameError::EmittedMeasurementCountOverflow {
-                    emitted_count: self.count,
-                    additional: 1,
-                })
-            })?;
-            self.columns.insert(measurement, self.count);
-            self.count = next;
-        }
-        Ok(())
-    }
-
-    /// The `rec[-k]` offset from the current position back to `measurement`'s
-    /// latest occurrence.
-    fn lookback_to(&self, measurement: u32) -> Result<i32, StimEmissionError> {
-        let column =
-            self.columns
-                .get(&measurement)
-                .copied()
-                .ok_or(StimEmissionError::MalformedGraph(
-                    "conditional Pauli control is read before its measurement is emitted",
-                ))?;
-        let distance = self.count - column;
-        stim_record_lookback(distance).ok_or_else(|| {
-            CircuitError::from(MeasurementFrameError::RecordLookbackOutOfRange {
-                lookback: distance,
-                max: MAX_STIM_RECORD_LOOKBACK,
-            })
-            .into()
-        })
-    }
-
-    fn qubit(&self, coord: IVec2) -> Result<u32, StimEmissionError> {
-        self.layout
-            .get(coord)
-            .ok_or_else(|| CircuitError::QubitNotFoundInLayout(coord).into())
-    }
-
-    fn write_feedback(&mut self, gate: &str, lookback: i32, qubit: u32) {
-        self.write_instruction_prefix(gate, self.tag, None);
-        self.text.push_str(" rec[");
-        push_int(&mut self.text, lookback);
-        self.text.push_str("] ");
-        self.text.push_str(self.layout.label(qubit));
-        self.text.push('\n');
-    }
-
-    fn write_qubit_line(
-        &mut self,
-        gate: &str,
-        tag: Option<&str>,
-        arg: Option<f64>,
-        qubits: &[IVec2],
-    ) -> Result<(), StimEmissionError> {
-        // Resolved before any text is written so a missing qubit fails without
-        // leaving a half-finished line behind.
-        let indices = qubits
-            .iter()
-            .map(|&coord| self.qubit(coord))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.write_instruction_prefix(gate, tag, arg);
-        for qubit in indices {
-            self.text.push(' ');
-            self.text.push_str(self.layout.label(qubit));
-        }
-        self.text.push('\n');
-        Ok(())
-    }
-
-    fn write_instruction_prefix(&mut self, gate: &str, tag: Option<&str>, arg: Option<f64>) {
-        self.text.push_str(gate);
-        if let Some(tag) = tag {
-            write_stim_tag(&mut self.text, tag);
-        }
-        if let Some(arg) = arg {
-            self.text.push('(');
-            push_number_prefer_int(&mut self.text, arg);
-            self.text.push(')');
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use bloq_circuit::CircuitBody;
+    use crate::measurement_frame::MAX_STIM_RECORD_LOOKBACK;
+    use bloq_circuit::{
+        CircuitBody, ConditionalCorrection, CoordCircuit, GateType, MeasurementFrameError, Op,
+        Pauli, PauliBasis, PauliMap,
+    };
     use bloq_ir::lowering::TemplateInstanceId;
     use glam::ivec2;
 
@@ -722,26 +514,19 @@ graph {
 
     #[test]
     fn feedback_lookbacks_obey_stims_limit() {
-        let circuit = CoordCircuit::new();
-        let layout = QubitLayout::default();
-        let emitter = PlanStimEmitter {
-            circuit: &circuit,
-            layout: &layout,
-            dialect: StimDialect::Stim,
-            tag: None,
-            text: String::new(),
-            columns: FxHashMap::from_iter([(0, 0)]),
-            count: u32::MAX,
-        };
-
+        let mut frame = MeasurementFrame::sparse();
+        frame.record_emitted(u32::MAX).unwrap();
+        frame
+            .record_repeated_measurements(1, u32::MAX - 1, [(1, 0)])
+            .unwrap();
         assert!(matches!(
-            emitter.lookback_to(0),
-            Err(StimEmissionError::Circuit(CircuitError::MeasurementFrame(
+            frame.resolve_measurement(u32::MAX),
+            Err(CircuitError::MeasurementFrame(
                 MeasurementFrameError::RecordLookbackOutOfRange {
                     lookback,
                     max: MAX_STIM_RECORD_LOOKBACK,
                 }
-            ))) if lookback == u32::MAX
+            )) if lookback == u32::MAX
         ));
     }
 
@@ -764,6 +549,34 @@ graph {
                 );
             }
         }
+    }
+
+    #[test]
+    fn plan_keeps_coordinate_order_and_omits_empty_mpp() {
+        let [a, b] = [IVec2::ZERO, IVec2::X];
+        let map = FxHashMap::from_iter([(a, 9), (b, 2)]);
+        let mut circuit = CoordCircuit::new();
+        let measurements = circuit
+            .measure_pauli_products([PauliMap::from_unique_entries([
+                (a, Pauli::X),
+                (b, Pauli::Z),
+            ])])
+            .unwrap();
+        circuit
+            .body_mut(circuit.entry_body())
+            .unwrap()
+            .ops_mut()
+            .push(Op::MPP {
+                products: vec![],
+                measurements: vec![],
+            });
+        let layout = QubitLayout::new(map.clone()).unwrap();
+        let (dense, _) = crate::emit::emit_standalone_stim(&circuit, None, &layout, false).unwrap();
+        assert!(dense.ends_with("MPP Z2*X9\nMPP\n"), "{dense}");
+        let plan = plan_of(circuit, &measurements);
+        let emitted = emit_plan_stim(&plan, &PlanStimOptions::new(&map)).unwrap();
+        assert_eq!(emitted.text, "MPP X9*Z2\n");
+        assert_eq!(emitted.measurement_count, 1);
     }
 
     #[test]

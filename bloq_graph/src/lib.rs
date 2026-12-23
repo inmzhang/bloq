@@ -71,7 +71,8 @@ pub use gltf::{
     pipe_between_positions_as_gltf_data, stabilizer_as_gltf_data,
 };
 pub use graph::{
-    BlockGraph, BlockLayerView, BranchSnapshot, DefinitionSnapshot, SnapshotError, SourceSnapshot,
+    BlockGraph, BlockLayerView, BranchSnapshot, DefinitionSnapshot, SOURCE_SNAPSHOT_VERSION,
+    SnapshotError, SourceSnapshot,
 };
 pub use guarded::{GuardedProjection, GuardedTopology, GuardedVariable, selective_selector_name};
 pub use height::{CubeHeight, MAX_CUBE_HEIGHT_CELLS};

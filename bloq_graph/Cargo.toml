@@ -11,6 +11,7 @@ readme.workspace = true
 
 [dependencies]
 strum.workspace = true
+serde = { workspace = true, optional = true }
 thiserror.workspace = true
 glam.workspace = true
 petgraph.workspace = true
@@ -25,9 +26,13 @@ smallvec.workspace = true
 quizx = { workspace = true, optional = true }
 
 [dev-dependencies]
+postcard.workspace = true
+serde_json.workspace = true
 bloq_test = { path = "../bloq_test" }
 
 [features]
+# Versioned source snapshots for checked process and worker transport.
+serde = ["dep:serde", "glam/serde"]
 # Non-default: glTF export for 3D visualization. Pulls in gltf-json and base64.
 gltf = ["dep:gltf-json", "dep:base64"]
 # Non-default: graph-level verification by exact QuiZX contraction.

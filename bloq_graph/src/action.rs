@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 /// A binary operator in an action expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BinaryOp {
     /// Logical XOR.
     Xor,
@@ -36,6 +37,7 @@ impl BinaryOp {
 
 /// A boolean expression tree over measurement outcome variables.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Expr {
     /// A named variable reference (e.g., a measurement outcome name).
     Var(String),
@@ -121,6 +123,7 @@ fn needs_parens(expr: &Expr, parent_prec: u8, is_left: bool) -> bool {
 
 /// A single Pauli correction site for an [`Action::Feedback`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FeedbackTarget {
     /// Pauli basis of the correction to apply.
     pub pauli: PauliBasis,
@@ -148,6 +151,7 @@ impl FeedbackTarget {
 
 /// The target of a measurement action — either a node or a specific edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum MeasureTarget {
     /// Measurement on a node position.
     Node(IVec3),
@@ -166,6 +170,7 @@ pub enum MeasureTarget {
 /// variable definitions, conditional feedback, selective resolution,
 /// named structural branching, and post-selection via discard conditions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Action {
     /// Define a named boolean variable from an expression.
     Let {

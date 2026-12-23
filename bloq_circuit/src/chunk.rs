@@ -26,21 +26,6 @@ pub enum FlowMarker {
     Restart,
 }
 
-impl FlowMarker {
-    /// Combine a flow's marker with the marker of the chain it fuses into.
-    /// [`Detector`](FlowMarker::Detector) is the identity. Returns `None` when a
-    /// [`Discard`](FlowMarker::Discard) component meets a
-    /// [`Restart`](FlowMarker::Restart) one — a topology-dependent conflict
-    /// (not any one builder's invariant) that the caller rejects.
-    pub(crate) fn fuse(self, other: FlowMarker) -> Option<FlowMarker> {
-        match (self, other) {
-            (marker, FlowMarker::Detector) | (FlowMarker::Detector, marker) => Some(marker),
-            (a, b) if a == b => Some(a),
-            _ => None,
-        }
-    }
-}
-
 /// A stabilizer flow: a Pauli boundary condition `start` propagated through a
 /// chunk to `end`, together with the measurements it accumulates.
 ///
