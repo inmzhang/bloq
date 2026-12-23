@@ -651,6 +651,47 @@ struct LowerCx<'a, 'c> {
     hoisted_waits: FxHashMap<ScopedNode, (TaskId, Vec<ScopedNode>)>,
 }
 
+fn memory_pairs(
+    flows: &[bloq_ir::circuit::Flow],
+) -> Result<Vec<(&bloq_ir::circuit::Flow, &bloq_ir::circuit::Flow)>, LowerError> {
+    let mut creators = FxHashMap::default();
+    for flow in flows {
+        if !flow.end.is_empty()
+            && (!flow.start.is_empty() || creators.insert(&flow.end, flow).is_some())
+        {
+            return Err(LowerError::UnmatchedMemoryFlow);
+        }
+    }
+    let mut pairs = Vec::new();
+    for flow in flows.iter().filter(|flow| !flow.start.is_empty()) {
+        let creator = creators
+            .remove(&flow.start)
+            .ok_or(LowerError::UnmatchedMemoryFlow)?;
+        pairs.push((creator, flow));
+    }
+    if !creators.is_empty() {
+        return Err(LowerError::UnmatchedMemoryFlow);
+    }
+    Ok(pairs)
+}
+
+/// The incoming detector solves for the consumer's raw bit. With no
+/// physical round, the outgoing seam instead needs the creator's raw bit.
+fn initialize_frontier(initializers: &mut [FrontierInitializer], flows: &[BoundaryFlow]) {
+    let mut creators = FxHashMap::default();
+    for flow in flows {
+        if let (Some(record), [consumer]) = (flow.frontier_record, &*flow.parity.records) {
+            creators.insert(*consumer, (record, flow.parity.constant));
+        }
+    }
+    for init in initializers {
+        if let Some(&(record, sign)) = creators.get(&init.record) {
+            init.record = record;
+            init.parity.constant ^= sign;
+        }
+    }
+}
+
 impl LowerCx<'_, '_> {
     fn quantum_origin(&self, node: &BloqNode, source: Option<SourceRole>) -> TaskOrigin {
         let quantum = node.expect_quantum();
@@ -2097,20 +2138,7 @@ impl LowerCx<'_, '_> {
             // A syndrome has two half-flows. Compose the previous creator
             // with the current consumer once. The first cycle instead uses
             // the incoming seam detectors already composed by the IR edit.
-            let creators = template
-                .boundary_flows
-                .iter()
-                .filter(|flow| !flow.end.is_empty())
-                .map(|flow| (&flow.end, flow))
-                .collect::<FxHashMap<_, _>>();
-            for flow in template
-                .boundary_flows
-                .iter()
-                .filter(|flow| !flow.start.is_empty())
-            {
-                let previous = creators
-                    .get(&flow.start)
-                    .ok_or(LowerError::UnmatchedMemoryFlow)?;
+            for (previous, flow) in memory_pairs(&template.boundary_flows)? {
                 let [measurement] = previous.measurements.as_slice() else {
                     return Err(LowerError::InvalidFrontier(previous.measurements.len()));
                 };
@@ -2135,6 +2163,7 @@ impl LowerCx<'_, '_> {
                 });
             }
         }
+        initialize_frontier(&mut initializers, &boundary_flows);
         Ok(MemoryCycle {
             round_duration: stream_duration(&alternative.stream)?,
             stream: alternative.stream.clone(),
@@ -3112,6 +3141,96 @@ mod tests {
                 .unwrap();
             assert_eq!(result.artifact.decoder_decisions.len(), 1);
         }
+    }
+
+    #[test]
+    fn inserted_memory_requires_exactly_one_creator_per_consumer() {
+        use bloq_ir::circuit::{Flow, Pauli};
+        let face = PauliMap::from_unique_entries([(IVec2::ZERO, Pauli::Z)]);
+        let create = Flow::new(PauliMap::empty(), face.clone());
+        let consume = Flow::new(face.clone(), PauliMap::empty());
+        for flows in [
+            vec![Flow::new(face.clone(), face)],
+            vec![create.clone(), create.clone(), consume.clone()],
+            vec![create.clone()],
+            vec![consume.clone()],
+            vec![create.clone(), consume.clone(), consume.clone()],
+        ] {
+            assert!(matches!(
+                memory_pairs(&flows),
+                Err(LowerError::UnmatchedMemoryFlow)
+            ));
+        }
+        assert_eq!(memory_pairs(&[create, consume]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn signed_zero_round_wait_supplies_the_creator_record() {
+        for creator in [1, 2] {
+            let mut initializers = [FrontierInitializer {
+                record: 1,
+                parity: RecordParity {
+                    records: [0].into(),
+                    constant: true,
+                },
+            }];
+            let flow = BoundaryFlow {
+                start: Default::default(),
+                end: Default::default(),
+                frontier_record: Some(creator),
+                parity: RecordParity {
+                    records: [1].into(),
+                    constant: true,
+                },
+            };
+            initialize_frontier(&mut initializers, &[flow]);
+            assert_eq!(initializers[0].record, creator);
+            assert_eq!(
+                initializers[0].parity,
+                RecordParity {
+                    records: [0].into(),
+                    constant: false
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn guarded_retry_and_terminal_seams_reject_dynamic_waits_before_padding() {
+        let mut bloq = Bloq::new();
+        let mut retry = BloqNode::region(RegionNode::RepeatUntilSuccess {
+            body: SubGraph::new(),
+            restart_source: None,
+            restart_condition: ClassicalExpr::Const(false),
+        });
+        retry.activation = Some(0);
+        let from = bloq.add_node(retry);
+        let to = guarded_stage(&mut bloq, 1);
+        bloq.add_edge(from, to, BloqEdge::quantum(vec![]));
+        assert!(matches!(
+            materialize_dynamic_waits(&mut bloq),
+            Err(LowerError::GuardedDynamicWait { .. })
+        ));
+
+        let mut bloq = Bloq::new();
+        let from = guarded_stage(&mut bloq, 0);
+        let to = guarded_stage(&mut bloq, 1);
+        let mut edge = BloqEdge::quantum(vec![]);
+        let BloqEdge::Quantum(seam) = &mut edge else {
+            unreachable!()
+        };
+        seam.guard = Some(from.into());
+        bloq.add_edge(from, to, edge);
+        bloq.set_logical_outputs(vec![bloq_ir::LogicalOutput {
+            port: IVec3::ZERO,
+            instance: TemplateInstanceId(0),
+            x: PauliMap::empty(),
+            z: PauliMap::empty(),
+        }]);
+        assert!(matches!(
+            materialize_terminal_holds(&mut bloq, &mut DynamicWaits::default()),
+            Err(LowerError::GuardedDynamicWait { .. })
+        ));
     }
 
     #[test]

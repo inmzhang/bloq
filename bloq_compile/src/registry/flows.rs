@@ -479,9 +479,9 @@ impl GuardedFlowEngine {
                 }
             }
         }
+        let keep = diagram.negate(general)?;
         for mut row in old {
             if general != ZERO {
-                let keep = diagram.negate(general)?;
                 row.body.active = diagram.apply(BooleanOp::And, row.body.active, keep)?;
             }
             if row.body.active != ZERO {

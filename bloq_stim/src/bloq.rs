@@ -1256,10 +1256,13 @@ impl<'a> BloqStimEmitter<'a> {
                     completed.push(entry.node);
                 }
             }
-            // Output Paulis read the state immediately after the final
-            // operations, before the slot boundary and its idle channel.
+            // An authored final tick puts the output face after the idle
+            // channel. A synthetic alignment tick comes after the face.
             for &node_id in &completed {
                 let emission = nodes.get(&node_id).expect("completed node is prepared");
+                if emission.ends_with_tick {
+                    continue;
+                }
                 for (index, (_, operator_out)) in &emission.boundary_faces {
                     self.emit_observable_pauli_line(*index, operator_out)?;
                 }
@@ -1292,6 +1295,9 @@ impl<'a> BloqStimEmitter<'a> {
                 }
                 needs_boundary_tick |=
                     self.emit_aligned_circuit(&emission.circuit, Some(&emission.annotations))?;
+                for (index, (_, operator_out)) in &emission.boundary_faces {
+                    self.emit_observable_pauli_line(*index, operator_out)?;
+                }
             }
             if needs_boundary_tick {
                 self.output.push_str("TICK\n");
@@ -3406,6 +3412,48 @@ mod tests {
 
         let text = emit_bloq_stim(&graph).expect("unreachable bodies are not emitted");
         assert!(text.lines().any(|line| line == "H 0"), "{text}");
+    }
+
+    #[test]
+    fn aligned_output_face_respects_authored_tick_and_idle_noise() {
+        let noise = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        };
+        for trailing_tick in [false, true] {
+            let mut circuit = CoordCircuit::new();
+            circuit.do_gate(GateType::H, [ivec2(0, 0)]).unwrap();
+            circuit.tick();
+            circuit.do_gate(GateType::H, [ivec2(1, 0)]).unwrap();
+            if trailing_tick {
+                circuit.tick();
+            }
+            let mut graph = Bloq::new();
+            let quantum = template_node_with_circuit(&mut graph, circuit);
+            let owner = graph.add_node(quantum);
+            let observable = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
+                index: Some(0),
+                measurements: vec![],
+                operators: vec![InstanceBoundaryOperator {
+                    instance: TemplateInstanceId(0),
+                    face: BoundaryFace::Output,
+                    operator: [(ivec2(0, 0), Pauli::Z)].into_iter().collect(),
+                }],
+            }));
+            graph.add_edge(owner, observable, BloqEdge::Order);
+            let text = emit_bloq_stim_with(
+                &graph,
+                &BloqStimOptions::new()
+                    .with_noise(&noise)
+                    .with_align_moments(true),
+            )
+            .unwrap();
+            let face = text.find("OBSERVABLE_INCLUDE(0) Z0").unwrap();
+            let tick = text.rfind("TICK").unwrap();
+            assert_eq!(face > tick, trailing_tick, "{text}");
+            let idle = text.rfind("DEPOLARIZE1(0.125) 0").unwrap();
+            assert_eq!(face > idle, trailing_tick, "{text}");
+        }
     }
 
     #[test]

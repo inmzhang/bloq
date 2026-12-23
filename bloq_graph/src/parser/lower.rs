@@ -784,6 +784,14 @@ fn action_error_span(
         crate::BlockGraphError::Stabilizer(
             crate::StabilizerError::MeasurementSurfaceUnavailable { mvar },
         ) => return find_measure_name_span(statements, mvar),
+        crate::BlockGraphError::Stabilizer(crate::StabilizerError::DependentCrossingReadouts {
+            labels,
+        }) => {
+            return labels
+                .iter()
+                .rev()
+                .find_map(|name| find_measure_name_span(statements, name));
+        }
         crate::BlockGraphError::PipeNotFound(src, dst)
         | crate::BlockGraphError::MeasurementEdgeMissingTimeBasis(src, dst) => {
             return find_action_span(statements, 0, |statement| {
@@ -1177,6 +1185,29 @@ mod tests {
         assert_eq!(
             &source[span.start as usize..span.end as usize],
             "m = measure 0"
+        );
+    }
+
+    #[test]
+    fn dependent_crossing_points_to_the_last_involved_measurement() {
+        let source = "BLOG 1.0\n0: XXZ [0,0,0]\n1: XXZ [1,0,0]\nm = measure 0\nn = measure 1\n";
+        let ast = crate::parse_blog_to_ast(source).unwrap();
+        let error =
+            crate::BlockGraphError::Stabilizer(crate::StabilizerError::DependentCrossingReadouts {
+                labels: vec!["m".into(), "n".into()],
+            });
+        let span = action_error_span(
+            &error,
+            &crate::BlockGraph::new(),
+            &ast.action_stmts,
+            &ast.data_stmts,
+            &|_, _| None,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            &source[span.start as usize..span.end as usize],
+            "n = measure 1"
         );
     }
 

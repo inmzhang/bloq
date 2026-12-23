@@ -449,8 +449,15 @@ impl Bloq {
         // Project SEM-MERGE timing onto members before expanding any loop.
         let mut plan = FlattenPlan::default();
         for (_, level) in self.levels() {
-            let mut predicates = crate::membership::PredicateAnalysis::new(level);
             work.charge(level.node_count())?;
+            let defaults = bloq_utils::boolean::BooleanLimits::DEFAULT;
+            let mut predicates = crate::membership::PredicateAnalysis::with_limits(
+                level,
+                bloq_utils::boolean::BooleanLimits {
+                    max_steps: defaults.max_steps.min(work.limits.max_work - work.used),
+                    ..defaults
+                },
+            );
             for (id, quantum) in level.quantum_nodes() {
                 work.charge(quantum.detector_bundles.len())?;
                 for use_ in &quantum.detector_bundles {
@@ -471,6 +478,13 @@ impl Bloq {
         }
         if plan.pending.is_empty() {
             return Ok(());
+        }
+        // Signatures describe the original instances. Rebuilding a bundle
+        // from replacement IDs must never repair a malformed binding.
+        for (_, level) in self.levels() {
+            for (_, node) in level.quantum_nodes() {
+                self.check_detector_bundle_bindings(node, |id| plan.originals.get(&id).copied())?;
+            }
         }
         // Check cumulative expansion before materializing even the first template.
         for template in &plan.pending {
@@ -529,7 +543,8 @@ impl Bloq {
                 let index = self
                     .detector_bundles()
                     .len()
-                    .saturating_add(replacement_bundles.len());
+                    .checked_add(replacement_bundles.len())
+                    .ok_or(crate::DetectorBundleError::CountOverflow)?;
                 let new = DetectorBundleId(
                     u32::try_from(index).map_err(|_| crate::DetectorBundleError::CountOverflow)?,
                 );
@@ -554,6 +569,7 @@ impl Bloq {
 
 #[derive(Default)]
 struct FlattenPlan {
+    originals: FxMap<TemplateInstanceId, TemplateId>,
     instances: FxMap<TemplateInstanceId, TemplateId>,
     pending: Vec<BloqTemplate>,
     variants: FxMap<(TemplateId, Vec<crate::instantiation::TickInsertion>), TemplateId>,
@@ -578,6 +594,15 @@ impl FlattenPlan {
         let mut needed = false;
         for instance in &quantum.instances {
             let old = instance.template_id;
+            if self
+                .originals
+                .insert(instance.id, old)
+                .is_some_and(|previous| previous != old)
+            {
+                return Err(merge_error(
+                    crate::NodeTemplateInstanceMergeError::MembershipSelectionRequired,
+                ));
+            }
             let requires = match self.needs_flatten.entry(old) {
                 std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
@@ -603,6 +628,7 @@ impl FlattenPlan {
             .filter(|guard| !guard.instances.is_empty())
             .collect::<Vec<_>>();
         if quantum.instances.len() > 1 && !guards.is_empty() {
+            let before = predicates.steps();
             let inputs = guards
                 .iter()
                 .map(|guard| predicates.input(id, guard.input))
@@ -615,6 +641,7 @@ impl FlattenPlan {
             let choices = predicates
                 .value_tuples_up_to(&inputs, limit + 1)
                 .map_err(merge_error)?;
+            work.charge(predicates.steps() - before)?;
             work.charge(cost.saturating_mul(choices.len()))?;
             for choice in choices {
                 let excluded = guards
@@ -667,6 +694,9 @@ impl FlattenPlan {
                     .iter()
                     .map(|&id| &program.templates()[id].circuit)
                     .collect::<Vec<_>>();
+                for circuit in &circuits {
+                    work.charge(crate::instantiation::circuit_work(circuit))?;
+                }
                 crate::instantiation::merge_tick_insertions(&circuits).map_err(merge_error)?
             } else {
                 vec![Vec::new()]
@@ -1155,6 +1185,67 @@ mod tests {
     }
 
     #[test]
+    fn flatten_preserves_idle_peer_ticks_and_noise_through_nested_repeats() {
+        use crate::lowering::InstantiationOptions;
+        use bloq_circuit::{GateType, NoiseModel};
+        let mut circuit = CoordCircuit::new();
+        circuit.do_gate(GateType::H, [ivec2(0, 0)]).unwrap();
+        let inner = circuit.add_body(CircuitBody::from_ops(vec![
+            Op::Gate {
+                gate: GateType::X,
+                qubits: vec![ivec2(0, 0)],
+            },
+            Op::Tick,
+        ]));
+        let outer = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+            body: inner,
+            repetitions: 2,
+        }]));
+        circuit.push_repeat(outer, 2);
+        let mut idle = CoordCircuit::new();
+        idle.do_gate(GateType::H, [ivec2(0, 0)]).unwrap();
+        idle.tick();
+        idle.tick();
+        let mut program = Bloq::new();
+        let mut node = BloqNode::from_members(vec![]);
+        for (index, circuit) in [circuit, idle].into_iter().enumerate() {
+            let template = program.add_template(BloqTemplate::new(circuit));
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(
+                    TemplateInstanceId(index as u32),
+                    template,
+                    ivec2(index as i32, 0),
+                ));
+        }
+        let id = program.add_node(node);
+        let noise = NoiseModel {
+            p_idle: 0.125,
+            ..NoiseModel::uniform_depolarizing(0.0)
+        };
+        let ops = |program: &Bloq, noisy| {
+            let mut circuit = if noisy {
+                program[id].emission_plan_with_options(
+                    program.templates(),
+                    InstantiationOptions::noisy(&noise),
+                )
+            } else {
+                program[id].emission_plan(program.templates())
+            }
+            .unwrap()
+            .circuit;
+            circuit.flatten().unwrap();
+            circuit.body(circuit.entry_body()).unwrap().ops().to_vec()
+        };
+        let before = ops(&program, false);
+        let noisy = ops(&program, true);
+        assert!(noisy.iter().any(|op| matches!(op, Op::Depolarize1 { .. })));
+        program.flatten().unwrap();
+        assert_eq!(ops(&program, false), before);
+        assert_eq!(ops(&program, true), noisy);
+    }
+
+    #[test]
     fn flatten_respects_disabled_peer_and_shared_singleton_timing() {
         let (template, _, _, repeated) = looped_template();
         let mut bloq = Bloq::new();
@@ -1199,6 +1290,22 @@ mod tests {
         let multi = member(2, id);
         bloq.add_edge(disabled, single, crate::BloqEdge::value(0));
         bloq.add_edge(single, multi, crate::BloqEdge::Order);
+        let mut conditional = bloq.clone();
+        *conditional.node_mut(disabled).unwrap() = BloqNode::classical(
+            crate::ClassicalNode::observable_fragment(Vec::new(), Vec::new()),
+        );
+        conditional
+            .node_mut(single)
+            .unwrap()
+            .expect_quantum_mut()
+            .instances[1]
+            .template_id = id;
+        let result = conditional.flatten();
+        assert!(
+            matches!(&result, Err(FlattenError::Merge(error))
+            if matches!(**error, crate::NodeTemplateInstanceMergeError::MembershipSelectionRequired)),
+            "{result:?}"
+        );
         bloq.validate().unwrap();
         let before = bloq.to_binary();
         assert!(matches!(
@@ -1226,6 +1333,27 @@ mod tests {
                 &[q.instances[0].template_id]
             );
         }
+    }
+
+    #[test]
+    fn flat_instances_cannot_redefine_an_existing_template_binding() {
+        let mut program = Bloq::new();
+        for x in [0, 1] {
+            let mut circuit = CoordCircuit::new();
+            circuit.measure(PauliBasis::Z, [ivec2(x, 0)]);
+            let template = program.add_template(BloqTemplate::new(circuit));
+            let mut node = BloqNode::from_members(vec![]);
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(
+                    TemplateInstanceId(0),
+                    template,
+                    ivec2(0, 0),
+                ));
+            program.add_node(node);
+        }
+        assert!(matches!(program.flatten(), Err(FlattenError::Merge(error))
+            if matches!(*error, crate::NodeTemplateInstanceMergeError::MembershipSelectionRequired)));
     }
 
     #[test]
@@ -1262,6 +1390,19 @@ mod tests {
                 offset: ivec2(0, 0),
             });
         let node_id = bloq.add_node(node);
+
+        let mut malformed = bloq.clone();
+        malformed
+            .node_mut(node_id)
+            .unwrap()
+            .expect_quantum_mut()
+            .detector_bundles[0]
+            .instances[0] = TemplateInstanceId(1);
+        let before = malformed.to_binary();
+        assert!(
+            matches!(malformed.flatten(), Err(FlattenError::DetectorBundle(crate::DetectorBundleError::OwnerTemplateMismatch { expected, actual, .. })) if expected == looped_id && actual == flat_id)
+        );
+        assert_eq!(malformed.to_binary(), before);
 
         let original = bloq.to_text();
         assert!(

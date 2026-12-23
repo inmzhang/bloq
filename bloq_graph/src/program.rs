@@ -2970,7 +2970,8 @@ mod tests {
                     let upper = STAGE
                         .replace("module Stage", "module StageDual")
                         .replace("ZXZ", if effective { "XZX" } else { "ZXZ" })
-                        .replace("] -> +Z\n  [", &format!("] {} +Z\n  [", arrow(right)));
+                        .replace("] -> +Z\n  [", &format!("] {} +Z\n  [", arrow(right)))
+                        .replace("\n}", "\n  feedback X 0\n}");
                     let root = DIRECT_PAIR.replace("-H>", arrow(parent));
                     let source = format!("BLOG 1.0\n{lower}\n{upper}\n{root}");
                     let program = parse_inline_graph(&source).unwrap();
@@ -2988,10 +2989,16 @@ mod tests {
                     assert!(
                         matches!(&linked.actions()[0], Action::Feedback { targets, .. } if targets[0].pauli == expected)
                     );
-                    let incompatible = source.replace("1: XZX [0, 0, 0]", "1: ZXZ [0, 0, 0]");
-                    if effective {
-                        parse_inline_graph(&incompatible).unwrap_err();
-                    }
+                    let expected = if right { PauliBasis::Z } else { PauliBasis::X };
+                    assert!(
+                        matches!(&linked.actions()[1], Action::Feedback { targets, .. } if targets[0].pauli == expected)
+                    );
+                    let incompatible = upper.replace(
+                        if effective { "XZX" } else { "ZXZ" },
+                        if effective { "ZXZ" } else { "XZX" },
+                    );
+                    parse_inline_graph(&format!("BLOG 1.0\n{lower}\n{incompatible}\n{root}"))
+                        .unwrap_err();
 
                     // Docking writes only the user-requested part of the seam.
                     let mut docked = parse_inline_graph(&format!(

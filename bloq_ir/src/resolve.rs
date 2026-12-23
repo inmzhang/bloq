@@ -315,7 +315,8 @@ impl Bloq {
     /// # Errors
     ///
     /// Returns [`ResolveError`] when the node is quantum, when a region
-    /// declares no result, or when the fold reaches a node
+    /// declares no result (including the text spelling `result false`),
+    /// or when the fold reaches a node
     /// the path does not fix — a fragment's per-shot record, or an
     /// observable with no forced value.
     pub fn classical_value(
@@ -661,6 +662,9 @@ impl<'a> Resolver<'a> {
             }
         }
         if let Some(RegionNode::RepeatUntilSuccess { body, .. }) = payload.try_region() {
+            // A missing export (including an explicit `result false`) has
+            // no producer to resolve. The restart predicate only controls
+            // retries and cannot stand in for the body's Boolean output.
             let result = body
                 .value_output()
                 .ok_or(ResolveError::UnsupportedNode { node })?;

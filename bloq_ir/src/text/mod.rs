@@ -336,6 +336,21 @@ mod tests {
     }
 
     #[test]
+    fn deeply_fused_predicates_round_trip_through_text() {
+        let mut text = String::from("BLOQIR 1\ngraph {\n n0 observable fragment\n");
+        for i in 1..=100 {
+            text.push_str(&format!(
+                " n{i} compute !in0\n n{} -> n{i} value 0\n",
+                i - 1
+            ));
+        }
+        text.push('}');
+        let mut program = Bloq::from_text(&text).unwrap();
+        program.optimize().unwrap();
+        assert_same_program(&program, &Bloq::from_text(&program.to_text()).unwrap());
+    }
+
+    #[test]
     fn expression_codecs_preserve_arity_nesting_and_selection_order() {
         use crate::ClassicalExpr::{self, And, Const, In, Or, Xor};
         let mut expressions = Vec::new();

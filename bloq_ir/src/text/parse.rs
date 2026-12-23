@@ -1763,8 +1763,8 @@ fn parse_expr(stmt: &Stmt<'_>, source: &str) -> Result<ClassicalExpr> {
 
 impl ExprParser<'_, '_> {
     fn nested(&mut self, parse: fn(&mut Self) -> Result<ClassicalExpr>) -> Result<ClassicalExpr> {
-        if self.depth >= 64 {
-            return Err(self.stmt.err("expression nesting exceeds 64 levels"));
+        if self.depth >= 256 {
+            return Err(self.stmt.err("expression nesting exceeds 256 levels"));
         }
         self.depth += 1;
         let result = parse(self);

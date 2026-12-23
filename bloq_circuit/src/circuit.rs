@@ -1779,6 +1779,42 @@ mod tests {
     }
 
     #[test]
+    fn measurement_columns_follow_both_paths_through_a_shared_body() {
+        let (mut circuit, looped, trailing) = looped_and_trailing_circuit(0);
+        let Op::Repeat { body, .. } = circuit.body(circuit.entry_body()).unwrap().ops()[0] else {
+            unreachable!()
+        };
+        assert_eq!(circuit.repeat_depth().unwrap(), 0);
+        for repetitions in [2, 3] {
+            let peer = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
+                body,
+                repetitions,
+            }]));
+            circuit.push_repeat(peer, 1);
+            let columns = circuit.body_measurement_columns(peer).unwrap();
+            assert_eq!(columns.count(), repetitions);
+            assert_eq!(columns.column(trailing), None);
+            assert_eq!(columns.column(looped), Some(repetitions - 1));
+        }
+        assert_eq!(circuit.repeat_depth().unwrap(), 2);
+        let columns = circuit.expanded_measurement_columns().unwrap();
+        assert_eq!(columns.count(), 6);
+        assert_eq!(columns.column(trailing), Some(0));
+        assert_eq!(columns.column(looped), Some(5));
+    }
+
+    #[test]
+    fn repeat_depth_checks_dead_body_references() {
+        for body in [BodyId(0), BodyId(999)] {
+            let mut circuit = CoordCircuit::new();
+            circuit.push_repeat(body, 0);
+            assert!(
+                matches!(circuit.repeat_depth(), Err(CircuitError::InvalidCircuitBody(id)) if id == body)
+            );
+        }
+    }
+
+    #[test]
     fn expanded_columns_report_the_last_occurrence_of_a_looped_measurement() {
         let (circuit, looped, trailing) = looped_and_trailing_circuit(4);
 

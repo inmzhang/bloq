@@ -3196,10 +3196,13 @@ impl GuardedSurfaceSpace {
         basis: &[BooleanRow],
         names: &[(String, usize)],
     ) -> Result<(), BlockGraphError> {
+        self.charge_row_copy(basis)?;
+        let mut closed = basis.to_vec();
+        self.exclude_outputs(&mut closed, zx)?;
         let mut rows = vec![BooleanRow::default(); names.len()];
         let first = self.columns.len() * 2;
-        self.topology.diagram.charge(basis.len() + names.len())?;
-        for (index, row) in basis.iter().enumerate() {
+        self.topology.diagram.charge(closed.len() + names.len())?;
+        for (index, row) in closed.iter().enumerate() {
             if row.active != ONE {
                 return Ok(());
             }
@@ -3222,19 +3225,97 @@ impl GuardedSurfaceSpace {
             });
         for (i, (mut row, target)) in rows.into_iter().zip(measures).enumerate() {
             if let MeasureTarget::Node(pos) = target
-                && zx
-                    .node_at(pos)
-                    .is_some_and(|node| zx.neighbor_ids(node.id).len() >= 2)
+                && zx.node_at(pos).is_some_and(|node| {
+                    let neighbors = zx.neighbor_ids(node.id);
+                    matches!(node.kind, NodeKind::X | NodeKind::Z)
+                        && neighbors.len() >= 2
+                        && neighbors
+                            .iter()
+                            .any(|&other| zx.nodes()[other].pos.z == pos.z)
+                })
                 && !row.terms().is_empty()
             {
-                row.set(basis.len() + i, ONE);
+                row.set(closed.len() + i, ONE);
                 prefix.push(row);
             }
         }
         if prefix.len() > 1 {
-            self.independent_readouts(prefix, basis.len(), names)?;
+            self.independent_readouts(prefix, closed.len(), names)?;
         }
         Ok(())
+    }
+
+    /// A first readable row can collide with another reader. Try the
+    /// preferred representatives together first. On a collision use shortest
+    /// augmenting paths to exchange earlier choices without losing rank.
+    fn select_crossing_readouts(
+        &mut self,
+        selected: Vec<BooleanRow>,
+        physical_columns: usize,
+        names: &[(String, usize)],
+        alternatives: impl Fn(&mut Self, usize) -> Result<Vec<BooleanRow>, BlockGraphError>,
+    ) -> Result<Vec<BooleanRow>, BlockGraphError> {
+        self.charge_row_copy(&selected)?;
+        let error = match self.independent_readouts(selected.clone(), physical_columns, names) {
+            Err(
+                error @ BlockGraphError::Stabilizer(StabilizerError::DependentCrossingReadouts {
+                    ..
+                }),
+            ) => error,
+            other => return other,
+        };
+        let mut chosen = Vec::new();
+        for (index, preferred) in selected.into_iter().enumerate() {
+            self.charge_row_copy(&chosen)?;
+            let pivots = self.independent_readouts(chosen.clone(), physical_columns, names)?;
+            let mut queue = std::collections::VecDeque::from([index]);
+            let mut parent = vec![None; index + 1];
+            let mut preferred = Some(preferred);
+            'search: loop {
+                let Some(mut reader) = queue.pop_front() else {
+                    return Err(error);
+                };
+                let mut candidates = Vec::new();
+                if let Some(row) = preferred.take() {
+                    candidates.push(row);
+                }
+                candidates.extend(alternatives(self, reader)?);
+                for mut row in candidates {
+                    self.topology
+                        .diagram
+                        .charge(row.terms().len() + pivots.len())?;
+                    let mut residual = row.clone();
+                    for pivot in &pivots {
+                        let bit = residual.get(pivot.terms()[0].0);
+                        residual.xor_scaled(pivot, bit, &mut self.topology.diagram)?;
+                    }
+                    if residual
+                        .terms()
+                        .first()
+                        .is_some_and(|&(column, _)| column < physical_columns)
+                    {
+                        while reader != index {
+                            chosen[reader] = row;
+                            (reader, row) = parent[reader].take().expect("queued exchange");
+                        }
+                        chosen.push(row);
+                        break 'search;
+                    }
+                    // The remaining tags identify exactly the readers
+                    // this candidate could replace in the current span.
+                    for &(tag, _) in residual.terms() {
+                        let displaced = tag - physical_columns;
+                        if displaced != index && displaced != reader && parent[displaced].is_none()
+                        {
+                            self.topology.diagram.charge(row.terms().len())?;
+                            parent[displaced] = Some((reader, row.clone()));
+                            queue.push_back(displaced);
+                        }
+                    }
+                }
+            }
+        }
+        self.independent_readouts(chosen, physical_columns, names)
     }
 
     /// A crossing centre is an OR of arm support, not a linear Pauli column.
@@ -3306,22 +3387,20 @@ impl GuardedSurfaceSpace {
                     .map(|&(column, _)| (packed_columns[&column], Pauli::X)),
             ));
         }
-        let mut prefix = Vec::new();
+        let mapped = |columns: &BTreeMap<_, _>, coordinates: &SurfaceCoordinates, column, axis| {
+            let original = original_readout_bit(zx, columns, column, axis)?;
+            let compact = coordinates.bit(original)?;
+            packed_columns
+                .get(&compact)
+                .map(|&column| (column, Pauli::X))
+        };
+        let mut selected = Vec::new();
         for (name, coordinate) in names {
-            self.topology.diagram.charge(closed.len())?;
-            let columns = &self.columns;
-            let coordinates = &self.coordinates;
             let combination = readable_representative(
                 zx,
                 &packed,
                 name,
-                |column, axis| {
-                    let original = original_readout_bit(zx, columns, column, axis)?;
-                    let compact = coordinates.bit(original)?;
-                    packed_columns
-                        .get(&compact)
-                        .map(|&column| (column, Pauli::X))
-                },
+                |c, a| mapped(&self.columns, &self.coordinates, c, a),
                 &mut self.topology.diagram,
             )?;
             let mut row = BooleanRow::default();
@@ -3329,9 +3408,31 @@ impl GuardedSurfaceSpace {
                 row.xor_scaled(&closed[index], ONE, &mut self.topology.diagram)?;
             }
             row.set(*coordinate, ONE);
-            prefix.push(row);
+            selected.push(row);
         }
-        prefix = self.independent_readouts(prefix, physical_columns, names)?;
+        let mut prefix =
+            self.select_crossing_readouts(selected, physical_columns, names, |space, reader| {
+                let (name, coordinate) = &names[reader];
+                let choices = readable_choices(
+                    zx,
+                    &packed,
+                    name,
+                    |c, a| mapped(&space.columns, &space.coordinates, c, a),
+                    &mut space.topology.diagram,
+                    true,
+                )?;
+                choices
+                    .into_iter()
+                    .map(|combination| {
+                        let mut row = BooleanRow::default();
+                        for i in combination.iter_ones() {
+                            row.xor_scaled(&closed[i], ONE, &mut space.topology.diagram)?;
+                        }
+                        row.set(*coordinate, ONE);
+                        Ok(row)
+                    })
+                    .collect()
+            })?;
         // Complete with physical directions independent of the named prefix.
         // These new basis vectors carry no original readable-value identity.
         self.topology.diagram.charge(rows.len())?;
@@ -4006,6 +4107,17 @@ fn readable_representative(
     map_component: impl Fn(usize, Pauli) -> Option<(usize, Pauli)>,
     diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
 ) -> Result<crate::zx::CoeffVec, BlockGraphError> {
+    Ok(readable_choices(zx, rows, name, map_component, diagram, false)?.remove(0))
+}
+
+fn readable_choices(
+    zx: &ZXGraph,
+    rows: &[crate::PauliString],
+    name: &str,
+    map_component: impl Fn(usize, Pauli) -> Option<(usize, Pauli)>,
+    diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
+    all: bool,
+) -> Result<Vec<crate::zx::CoeffVec>, BlockGraphError> {
     let unavailable = || StabilizerError::MeasurementSurfaceUnavailable {
         mvar: name.to_owned(),
     };
@@ -4059,7 +4171,7 @@ fn readable_representative(
     let present = |row: &crate::PauliString, component: &Option<(usize, Pauli)>| {
         component.is_some_and(|(column, axis)| row.get(column) & axis)
     };
-    for constraints in [isolated, exact] {
+    for constraints in [isolated, exact].into_iter().skip(usize::from(all)) {
         crate::CancellationToken::checkpoint()?;
         let row_words = rows
             .first()
@@ -4093,7 +4205,19 @@ fn readable_representative(
             .find(|(row, _)| readable.iter().any(|component| present(row, component)))
         {
             diagram.charge(coefficient_words)?;
-            return Ok(combination.clone());
+            if !all {
+                return Ok(vec![combination.clone()]);
+            }
+            // A readable vector plus any unreadable kernel vector remains
+            // readable. This gives a spanning set without enumerating XORs.
+            let base = combination.clone();
+            for (row, value) in kernel[pivots..].iter().zip(&mut combinations[pivots..]) {
+                diagram.charge(coefficient_words + readable.len())?;
+                if !readable.iter().any(|component| present(row, component)) {
+                    value.xor_assign(&base);
+                }
+            }
+            return Ok(combinations.split_off(pivots));
         }
     }
     Err(unavailable().into())
@@ -4252,6 +4376,68 @@ m = measure 0";
             .find(|row| row.measurement_name() == Some("m"))
             .unwrap();
         assert_eq!(read.stabilizer.interior_nodes[&IVec3::NEG_X], Pauli::Z);
+    }
+
+    #[test]
+    fn crossing_readers_can_exchange_colliding_representatives() {
+        let graph = deferred_graph(
+            "BLOG 1.0
+0: XXZ [0,0,0]
+1: ZXZ [1,0,0]
+2: ZXZ [-1,0,0]
+3: XZZ [0,1,0]
+4: XZZ [0,-1,0]
+0 -> 1
+0 -> 2
+0 -> 3
+0 -> 4
+m0 = measure 0
+m1 = measure 1
+m2 = measure 2",
+        );
+        graph.validate().unwrap();
+        let rows = graph.stabilizers().unwrap();
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.measurement_name().is_some())
+                .count(),
+            3
+        );
+        let mut space = surface_space(&graph, ModuleCertificationLimits::DEFAULT);
+        let zx = space.take_representative_zx().unwrap();
+        assert!(matches!(
+            space.check_crossing_readout(&zx, &BooleanRow::default(), "m0", IVec3::ZERO, Pauli::Z),
+            Err(BlockGraphError::Stabilizer(
+                StabilizerError::MeasurementSurfaceUnavailable { .. }
+            ))
+        ));
+    }
+
+    #[test]
+    fn temporal_wire_readouts_are_not_diagnosed_as_crossings() {
+        for end in ["ZXZ", "Port"] {
+            let graph = deferred_graph(&format!(
+                "BLOG 1.0
+0: ZXZ [0,0,0]
+1: ZXZ [0,0,1]
+2: ZXZ [0,0,2]
+3: {end} [0,0,3]{}
+0 -> 1
+1 -> 2
+2 -> 3
+m = measure 1
+n = measure 2",
+                if end == "Port" { " role=output" } else { "" }
+            ));
+            let error = graph.validate().unwrap_err();
+            assert!(
+                !matches!(
+                    error,
+                    BlockGraphError::Stabilizer(StabilizerError::DependentCrossingReadouts { .. })
+                ),
+                "{error:?}"
+            );
+        }
     }
 
     #[test]

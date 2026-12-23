@@ -816,6 +816,35 @@ mod tests {
     }
 
     #[test]
+    fn repeated_column_equations_keep_distinct_boolean_weights_under_reordering() {
+        let cache = ModuleRelations::default();
+        let mut diagram = BooleanDecisionDiagram::default();
+        let a = diagram.make_node(0, ZERO, ONE).unwrap();
+        let b = diagram.make_node(1, ZERO, ONE).unwrap();
+        let rows = vec![
+            BooleanRow::from_terms(ONE, [(0, ONE)]),
+            BooleanRow::from_terms(ONE, [(1, ONE)]),
+        ];
+        let mut terms = vec![(0, a), (1, ONE), (0, b)];
+        let limits = ModuleCertificationLimits::DEFAULT;
+        let expected =
+            close_equations(rows.clone(), &[terms.clone()], &mut diagram, limits).unwrap();
+        for _ in 0..2 {
+            let reduced = cache
+                .reduce_compact(
+                    rows.clone(),
+                    vec![terms.clone()],
+                    &[0],
+                    &mut diagram,
+                    limits,
+                )
+                .unwrap();
+            assert_eq!(explicit(&expand(&reduced)), explicit(&expected));
+            terms.reverse();
+        }
+    }
+
+    #[test]
     fn scopes_without_seams_only_remove_inactive_rows() {
         let limits = ModuleCertificationLimits::DEFAULT;
         let mut diagram = BooleanDecisionDiagram::default();

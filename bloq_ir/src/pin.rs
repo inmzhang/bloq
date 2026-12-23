@@ -825,6 +825,35 @@ mod tests {
     }
 
     #[test]
+    fn pinning_a_fragment_keeps_its_recipe_and_overrides_its_value() {
+        let program = Bloq::from_text(
+            "BLOQIR 1
+graph {
+ n0 observable fragment from selector choice
+ n1 compute in0 from frame x (0,0,1)
+ n2 observable 0
+ n3 compute 0 from frame z (0,0,1)
+ n0 -> n1 value 0
+ n0 -> n2 compose 0
+}",
+        )
+        .unwrap();
+        let pinned = program
+            .pin_membership(&BTreeMap::from([("choice".to_owned(), true)]))
+            .unwrap();
+        pinned.validate().unwrap();
+        assert_eq!(
+            pinned.classical_value(BloqNodeId(1), crate::ClassicalAssignment::Uniform(false)),
+            Ok(true)
+        );
+        assert!(
+            pinned
+                .incoming(BloqNodeId(2))
+                .any(|edge| matches!(edge.edge, BloqEdge::Compose { .. }))
+        );
+    }
+
+    #[test]
     fn pinning_keeps_an_inactive_indexed_observables_ports_false() {
         let program = Bloq::from_text(
             "BLOQIR 1

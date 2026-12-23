@@ -3819,6 +3819,35 @@ graph {{
     }
 
     #[test]
+    fn zero_count_repeat_still_requires_declared_state() {
+        let (mut circuit, body) = empty_repeat_circuit();
+        circuit.body_mut(circuit.entry_body()).unwrap().ops_mut()[0] = Op::Repeat {
+            body,
+            repetitions: 0,
+        };
+        let mut program = Bloq::new();
+        program.add_template(BloqTemplate::with_parts(
+            circuit,
+            vec![],
+            vec![TemplateRepeatState {
+                body,
+                state: LoopStateId(0),
+                initial: DetectorParity::default(),
+                next: DetectorParity::from_terms([DetectorTerm::LoopState(LoopStateId(1))]),
+            }],
+            vec![],
+            vec![],
+        ));
+        assert!(matches!(
+            program.validate(),
+            Err(BloqValidationError::UnknownTemplateLoopState {
+                state: LoopStateId(1),
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn zero_count_repeat_still_validates_measurement_references() {
         let (mut circuit, body) = empty_repeat_circuit();
         let Op::Repeat { repetitions, .. } =
@@ -4263,6 +4292,21 @@ graph {{
         let consumer = program.add_node(consumer);
         assert!(
             matches!(program.validate(), Err(BloqValidationError::UnavailableDetectorBundleOwner { node, instance: TemplateInstanceId(1) }) if node == consumer)
+        );
+        let mut body = SubGraph::new();
+        body.add_node(program[producer].clone());
+        *program.node_mut(producer).unwrap() =
+            BloqNode::region(crate::RegionNode::RepeatUntilSuccess {
+                body,
+                restart_source: None,
+                restart_condition: ClassicalExpr::Const(false),
+            });
+        assert_eq!(
+            program.validate(),
+            Err(BloqValidationError::UnavailableDetectorBundleOwner {
+                node: consumer,
+                instance: TemplateInstanceId(1)
+            })
         );
         program.add_edge(producer, consumer, BloqEdge::Order);
         program.validate().unwrap();

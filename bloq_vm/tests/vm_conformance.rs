@@ -87,7 +87,7 @@ fn zero_moment_attempt_settles_early_restart_before_decoder_hold() {
         duration: 0.0,
         instruction,
     };
-    for restart in [false, true] {
+    for (restart, exits) in [(false, true), (true, true), (true, false)] {
         let body = task(Instruction::Quantum(QuantumTask {
             alternatives: Box::new([QuantumAlternative {
                 restarts: Box::new([RecordParity {
@@ -108,8 +108,12 @@ fn zero_moment_attempt_settles_early_restart_before_decoder_hold() {
             attempt_records: Box::default(),
             resource: 0,
             retry_prepare: Default::default(),
-            decoder_hold: Box::new([empty_memory_cycle(1.0, Some(1.0))]),
-            cultivation_exits: Box::new([0]),
+            decoder_hold: if exits {
+                Box::new([empty_memory_cycle(1.0, Some(1.0))])
+            } else {
+                Box::default()
+            },
+            cultivation_exits: if exits { Box::new([0]) } else { Box::default() },
         });
         let program = Program {
             tasks: vec![body, owner],
@@ -1115,6 +1119,208 @@ fn moving_frontier_program() -> Program {
         outputs: Vec::new(),
         decoder_latency_rounds: 10,
     }
+}
+
+#[test]
+fn inactive_input_has_no_arrival_or_source_release() {
+    let mut program = moving_frontier_program();
+    program.tasks.truncate(1);
+    let mut control = program.tasks[0].clone();
+    control.instruction = Instruction::Eval(BoolOp::Const(false));
+    control.qubits = Box::default();
+    control.duration = 0.0;
+    control.output = Some(0);
+    program.tasks.push(control);
+    program.tasks[0].activation = Some(0);
+    program.tasks[0].dependencies = Box::new([1]);
+    program.tasks[0].source = Some(SourceRole::LogicalInput);
+    program.bit_count = 1;
+    program.entry.tasks = Box::new([1, 0]);
+    let events = run(&program, RuntimeConfig::default())
+        .unwrap()
+        .artifact
+        .events;
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        ExecutionEvent::SourceReleased { .. } | ExecutionEvent::InputArrival { .. }
+    )));
+}
+
+#[test]
+fn zero_round_wait_initializes_even_after_a_short_idle() {
+    for idle in [false, true] {
+        let mut program = moving_frontier_program();
+        if idle {
+            program.tasks[0].duration = 0.5;
+            let Instruction::Quantum(sibling) = &mut program.tasks[0].instruction else {
+                unreachable!()
+            };
+            sibling.alternatives[0].stream.moments[0].duration = 0.5;
+        } else {
+            program.tasks[1].dependencies = Box::new([0]);
+        }
+        let artifact = run(&program, RuntimeConfig::default()).unwrap().artifact;
+        assert!(
+            !artifact
+                .events
+                .iter()
+                .any(|e| matches!(e, ExecutionEvent::MemoryRound { .. }))
+        );
+        assert_eq!(
+            artifact.events.iter().any(|e| matches!(
+                e,
+                ExecutionEvent::Idle {
+                    task: 1,
+                    wait_reason: Some(_),
+                    ..
+                }
+            )),
+            idle
+        );
+        assert_eq!(artifact.detectors.len(), 1);
+        assert!(!artifact.detectors[0].value);
+    }
+}
+
+#[test]
+fn hoisted_wait_continues_the_gap_frontier_with_empty_or_partial_initializers() {
+    for partial in [false, true] {
+        let mut program = moving_frontier_program();
+        let Instruction::WaitFor { memory, .. } = &mut program.tasks[1].instruction else {
+            unreachable!()
+        };
+        let cycle = &mut memory[0];
+        cycle.detectors = Box::new([RecordParity {
+            records: [0].into(),
+            constant: false,
+        }]);
+        cycle.stream.moments[0].operations = Box::new([QuantumOp::Measure {
+            observable: PauliProduct {
+                negative: false,
+                terms: Box::new([(0, Pauli::Z)]),
+            },
+            records: Box::new([0]),
+            flip_probability: 1.0,
+        }]);
+        cycle.initializers = Box::default();
+        let gap = cycle.clone();
+        if partial {
+            cycle.initializers = Box::new([
+                FrontierInitializer {
+                    record: 0,
+                    parity: RecordParity::default(),
+                },
+                FrontierInitializer {
+                    record: 1,
+                    parity: RecordParity::default(),
+                },
+            ]);
+            let mut ops = cycle.stream.moments[0].operations.to_vec();
+            ops.push(QuantumOp::ConditionalPauli {
+                basis: Pauli::X,
+                qubit: 1,
+                control: 1,
+            });
+            cycle.stream.moments[0].operations = ops.into_boxed_slice();
+        }
+        let mut owner = program.tasks[1].clone();
+        owner.instruction = Instruction::Rus {
+            body: Stream {
+                tasks: Box::new([4]),
+                ..Default::default()
+            },
+            restart: BoolOp::Const(false),
+            owned_qubits: Box::new([0, 1]),
+            attempt_bits: Box::default(),
+            attempt_records: Box::new([0, 1]),
+            resource: 0,
+            retry_prepare: Default::default(),
+            decoder_hold: Box::new([gap]),
+            cultivation_exits: Box::new([4]),
+        };
+        let mut exit = owner.clone();
+        exit.instruction = Instruction::Quantum(QuantumTask {
+            alternatives: Box::new([QuantumAlternative::default()]),
+        });
+        program.tasks.extend([owner, exit]);
+        program.tasks[1].dependencies = Box::new([3]);
+        program.decoder_latency_rounds = 1;
+        program.entry.tasks = Box::new([3, 0, 1, 2]);
+        let artifact = run(&program, RuntimeConfig::default()).unwrap().artifact;
+        let rounds = artifact
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ExecutionEvent::MemoryRound { memory_kind, .. } => Some(*memory_kind),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rounds,
+            [
+                MemoryKind::FactoryGap,
+                MemoryKind::DynamicWait,
+                MemoryKind::DynamicWait
+            ]
+        );
+        assert_eq!(
+            artifact
+                .detectors
+                .iter()
+                .filter(|d| d.task != 2)
+                .map(|d| d.value)
+                .collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        if partial {
+            // If the sibling is already done, no wait round overwrites the
+            // incoming frontier. Only a nonzero gap has measured a one.
+            program.tasks[1].dependencies = Box::new([0, 3]);
+            for latency in [0, 1] {
+                program.decoder_latency_rounds = latency;
+                let artifact = run(&program, RuntimeConfig::default()).unwrap().artifact;
+                assert!(!artifact.events.iter().any(|event| matches!(
+                    event,
+                    ExecutionEvent::MemoryRound {
+                        memory_kind: MemoryKind::DynamicWait,
+                        ..
+                    }
+                )));
+                assert_eq!(
+                    artifact
+                        .detectors
+                        .iter()
+                        .find(|d| d.task == 2)
+                        .unwrap()
+                        .value,
+                    latency != 0
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn distinct_consumer_record_suppresses_the_first_recurrence() {
+    let mut program = moving_frontier_program();
+    let Instruction::WaitFor { memory, .. } = &mut program.tasks[1].instruction else {
+        unreachable!()
+    };
+    memory[0].detectors = Box::new([RecordParity {
+        records: [1].into(),
+        constant: false,
+    }]);
+    memory[0].boundary_flows[0].parity.records = [1].into();
+    let artifact = run(&program, RuntimeConfig::default()).unwrap().artifact;
+    assert_eq!(
+        artifact
+            .detectors
+            .iter()
+            .filter(|d| d.task == 1)
+            .map(|d| d.value)
+            .collect::<Vec<_>>(),
+        [false, true, true]
+    );
 }
 
 #[test]

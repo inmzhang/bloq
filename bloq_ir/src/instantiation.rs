@@ -1620,11 +1620,23 @@ impl<'a> BodyMergeFrame<'a> {
                     let [Op::Repeat { body, repetitions }] = segments[index - 1] else {
                         return false;
                     };
-                    *repetitions > 0
-                        && source
+                    let mut next = (*body, *repetitions);
+                    // At most one visit per body on a valid trailing chain.
+                    for _ in 0..source.circuit.body_count() {
+                        if next.1 == 0 {
+                            return false;
+                        }
+                        match source
                             .circuit
-                            .body(*body)
-                            .is_some_and(|body| matches!(body.ops().last(), Some(Op::Tick)))
+                            .body(next.0)
+                            .and_then(|body| body.ops().last())
+                        {
+                            Some(Op::Tick) => return true,
+                            Some(Op::Repeat { body, repetitions }) => next = (*body, *repetitions),
+                            _ => return false,
+                        }
+                    }
+                    false
                 })
     }
 
@@ -2549,6 +2561,42 @@ mod tests {
             })
             .count();
         assert_eq!(reset_count, 2);
+    }
+
+    #[test]
+    fn identical_reset_measure_sequences_share_each_occurrence() {
+        let mut circuit = CoordCircuit::new();
+        for _ in 0..2 {
+            append_occupant(&mut circuit, SegmentOccupant::Reset);
+            append_occupant(&mut circuit, SegmentOccupant::Measure);
+        }
+        let mut templates = BloqTemplatePool::new();
+        let id = templates.insert(BloqTemplate::new(circuit.clone()));
+        let mut node = BloqNode::from_members(vec![]);
+        for i in 0..2 {
+            node.expect_quantum_mut()
+                .instances
+                .push(TemplateInstance::new(
+                    TemplateInstanceId(i),
+                    id,
+                    ivec2(0, 0),
+                ));
+        }
+        let merged = node.emission_plan(&templates).unwrap().circuit;
+        assert_eq!(
+            merged.body(merged.entry_body()).unwrap().ops(),
+            circuit.body(circuit.entry_body()).unwrap().ops()
+        );
+        let mut prefix = circuit.clone();
+        prefix
+            .body_mut(prefix.entry_body())
+            .unwrap()
+            .ops_mut()
+            .pop();
+        assert_eq!(
+            two_instance_overlap_error(circuit, prefix),
+            NodeTemplateInstanceMergeError::QubitConflict(ivec2(0, 0))
+        );
     }
 
     #[test]

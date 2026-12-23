@@ -4942,6 +4942,37 @@ module main {
     }
 
     #[test]
+    fn directed_feedback_agrees_across_a_flipped_resource_pipe() {
+        for kind in ["T", "Y"] {
+            for basis in ["X", "Z"] {
+                let graph = BlockGraph::from_blog_text(&format!(
+                    "BLOG 1.0\n0: {kind} [0,0,0]\n1: XZX [0,0,1]\n2: Port [0,0,2] role=output\n0 -> +Z\n1 -> +Z\nfeedback {basis} 0 -> +Z\nfeedback {basis} 1 -> -Z"
+                )).unwrap().flip_xz_basis().unwrap();
+                let zx = graph.to_zx_graph().unwrap();
+                let actions = graph.actions();
+                let targets = actions
+                    .iter()
+                    .filter_map(|action| match action {
+                        Action::Feedback { targets, .. } => Some(targets.as_slice()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_ne!(targets[0][0].pauli, targets[1][0].pauli);
+                let rows = graph.stabilizers().unwrap();
+                assert!(!rows.is_empty());
+                for row in rows {
+                    assert_eq!(
+                        row.stabilizer
+                            .odd_anticommutes_feedback(targets[0], Some(&zx)),
+                        row.stabilizer
+                            .odd_anticommutes_feedback(targets[1], Some(&zx))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn lenient_basis_flip_defers_action_analysis() {
         let graph = GalleryItem::T
             .build()

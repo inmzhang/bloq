@@ -75,7 +75,7 @@ flowchart LR
 ```
 
 This diagram shows logical dependencies. The BLOG file also authors the physical
-routing cubes, ports, and Hadamard seams. Those are part of the construction.
+routing cubes and ports that connect the stages.
 
 For example, the first stage connects majority outputs to its uncompute stage:
 

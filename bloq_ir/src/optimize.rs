@@ -179,11 +179,21 @@ impl SubGraph {
     fn fuse_local_observable_fragments(&mut self, pinned: &crate::FxSet<BloqNodeId>) {
         let activation = |level: &Self, id| match level[id].activation {
             None => Some(None),
-            Some(slot) => level
-                .value_inputs(id)
-                .find(|input| input.slot == slot)?
-                .value_ref()
-                .map(Some),
+            Some(slot) => {
+                let mut inputs = level.incoming(id).filter(|edge| match edge.edge {
+                    BloqEdge::Value { slot: target, .. }
+                    | BloqEdge::Compose { slot: target, .. } => *target == slot,
+                    _ => false,
+                });
+                let edge = inputs.next()?;
+                let BloqEdge::Value { output, .. } = edge.edge else {
+                    return None;
+                };
+                inputs.next().is_none().then_some(Some(crate::ValueRef {
+                    node: edge.source,
+                    output: *output,
+                }))
+            }
         };
         let mut siblings = crate::FxMap::default();
         let candidates = self
@@ -386,7 +396,14 @@ impl SubGraph {
             let Some(ClassicalNode::Compute { expr }) = self.graph()[node].try_classical() else {
                 unreachable!("fusion candidates are Computes")
             };
-            for input in self.value_inputs(BloqNodeId(node.index() as u32)) {
+            let id = BloqNodeId(node.index() as u32);
+            if self
+                .incoming(id)
+                .any(|edge| !matches!(edge.edge, BloqEdge::Value { .. } | BloqEdge::Order))
+            {
+                malformed.insert(node);
+            }
+            for input in self.value_inputs(id) {
                 if uses.insert((node, input.slot), 0usize).is_some() {
                     malformed.insert(node);
                 }
@@ -398,6 +415,13 @@ impl SubGraph {
                     malformed.insert(node);
                 }
             });
+            let linear = expr.is_linear();
+            if self.value_inputs(id).any(|input| {
+                let count = uses[&(node, input.slot)];
+                count == 0 || (linear && count > 1)
+            }) {
+                malformed.insert(node);
+            }
         }
         parents.retain(|producer, input| {
             !malformed.contains(producer) && !malformed.contains(&input.0) && uses[input] == 1
@@ -1686,6 +1710,21 @@ graph {
         expr.for_each_input(&mut |slot| leaves.push(slot));
         leaves.sort_unstable();
         assert_eq!(leaves, vec![0, 1], "In leaves reference the dense slots");
+    }
+
+    #[test]
+    fn optimization_preserves_malformed_compute_and_activation_inputs() {
+        for body in [
+            "n0 compute 1\nn1 compute 0\nn2 compute in0\nn0 -> n1 value 0\nn1 -> n2 value 0",
+            "n0 compute 1\nn1 compute in0 ^ in0\nn2 compute in0 & 1\nn0 -> n1 value 0\nn1 -> n2 value 0",
+            "n0 observable fragment\nn1 compute 0\nn2 compute in0\nn0 -> n1 compose 0\nn1 -> n2 value 0",
+            "n0 compute 1\nn1 observable fragment when v0\nn2 observable 0 when v0\nn0 -> n1 value 0\nn0 -> n1 value 0\nn0 -> n2 value 0\nn1 -> n2 compose 1",
+        ] {
+            let mut program = Bloq::from_text(&format!("BLOQIR 1\ngraph {{\n{body}\n}}")).unwrap();
+            let error = program.validate().unwrap_err();
+            program.optimize().unwrap();
+            assert_eq!(program.validate(), Err(error), "{body}");
+        }
     }
 
     #[test]

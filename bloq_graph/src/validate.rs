@@ -935,6 +935,41 @@ mod tests {
     }
 
     #[test]
+    fn hierarchical_root_validation_rejects_action_cycles() {
+        let ast = crate::parse_blog_program_to_ast(
+            "BLOG 1.0
+module Child {
+ 0: ZXZ [0,0,0]
+}
+module main {
+ child: Child @ [4,0,0]
+ 0: ZXZ [0,0,0]
+ 1: XY [0,0,1]
+ 0 -> 1
+}",
+        )
+        .unwrap();
+        let mut graph = crate::lower_blog_graph_ast_deferred(&ast).unwrap();
+        graph.set_actions_unchecked(vec![
+            Action::Measure {
+                target: MeasureTarget::Node(glam::IVec3::Z),
+                name: "m".into(),
+            },
+            Action::Resolve {
+                target: glam::IVec3::Z,
+                condition: Expr::Var("m".into()),
+            },
+        ]);
+        let result = graph.validate();
+        assert!(
+            matches!(result, Err(BlockGraphError::ModuleSource(ref source))
+            if matches!(source.as_ref(), crate::ModuleError::InvalidModule {module, message, ..}
+                if module == "main" && message.contains("classical binding cycle"))),
+            "{result:?}"
+        );
+    }
+
+    #[test]
     fn boundary_nodes_require_exactly_one_pipe() {
         for kind in [
             BlockKind::Port,

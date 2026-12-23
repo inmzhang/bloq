@@ -642,9 +642,9 @@ impl BooleanDecisionDiagram {
             })?;
             if node.variable <= variable {
                 return Err(BooleanResourceError {
-                    resource: "Boolean variable order (parent + 1)",
-                    observed: variable.saturating_add(1),
-                    limit: node.variable,
+                    resource: "Boolean variable order (parent must precede child)",
+                    observed: (variable - node.variable).saturating_add(1),
+                    limit: 0,
                 });
             }
         }
@@ -2680,11 +2680,18 @@ mod tests {
         let mut diagram = BooleanDecisionDiagram::default();
         let x = diagram.make_node(0, DECISION_FALSE, DECISION_TRUE).unwrap();
         let missing = DecisionId(usize::MAX);
+        diagram.make_node(0, x, x).unwrap_err();
         diagram.make_node(0, x, DECISION_FALSE).unwrap_err();
         diagram.make_node(1, DECISION_TRUE, x).unwrap_err();
         diagram.make_node(0, missing, missing).unwrap_err();
         diagram.make_node(0, DECISION_TRUE, missing).unwrap_err();
         assert_eq!(diagram.nodes().len(), 1);
+
+        let last = diagram
+            .make_node(usize::MAX, DECISION_FALSE, DECISION_TRUE)
+            .unwrap();
+        let error = diagram.make_node(usize::MAX, last, last).unwrap_err();
+        assert!(error.observed > error.limit);
     }
 
     #[test]

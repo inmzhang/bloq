@@ -670,6 +670,9 @@ pub struct GuardedTopology {
     pub branches: Vec<(String, IVec3, DecisionId)>,
     pub resolves: Vec<(IVec3, DecisionId)>,
     pub sites: BTreeMap<[i32; 3], Vec<GuardedProjection>>,
+    // Structural selector indices for each block and its incident cuts.
+    // Unlike outcome functions these survive substitution and BDD collection.
+    pub(crate) site_branches: BTreeMap<[i32; 3], Vec<usize>>,
     projections: HashMap<Vec<bool>, Arc<BlockGraph>>,
     regions: Vec<BranchRegion>,
     shared_pipes: Vec<Pipe>,
@@ -1003,6 +1006,7 @@ impl GuardedTopology {
             branches,
             resolves,
             sites: BTreeMap::new(),
+            site_branches: BTreeMap::new(),
             projections: HashMap::new(),
             regions,
             shared_pipes,
@@ -1033,6 +1037,16 @@ impl GuardedTopology {
         for &position in geometry.blocks_at.keys() {
             let pos = IVec3::from_array(position);
             let variants = self.site_variants(&geometry, pos, &reference, constrained.as_mut())?;
+            if let Some(owners) = geometry.owners.get(&pos) {
+                self.diagram.charge(owners.len())?;
+                self.site_branches.insert(
+                    position,
+                    owners
+                        .iter()
+                        .map(|&root| self.diagram.node(root).expect("authored selector").variable)
+                        .collect(),
+                );
+            }
             self.sites.insert(position, variants);
         }
         // Structural guards were computed cheaply in the selector image.

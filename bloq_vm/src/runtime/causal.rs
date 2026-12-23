@@ -300,6 +300,9 @@ fn filled_register<T: Clone>(
 /// Reports at the same physical cut collapse one copy in scheduler order.
 /// The live simulation and its actor RNGs are unaffected. Each retry epoch
 /// owns an independent sampling stream, including across equal-time cuts.
+/// Within an epoch a cut extends across elapsed time until a mutating
+/// operation invalidates the snapshots. Equal timestamps alone do not
+/// identify a cut when a physical operation intervenes.
 struct BoundarySampler {
     rng: Simulator,
     snapshot: Option<Simulator>,
@@ -1972,11 +1975,18 @@ impl<'a> Machine<'a> {
             // A hoisted wait can resume the accepted factory gap's frontier
             // even though its own local round counter starts at zero.
             let incoming_seam = round == 0
-                && cycle
+                && !cycle
                     .initializers
                     .iter()
-                    .all(|init| self.records[init.record as usize].is_none());
-            if incoming_seam {
+                    .map(|init| init.record)
+                    .chain(
+                        cycle
+                            .boundary_flows
+                            .iter()
+                            .filter_map(|flow| flow.frontier_record),
+                    )
+                    .any(|record| self.records[record as usize].is_some());
+            if round == 0 {
                 self.initialize_cycle(cycle)?;
             }
             snapshots.push(CycleSnapshot {
@@ -2053,7 +2063,9 @@ impl<'a> Machine<'a> {
             let Some((record, previous)) = previous else {
                 continue;
             };
-            if incoming.contains(&record) {
+            if incoming.contains(&record)
+                || flow.parity.records.iter().any(|r| incoming.contains(r))
+            {
                 continue;
             }
             let current = self
