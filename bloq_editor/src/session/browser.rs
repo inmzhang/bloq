@@ -1,4 +1,5 @@
 //! Worker-backed IndexedDB recovery. Never replace work created while loading.
+use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -7,7 +8,6 @@ use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
 
 use super::*;
-use crate::components::EditorCamera;
 use crate::resources::Notifications;
 
 const LEGACY_KEY: &str = "bloq.editor.session.v1";
@@ -306,42 +306,27 @@ fn capture_session(world: &mut World) {
     {
         let mut pending = browser.pending.borrow_mut();
         if pending.ready && !pending.paused {
-            let camera = world
-                .query_filtered::<&CameraSettings, With<EditorCamera>>()
-                .iter(world)
-                .next()
-                .copied();
-            if let Some(camera) = camera {
-                let source = TabSource {
-                    graph: world.resource(),
-                    editor: world.resource(),
-                    import: world.resource(),
-                    compile: world.resource(),
-                    camera: &camera,
-                };
-                let due = now - browser.last_flush >= 0.5;
-                let tabs = world.resource::<EditorTabs>();
-                if due
-                    || pending
-                        .session
-                        .as_ref()
-                        .is_none_or(|saved| saved.documents_changed(tabs, &source))
-                {
-                    match Session::capture(tabs, source, world.resource(), pending.session.as_ref())
-                    {
-                        Ok(session) if pending.session.as_ref() != Some(&session) => {
-                            pending.session = Some(session);
-                            pending.dirty = true;
-                            pending.retry.changed_or_saved();
-                        }
-                        Ok(_) => {}
-                        Err(error) => pending.error = Some(error.to_string()),
+            let due = now - browser.last_flush >= 0.5;
+            let tabs = world.resource::<EditorTabs>();
+            if due
+                || pending
+                    .session
+                    .as_ref()
+                    .is_none_or(|saved| documents_changed(saved, tabs))
+            {
+                match capture_tabs(tabs, world.resource(), pending.session.as_ref()) {
+                    Ok(session) if pending.session.as_ref() != Some(&session) => {
+                        pending.session = Some(session);
+                        pending.dirty = true;
+                        pending.retry.changed_or_saved();
                     }
+                    Ok(_) => {}
+                    Err(error) => pending.error = Some(error.to_string()),
                 }
-                if due {
-                    pending.flush(false);
-                    browser.last_flush = now;
-                }
+            }
+            if due {
+                pending.flush(false);
+                browser.last_flush = now;
             }
         }
     }

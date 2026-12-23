@@ -6,7 +6,6 @@ use super::{activated, field_owns_shortcuts};
 use crate::components::GraphElement;
 use crate::resources::{placement_block_kinds, placement_block_label};
 use crate::theme::{self, ThemePreset};
-use bevy::prelude::Resource;
 use bevy_egui::egui;
 use bloq_graph::{Basis, BlockKind, CubeKind, PortRole, RGBA, WalkingBoundaryKind};
 
@@ -15,7 +14,7 @@ pub(crate) const DEFAULT_PORT_RGB: [u8; 3] =
 
 /// State of the attribute-editor window: which element is being edited and the
 /// in-progress field buffers.
-#[derive(Resource, Clone)]
+#[derive(Clone)]
 pub(crate) struct TargetState {
     pub(crate) open_window: bool,
     pub(crate) focus_field: bool,

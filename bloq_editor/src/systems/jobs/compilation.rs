@@ -14,7 +14,7 @@ use crate::resources::{
     FlatMoment, NodeSliceTimeline, SliceRegionId, SliceRegionView,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use bloq_compile::{CompileArtifacts, CompileContext};
+use bloq_compile::CompileArtifacts;
 use bloq_compile::{CompileConfig, compile_detslice_proxy};
 use bloq_graph::BlockGraph;
 use bloq_ir::{
@@ -50,14 +50,13 @@ fn compile_artifacts(
     progress: &CompileProgress,
 ) -> eyre::Result<(CompileArtifacts, CompileConfig)> {
     let config = config_from_request(request)?;
-    let ctx = CompileContext::new(config)
-        .with_progress_observer(progress.observer())
-        .with_cancellation(progress.cancellation.clone());
-
-    // The compiler is the single authority on what it can lower, and `compile`
-    // runs the same validation `verify` would, so we compile directly instead
-    // of pre-verifying (a redundant second normalize-and-validate).
-    let artifacts = ctx.compile(source).wrap_err("compile block graph")?;
+    let artifacts = bloq_editor_worker::compile_graph(
+        source,
+        config,
+        progress.observer(),
+        progress.cancellation.clone(),
+    )
+    .wrap_err("compile block graph")?;
 
     Ok((artifacts, config))
 }

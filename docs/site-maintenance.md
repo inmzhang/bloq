@@ -28,7 +28,11 @@ just site
 just site-check
 ```
 
-A local editor bundle can be reused when it matches the checked-out source:
+The site build compiles `bloq_editor_worker` separately, runs the matching
+`wasm-bindgen` CLI and uses `wasm-opt` for the worker when available. Bevy
+bundles the UI and worker loaders with their respective WebAssembly modules.
+A reusable editor bundle must contain both modules, the compilation and recovery
+scripts and the recovery storage helper from the checked-out source.
 
 ```sh
 just site --editor-bundle target/bevy_web/web-release/bloq_editor

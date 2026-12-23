@@ -1,5 +1,5 @@
 //! Bevy resources holding all editor state: the working graph and its undo
-//! history, per-tab snapshots, the compile/validation and viewer UI state, and
+//! history, open tabs, the compile/validation and viewer UI state, and
 //! the render caches that gate expensive per-frame mesh rebuilds.
 
 use std::borrow::Cow;
@@ -11,11 +11,11 @@ use crate::components::{CameraSettings, GraphElement};
 use crate::theme::ThemePreset;
 use bevy::prelude::*;
 use bevy_egui::egui;
+use bloq_editor_worker::session::GraphDocument;
 use bloq_graph::{
-    BlockGraph, BlockKind, BranchArm, CubeKind, GalleryCategory, StabilizerGenerator, UDirection,
+    BlockGraph, BlockKind, CubeKind, GalleryCategory, StabilizerGenerator, UDirection,
 };
 use color_eyre::eyre::Report;
-use strum::Display;
 
 const MAX_HISTORY_DEQUE_SIZE: usize = 20;
 
@@ -30,7 +30,7 @@ const MAX_HISTORY_DEQUE_SIZE: usize = 20;
 pub(crate) struct CentralViewport(pub(crate) egui::Rect);
 
 /// Holds the current block graph with undo/redo history and revision tracking.
-#[derive(Resource, Clone)]
+#[derive(Clone)]
 pub(crate) struct GraphState {
     /// Editable local geometry, or a read-only flattened hierarchy preview.
     pub(crate) graph: BlockGraph,
@@ -54,6 +54,17 @@ pub(crate) struct GraphHistoryEntry {
     pub(crate) graph: BlockGraph,
     pub(crate) source_graph: Option<Arc<BlockGraph>>,
     pub(crate) pending_branch_arm: Option<PendingBranchArm>,
+}
+
+impl From<GraphDocument> for GraphHistoryEntry {
+    fn from(document: GraphDocument) -> Self {
+        Self {
+            cache_id: Self::next_cache_id(),
+            graph: document.graph,
+            source_graph: document.source_graph,
+            pending_branch_arm: document.pending_branch_arm,
+        }
+    }
 }
 
 impl GraphHistoryEntry {
@@ -111,128 +122,160 @@ pub(crate) enum GraphEditDelta {
     },
 }
 
-/// Stable identifier for an editor tab, unique for the lifetime of the session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) struct EditorTabId(u64);
+pub(crate) use bloq_editor_worker::EditorTabId;
 
-impl EditorTabId {
-    pub(crate) const fn new(id: u64) -> Self {
-        Self(id)
-    }
-
-    pub(crate) const fn get(self) -> u64 {
-        self.0
-    }
-}
-
-/// A tab's full editor state, stashed while another tab is active and restored
-/// on switch back. Once installed, the active tab lives in Bevy resources.
-#[derive(Default)]
-#[cfg_attr(test, derive(Clone))]
-pub(crate) struct EditorTabSnapshot {
+/// A document and all of its editing, camera and viewer state.
+pub(crate) struct EditorTab {
+    pub(crate) id: EditorTabId,
+    pub(crate) title: String,
+    pub(crate) renaming: bool,
+    pub(crate) rename_buffer: String,
     pub(crate) graph_state: GraphState,
     pub(crate) editor_state: EditorState,
+    pub(crate) summary: GraphUiSummary,
     pub(crate) import_export: ImportExportState,
     pub(crate) compile_ui: CompileUiState,
     pub(crate) circuit_viewer: BloqViewerState,
     pub(crate) zx_viewer: ZxViewerState,
+    pub(crate) action_viewer: ActionViewerState,
     pub(crate) target_state: TargetState,
     pub(crate) action_edit: ActionEditState,
     pub(crate) box_selection: BoxSelectionState,
     pub(crate) camera_settings: CameraSettings,
 }
 
-/// Mutable state owned by the active tab, mirroring [`EditorTabSnapshot`].
-///
-/// Save, switch, close, and import transfer this bundle together to preserve
-/// module hierarchy and drafts.
-pub(crate) struct LiveTabState<'a> {
-    pub(crate) graph_state: &'a mut GraphState,
-    pub(crate) editor_state: &'a mut EditorState,
-    pub(crate) import_export: &'a mut ImportExportState,
-    pub(crate) compile_ui: &'a mut CompileUiState,
-    pub(crate) circuit_viewer: &'a mut BloqViewerState,
-    pub(crate) zx_viewer: &'a mut ZxViewerState,
-    pub(crate) target_state: &'a mut TargetState,
-    pub(crate) action_edit: &'a mut ActionEditState,
-    pub(crate) box_selection: &'a mut BoxSelectionState,
-    pub(crate) camera_settings: &'a mut CameraSettings,
-}
+impl EditorTab {
+    pub(crate) fn new(id: EditorTabId, title: String) -> Self {
+        Self {
+            id,
+            rename_buffer: title.clone(),
+            title,
+            renaming: false,
+            graph_state: default(),
+            editor_state: default(),
+            summary: default(),
+            import_export: default(),
+            compile_ui: default(),
+            circuit_viewer: default(),
+            zx_viewer: default(),
+            action_viewer: default(),
+            target_state: default(),
+            action_edit: default(),
+            box_selection: default(),
+            camera_settings: default(),
+        }
+    }
 
-impl LiveTabState<'_> {
-    /// Install a stashed tab and return the previous one by moving the
-    /// resources, including the graph, undo history and compiled circuits.
-    fn exchange(&mut self, mut next: EditorTabSnapshot) -> EditorTabSnapshot {
-        use std::mem::swap;
-        swap(self.graph_state, &mut next.graph_state);
-        swap(self.editor_state, &mut next.editor_state);
-        swap(self.import_export, &mut next.import_export);
-        swap(self.compile_ui, &mut next.compile_ui);
-        swap(self.circuit_viewer, &mut next.circuit_viewer);
-        swap(self.zx_viewer, &mut next.zx_viewer);
-        swap(self.target_state, &mut next.target_state);
-        swap(self.action_edit, &mut next.action_edit);
-        swap(self.box_selection, &mut next.box_selection);
-        swap(self.camera_settings, &mut next.camera_settings);
-        self.graph_state.needs_rerender = true;
-        next.zx_viewer.clear_cache();
-        next
+    /// Commit a graph edit and invalidate the dependent drafts and viewers.
+    pub(crate) fn replace_graph(&mut self, graph: BlockGraph) {
+        self.graph_state.graph = graph;
+        self.graph_state.commit();
+        self.editor_state.clear_hover();
+        self.editor_state
+            .sync_after_graph_edit(&mut self.graph_state);
+        self.target_state = TargetState::default();
+        self.compile_ui.reset_for_new_graph();
+        self.circuit_viewer.reset_for_new_graph();
+    }
+
+    /// Install transformed positions before the editor filters the selection.
+    pub(crate) fn replace_graph_and_select(
+        &mut self,
+        graph: BlockGraph,
+        selection: impl IntoIterator<Item = GraphElement>,
+    ) {
+        self.editor_state.replace_selection(selection);
+        self.replace_graph(graph);
+    }
+
+    pub(crate) fn reframe(&mut self) {
+        self.camera_settings = crate::systems::camera::camera_settings_for_graph(
+            &self.graph_state.graph,
+            self.editor_state.pipe_length,
+        );
+    }
+
+    pub(crate) fn set_title(&mut self, title: String) {
+        self.title = title;
+        self.rename_buffer.clone_from(&self.title);
     }
 }
 
-/// One open editor tab: its id, title, stashed state, and in-progress rename.
-pub(crate) struct EditorTab {
-    pub(crate) id: EditorTabId,
-    pub(crate) title: String,
-    /// Absent only while this tab is live. A decoded session owns all tabs
-    /// until it is installed in the window.
-    pub(crate) snapshot: Option<EditorTabSnapshot>,
-    pub(crate) renaming: bool,
-    pub(crate) rename_buffer: String,
-}
-
-/// The open tabs and which one is active. Always holds at least one tab;
-/// removing the last tab spawns a fresh empty one.
+/// The sole owner of the open tabs. The active index always names an entry.
+/// IDs stay stable across insertions and removals for asynchronous job routing.
 #[derive(Resource)]
 pub(crate) struct EditorTabs {
-    pub(crate) tabs: Vec<EditorTab>,
-    pub(crate) active: EditorTabId,
+    tabs: Vec<EditorTab>,
+    active_index: usize,
     /// Launch-only welcome state, shared across tabs and never autosaved.
     pub(crate) show_welcome: bool,
     next_id: u64,
-    next_untitled: u32,
+    // Skip restored IDs even if their tabs close before a delayed job returns.
+    reserved_ids: HashSet<EditorTabId>,
+    next_untitled: u64,
 }
 
 impl EditorTabs {
-    #[cfg(test)]
-    pub(crate) fn saved() -> Self {
-        let mut tabs = Self::default();
-        tabs.active_tab_mut().snapshot = Some(default());
-        tabs
+    pub(crate) fn tabs(&self) -> &[EditorTab] {
+        &self.tabs
     }
 
-    pub(crate) fn take_active(&mut self) -> EditorTabSnapshot {
-        self.active_tab_mut()
-            .snapshot
-            .take()
-            .expect("tab is stashed before activation")
+    pub(crate) fn tabs_mut(&mut self) -> &mut [EditorTab] {
+        &mut self.tabs
+    }
+
+    /// Prioritize the visible viewer when a shared worker becomes available.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn active_first_mut(&mut self) -> impl Iterator<Item = &mut EditorTab> {
+        let (active, others) = self.split_active_mut();
+        std::iter::once(active).chain(others.into_iter().flatten())
+    }
+
+    pub(crate) fn active(&self) -> &EditorTab {
+        &self.tabs[self.active_index]
+    }
+
+    pub(crate) fn active_mut(&mut self) -> &mut EditorTab {
+        &mut self.tabs[self.active_index]
+    }
+
+    /// Borrow the active document and all other tabs in display order without aliasing.
+    pub(crate) fn split_active_mut(&mut self) -> (&mut EditorTab, [&mut [EditorTab]; 2]) {
+        let (before, rest) = self.tabs.split_at_mut(self.active_index);
+        let (active, after) = rest.split_first_mut().expect("active tab exists");
+        (active, [before, after])
+    }
+
+    pub(crate) fn tab(&self, id: EditorTabId) -> Option<&EditorTab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub(crate) fn tab_mut(&mut self, id: EditorTabId) -> Option<&mut EditorTab> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
     }
 
     /// Install a saved session only after checking tab identities and counters.
     pub(crate) fn from_session(tabs: Vec<EditorTab>, active: EditorTabId) -> Option<Self> {
-        let ids: HashSet<_> = tabs.iter().map(|tab| tab.id).collect();
-        if ids.len() != tabs.len()
-            || !ids.contains(&active)
-            || tabs.iter().any(|tab| tab.snapshot.is_none())
-        {
+        let mut ids: HashSet<_> = tabs.iter().map(|tab| tab.id).collect();
+        if ids.len() != tabs.len() || ids.iter().any(|id| id.get() >= EditorTabId::LIMIT) {
             return None;
         }
-        let next_id = ids.iter().map(|id| id.get()).max()?.checked_add(1)?;
+        let active_index = tabs.iter().position(|tab| tab.id == active)?;
+        let next_untitled = ids.iter().map(|id| id.get()).max()? + 1;
+        // Allocate from gaps so a sparse save at the upper bound can grow.
+        // A closed definition parent must not bind to a new tab either.
+        ids.extend(tabs.iter().filter_map(|tab| {
+            tab.import_export
+                .definition_edit
+                .as_ref()
+                .map(|edit| edit.parent)
+        }));
         Some(Self {
-            next_untitled: u32::try_from(next_id).ok()?,
-            next_id,
+            next_untitled,
+            next_id: 1,
+            reserved_ids: ids,
             tabs,
-            active,
+            active_index,
             show_welcome: false,
         })
     }
@@ -241,125 +284,88 @@ impl EditorTabs {
     /// with fresh identities, including links from definition editors to parents.
     pub(crate) fn append_recovered(&mut self, recovered: Self) -> Result<usize, String> {
         let count = recovered.tabs.len();
-        let end = self
-            .next_id
-            .checked_add(u64::try_from(count).map_err(|_| "Too many recovered tabs")?)
-            .ok_or("Tab identities exhausted; saved session kept unchanged")?;
+        let needed = count.saturating_add(self.reserved_ids.len());
+        if needed as u64 > EditorTabId::LIMIT.saturating_sub(self.next_id) {
+            return Err("Tab identities exhausted; saved session kept unchanged".into());
+        }
         let ids = recovered
             .tabs
             .iter()
-            .enumerate()
-            .map(|(index, tab)| (tab.id, EditorTabId::new(self.next_id + index as u64)))
+            .map(|tab| (tab.id, self.allocate_id()))
             .collect::<std::collections::HashMap<_, _>>();
-        if recovered.tabs.iter().any(|tab| {
-            tab.stored()
-                .import_export
-                .definition_edit
-                .as_ref()
-                .is_some_and(|edit| !ids.contains_key(&edit.parent))
-        }) {
-            return Err("Recovered definition editor has no saved parent tab".into());
-        }
-        // Validate everything before changing either the live tabs or ID counter.
-        self.next_id = end;
         for mut tab in recovered.tabs {
             tab.id = ids[&tab.id];
-            if let Some(edit) = &mut tab.stored_mut().import_export.definition_edit {
-                edit.parent = ids[&edit.parent];
+            if let Some(edit) = &mut tab.import_export.definition_edit {
+                if let Some(&parent) = ids.get(&edit.parent) {
+                    edit.parent = parent;
+                } else {
+                    // A closed parent's old ID may now belong to unrelated live work.
+                    tab.import_export.definition_edit = None;
+                }
             }
-            tab.title = format!("{} (recovered)", tab.title);
-            tab.rename_buffer = tab.title.clone();
+            tab.set_title(format!("{} (recovered)", tab.title));
             self.tabs.push(tab);
         }
         self.show_welcome = false;
         Ok(count)
     }
 
-    /// Returns the active tab.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `active` names no existing tab, which the invariant that at
-    /// least one tab always exists and `active` always points at it prevents.
-    pub(crate) fn active_tab(&self) -> &EditorTab {
-        self.tabs
-            .iter()
-            .find(|tab| tab.id == self.active)
-            .expect("active editor tab exists")
-    }
-
-    pub(crate) fn active_tab_mut(&mut self) -> &mut EditorTab {
-        self.tabs
-            .iter_mut()
-            .find(|tab| tab.id == self.active)
-            .expect("active editor tab exists")
-    }
-
-    pub(crate) fn title(&self, id: EditorTabId) -> Option<&str> {
-        self.tabs
-            .iter()
-            .find(|tab| tab.id == id)
-            .map(|tab| tab.title.as_str())
-    }
-
-    pub(crate) fn switch_to(&mut self, id: EditorTabId, live: &mut LiveTabState<'_>) {
-        if id == self.active {
-            return;
+    pub(crate) fn switch_to(&mut self, id: EditorTabId) {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.id == id)
+            && index != self.active_index
+        {
+            let outgoing = self.active_mut();
+            outgoing.box_selection.clear();
+            outgoing.editor_state.clear_pointer_hover();
+            outgoing.circuit_viewer.set_hovered_node(None);
+            outgoing.circuit_viewer.hovered_region = None;
+            outgoing.zx_viewer.clear_cache();
+            self.active_index = index;
+            self.active_mut().graph_state.needs_rerender = true;
         }
-        let Some(next) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
-            return;
-        };
-        let snapshot = next.snapshot.take().expect("inactive tab is stashed");
-        self.active_tab_mut().snapshot = Some(live.exchange(snapshot));
-        self.active = id;
     }
 
     pub(crate) fn add_empty_tab(&mut self) -> EditorTabId {
         self.show_welcome = false;
         let id = self.allocate_id();
         let title = self.next_untitled_title();
-        self.tabs.push(EditorTab::new(id, title, Some(default())));
+        self.tabs.push(EditorTab::new(id, title));
         id
     }
 
-    pub(crate) fn open_empty(&mut self, live: &mut LiveTabState<'_>) {
+    pub(crate) fn open_empty(&mut self) -> &mut EditorTab {
         let id = self.add_empty_tab();
-        self.switch_to(id, live);
+        self.switch_to(id);
+        self.active_mut()
     }
 
-    pub(crate) fn close(&mut self, id: EditorTabId, live: &mut LiveTabState<'_>) {
-        let closing_active = id == self.active;
-        self.remove(id);
-        if closing_active {
-            live.exchange(self.take_active());
+    /// Keep the current document when another tab closes. When it closes,
+    /// select its left neighbour, creating a blank tab if needed.
+    pub(crate) fn close(&mut self, id: EditorTabId) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            self.add_empty_tab();
         }
-    }
-
-    /// Replace the last tab with a blank one. Closing the active tab
-    /// otherwise moves focus to its left neighbour when possible.
-    pub(crate) fn remove(&mut self, id: EditorTabId) {
-        if let Some(index) = self.tabs.iter().position(|tab| tab.id == id) {
-            self.tabs.remove(index);
-            if self.tabs.is_empty() {
-                self.active = self.add_empty_tab();
-                return;
-            }
-            if self.active == id {
-                let next_index = index.saturating_sub(1).min(self.tabs.len() - 1);
-                self.active = self.tabs[next_index].id;
-            }
+        if index == self.active_index {
+            self.active_index = index.saturating_sub(1);
+            self.active_mut().graph_state.needs_rerender = true;
+        } else if index < self.active_index {
+            self.active_index -= 1;
         }
     }
 
     pub(crate) fn begin_rename(&mut self, id: EditorTabId) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+        if let Some(tab) = self.tab_mut(id) {
             tab.renaming = true;
             tab.rename_buffer.clone_from(&tab.title);
         }
     }
 
     pub(crate) fn finish_rename(&mut self, id: EditorTabId) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+        if let Some(tab) = self.tab_mut(id) {
             let title = normalized_tab_title(std::mem::take(&mut tab.rename_buffer));
             tab.set_title(title);
             tab.renaming = false;
@@ -367,14 +373,17 @@ impl EditorTabs {
     }
 
     pub(crate) fn cancel_rename(&mut self, id: EditorTabId) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+        if let Some(tab) = self.tab_mut(id) {
             tab.rename_buffer.clone_from(&tab.title);
             tab.renaming = false;
         }
     }
 
     fn allocate_id(&mut self) -> EditorTabId {
-        let id = EditorTabId(self.next_id);
+        while self.reserved_ids.remove(&EditorTabId::new(self.next_id)) {
+            self.next_id += 1;
+        }
+        let id = EditorTabId::new(self.next_id);
         self.next_id += 1;
         id
     }
@@ -386,41 +395,38 @@ impl EditorTabs {
     }
 }
 
-impl EditorTab {
-    pub(crate) fn set_title(&mut self, title: String) {
-        self.title = title;
-        self.rename_buffer.clone_from(&self.title);
-    }
-
-    pub(crate) fn stored(&self) -> &EditorTabSnapshot {
-        self.snapshot.as_ref().expect("expected a stashed tab")
-    }
-
-    pub(crate) fn stored_mut(&mut self) -> &mut EditorTabSnapshot {
-        self.snapshot.as_mut().expect("expected a stashed tab")
-    }
-
-    fn new(id: EditorTabId, title: String, snapshot: Option<EditorTabSnapshot>) -> Self {
+impl Default for EditorTabs {
+    fn default() -> Self {
+        let active = EditorTabId::new(1);
         Self {
-            id,
-            title: title.clone(),
-            snapshot,
-            renaming: false,
-            rename_buffer: title,
+            tabs: vec![EditorTab::new(active, "Untitled 1".to_string())],
+            active_index: 0,
+            show_welcome: true,
+            next_id: 2,
+            reserved_ids: HashSet::new(),
+            next_untitled: 2,
         }
     }
 }
 
-impl Default for EditorTabs {
-    fn default() -> Self {
-        let active = EditorTabId(1);
-        Self {
-            tabs: vec![EditorTab::new(active, "Untitled 1".to_string(), None)],
-            active,
-            show_welcome: true,
-            next_id: 2,
-            next_untitled: 2,
-        }
+/// Access the document under test through the same resource as the UI.
+#[cfg(test)]
+pub(crate) trait TestApp {
+    fn tab(&self) -> &EditorTab;
+    fn tab_mut(&mut self) -> &mut EditorTab;
+}
+
+#[cfg(test)]
+impl TestApp for App {
+    fn tab(&self) -> &EditorTab {
+        self.world().resource::<EditorTabs>().active()
+    }
+
+    fn tab_mut(&mut self) -> &mut EditorTab {
+        self.world_mut()
+            .resource_mut::<EditorTabs>()
+            .into_inner()
+            .active_mut()
     }
 }
 
@@ -460,11 +466,9 @@ impl GraphRotationAvailability {
     }
 }
 
-/// Cheap graph facts the UI reads every frame, cached by active tab and graph
-/// revision.
-#[derive(Resource, Debug, Clone, Copy)]
+/// Graph facts cached by revision within the owning tab.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct GraphUiSummary {
-    tab_id: Option<EditorTabId>,
     pub(crate) revision: u64,
     pub(crate) block_count: usize,
     pub(crate) pipe_count: usize,
@@ -478,13 +482,13 @@ impl GraphUiSummary {
     #[cfg(test)]
     pub(crate) fn from_graph_state(graph_state: &GraphState) -> Self {
         let mut summary = Self::default();
-        summary.sync_from_graph_state(EditorTabId::new(1), graph_state);
+        summary.sync_from_graph_state(graph_state);
         summary
     }
 
-    /// Recomputes the summary unless the tab and graph revision are unchanged.
-    pub(crate) fn sync_from_graph_state(&mut self, tab_id: EditorTabId, graph_state: &GraphState) {
-        if self.tab_id == Some(tab_id) && self.revision == graph_state.revision {
+    /// Recompute only when the document revision changes.
+    pub(crate) fn sync_from_graph_state(&mut self, graph_state: &GraphState) {
+        if self.revision == graph_state.revision {
             return;
         }
 
@@ -505,7 +509,6 @@ impl GraphUiSummary {
             }
         }
 
-        self.tab_id = Some(tab_id);
         self.revision = graph_state.revision;
         self.block_count = block_count;
         self.pipe_count = graph_state.graph.pipe_count();
@@ -519,7 +522,6 @@ impl GraphUiSummary {
 impl Default for GraphUiSummary {
     fn default() -> Self {
         Self {
-            tab_id: None,
             revision: u64::MAX,
             block_count: 0,
             pipe_count: 0,
@@ -532,28 +534,40 @@ impl Default for GraphUiSummary {
 
 impl Default for GraphState {
     fn default() -> Self {
-        let graph = BlockGraph::default();
-        let mut history = VecDeque::new();
-        history.push_back(GraphHistoryEntry {
-            cache_id: GraphHistoryEntry::next_cache_id(),
-            graph: graph.clone(),
-            source_graph: None,
-            pending_branch_arm: None,
-        });
+        Self::with_history(GraphDocument::default(), None)
+    }
+}
+
+impl GraphState {
+    /// A version-1 session can omit the undo stack. In that case the current
+    /// document is the only baseline, so undo cannot return to a blank graph.
+    pub(crate) fn restored(
+        current: GraphDocument,
+        history: Option<(VecDeque<GraphHistoryEntry>, usize)>,
+    ) -> Self {
+        let mut state = Self::with_history(current, history);
+        state.mark_changed(true);
+        state
+    }
+
+    fn with_history(
+        current: GraphDocument,
+        history: Option<(VecDeque<GraphHistoryEntry>, usize)>,
+    ) -> Self {
+        let (history, current_index) =
+            history.unwrap_or_else(|| (VecDeque::from([current.clone().into()]), 0));
         Self {
-            graph,
-            source_graph: None,
-            pending_branch_arm: None,
+            graph: current.graph,
+            source_graph: current.source_graph,
+            pending_branch_arm: current.pending_branch_arm,
             history,
-            current_index: 0,
+            current_index,
             needs_rerender: false,
             revision: 0,
             edit_delta: GraphEditDelta::Unknown,
         }
     }
-}
 
-impl GraphState {
     pub(crate) fn is_composed(&self) -> bool {
         self.source_graph
             .as_ref()
@@ -561,19 +575,11 @@ impl GraphState {
     }
 
     pub(crate) fn resolved_graph(&self) -> color_eyre::eyre::Result<BlockGraph> {
-        color_eyre::eyre::ensure!(
-            self.pending_branch_arm.is_none(),
-            "Finish or cancel the captured branch arm first"
-        );
-        match &self.source_graph {
-            Some(program) if self.is_composed() => Ok((**program).clone()),
-            Some(program) => crate::module_authoring::replace_leaf_body(program, &self.graph),
-            None => {
-                // Copy/save resolves the document without running stabilizer analysis.
-                let ast = bloq_graph::parse_blog_program_to_ast(&self.graph.to_blog_text())?;
-                Ok(bloq_graph::lower_blog_graph_ast_deferred(&ast)?)
-            }
-        }
+        bloq_editor_worker::session::resolve_graph(
+            &self.graph,
+            self.source_graph.as_deref(),
+            self.pending_branch_arm.as_ref(),
+        )
     }
 
     pub(crate) fn selection_touches_pending_branch_cut(
@@ -628,7 +634,7 @@ impl GraphState {
             if !source.has_module_structure() {
                 self.source_graph = Some(Arc::new(self.graph.clone()));
             } else if let Ok(updated) =
-                crate::module_authoring::replace_leaf_body(source, &self.graph)
+                bloq_editor_worker::session::replace_leaf_body(source, &self.graph)
             {
                 self.source_graph = Some(Arc::new(updated));
             }
@@ -636,12 +642,14 @@ impl GraphState {
         if self.current_index + 1 < self.history.len() {
             self.history.truncate(self.current_index + 1);
         }
-        self.history.push_back(GraphHistoryEntry {
-            cache_id: GraphHistoryEntry::next_cache_id(),
-            graph: self.graph.clone(),
-            source_graph: self.source_graph.clone(),
-            pending_branch_arm: self.pending_branch_arm.clone(),
-        });
+        self.history.push_back(
+            GraphDocument {
+                graph: self.graph.clone(),
+                source_graph: self.source_graph.clone(),
+                pending_branch_arm: self.pending_branch_arm.clone(),
+            }
+            .into(),
+        );
         if self.history.len() > MAX_HISTORY_DEQUE_SIZE {
             self.history.pop_front();
         }
@@ -709,37 +717,7 @@ impl UiInputState {
     }
 }
 
-/// The editor's top-level interaction mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, serde::Serialize, serde::Deserialize)]
-pub(crate) enum EditorMode {
-    /// Inspect, select, and orbit; no placement.
-    View,
-    /// Inspect the materialized graph colored by reusable module definition.
-    Module,
-    /// Place blocks/pipes and edit existing ones (double-click to open the
-    /// attribute editor).
-    Edit,
-    /// Inspect the compiled Bloq program in the graph/circuit viewer.
-    Bloq,
-}
-
-impl EditorMode {
-    /// Whether this mode replaces the 3D viewport with a full-width panel, and
-    /// therefore hides the panels and overlays that annotate that viewport.
-    pub(crate) const fn covers_viewport(self) -> bool {
-        matches!(self, Self::Bloq)
-    }
-}
-
-/// Which primitive the Edit-mode pointer places on click.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Display, Default, serde::Serialize, serde::Deserialize,
-)]
-pub(crate) enum PlacementTool {
-    #[default]
-    Block,
-    Pipe,
-}
+pub(crate) use bloq_editor_worker::{EditorMode, PlacementTool};
 
 /// The dock exposes both spacetime footprints of the rotation family.
 pub(crate) fn placement_block_kinds() -> impl Iterator<Item = BlockKind> {
@@ -802,12 +780,7 @@ pub(crate) use crate::systems::ui::action_viewer::ActionViewerState;
 
 pub(crate) use crate::systems::input::BoxSelectionState;
 
-#[derive(Debug, Clone)]
-pub(crate) struct PendingBranchArm {
-    pub(crate) name: String,
-    pub(crate) arm: BranchArm,
-    pub(crate) captured_true: bool,
-}
+pub(crate) use bloq_editor_worker::PendingBranchArm;
 
 /// GPU handles owned by the viewport for the lifetime of the window.
 #[derive(Resource, Default)]
@@ -882,7 +855,7 @@ impl Default for GlobalUiSettings {
 }
 
 /// Interaction, tools, visibility and stabilizer results for the active tab.
-#[derive(Resource, Clone)]
+#[derive(Clone)]
 pub(crate) struct EditorState {
     pub(crate) block_kind: BlockKind,
     pub(crate) placement_tool: PlacementTool,
@@ -909,8 +882,6 @@ pub(crate) struct EditorState {
     /// Elements named by the action-list row under the pointer.
     pub(crate) action_hovered_elements: HashSet<GraphElement>,
     /// Elements an armed action pick would accept; pulsed until it resolves.
-    /// Mirrored here (rather than read from `ActionEditState`) so the highlight
-    /// sync keeps its single-resource read.
     pub(crate) action_candidate_elements: HashSet<GraphElement>,
     pub(crate) selected_elements: HashSet<GraphElement>,
     pub(crate) pipe_start: Option<IVec3>,
@@ -1097,14 +1068,20 @@ impl EditorState {
         }
     }
 
-    /// Clears all hover, cross-view highlight, and in-progress placement state.
-    pub(crate) fn clear_hover(&mut self) {
+    /// Drop pointer-dependent state without cancelling a tab's unfinished placement.
+    fn clear_pointer_hover(&mut self) {
         self.hovered_grid_pos = None;
         self.hovered_element = None;
         self.last_element_click = None;
         self.clear_preview_hover();
         self.blog_hovered_elements.clear();
         self.zx_hovered_elements.clear();
+        self.action_hovered_elements.clear();
+    }
+
+    /// Clears all hover, cross-view highlight, and in-progress placement state.
+    pub(crate) fn clear_hover(&mut self) {
+        self.clear_pointer_hover();
         self.pipe_start = None;
         self.walking_start = None;
     }
@@ -1706,7 +1683,7 @@ mod tests {
         graph_state
             .graph
             .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        summary.sync_from_graph_state(EditorTabId::new(1), &graph_state);
+        summary.sync_from_graph_state(&graph_state);
 
         assert_eq!(summary.block_count, 0);
         assert!(!summary.is_open);
@@ -1903,31 +1880,26 @@ mod tests {
 
     #[test]
     fn append_recovered_preserves_active_work_and_remaps_definition_parent() {
-        let mut live = EditorTabs::saved();
-        let active = live.active;
-        live.active_tab_mut()
-            .stored_mut()
+        let mut live = EditorTabs::default();
+        let active = live.active().id;
+        live.active_mut()
             .import_export
             .set_bloq_buffer("new work".into());
-        let mut recovered = EditorTabs::saved();
-        let parent = recovered.active;
+        let mut recovered = EditorTabs::default();
+        let parent = recovered.active().id;
         recovered.add_empty_tab();
-        recovered.tabs[1].stored_mut().import_export.definition_edit =
-            Some(crate::systems::ui::DefinitionEdit {
+        recovered.tabs[1].import_export.definition_edit =
+            Some(bloq_editor_worker::DefinitionEdit {
                 parent,
                 name: "Memory".into(),
                 original: "original source".into(),
             });
         assert_eq!(live.append_recovered(recovered).unwrap(), 2);
-        assert_eq!(live.active, active);
-        assert_eq!(
-            live.active_tab().stored().import_export.bloq_buffer,
-            "new work"
-        );
+        assert_eq!(live.active().id, active);
+        assert_eq!(live.active().import_export.bloq_buffer, "new work");
         assert_ne!(live.tabs[1].id, active);
         assert_eq!(
             live.tabs[2]
-                .stored()
                 .import_export
                 .definition_edit
                 .as_ref()
@@ -1937,37 +1909,36 @@ mod tests {
         );
         let count = live.tabs.len();
         live.next_id = u64::MAX;
-        live.append_recovered(EditorTabs::saved())
+        live.append_recovered(EditorTabs::default())
             .expect_err("exhausted IDs must reject recovery");
         assert_eq!(live.tabs.len(), count);
         assert_eq!(live.next_id, u64::MAX);
     }
 
     #[test]
-    fn editor_tabs_create_untitled_tabs_and_preserve_snapshots() {
-        let mut tabs = EditorTabs::saved();
+    fn editor_tabs_create_untitled_tabs_and_preserve_inactive_edits() {
+        let mut tabs = EditorTabs::default();
         assert!(tabs.show_welcome);
-        let first = tabs.active;
+        let first = tabs.active().id;
         let second = tabs.add_empty_tab();
         assert!(!tabs.show_welcome);
-        assert_eq!(tabs.title(first), Some("Untitled 1"));
-        assert_eq!(tabs.title(second), Some("Untitled 2"));
+        assert_eq!(tabs.tab(first).unwrap().title, "Untitled 1");
+        assert_eq!(tabs.tab(second).unwrap().title, "Untitled 2");
 
-        tabs.active_tab_mut()
-            .stored_mut()
+        tabs.active_mut()
             .graph_state
             .graph
             .add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        tabs.remove(second);
-        assert!(!tabs.active_tab().stored().graph_state.graph.is_empty());
-        tabs.remove(first);
+        tabs.close(second);
+        assert!(!tabs.active().graph_state.graph.is_empty());
+        tabs.close(first);
         assert!(
             !tabs.show_welcome,
             "closing all tabs keeps the welcome dismissed"
         );
 
-        let tabs = EditorTabs::saved();
-        let restored = EditorTabs::from_session(tabs.tabs, tabs.active).unwrap();
+        let tabs = EditorTabs::default();
+        let restored = EditorTabs::from_session(tabs.tabs, EditorTabId::new(1)).unwrap();
         assert!(!restored.show_welcome);
     }
 

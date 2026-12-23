@@ -7,13 +7,14 @@ use super::*;
 /// current mode and tool, skipping the sweep when nothing relevant changed.
 pub(crate) fn sync_graph_pickability_system(
     mut commands: Commands,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     render_state: Res<GraphRenderState>,
     mut sync_state: Local<PickabilitySyncState>,
     mut pickables: Query<&mut Pickable>,
 ) {
+    let tab = tabs.active();
     let state = PickabilityState {
-        pickable: graph_pickability(&editor_state),
+        pickable: graph_pickability(&tab.editor_state),
         render_revision: render_state.revision,
     };
     if sync_state.applied == Some(state) {
@@ -172,9 +173,7 @@ pub(super) fn pipe_preview_hint_targets(
 /// placement is possible.
 pub(super) fn add_block_preview_system(
     overlays: Res<OverlayMaterials>,
-    editor_state: Res<EditorState>,
-    graph_state: Res<GraphState>,
-    tabs: Res<crate::resources::EditorTabs>,
+    tabs: Res<EditorTabs>,
     keys: Res<ButtonInput<KeyCode>>,
     mut preview_cache: Local<PlacementPreviewCache>,
     mut pipe_hint_cache: Local<PipePreviewHintCache>,
@@ -186,17 +185,23 @@ pub(super) fn add_block_preview_system(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut render_cache: ResMut<RenderAssetCache>,
 ) {
+    let crate::resources::EditorTab {
+        id: tab_id,
+        editor_state,
+        graph_state,
+        ..
+    } = tabs.active();
     let _span = info_span!("editor.add_block_preview_system").entered();
-    if preview_cache.tab_id != Some(tabs.active) {
+    if preview_cache.tab_id != Some(*tab_id) {
         *preview_cache = PlacementPreviewCache {
-            tab_id: Some(tabs.active),
+            tab_id: Some(*tab_id),
             ..Default::default()
         };
         *pipe_hint_cache = PipePreviewHintCache::default();
     }
     let preview_state = PlacementPreviewSyncState::from_inputs(
-        &editor_state,
-        &graph_state,
+        editor_state,
+        graph_state,
         editor_state.pipe_hadamard || is_hadamard_pipe_modifier_pressed(&keys),
     );
     if preview_cache.applied == Some(preview_state) {
@@ -321,7 +326,7 @@ pub(super) fn add_block_preview_system(
             endpoint.target_pos = Some(endpoint_pos);
             set_material_if_changed(
                 &mut endpoint_material,
-                preview_endpoint_material(&overlays, &editor_state, endpoint_pos),
+                preview_endpoint_material(&overlays, editor_state, endpoint_pos),
             );
         }
         set_visibility_if_changed(&mut vis, Visibility::Hidden);
@@ -335,7 +340,7 @@ pub(super) fn add_block_preview_system(
         update_moving_preview(None);
         let can_place = if editor_state.is_moving_block_tool_active() {
             !graph_state.graph.has_block_at(pos)
-                && moving_block_start_has_candidate(&editor_state, &graph_state.graph, pos)
+                && moving_block_start_has_candidate(editor_state, &graph_state.graph, pos)
         } else {
             graph_state
                 .graph
@@ -465,7 +470,7 @@ pub(super) fn add_block_preview_system(
                 endpoint.target_pos = Some(endpoint_pos);
                 set_material_if_changed(
                     &mut endpoint_material,
-                    preview_endpoint_material(&overlays, &editor_state, endpoint_pos),
+                    preview_endpoint_material(&overlays, editor_state, endpoint_pos),
                 );
             }
             return;

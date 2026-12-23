@@ -390,63 +390,6 @@ fn import_definitions(modules: &mut Vec<BlockGraph>, name: &str, imported: &Bloc
     );
 }
 
-/// Preserve authored interface names/types when editing a leaf's geometry.
-pub(crate) fn replace_leaf_body(
-    program: &BlockGraph,
-    graph: &BlockGraph,
-) -> eyre::Result<BlockGraph> {
-    ensure!(
-        program.root().instances.is_empty(),
-        "Edit a definition in Modules to change composed geometry"
-    );
-    // Geometry alone needs only port inference. BLOG export also localizes
-    // qualified action, input and branch names from flattened definitions.
-    let inferred = if !graph.has_actions()
-        && graph.action_graph().inputs().next().is_none()
-        && graph.branch_definitions().is_empty()
-    {
-        graph.clone().with_inferred_interface()?
-    } else {
-        let ast = bloq_graph::parse_blog_program_to_ast(&graph.to_blog_text())?;
-        bloq_graph::lower_blog_graph_ast_deferred(&ast)?
-    };
-    let mut modules = program
-        .modules()
-        .map(BlockGraph::clone_local_definition)
-        .collect::<Vec<_>>();
-    let root = modules
-        .iter_mut()
-        .find(|m| m.name == BlockGraph::ENTRY_MODULE)
-        .expect("validated program contains the entry module");
-    let old_ports = std::mem::take(&mut root.interface.quantum_ports);
-    let interface = root.interface.clone();
-    *root = inferred.clone_local_definition();
-    root.interface = interface;
-    for input in &inferred.root().interface.bit_inputs {
-        if !root.interface.bit_inputs.contains(input) {
-            root.interface.bit_inputs.push(input.clone());
-        }
-    }
-    for port in &inferred.root().interface.quantum_ports {
-        let mut port = port.clone();
-        if let Some(old) = old_ports.iter().find(|old| old.position == port.position) {
-            port.name.clone_from(&old.name);
-            port.resource_type.clone_from(&old.resource_type);
-        } else {
-            let used = old_ports
-                .iter()
-                .map(|p| p.name.clone())
-                .chain(root.interface.quantum_ports.iter().map(|p| p.name.clone()))
-                .chain(root.interface.bit_inputs.iter().cloned())
-                .chain(root.interface.bit_outputs.iter().map(|p| p.name.clone()))
-                .collect();
-            port.name = unique_name(&port.name, &used);
-        }
-        root.interface.quantum_ports.push(port);
-    }
-    Ok(BlockGraph::from_definitions(modules)?)
-}
-
 use bloq_graph::composition::{
     bound_block, connect_ports, expose_port, exposed_port, prune_unused_input, remove_public_port,
     translate_group,
@@ -579,6 +522,7 @@ fn checked_difference(a: IVec3, b: IVec3) -> eyre::Result<IVec3> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use bloq_editor_worker::session::replace_leaf_body;
 
     pub(crate) fn stage() -> BlockGraph {
         bloq_graph::BlockGraph::from_text("BLOG 1.0\nmodule main {\n in source: data = 0\n out result: data = 2\n 0: Port [0,0,0] role=input\n 1: ZXZ [0,0,1]\n 2: Port [0,0,2] role=output\n 0 -> +Z\n 1 -> +Z\n}\n").unwrap()

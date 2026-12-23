@@ -2,8 +2,8 @@
 //! and the per-frame sync of the current-plane grid overlay.
 
 use crate::components::{
-    AxisHelper, CameraSettings, CurrentPlaneGrid, CurrentPlaneGridPart, EditorCamera, GraphRoot,
-    PreviewEndpoint, PreviewEndpointMesh, PreviewMesh, WalkingPreviewMesh,
+    AxisHelper, CurrentPlaneGrid, CurrentPlaneGridPart, EditorCamera, GraphRoot, PreviewEndpoint,
+    PreviewEndpointMesh, PreviewMesh, WalkingPreviewMesh,
 };
 use crate::resources::{
     EditorState, EditorTabs, GlobalUiSettings, OverlayMaterials, ScreenshotState,
@@ -139,12 +139,12 @@ pub(crate) fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     settings: Res<GlobalUiSettings>,
     mut overlays: ResMut<OverlayMaterials>,
     mut clear_color: ResMut<ClearColor>,
-    tabs: Res<EditorTabs>,
 ) {
+    let crate::resources::EditorTab { editor_state, .. } = tabs.active();
     clear_color.0 = settings.bg_color;
     let palette = settings.palette();
     let pick_material = materials.add(StandardMaterial {
@@ -198,12 +198,6 @@ pub(crate) fn setup(
     crate::theme::setup_theme(egui_context.get_mut(), settings.theme_preset);
 
     // Camera
-    let camera = tabs
-        .active_tab()
-        .snapshot
-        .as_ref()
-        .map(|tab| tab.camera_settings)
-        .unwrap_or_default();
     commands.spawn((
         Name::new("Editor camera"),
         Camera3d::default(),
@@ -221,8 +215,7 @@ pub(crate) fn setup(
             far: CAMERA_FAR_PLANE,
             ..default()
         }),
-        camera_transform_for_settings(&camera),
-        camera,
+        camera_transform_for_settings(&tabs.active().camera_settings),
         egui_context,
         PrimaryEguiContext,
         EditorCamera,
@@ -372,8 +365,7 @@ pub(crate) struct CurrentPlaneGridSyncState {
 pub(crate) fn sync_current_plane_grid_system(
     settings: Res<GlobalUiSettings>,
     screenshot: Res<ScreenshotState>,
-    editor_state: Res<EditorState>,
-    camera_query: Query<&CameraSettings, With<EditorCamera>>,
+    tabs: Res<EditorTabs>,
     mut applied: Local<Option<CurrentPlaneGridSyncState>>,
     mut grid_query: Query<(
         &CurrentPlaneGrid,
@@ -383,20 +375,18 @@ pub(crate) fn sync_current_plane_grid_system(
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let visibility = current_plane_grid_visibility(&editor_state, &screenshot);
-    let stride = editor_state.pipe_length + 1.0;
-    let y = editor_state.plane_height as f32 * stride + GRID_PLANE_LIFT;
-    let focus = camera_query
-        .iter()
-        .next()
-        .map_or(Vec3::ZERO, |camera| camera.focus);
+    let tab = tabs.active();
+    let visibility = current_plane_grid_visibility(&tab.editor_state, &screenshot);
+    let stride = tab.editor_state.pipe_length + 1.0;
+    let y = tab.editor_state.plane_height as f32 * stride + GRID_PLANE_LIFT;
+    let focus = tab.camera_settings.focus;
     let center_x = (focus.x / stride).round() * stride;
     let center_z = (focus.z / stride).round() * stride;
     let palette = settings.palette();
     let sync_state = CurrentPlaneGridSyncState {
         visible: matches!(visibility, Visibility::Inherited),
-        plane_height: editor_state.plane_height,
-        pipe_length_bits: editor_state.pipe_length.to_bits(),
+        plane_height: tab.editor_state.plane_height,
+        pipe_length_bits: tab.editor_state.pipe_length.to_bits(),
         center_x_bits: center_x.to_bits(),
         center_z_bits: center_z.to_bits(),
         theme_preset: settings.theme_preset,
@@ -706,25 +696,23 @@ mod tests {
         use super::*;
 
         let mut app = App::new();
-        let mut tabs = EditorTabs::saved();
-        tabs.active_tab_mut().stored_mut().camera_settings.radius = 12.0;
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut().camera_settings.radius = 12.0;
+        tabs.active_mut().editor_state.show_axis = false;
         app.insert_resource(tabs)
             .init_resource::<GlobalUiSettings>()
             .init_resource::<OverlayMaterials>()
-            .insert_resource(EditorState {
-                show_axis: false,
-                ..default()
-            })
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<ClearColor>()
             .add_systems(Startup, setup);
         app.update();
         let world = app.world_mut();
-        let (camera, transform) = world
-            .query_filtered::<(&CameraSettings, &Transform), With<EditorCamera>>()
+        let transform = world
+            .query_filtered::<&Transform, With<EditorCamera>>()
             .single(world)
             .unwrap();
+        let camera = &world.resource::<EditorTabs>().active().camera_settings;
         assert_eq!(camera.radius, 12.0);
         assert_eq!(*transform, camera_transform_for_settings(camera));
         assert!(

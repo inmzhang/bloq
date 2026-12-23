@@ -129,8 +129,8 @@ pub(crate) fn draw_tab_bar(
     let active_changed = ui.data_mut(|data| {
         let id = egui::Id::new("visible_editor_tab");
         let previous = data.get_temp::<u64>(id);
-        data.insert_temp(id, tabs.active.get());
-        previous != Some(tabs.active.get())
+        data.insert_temp(id, tabs.active().id.get());
+        previous != Some(tabs.active().id.get())
     });
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
@@ -142,9 +142,10 @@ pub(crate) fn draw_tab_bar(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
-                        for tab in &mut tabs.tabs {
+                        let active_id = tabs.active().id;
+                        for tab in tabs.tabs_mut() {
                             ui.push_id(tab.id.get(), |ui| {
-                                let active = tab.id == tabs.active;
+                                let active = tab.id == active_id;
                                 let cancel = tab.renaming
                                     && ui.input_mut(|input| {
                                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
@@ -245,10 +246,10 @@ mod tests {
     fn escape_cancels_focused_rename_without_committing() {
         let ctx = egui::Context::default();
         let mut tabs = EditorTabs::default();
-        let active = tabs.active;
-        let title = tabs.tabs[0].title.clone();
+        let active = tabs.active().id;
+        let title = tabs.tabs()[0].title.clone();
         tabs.begin_rename(active);
-        tabs.tabs[0].rename_buffer = "Discard this edit".into();
+        tabs.active_mut().rename_buffer = "Discard this edit".into();
         ctx.memory_mut(|memory| memory.request_focus(rename_field_id(active)));
         let mut intents = UiIntentBuffer::default();
         for events in [
@@ -289,6 +290,6 @@ mod tests {
                 .any(|intent| matches!(intent, UiIntent::FinishRenameTab(_)))
         );
         tabs.cancel_rename(active);
-        assert_eq!(tabs.tabs[0].title, title);
+        assert_eq!(tabs.tabs()[0].title, title);
     }
 }

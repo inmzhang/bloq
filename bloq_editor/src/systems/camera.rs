@@ -2,6 +2,7 @@
 //! the camera to fit a graph.
 
 use crate::components::{CameraSettings, EditorCamera};
+use crate::resources::EditorTabs;
 use crate::resources::UiInputState;
 use crate::systems::EditorUpdateSet;
 use crate::utils::{graph_bounds, graph_to_world};
@@ -26,8 +27,7 @@ impl Plugin for CameraPlugin {
 }
 
 const MIN_CAMERA_RADIUS: f32 = 1.0;
-/// Farthest the orbit camera may dolly out.
-pub(crate) const MAX_CAMERA_RADIUS: f32 = 8_000.0;
+pub(crate) use bloq_editor_worker::session::MAX_CAMERA_RADIUS;
 /// The camera's vertical field of view, in radians.
 pub(crate) const CAMERA_DEFAULT_FOV_Y: f32 = std::f32::consts::PI / 4.0;
 const CAMERA_FIT_MARGIN: f32 = 1.35;
@@ -160,17 +160,6 @@ pub(crate) fn camera_settings_for_graph(graph: &BlockGraph, pipe_length: f32) ->
     settings
 }
 
-/// Reframes the camera to fit `graph` and writes the resulting transform.
-pub(crate) fn reset_camera_to_graph(
-    transform: &mut Transform,
-    camera_settings: &mut CameraSettings,
-    graph: &BlockGraph,
-    pipe_length: f32,
-) {
-    *camera_settings = camera_settings_for_graph(graph, pipe_length);
-    apply_camera_setting(transform, camera_settings);
-}
-
 /// Turns viewport mouse input into camera orbit, pan, and zoom, standing down
 /// while egui owns the pointer.
 pub(crate) fn camera_control_system(
@@ -180,10 +169,12 @@ pub(crate) fn camera_control_system(
     translation_drag: Res<crate::systems::input::TranslationDrag>,
     mouse_button_input: Res<ButtonInput<MouseButton>>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
-    camera_query: Single<(&mut Transform, &mut CameraSettings, &Camera), With<EditorCamera>>,
+    mut tabs: ResMut<EditorTabs>,
+    camera_query: Single<(&mut Transform, &Camera), With<EditorCamera>>,
     window_query: Single<&Window, With<PrimaryWindow>>,
 ) {
-    let (mut transform, mut cam, camera) = camera_query.into_inner();
+    let (mut transform, camera) = camera_query.into_inner();
+    let cam = &mut tabs.active_mut().camera_settings;
     let window = window_query.into_inner();
 
     if ui_input.blocks_viewport_pointer_input() || translation_drag.is_tracking() {
@@ -205,7 +196,7 @@ pub(crate) fn camera_control_system(
     if pan {
         for event in mouse_motion_events.read() {
             pan_camera_settings(
-                &mut cam,
+                cam,
                 event.delta,
                 camera
                     .sub_camera_view
@@ -216,20 +207,20 @@ pub(crate) fn camera_control_system(
         }
     } else if orbit {
         for event in mouse_motion_events.read() {
-            orbit_camera_settings(&mut cam, event.delta);
+            orbit_camera_settings(cam, event.delta);
         }
     } else {
         mouse_motion_events.clear();
     }
 
     for event in mouse_wheel_events.read() {
-        zoom_camera_settings(&mut cam, normalized_wheel_delta(*event));
+        zoom_camera_settings(cam, normalized_wheel_delta(*event));
     }
 
-    if !camera_settings_changed(&cam, &transform) {
+    if !camera_settings_changed(cam, &transform) {
         return;
     }
-    apply_camera_setting(&mut transform, &cam);
+    apply_camera_setting(&mut transform, cam);
 }
 
 fn camera_settings_changed(cam: &CameraSettings, transform: &Transform) -> bool {

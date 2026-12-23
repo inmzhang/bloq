@@ -1,7 +1,7 @@
-import init, { compile_in_worker, simplify_zx_in_worker, analyze_blog_in_worker } from "./build/bloq_editor.js";
+import init, { compile_in_worker, simplify_zx_in_worker, analyze_blog_in_worker } from "./build/bloq_editor_worker.js";
 
 try {
-  await init();
+  await init({ module_or_path: new URL("./build/bloq_editor_worker.wasm", import.meta.url) });
   self.onmessage = ({ data }) => {
     try {
       if (data.operation === "analyze-blog") {

@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import importlib.util
 
@@ -117,17 +118,73 @@ class SiteAssemblyTest(unittest.TestCase):
             (cache / "environment.pickle").unlink()
             cache.rmdir()
             bundle = Path(temporary) / "bundle"
-            for filename, content in {"index.html": "bundle wrapper", "compile_worker.js": 'import init from "./build/bloq_editor.js";', "build/bloq_editor.js": "export default function init() {}", "build/bloq_editor_bg.wasm": "wasm placeholder"}.items():
-                path = bundle / filename
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
+            (bundle / "build").mkdir(parents=True)
+            (bundle / "index.html").write_text("bundle wrapper")
+            for filename in ("compile_worker.js", "recovery_worker.js", "recovery_storage.js"):
+                (bundle / filename).write_bytes((site.ROOT / "bloq_editor" / "web" / filename).read_bytes())
+            for loader in ("bloq_editor.js", "bloq_editor_worker.js"):
+                (bundle / "build" / loader).write_text("export default function init() {}")
+            module = b"\x00asm\x01\x00\x00\x00"
+            (bundle / "build/bloq_editor_bg.wasm").write_bytes(module)
+            worker = bundle / "build/bloq_editor_worker.wasm"
+            with self.assertRaisesRegex(ValueError, "missing build/bloq_editor_worker.wasm"):
+                site.copy_editor(bundle, output, "editor-commit", "0.1.0")
+            worker.write_bytes(module + str(Path.home()).encode())
+            with self.assertRaisesRegex(ValueError, "build host paths"):
+                site.copy_editor(bundle, output, "editor-commit", "0.1.0")
+            worker.write_bytes(module)
+            editor = bundle / "build/bloq_editor.js"
+            previous = editor.read_text()
+            editor.write_text(previous + "\nexport function compile_in_worker() {}")
+            with self.assertRaisesRegex(ValueError, "bloq_editor.js contains worker binding compile_in_worker"):
+                site.check_editor_assets(bundle)
+            editor.write_text(previous)
             site.copy_editor(bundle, output, "editor-commit", "0.1.0")
             site.check(output, links=False)
+            for filename in ("compile_worker.js", "recovery_worker.js"):
+                script = output / "editor" / filename
+                previous = script.read_text()
+                with self.subTest(script=filename), self.assertRaisesRegex(ValueError, filename):
+                    script.write_text(previous.replace("./build/bloq_editor_worker.js", "./build/bloq_editor.js"))
+                    site.check(output, links=False)
+                script.write_text(previous)
+            (output / "editor/build/bloq_editor_worker.js").unlink()
+            with self.assertRaisesRegex(ValueError, "missing build/bloq_editor_worker.js"):
+                site.check(output, links=False)
             entry = manifest["versions"][0]
             entry["pages"].append("../../versions.json")
             site.write_json(output / "versions.json", manifest)
             with self.assertRaisesRegex(ValueError, "invalid page"):
                 site.check(output, links=False)
+
+    def test_worker_build_stages_only_the_web_loader_and_module(self):
+        for optimizer in (None, "/bin/wasm-opt"):
+            with self.subTest(optimizer=optimizer), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                target = root / "custom-target"
+                commands = []
+
+                def run(args, **kwargs):
+                    commands.append(args)
+                    if args[:2] == ["cargo", "metadata"]:
+                        return site.json.dumps({"target_directory": str(target)})
+                    if args[0] == "wasm-bindgen":
+                        stage = args[args.index("--out-dir") + 1]
+                        (stage / "bloq_editor_worker.js").write_text("loader")
+                        (stage / "bloq_editor_worker_bg.wasm").write_bytes(b"unoptimized")
+                    if args[0] == optimizer:
+                        args[args.index("-o") + 1].write_bytes(b"optimized")
+
+                with patch.object(site, "ROOT", root), patch.object(site, "run", run), patch.object(site.shutil, "which", return_value=optimizer):
+                    self.assertEqual(site.build_worker(site.web_environment()), target)
+                self.assertIn("bloq_editor_worker", commands[0])
+                self.assertIn("--locked", commands[0])
+                bindgen = next(args for args in commands if args[0] == "wasm-bindgen")
+                self.assertIn("--omit-default-module-path", bindgen)
+                self.assertEqual(bindgen[-1], target / "wasm32-unknown-unknown/web-release/bloq_editor_worker.wasm")
+                output = root / "bloq_editor/web/build"
+                self.assertEqual(sorted(p.name for p in output.iterdir()), ["bloq_editor_worker.js", "bloq_editor_worker.wasm"])
+                self.assertEqual((output / "bloq_editor_worker.wasm").read_bytes(), b"optimized" if optimizer else b"unoptimized")
 
 
 if __name__ == "__main__":

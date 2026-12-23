@@ -13,7 +13,6 @@ use crate::components::GraphElement;
 use crate::resources::{CompileUiState, EditorMode, GraphState};
 use crate::systems::jobs::EditorJobs;
 use crate::theme::{self, ThemePalette, ThemePreset};
-use bevy::prelude::Resource;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke};
 use bloq_circuit::{DetectorCoords, GateType, PauliBasis, RegionTerm};
 use bloq_compile::CompileConfig;
@@ -312,7 +311,7 @@ pub(crate) enum LazyToggle {
 
 /// State for the circuit viewer panel, holding compiled circuit moments, qubit layout, and
 /// navigation position within the flattened moment timeline.
-#[derive(Resource, Debug, Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct BloqViewerState {
     pub(crate) viewer_graph: BlockGraph,
     pub(crate) nodes: Vec<BloqNodeView>,
@@ -1149,7 +1148,7 @@ fn draw_bloq_window(
                         draw_empty_state(ui, compile_ui, jobs, circuit_viewer, intents, palette);
                     } else {
                         let canvas_height = ui.available_height().max(1.0);
-                        draw_bloq_canvas(
+                        let node = draw_bloq_canvas(
                             ui,
                             circuit_viewer,
                             canvas_height,
@@ -1157,6 +1156,7 @@ fn draw_bloq_window(
                             intents,
                             palette,
                         );
+                        intents.push(UiIntent::HoverBloqNode { tab: tab_id, node });
                     }
                 },
             );
@@ -1378,7 +1378,7 @@ fn draw_bloq_canvas(
     fit_requested: bool,
     intents: &mut UiIntentBuffer,
     palette: &ThemePalette,
-) {
+) -> Option<u32> {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), canvas_height),
         Sense::click_and_drag(),
@@ -1451,7 +1451,7 @@ fn draw_bloq_canvas(
         palette,
     );
 
-    intents.push(UiIntent::HoverBloqNode(hovered));
+    hovered
 }
 
 /// Paints the whole program graph — background, edges, then node tiles — into
@@ -3595,15 +3595,14 @@ fn gate_label(gate: GateType) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::resources::{CompileOutputFormat, CompileRequest};
     use crate::systems::jobs::compile_graph_for_viewer;
     use bloq_graph::GalleryItem;
 
-    /// Compiles a lightweight gallery graph into a loaded viewer state for the
-    /// export tests. CNOT's open form compiles straight through (no port fill).
-    fn compiled_viewer() -> BloqViewerState {
+    /// CNOT's open form compiles straight through without filling ports.
+    pub(crate) fn compiled_viewer() -> BloqViewerState {
         compiled_viewer_at(0)
     }
 

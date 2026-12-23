@@ -5,7 +5,9 @@ Bloq programs.
 [Open the browser editor](https://bloqec.com/editor/), or run `just editor`
 for desktop and `just web` for the browser from the repository root.
 See the [installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
-for setup.
+for setup. The desktop task pool and the browser workers share
+`bloq_editor_worker` for compilation, BLOG analysis, ZX layout and recovery.
+`just web` builds that WebAssembly module separately from the Bevy UI.
 
 ## Editing workflow
 

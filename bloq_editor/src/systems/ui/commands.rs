@@ -265,7 +265,7 @@ impl Command {
             Self::ValidateGraph if ctx.jobs.validation_running() => {
                 Availability::Unavailable("validation is already running")
             }
-            Self::NextTab | Self::PreviousTab if ctx.tabs.tabs.len() < 2 => {
+            Self::NextTab | Self::PreviousTab if ctx.tabs.tabs().len() < 2 => {
                 Availability::Unavailable("only one tab is open")
             }
             Self::SetMode(mode) if ctx.editor_state.mode == mode => {
@@ -301,8 +301,8 @@ impl Command {
             Self::NewTab => UiIntent::NewTab,
             Self::NextTab => UiIntent::SelectTab(neighbour_tab(ctx.tabs, 1)),
             Self::PreviousTab => UiIntent::SelectTab(neighbour_tab(ctx.tabs, -1)),
-            Self::CloseTab => UiIntent::RequestCloseTab(ctx.tabs.active.get()),
-            Self::RenameTab => UiIntent::BeginRenameTab(ctx.tabs.active.get()),
+            Self::CloseTab => UiIntent::RequestCloseTab(ctx.tabs.active().id.get()),
+            Self::RenameTab => UiIntent::BeginRenameTab(ctx.tabs.active().id.get()),
             Self::SetMode(mode) => UiIntent::SetMode(mode),
             Self::InsertGallery(entry) => UiIntent::InsertGraph(Box::new(entry.build())),
             Self::DuplicateSelection => crate::systems::input::duplicate_selection_intent(
@@ -334,10 +334,10 @@ impl Command {
 /// The id of the tab `offset` positions from the active one, wrapping around.
 fn neighbour_tab(tabs: &EditorTabs, offset: isize) -> u64 {
     let active = tabs
-        .tabs
+        .tabs()
         .iter()
-        .position(|tab| tab.id == tabs.active)
+        .position(|tab| tab.id == tabs.active().id)
         .unwrap_or(0);
-    let next = (active as isize + offset).rem_euclid(tabs.tabs.len() as isize) as usize;
-    tabs.tabs[next].id.get()
+    let next = (active as isize + offset).rem_euclid(tabs.tabs().len() as isize) as usize;
+    tabs.tabs()[next].id.get()
 }

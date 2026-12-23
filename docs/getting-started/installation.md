@@ -155,8 +155,8 @@ Required development tools:
 | [just](https://just.systems/man/en/) | Workspace command recipes |
 | [cargo-nextest](https://github.com/nextest-rs/nextest) | Rust test runner |
 
-Web editor development additionally requires the Bevy CLI; its installation
-command appears below.
+Web editor development also requires the Bevy CLI and `wasm-bindgen-cli`.
+See [Web editor development](#web-editor-development) for installation commands.
 
 ```sh
 git clone https://github.com/inmzhang/bloq.git
@@ -221,17 +221,20 @@ bloq_editor
 
 ### Web editor development
 
-Install the WebAssembly target and the Bevy CLI used by the website build:
+Install the WebAssembly target, the Bevy CLI used by the website build and
+the `wasm-bindgen` CLI version selected by `Cargo.lock`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --git https://github.com/TheBevyFlock/bevy_cli \
   --tag cli-v0.1.0-alpha.2 --locked bevy_cli
+cargo install --locked --version "$(just _wasm-bindgen-version)" wasm-bindgen-cli
 just web
 ```
 
-This builds and opens the editor locally. Use a WebGPU-enabled browser as
-described above.
+`just web` builds the headless worker before bundling and opening the editor
+locally. Use `just web-worker` to rebuild the worker alone. The browser needs
+WebGPU support as described above.
 
 ### Verification
 

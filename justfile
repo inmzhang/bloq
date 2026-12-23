@@ -118,7 +118,7 @@ test-case-list filter="":
 
 [group('development')]
 docs crate="":
-    cargo doc --no-deps --open {{ if crate != "" { "-p " + crate } else { "--workspace --exclude bloq_editor" } }}
+    cargo doc --no-deps --open {{ if crate != "" { "-p " + crate } else { "--workspace --exclude bloq_editor --exclude bloq_editor_worker" } }}
 
 [group('development')]
 fmt:
@@ -172,7 +172,9 @@ ci-rust: licenses-check check check-no-default doc-check test
 # Full optimized website assembly and publication run separately.
 [group('website')]
 ci-site: py-docs
+    # Keep the standalone worker ABI out of the editor's feature set.
     cargo check -p bloq_editor --target wasm32-unknown-unknown --locked
+    cargo check -p bloq_editor_worker --target wasm32-unknown-unknown --locked
 
 # Tests and docs share one editable extension build and Python environment.
 [group('python')]
@@ -206,7 +208,7 @@ machete:
 
 [group('development')]
 cloc:
-    cloc bloq bloq_cli bloq_circuit bloq_compile bloq_vm bloq_editor bloq_graph bloq_ir bloq_stim bloq_test bloq_utils bloq_viz bloq_py xtask docs --exclude-ext svg --exclude-dir=.venv
+    cloc bloq bloq_cli bloq_circuit bloq_compile bloq_vm bloq_editor bloq_editor_worker bloq_graph bloq_ir bloq_stim bloq_test bloq_utils bloq_viz bloq_py xtask docs --exclude-ext svg --exclude-dir=.venv,build
 
 # build + install bloq (editable) into the uv-managed bloq_py/.venv,
 # with locked dev dependencies
@@ -297,6 +299,15 @@ licenses-check:
     cargo fetch --locked
     uv run --no-project python tools/third_party_licenses.py --check
 
+# Match the CLI to the schema version used by the workspace.
 [group('editor')]
-web:
+_wasm-bindgen-version:
+    @python3 -c 'import tomllib; packages = tomllib.load(open("Cargo.lock", "rb"))["package"]; version, = [p["version"] for p in packages if p["name"] == "wasm-bindgen"]; print(version)'
+
+[group('editor')]
+web-worker:
+    python3 tools/site.py worker
+
+[group('editor')]
+web: web-worker
     bevy run -p bloq_editor --bin bloq_editor web --bundle --open

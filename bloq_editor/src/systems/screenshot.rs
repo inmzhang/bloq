@@ -2,9 +2,9 @@
 //! requested.
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::components::{AxisHelper, CameraSettings, EditorCamera, GraphElement};
+use crate::components::{AxisHelper, EditorCamera, GraphElement};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::resources::{EditorState, GlobalUiSettings, GraphState};
+use crate::resources::{EditorTabs, GlobalUiSettings};
 use crate::resources::{Notifications, ScreenshotState};
 use crate::systems::EditorUpdateSet;
 use bevy::prelude::*;
@@ -76,17 +76,18 @@ fn cutaway_geometry(
 fn apply_automated_cutaway(
     mut commands: Commands,
     cutaway: Res<AutomatedCutaway>,
-    graph_state: Res<GraphState>,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut cache: ResMut<crate::systems::visuals::RenderAssetCache>,
-    mut elements: Query<(&GraphElement, &mut Visibility)>,
+    mut elements: Query<(&crate::components::RenderedGraphElement, &mut Visibility)>,
     mut spawned: Local<bool>,
 ) {
+    let tab = tabs.active();
     for (element, mut visibility) in &mut elements {
-        if let GraphElement::Block(pos) = element
-            && graph_state
+        if let GraphElement::Block(pos) = &element.0
+            && tab
+                .graph_state
                 .graph
                 .get_block(*pos)
                 .is_some_and(|block| block.kind().is_port())
@@ -98,8 +99,12 @@ fn apply_automated_cutaway(
     if *spawned {
         return;
     }
-    let data = cutaway_geometry(&graph_state.graph, editor_state.pipe_length, &cutaway.0)
-        .map_points(|point| crate::utils::graph_to_world(point, 0.0));
+    let data = cutaway_geometry(
+        &tab.graph_state.graph,
+        tab.editor_state.pipe_length,
+        &cutaway.0,
+    )
+    .map_points(|point| crate::utils::graph_to_world(point, 0.0));
     let parent = commands
         .spawn((Transform::default(), Visibility::Inherited))
         .id();
@@ -161,34 +166,28 @@ impl Plugin for ScreenshotPlugin {
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_automated_screenshot(
     capture: Res<AutomatedScreenshot>,
-    graph_state: Res<GraphState>,
-    mut editor_state: ResMut<EditorState>,
+    mut tabs: ResMut<EditorTabs>,
     mut settings: ResMut<GlobalUiSettings>,
     mut clear_color: ResMut<ClearColor>,
-    camera: Single<(&mut Transform, &mut CameraSettings), With<EditorCamera>>,
+    mut camera_transform: Single<&mut Transform, With<EditorCamera>>,
     mut axes: Query<&mut Visibility, With<AxisHelper>>,
 ) {
-    editor_state.show_axis = false;
-    editor_state.show_grid = false;
+    let tab = tabs.active_mut();
+    tab.editor_state.show_axis = false;
+    tab.editor_state.show_grid = false;
     settings.bg_color = Color::WHITE;
     clear_color.0 = Color::WHITE;
     for mut visibility in &mut axes {
         *visibility = Visibility::Hidden;
     }
-    let (mut camera_transform, mut camera_settings) = camera.into_inner();
-    crate::systems::camera::reset_camera_to_graph(
-        &mut camera_transform,
-        &mut camera_settings,
-        &graph_state.graph,
-        editor_state.pipe_length,
-    );
+    tab.reframe();
     if let Some(azimuth) = capture.azimuth {
-        camera_settings.alpha = azimuth;
+        tab.camera_settings.alpha = azimuth;
     }
     if let Some(elevation) = capture.elevation {
-        camera_settings.beta = std::f32::consts::FRAC_PI_2 - elevation;
+        tab.camera_settings.beta = std::f32::consts::FRAC_PI_2 - elevation;
     }
-    crate::systems::camera::apply_camera_setting(&mut camera_transform, &camera_settings);
+    crate::systems::camera::apply_camera_setting(&mut camera_transform, &tab.camera_settings);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

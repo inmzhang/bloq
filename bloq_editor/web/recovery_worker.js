@@ -1,8 +1,8 @@
-import init, { prepare_recovery_in_worker } from "./build/bloq_editor.js";
+import init, { prepare_recovery_in_worker } from "./build/bloq_editor_worker.js";
 import { openRecoveryStore, loadRecovery } from "./recovery_storage.js";
 
 try {
-  await init();
+  await init({ module_or_path: new URL("./build/bloq_editor_worker.wasm", import.meta.url) });
   const testDatabase = new URL(self.location.href).searchParams.get("testDatabase");
   if (testDatabase && !testDatabase.startsWith("bloq-recovery-test-")) throw new Error("Invalid isolated test database name");
   const store = await openRecoveryStore(globalThis.indexedDB, testDatabase ?? undefined);

@@ -5,13 +5,7 @@ use bloq_circuit::PauliBasis;
 use egui::Color32;
 use std::fmt;
 
-/// The selectable editor colour themes. `Light` is the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) enum ThemePreset {
-    #[default]
-    Light,
-    GruvboxMaterial,
-}
+pub(crate) use bloq_editor_worker::ThemePreset;
 
 /// The resolved colour set for a theme, shared by the egui UI and the 3D
 /// viewport. Obtain one with [`palette`].

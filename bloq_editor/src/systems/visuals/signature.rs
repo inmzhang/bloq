@@ -12,12 +12,12 @@ pub(super) struct RenderSignatureContext<'a> {
 impl<'a> RenderSignatureContext<'a> {
     pub(super) fn cached(
         cache: &'a mut RenderSignatureContextCache,
-        tabs: &EditorTabs,
+        tab_id: EditorTabId,
         graph_state: &GraphState,
         pipe_length: f32,
     ) -> Self {
         let sync_state = RenderSignatureContextSyncState {
-            tab_id: tabs.active,
+            tab_id,
             graph_revision: graph_state.revision,
             pipe_length_bits: pipe_length.to_bits(),
         };

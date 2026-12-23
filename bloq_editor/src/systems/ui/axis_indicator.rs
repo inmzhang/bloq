@@ -1,7 +1,8 @@
 //! The corner gizmo showing the current world-axis orientation.
 
 use crate::components::EditorCamera;
-use crate::resources::{CentralViewport, EditorState};
+use crate::resources::CentralViewport;
+use crate::resources::EditorTabs;
 use crate::theme::ThemePalette;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -10,12 +11,13 @@ use bevy_egui::{EguiContexts, egui};
 /// Bloq mode).
 pub(crate) fn draw_axis_indicator_system(
     mut contexts: EguiContexts,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     settings: Res<crate::resources::GlobalUiSettings>,
     central: Res<CentralViewport>,
     camera: Single<&Transform, With<EditorCamera>>,
 ) {
-    if editor_state.mode.covers_viewport() {
+    let tab = tabs.active();
+    if tab.editor_state.mode.covers_viewport() {
         return;
     }
 
@@ -34,7 +36,7 @@ pub(crate) fn draw_axis_indicator_system(
     draw_axis_indicator(
         &painter,
         viewport_rect,
-        editor_state.plane_height,
+        tab.editor_state.plane_height,
         palette,
         camera.rotation,
     );

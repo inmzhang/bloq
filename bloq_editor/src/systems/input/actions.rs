@@ -1,8 +1,7 @@
 //! The viewport half of action authoring: the pulse on the elements a pick would
-//! accept, and the two ways a pick ends without a click (`Esc`, tab switch).
+//! accept, and cancelling the active tab’s pick with `Esc`.
 //! Picks are armed from the Actions window, so no key chord lives here.
 use super::*;
-use crate::resources::EditorTabId;
 
 /// Seconds per full pulse of the candidate overlay.
 const CANDIDATE_PULSE_PERIOD_SECS: f32 = 1.1;
@@ -12,30 +11,18 @@ const CANDIDATE_PULSE_MAX_ALPHA: f32 = 1.0;
 /// Cancels a pick that can no longer be answered, and republishes the candidate
 /// set the highlight sync pulses.
 pub(crate) fn action_pick_system(
-    mut editor_state: ResMut<EditorState>,
-    graph_state: Res<GraphState>,
-    mut action_edit: ResMut<ActionEditState>,
-    tabs: Res<EditorTabs>,
+    mut tabs: ResMut<EditorTabs>,
     ui_input: Res<UiInputState>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut last_tab: Local<Option<EditorTabId>>,
 ) {
-    // A draft names positions in the graph it was started on, so it cannot
-    // survive a tab switch.
-    if last_tab.is_some_and(|previous| previous != tabs.active) {
-        action_edit.cancel();
-    }
-    *last_tab = Some(tabs.active);
-
+    let tab = tabs.active_mut();
     if !ui_input.blocks_viewport_keyboard_input() && keys.just_pressed(KeyCode::Escape) {
-        action_edit.cancel();
+        tab.action_edit.cancel();
     }
 
-    // Mirrored onto `EditorState` so the highlight sync reads one resource;
-    // written only on a real change, or every frame would look like an edit.
-    let candidates = action_edit.pick_candidates(&graph_state.graph);
-    if editor_state.action_candidate_elements != candidates {
-        editor_state.action_candidate_elements = candidates;
+    let candidates = tab.action_edit.pick_candidates(&tab.graph_state.graph);
+    if tab.editor_state.action_candidate_elements != candidates {
+        tab.editor_state.action_candidate_elements = candidates;
     }
 }
 
@@ -44,10 +31,11 @@ pub(crate) fn action_pick_system(
 pub(crate) fn pulse_action_candidate_material_system(
     overlays: Res<crate::resources::OverlayMaterials>,
     time: Res<Time>,
-    editor_state: Res<EditorState>,
+    tabs: Res<EditorTabs>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if editor_state.action_candidate_elements.is_empty() {
+    let tab = tabs.active();
+    if tab.editor_state.action_candidate_elements.is_empty() {
         return;
     }
     let Some(mut material) = materials.get_mut(&overlays.action_candidate) else {

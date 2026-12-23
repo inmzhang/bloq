@@ -1,7 +1,6 @@
 //! Native session recovery. Keep one writer, atomically replace saves, and retain
 //! the preceding successful file. Invalid or externally changed saves stay intact.
 use super::*;
-use crate::components::EditorCamera;
 use crate::resources::Notifications;
 use color_eyre::eyre::WrapErr;
 use std::fs::{self, File, OpenOptions};
@@ -222,14 +221,9 @@ fn start_recovery(path: PathBuf) -> Result<RecoveryWorker> {
                     .as_ref()
                     .map(|json| -> Result<_> {
                         let saved = Session::from_json(json)?;
-                        let settings = saved.settings()?;
-                        let tabs = saved.restore()?;
-                        native.session = Some(Session::capture(
-                            &tabs,
-                            tabs.active_tab().stored().into(),
-                            &settings,
-                            None,
-                        )?);
+                        let settings = session_settings(&saved)?;
+                        let tabs = restore_tabs(saved)?;
+                        native.session = Some(capture_tabs(&tabs, &settings, None)?);
                         Ok(tabs)
                     })
                     .transpose()?;
@@ -305,12 +299,7 @@ fn poll_recovery(world: &mut World) {
 fn capture_session(
     native: Option<ResMut<NativeAutosave>>,
     tabs: Res<EditorTabs>,
-    graph: Res<GraphState>,
-    editor: Res<EditorState>,
     settings: Res<GlobalUiSettings>,
-    import: Res<ImportExportState>,
-    compile: Res<CompileUiState>,
-    camera: Single<&CameraSettings, With<EditorCamera>>,
     time: Res<Time<Real>>,
     mut last_save: Local<f64>,
     mut exit: MessageReader<bevy::app::AppExit>,
@@ -331,15 +320,8 @@ fn capture_session(
             return Ok(());
         }
         *last_save = time.elapsed_secs_f64();
-        let live = TabSource {
-            graph: &graph,
-            editor: &editor,
-            import: &import,
-            compile: &compile,
-            camera: &camera,
-        };
         native.latest = Some(
-            Session::capture(&tabs, live, &settings, native.latest.as_ref())
+            capture_tabs(&tabs, &settings, native.latest.as_ref())
                 .map_err(|error| error.to_string())?,
         );
         native.save_latest(exiting)
@@ -355,6 +337,8 @@ fn capture_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resources::TestApp as _;
+    use bloq_graph::{Block, BlockKind};
 
     struct TestDirectory(PathBuf);
     impl TestDirectory {
@@ -381,14 +365,15 @@ mod tests {
     }
 
     fn save(native: &mut NativeSession, text: &str) {
-        let tabs = EditorTabs::saved();
-        let mut live = tabs.active_tab().stored().clone();
-        live.import_export
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut()
+            .import_export
             .replace_text_preserving_history("earlier source".into());
-        live.import_export
+        tabs.active_mut()
+            .import_export
             .replace_text_preserving_history(text.into());
-        live.import_export.sync_conflict = true;
-        native.session = Some(Session::capture(&tabs, (&live).into(), &default(), None).unwrap());
+        tabs.active_mut().import_export.sync_conflict = true;
+        native.session = Some(capture_tabs(&tabs, &default(), None).unwrap());
         native.dirty = true;
         native.flush().unwrap();
     }
@@ -404,20 +389,14 @@ mod tests {
         });
         let mut app = App::new();
         app.init_resource::<EditorTabs>()
-            .init_resource::<GraphState>()
-            .init_resource::<EditorState>()
             .init_resource::<GlobalUiSettings>()
-            .init_resource::<ImportExportState>()
-            .init_resource::<CompileUiState>()
             .init_resource::<Notifications>()
             .init_resource::<Time<Real>>()
             .add_message::<bevy::app::AppExit>()
             .add_systems(Update, (poll_recovery, capture_session).chain());
         let guard = RecoveryGuard::capture(app.world());
-        app.world_mut()
-            .spawn((EditorCamera, CameraSettings::default()));
-        app.world_mut()
-            .resource_mut::<ImportExportState>()
+        app.tab_mut()
+            .import_export
             .set_bloq_buffer("draft before immediate quit".into());
         app.insert_resource(PendingNativeRecovery { worker, guard });
         app.world_mut()
@@ -448,11 +427,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            tabs.unwrap()
-                .active_tab()
-                .stored()
-                .import_export
-                .bloq_buffer,
+            tabs.unwrap().active().import_export.bloq_buffer,
             "unfinished {"
         );
         assert_eq!(fs::read_to_string(directory.path()).unwrap(), original);
@@ -480,10 +455,9 @@ mod tests {
         }
         let native = NativeSession::open(directory.path()).unwrap();
         let tabs = Session::from_json(native.expected.as_ref().unwrap())
-            .unwrap()
-            .restore()
+            .and_then(restore_tabs)
             .unwrap();
-        let text = &tabs.active_tab().stored().import_export;
+        let text = &tabs.active().import_export;
         assert_eq!(text.bloq_buffer, "unfinished BLOG {");
         assert_eq!(text.text_history(), ["earlier source"]);
         assert!(text.sync_conflict);
@@ -493,63 +467,56 @@ mod tests {
     fn background_save_coalesces_and_exit_flushes_latest_source() {
         let directory = TestDirectory::new();
         let mut native = NativeAutosave::new(NativeSession::open(directory.path()).unwrap());
-        let tabs = EditorTabs::saved();
-        let mut live = tabs.active_tab().stored().clone();
-        live.import_export.set_bloq_buffer("first draft".into());
-        native.latest = Some(Session::capture(&tabs, (&live).into(), &default(), None).unwrap());
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut()
+            .import_export
+            .set_bloq_buffer("first draft".into());
+        native.latest = Some(capture_tabs(&tabs, &default(), None).unwrap());
         native.save_latest(false).unwrap();
         assert!(native.worker.is_some());
-        live.import_export
+        tabs.active_mut()
+            .import_export
             .replace_text_preserving_history("latest invalid source".into());
-        native.latest = Some(
-            Session::capture(&tabs, (&live).into(), &default(), native.latest.as_ref()).unwrap(),
-        );
+        native.latest = Some(capture_tabs(&tabs, &default(), native.latest.as_ref()).unwrap());
         native.save_latest(false).unwrap(); // No second writer while the first is running.
         native.finish(true).unwrap();
         native.save_latest(true).unwrap();
         drop(native);
         let saved = NativeSession::open(directory.path()).unwrap();
         let tabs = Session::from_json(saved.expected.as_ref().unwrap())
-            .unwrap()
-            .restore()
+            .and_then(restore_tabs)
             .unwrap();
         assert_eq!(
-            tabs.active_tab().stored().import_export.bloq_buffer,
+            tabs.active().import_export.bloq_buffer,
             "latest invalid source"
         );
-        assert_eq!(
-            tabs.active_tab().stored().import_export.text_history(),
-            ["first draft"]
-        );
+        assert_eq!(tabs.active().import_export.text_history(), ["first draft"]);
     }
 
     #[test]
     fn native_restart_retains_entire_available_undo_stack_and_redo_tail() {
         let directory = TestDirectory::new();
-        let tabs = EditorTabs::saved();
-        let mut live = tabs.active_tab().stored().clone();
+        let mut tabs = EditorTabs::default();
         for x in 0..25 {
-            live.graph_state.graph.add_block(Block::new(
+            tabs.active_mut().graph_state.graph.add_block(Block::new(
                 IVec3::new(x, 0, 0),
                 BlockKind::Cube(bloq_graph::CubeKind::ZXZ),
             ));
-            live.graph_state.commit();
+            tabs.active_mut().graph_state.commit();
         }
-        let retained = live.graph_state.history.len();
+        let retained = tabs.active_mut().graph_state.history.len();
         assert_eq!(retained, 20); // Existing runtime policy; persistence adds no pruning.
-        live.graph_state.undo();
+        tabs.active_mut().graph_state.undo();
         {
             let mut native = NativeAutosave::new(NativeSession::open(directory.path()).unwrap());
-            native.latest =
-                Some(Session::capture(&tabs, (&live).into(), &default(), None).unwrap());
+            native.latest = Some(capture_tabs(&tabs, &default(), None).unwrap());
             native.save_latest(true).unwrap();
         }
         let native = NativeSession::open(directory.path()).unwrap();
         let mut tabs = Session::from_json(native.expected.as_ref().unwrap())
-            .unwrap()
-            .restore()
+            .and_then(restore_tabs)
             .unwrap();
-        let state = &mut tabs.active_tab_mut().stored_mut().graph_state;
+        let state = &mut tabs.active_mut().graph_state;
         assert_eq!(state.history.len(), retained);
         assert_eq!(state.graph.block_count(), 24);
         state.redo();
@@ -564,10 +531,11 @@ mod tests {
     fn exit_retries_latest_snapshot_after_transient_background_failure() {
         let directory = TestDirectory::new();
         let mut native = NativeAutosave::new(NativeSession::open(directory.path()).unwrap());
-        let tabs = EditorTabs::saved();
-        let mut live = tabs.active_tab().stored().clone();
-        live.import_export.set_bloq_buffer("older draft".into());
-        native.latest = Some(Session::capture(&tabs, (&live).into(), &default(), None).unwrap());
+        let mut tabs = EditorTabs::default();
+        tabs.active_mut()
+            .import_export
+            .set_bloq_buffer("older draft".into());
+        native.latest = Some(capture_tabs(&tabs, &default(), None).unwrap());
         // An unreadable destination fails the first save before replacement.
         fs::create_dir(directory.path()).unwrap();
         native.save_latest(false).unwrap();
@@ -576,20 +544,18 @@ mod tests {
         }
         fs::remove_dir(directory.path()).unwrap();
         native.prepare_capture(true).unwrap();
-        live.import_export
+        tabs.active_mut()
+            .import_export
             .set_bloq_buffer("latest draft before quit".into());
-        native.latest = Some(
-            Session::capture(&tabs, (&live).into(), &default(), native.latest.as_ref()).unwrap(),
-        );
+        native.latest = Some(capture_tabs(&tabs, &default(), native.latest.as_ref()).unwrap());
         native.save_latest(true).unwrap();
         drop(native);
         let saved = NativeSession::open(directory.path()).unwrap();
         let tabs = Session::from_json(saved.expected.as_ref().unwrap())
-            .unwrap()
-            .restore()
+            .and_then(restore_tabs)
             .unwrap();
         assert_eq!(
-            tabs.active_tab().stored().import_export.bloq_buffer,
+            tabs.active().import_export.bloq_buffer,
             "latest draft before quit"
         );
     }

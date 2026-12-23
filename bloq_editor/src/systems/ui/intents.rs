@@ -108,7 +108,10 @@ pub(crate) enum UiIntent {
     SetCircuitMoment(usize),
     SelectBloqNode(Option<u32>),
     ToggleBloqNode(u32),
-    HoverBloqNode(Option<u32>),
+    HoverBloqNode {
+        tab: crate::resources::EditorTabId,
+        node: Option<u32>,
+    },
     SetConcurrentOps(bool),
     SetConcurrentLayer(i32),
     SetShowClassical(bool),
