@@ -1,4 +1,4 @@
-use bloq_graph::{CancellationToken, ComputationCancelled};
+use bloq_graph::CancellationToken;
 use bloq_ir::{Bloq, BloqEdge, BloqNode, BloqNodeId};
 use smallvec::SmallVec;
 use std::collections::{BTreeMap, hash_map::Entry};
@@ -32,8 +32,8 @@ fn occupancy_pairs(
         &[u32],
         Option<&crate::FxSet<u32>>,
         QubitRun,
-    ) -> Result<bool, ComputationCancelled>,
-) -> Result<crate::FxSet<(u32, u32)>, ComputationCancelled> {
+    ) -> Result<bool, crate::CompileError>,
+) -> Result<crate::FxSet<(u32, u32)>, crate::CompileError> {
     let mut lines = lines.into_iter().collect::<Vec<_>>();
     lines.sort_unstable_by_key(|(key, _)| *key);
     let mut active = BTreeMap::<u32, usize>::new();
@@ -332,32 +332,42 @@ fn guarded_era_boundary(
     predicates: &mut bloq_ir::lowering::PredicateAnalysis<'_>,
 ) -> Result<bool, crate::CompileError> {
     let [(left, left_moving), (right, right_moving)] = endpoints;
+    use LiveDirection::{AfterOutputs, BeforeInputs};
     let outgoing = &neighbors.successors[&left];
     let incoming = &neighbors.predecessors[&right];
-    for id in [left, right]
-        .into_iter()
-        .chain(outgoing.iter().chain(incoming).copied())
+    // Only transit needs the far side of the other endpoint.
+    let after_right = left_moving.then(|| &neighbors.successors[&right]);
+    let before_left = right_moving.then(|| &neighbors.predecessors[&left]);
+    for &id in [left, right]
+        .iter()
+        .chain(outgoing)
+        .chain(incoming)
+        .chain(after_right.into_iter().chain(before_left).flatten())
     {
         cache_live_uses(bloq, supports, id)?;
     }
-    let mut continuing = Vec::new();
-    for (endpoint, adjacent, direction) in [
-        (left, outgoing, LiveDirection::AfterOutputs),
-        (right, incoming, LiveDirection::BeforeInputs),
-    ] {
+    let seam = |endpoint, adjacent: &[BloqNodeId], direction: LiveDirection| {
+        let mut clauses = Vec::<Vec<_>>::new();
         let Some(face) = direction.entry(&supports.nodes[&endpoint]).get(&qubit) else {
-            continue;
+            return clauses;
         };
-        for next in adjacent {
-            if let Some(other) = direction.exit(&supports.nodes[next]).get(&qubit) {
-                for first in face {
-                    for second in other {
-                        continuing.push(first.iter().chain(second).copied().collect::<Vec<_>>());
+        for &next in adjacent {
+            let Some(other) = direction.exit(&supports.nodes[&next]).get(&qubit) else {
+                continue;
+            };
+            let (from, to) = direction.orient(endpoint, next);
+            for guard in seam_guards(bloq, from, to, qubit) {
+                for &a in face {
+                    for &b in other {
+                        clauses.push([a, b, guard].into_iter().flatten().collect());
                     }
                 }
             }
         }
-    }
+        clauses
+    };
+    let mut continuing = seam(left, outgoing, AfterOutputs);
+    continuing.extend(seam(right, incoming, BeforeInputs));
     // A moving endpoint orders only a real teardown or initialization, never transit use.
     let left_support = &supports.nodes[&left];
     let right_support = &supports.nodes[&right];
@@ -373,6 +383,26 @@ fn guarded_era_boundary(
                     .flatten()
                     .map(|guard| guard.iter().copied().collect()),
             );
+        }
+    }
+    // A transit pulse can float past resets but must stay outside any
+    // live seam whose two faces and pipe can coexist with the pulse.
+    for (transit, resident, adjacent, direction) in [
+        (left_support, right, after_right, AfterOutputs),
+        (right_support, left, before_left, BeforeInputs),
+    ] {
+        let (Some(adjacent), Some(touches)) = (adjacent, transit.uses.get(&qubit)) else {
+            continue;
+        };
+        for mut required in seam(resident, adjacent, direction) {
+            for guard in touches {
+                let len = required.len();
+                required.extend(*guard);
+                if coexists_outside(predicates, left, &required, &continuing)? {
+                    return Ok(true);
+                }
+                required.truncate(len);
+            }
         }
     }
     let left_face = if left_moving {
@@ -1281,53 +1311,95 @@ impl OccupancyPlan {
         };
         let mut boundary_checks = Vec::new();
         let mut spanned_users = Vec::new();
+        let mut live_supports = LiveSupportCache {
+            work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
+            ..Default::default()
+        };
+        let mut retained = SmallVec::<[u32; 8]>::new();
+        let moving = |slot: u32| footprints[slot as usize].moving;
         // Conditional users can disappear; moving users may only touch transit qubits.
-        let transparent =
-            |slot: u32| conditional_members[slot as usize] || footprints[slot as usize].moving;
+        let transparent = |slot: u32| conditional_members[slot as usize] || moving(slot);
+        // Look through transparent users for the next era boundary.
+        let mut scan =
+            |slots: &[u32], run, transit_only: bool| -> Result<(), crate::CompileError> {
+                for (i, &a) in slots.iter().enumerate() {
+                    CancellationToken::checkpoint()?;
+                    for &b in &slots[i + 1..] {
+                        if (!transit_only || moving(a) || moving(b)) && geometric_pair(a, b) {
+                            boundary_checks.push((a, b, run));
+                        }
+                        if !transparent(b) {
+                            break;
+                        }
+                    }
+                }
+                Ok(())
+            };
+        // The first adjacent pair starts each constant span. Test membership
+        // once here, keeping long stationary wires linear in their user count.
+        let mut span_transparent = false;
         let mut candidate_slots =
             occupancy_pairs(events, |lower, upper, users, user_slots, span| {
                 CancellationToken::checkpoint()?;
-                if lower == users[0] && users.len() > 2 {
-                    for (i, &slot) in users.iter().enumerate() {
-                        CancellationToken::checkpoint()?;
-                        for &next in &outgoing_neighbor_slots[slot as usize] {
-                            if next.abs_diff(slot as usize) < 2 {
-                                continue;
-                            }
-                            if let Ok(j) = users.binary_search(&(next as u32)) {
-                                for &other in &users[i.min(j) + 1..i.max(j)] {
-                                    let ids = [slot as usize, next, other as usize]
-                                        .map(|s| footprints[s].id);
-                                    spanned_users.push((ids, span));
+                if lower == users[0] {
+                    span_transparent = users.iter().copied().any(transparent);
+                    if users.len() > 2 {
+                        for (i, &slot) in users.iter().enumerate() {
+                            CancellationToken::checkpoint()?;
+                            for &next in &outgoing_neighbor_slots[slot as usize] {
+                                if next.abs_diff(slot as usize) < 2 {
+                                    continue;
+                                }
+                                if let Ok(j) = users.binary_search(&(next as u32)) {
+                                    for &other in &users[i.min(j) + 1..i.max(j)] {
+                                        let ids = [slot as usize, next, other as usize]
+                                            .map(|s| footprints[s].id);
+                                        spanned_users.push((ids, span));
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                let needs_boundary_check = users.iter().any(|&slot| transparent(slot));
-                if needs_boundary_check && lower == users[0] {
-                    // Look through transparent runs so none hides a later era boundary.
-                    for (index, &lower) in users.iter().enumerate() {
-                        CancellationToken::checkpoint()?;
-                        for upper_index in index + 1..users.len() {
-                            if upper_index > index + 1 && !transparent(users[upper_index - 1]) {
-                                break;
-                            }
-                            let upper = users[upper_index];
-                            if geometric_pair(lower, upper) {
-                                boundary_checks.push((lower, upper, span));
+                    if span_transparent {
+                        scan(users, span, false)?;
+                    }
+                    // A stationary reset can reorder around transit, so it
+                    // cannot shield a live seam from a more distant pulse.
+                    if span_transparent && users.len() > 2 && users.iter().copied().any(moving) {
+                        for &slot in users {
+                            let id = footprints[slot as usize].id;
+                            cache_live_uses(bloq, &mut live_supports, id)?;
+                        }
+                        for x in span.start..span.end {
+                            CancellationToken::checkpoint()?;
+                            let q =
+                                glam::IVec2::new((2 * x + i64::from(span.parity)) as i32, span.y);
+                            retained.clear();
+                            retained.extend(users.iter().copied().filter(|&s| {
+                                let live = &live_supports.nodes[&footprints[s as usize].id];
+                                moving(s)
+                                    || live.inputs.contains_key(&q)
+                                    || live.outputs.contains_key(&q)
+                            }));
+                            if retained.len() < users.len() {
+                                let cell = QubitRun {
+                                    start: x,
+                                    end: x + 1,
+                                    ..span
+                                };
+                                scan(&retained, cell, true)?;
                             }
                         }
                     }
                 }
-                if needs_boundary_check || !geometric_pair(lower, upper) {
+                if span_transparent || !geometric_pair(lower, upper) {
                     return Ok(false);
                 }
                 // Consecutive surgeries can reuse a feed patch while a neighboring
                 // patch continues through both. Shared node occupancy alone cannot
                 // tell which patch has a live connection across that boundary.
                 if spatial_ports[lower as usize] || spatial_ports[upper as usize] {
-                    boundary_checks.push((lower, upper, span));
+                    scan(&[lower, upper], span, false)?;
                     return Ok(false);
                 }
                 Ok(
@@ -1337,10 +1409,6 @@ impl OccupancyPlan {
             })?;
         // Overlap of member predicates is independent of quantum emission
         // order. Reserve path-dependent decisions for the complete graph.
-        let mut live_supports = LiveSupportCache {
-            work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
-            ..Default::default()
-        };
         let mut predicates = bloq_ir::lowering::PredicateAnalysis::with_limits(bloq.top(), limits);
         for (lower, upper, span) in boundary_checks {
             CancellationToken::checkpoint()?;
@@ -2000,7 +2068,7 @@ mod tests {
         for id in [producer, consumer] {
             let mut peer = bloq[id].expect_quantum().instances[0];
             peer.id.0 += 10;
-            peer.offset.x = 2;
+            peer.offset.x += 2;
             bloq.node_mut(id)
                 .unwrap()
                 .expect_quantum_mut()
@@ -2043,6 +2111,55 @@ mod tests {
         assert!(bloq.has_path(reset, fresh));
     }
 
+    fn padded_edge(
+        template: bloq_ir::TemplateId,
+        column: i32,
+        guard: Option<BloqNodeId>,
+    ) -> BloqEdge {
+        let pipe = bloq_ir::TemporalPipeRef {
+            src: ivec3(column, 0, 0),
+            dst: ivec3(column, 0, 2),
+            hadamard: false,
+        };
+        let padding = bloq_ir::PipePadding {
+            offset: ivec2(column, 0),
+            one_round: template,
+            looped: template,
+        };
+        BloqEdge::Quantum(Box::new(bloq_ir::QuantumEdge {
+            pipes: vec![bloq_ir::PipeSeam {
+                pipe,
+                padding: Some(padding),
+            }],
+            guard: guard.map(Into::into),
+        }))
+    }
+
+    #[test]
+    fn transit_respects_the_column_and_guard_of_a_merged_seam() {
+        for (column, guarded) in [(4, false), (6, false), (4, true)] {
+            let mut bloq = Bloq::new();
+            let start = add_live_node(&mut bloq, 0, false, true);
+            let end = add_live_node(&mut bloq, 2, true, false);
+            for node in [start, end] {
+                bloq.node_mut(node).unwrap().expect_quantum_mut().instances[0]
+                    .offset
+                    .x = 4;
+            }
+            add_peer_column(&mut bloq, start, end);
+            let (transit, _) = add_moving_patch(&mut bloq, -4, false);
+            let guard = guarded.then(|| {
+                let (bit, inverse) = opposite_selectors(&mut bloq);
+                guard_member(&mut bloq, transit, inverse);
+                bit
+            });
+            let template = bloq[start].expect_quantum().instances[0].template_id;
+            bloq.add_edge(start, end, padded_edge(template, column, guard));
+            induce_occupancy_order_edges(&mut bloq).unwrap();
+            assert_eq!(bloq.has_path(transit, start), column == 4 && !guarded);
+        }
+    }
+
     #[test]
     fn only_the_padded_column_spans_a_reset_between_merged_endpoints() {
         for column in [0, 2] {
@@ -2052,20 +2169,7 @@ mod tests {
             let consumer = add_live_node(&mut bloq, 2, true, false);
             add_peer_column(&mut bloq, producer, consumer);
             let template = bloq[producer].expect_quantum().instances[0].template_id;
-            let mut edge = BloqEdge::quantum(vec![bloq_ir::TemporalPipeRef {
-                src: ivec3(column, 0, 0),
-                dst: ivec3(column, 0, 2),
-                hadamard: false,
-            }]);
-            let BloqEdge::Quantum(seam) = &mut edge else {
-                unreachable!()
-            };
-            seam.pipes[0].padding = Some(bloq_ir::PipePadding {
-                offset: ivec2(column, 0),
-                one_round: template,
-                looped: template,
-            });
-            bloq.add_edge(producer, consumer, edge);
+            bloq.add_edge(producer, consumer, padded_edge(template, column, None));
             bloq.add_edge(producer, reuser, BloqEdge::Order);
             bloq.add_edge(reuser, consumer, BloqEdge::Order);
             let result = induce_occupancy_order_edges(&mut bloq);
@@ -2592,6 +2696,40 @@ mod tests {
         assert!(bloq.has_path(end, start));
         assert!(!bloq.has_path(end, transit));
         assert!(!bloq.has_path(transit, start));
+    }
+
+    #[test]
+    fn moving_transit_stays_outside_a_stored_state() {
+        for (z, disjoint) in [(1, false), (8, false), (1, true), (8, true)] {
+            for reset in [false, true] {
+                let mut bloq = Bloq::new();
+                if reset {
+                    // An intervening reset is not a live handoff. Its
+                    // freedom to reorder must not expose the held state.
+                    let layer = if z == 1 { 3 } else { 7 };
+                    add_block_node(&mut bloq, ivec3(2, 0, layer), ivec2(4, 0));
+                }
+                let start = add_live_node(&mut bloq, 4, false, true);
+                let end = add_live_node(&mut bloq, 6, true, false);
+                for id in [start, end] {
+                    bloq.node_mut(id).unwrap().expect_quantum_mut().instances[0].offset =
+                        ivec2(4, 0);
+                }
+                bloq.add_edge(start, end, BloqEdge::quantum(vec![]));
+                // The moving template resets (4,0) without transporting it.
+                // Resetting it between start and end destroys the stored state.
+                let (transit, _) = add_moving_patch(&mut bloq, z, false);
+                if disjoint {
+                    let (bit, inverse) = opposite_selectors(&mut bloq);
+                    guard_member(&mut bloq, start, bit);
+                    guard_member(&mut bloq, end, bit);
+                    guard_member(&mut bloq, transit, inverse);
+                }
+                induce_occupancy_order_edges(&mut bloq).unwrap();
+                assert_eq!(bloq.has_path(transit, start), !disjoint && z < 4);
+                assert_eq!(bloq.has_path(end, transit), !disjoint && z > 6);
+            }
+        }
     }
 
     #[test]

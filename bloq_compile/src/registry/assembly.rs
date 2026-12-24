@@ -1,6 +1,6 @@
 //! Intern physical declarations and compose their guarded stage ownership.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bloq_graph::{GuardedTopology, GuardedVariable, WalkingKind};
@@ -21,6 +21,8 @@ use super::physical::PhysicalProjection;
 use super::{InstanceKey, Stage, assembly, merge_provenance, remap_edge, remap_node};
 use crate::lower::{ChunkSiteSource, PhysicalPlacements};
 use crate::{CompileError, FxMap as HashMap, add_resource, check_resource};
+
+type OrderedEdge = (BloqNodeId, BloqNodeId, BloqEdge, DecisionId);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Reference {
@@ -629,6 +631,7 @@ impl Assembly {
         ordered.sort_unstable_by_key(|(source, target, edge, _)| {
             (*source, *target, edge.pipes().first().map(pipe_key))
         });
+        self.close_split_walls(&topology.source, &mut ordered)?;
         for (source, target, mut edge, guard) in ordered {
             if let BloqEdge::Quantum(quantum) = &mut edge
                 && guard != ONE
@@ -640,6 +643,94 @@ impl Assembly {
             self.bloq.add_edge(source, target, edge);
         }
         Ok(boolean)
+    }
+
+    // A wall joining two live outputs measures mixed checks. Individual
+    // plaquettes on the newly separated edges have no previous syndrome
+    // until the first independent extraction. A cancellable wait cannot
+    // establish those checks. Close the split once, on both patches
+    // together, before the flow pass derives the transition detectors.
+    fn close_split_walls(
+        &mut self,
+        graph: &bloq_graph::BlockGraph,
+        edges: &mut Vec<OrderedEdge>,
+    ) -> Result<(), CompileError> {
+        // Match the same column of the same block, including when a tall
+        // cube meets the wall below its outgoing temporal seam.
+        let column = |p: IVec3| Some((graph.get_endpoint_block(p)?.pos(), p.truncate()));
+        let mut walls = graph
+            .pipes()
+            .filter(|p| crate::signature::is_spatial_wall(graph, p))
+            .peekable();
+        if walls.peek().is_none() {
+            return Ok(());
+        }
+        let mut outgoing = HashMap::default();
+        for (index, (src, _, edge, guard)) in edges.iter().enumerate() {
+            if *guard != ONE {
+                continue;
+            }
+            let members = self.bloq[*src].block_members();
+            for seam in edge.pipes() {
+                if let Some(key) = column(seam.pipe.endpoints_by_z().0)
+                    && members.iter().any(|m| m.pos == key.0)
+                {
+                    outgoing.insert(key, index);
+                }
+            }
+        }
+        let mut seams = BTreeMap::<BloqNodeId, BTreeSet<usize>>::new();
+        for wall in walls {
+            let [Some(&i), Some(&j)] = [wall.src(), wall.dst()].map(|p| outgoing.get(&column(p)?))
+            else {
+                continue;
+            };
+            let src = edges[i].0;
+            if i != j && src == edges[j].0 && self.bloq[src].expect_quantum().guards.is_empty() {
+                seams.entry(src).or_default().extend([i, j]);
+            }
+        }
+        for (src, indices) in seams {
+            let pipes: Vec<_> = indices
+                .iter()
+                .flat_map(|&i| edges[i].2.pipes())
+                .cloned()
+                .collect();
+            add_resource(
+                "physical template instances",
+                self.members.len(),
+                pipes.len(),
+                u32::MAX as usize,
+            )?;
+            let split = self
+                .bloq
+                .add_node(BloqNode::memory_padding(pipes[0].pipe, 1));
+            let quantum = self
+                .bloq
+                .node_mut(split)
+                .expect("new split")
+                .expect_quantum_mut();
+            for seam in &pipes {
+                let padding = seam
+                    .padding
+                    .ok_or_else(|| assembly("split has no memory template"))?;
+                let id = TemplateInstanceId(self.members.len() as u32);
+                let instance = TemplateInstance::new(id, padding.one_round, padding.offset);
+                self.members.push(Member {
+                    instance,
+                    guard: ONE,
+                    nested: false,
+                });
+                quantum.instances.push(instance);
+                self.owners.insert(id, split);
+            }
+            for i in indices {
+                edges[i].0 = split;
+            }
+            let edge = BloqEdge::Quantum(Box::new(bloq_ir::QuantumEdge { pipes, guard: None }));
+            edges.push((src, split, edge, ONE));
+        }
+        Ok(())
     }
 
     /// Walks sharing a transit corridor execute in one node's common rounds.
@@ -743,7 +834,13 @@ impl Assembly {
         let mut members = HashMap::default();
         let layers = nodes
             .iter()
-            .map(|&node| (node, self.bloq[node].layer()))
+            // A split and its following temporal H have the same doubled
+            // z coordinate. The split re-emits the old patch checks, so
+            // support alone can suggest a spurious reverse dependency.
+            .map(|&node| {
+                let stage = &self.bloq[node];
+                (node, (stage.layer(), stage.memory_rounds().is_none()))
+            })
             .collect::<HashMap<_, _>>();
         for &node in &nodes {
             let declared = if let Some(quantum) = self.bloq[node].try_quantum() {
@@ -841,6 +938,13 @@ impl Assembly {
                     let source =
                         materialize_flows(&members[&node], self.bloq.templates(), topology)?;
                     let checks = engine.append(&source, &mut topology.diagram, topology.domain)?;
+                    if !self
+                        .bloq
+                        .outgoing(node)
+                        .any(|edge| matches!(edge.edge, BloqEdge::Quantum(_)))
+                    {
+                        engine.retire(&source, &mut topology.diagram, topology.domain)?;
+                    }
                     self.attach_checks(node, checks, topology, boolean)?;
                     check_resource(
                         "guarded boundary-flow Boolean nodes",

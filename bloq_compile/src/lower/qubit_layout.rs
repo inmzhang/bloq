@@ -165,6 +165,7 @@ fn validate_level_qubit_layout(
                             let allowed =
                                 *allowed_pairs.entry((left_id, right_id)).or_insert_with(|| {
                                     allows_same_layer_qubit_overlap(source, &level[left_id], right)
+                                        || serial_pipe_stages(level, left_id, right_id)
                                         || (skip_sequential
                                             && (level.has_path_with_scratch(
                                                 left_id,
@@ -464,6 +465,23 @@ fn guarded_footprints(
         .collect())
 }
 
+/// A mandatory split extraction and a temporal H can occupy the same
+/// source seam. They are sequential only on the exact, unconditional
+/// pipe carrying the split patch into that H.
+fn serial_pipe_stages(level: &SubGraph, left: BloqNodeId, right: BloqNodeId) -> bool {
+    let (split, pulse) = if level[left].memory_rounds().is_some() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    let NodeProvenance::TemporalPipe { pipe } = level[pulse].provenance else {
+        return false;
+    };
+    pipe.hadamard && level[split].memory_rounds().is_some()
+        && level.edges_between(split, pulse).any(|edge| matches!(edge.edge,
+            bloq_ir::BloqEdge::Quantum(q) if q.guard.is_none() && q.pipes.iter().any(|s| s.pipe == pipe)))
+}
+
 fn allows_same_layer_qubit_overlap(source: &BlockGraph, left: &BloqNode, right: &BloqNode) -> bool {
     let NodeProvenance::BlockComponent {
         members: left_members,
@@ -537,6 +555,34 @@ mod tests {
         lowering::{BloqTemplate, TemplateInstanceId},
     };
     use glam::{ivec2, ivec3};
+
+    #[test]
+    fn only_an_unconditional_h_on_the_split_seam_allows_overlap() {
+        let pipe = |src: IVec3, hadamard| bloq_ir::TemporalPipeRef {
+            src,
+            dst: src + IVec3::Z,
+            hadamard,
+        };
+        let h = pipe(IVec3::ZERO, true);
+        let plain = pipe(IVec3::ZERO, false);
+        let other = pipe(IVec3::X, true);
+        let mut level = SubGraph::new();
+        let split = level.add_node(BloqNode::memory_padding(h, 1));
+        let mut check = |pulse, seam, guarded, allowed| {
+            let pulse = level.add_node(BloqNode::from_temporal_pipe(pulse));
+            let mut edge = BloqEdge::quantum(vec![seam]);
+            if guarded && let BloqEdge::Quantum(q) = &mut edge {
+                q.guard = Some(split.into());
+            }
+            level.add_edge(split, pulse, edge);
+            assert_eq!(serial_pipe_stages(&level, split, pulse), allowed);
+            assert_eq!(serial_pipe_stages(&level, pulse, split), allowed);
+        };
+        check(h, h, false, true);
+        check(plain, plain, false, false);
+        check(h, other, false, false);
+        check(h, h, true, false);
+    }
 
     fn single_qubit_node(
         bloq: &mut Bloq,
