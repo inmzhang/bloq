@@ -14,6 +14,7 @@ mod correction;
 mod diagram;
 mod error;
 mod parity;
+mod readouts;
 mod replay;
 
 pub use diagram::{
@@ -22,4 +23,4 @@ pub use diagram::{
 };
 pub use error::VerifyLogicalError;
 pub(crate) use parity::{MeasurementKey, stabilizer_supports_measurement};
-pub(crate) use replay::{replay_fill, solve_evolved_correction};
+pub(crate) use replay::{replay_fills, solve_evolved_correction};

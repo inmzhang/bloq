@@ -120,7 +120,7 @@ pub mod visualization;
 /// separate from the stable program-graph API at the crate root; arms-length
 /// graph consumers should not need these.
 pub mod lowering {
-    pub use crate::alignment::aligned_moment_kinds;
+    pub use crate::alignment::{align_causal_moment_lanes, aligned_moment_kinds};
     pub use crate::detslice::op_moment_kind;
     pub use crate::edit::{PaddingInstance, drain_composed_chains};
     pub use crate::instantiation::{

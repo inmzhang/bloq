@@ -531,6 +531,24 @@ fn materialize_terminal_holds(
 /// IR construct cannot be represented without loss. Full Bloq well-formedness
 /// validation is available separately through [`Bloq::validate`].
 pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerError> {
+    lower_with_flatten_limits(bloq, config, bloq_ir::FlattenLimits::default())
+}
+
+/// Lower with a caller-supplied cumulative repeat-expansion budget.
+///
+/// This is the same allowance as [`Bloq::flatten_with_limits`]. It covers
+/// the edited IR including the dynamic waits introduced during lowering.
+/// Pre-flattening the input cannot set the budget for those new templates.
+///
+/// # Errors
+///
+/// Returns the same errors as [`lower`], including [`LowerError::Flatten`]
+/// if the supplied budget is exhausted.
+pub fn lower_with_flatten_limits(
+    bloq: &Bloq,
+    config: &LoweringConfig<'_>,
+    limits: bloq_ir::FlattenLimits,
+) -> Result<Program, LowerError> {
     if !(config.gate_duration.is_finite() && config.gate_duration > crate::runtime::TIME_EPSILON) {
         return Err(LowerError::InvalidDuration);
     }
@@ -548,7 +566,7 @@ pub fn lower(bloq: &Bloq, config: &LoweringConfig<'_>) -> Result<Program, LowerE
     let mut bloq = bloq.clone();
     let mut dynamic_waits = materialize_dynamic_waits(&mut bloq)?;
     let terminal_holds = materialize_terminal_holds(&mut bloq, &mut dynamic_waits)?;
-    bloq.flatten()?;
+    bloq.flatten_with_limits(limits)?;
     let schedule = crate::closure::execution_schedule(&bloq)?;
     if !crate::closure::plan_early_output_reads(&bloq, &schedule)?.is_empty()
         || crate::closure::logical_output_cuts(&bloq, &schedule)?
@@ -820,7 +838,7 @@ impl LowerCx<'_, '_> {
         if lanes.len() < 2 {
             return Ok(());
         }
-        let aligned = bloq_ir::align_moment_lanes(level, lanes)?;
+        let aligned = bloq_ir::lowering::align_causal_moment_lanes(level, lanes)?;
         // Alignment preserves the dense moment order within each lane.
         let mut positions = FxHashMap::<BloqNodeId, Vec<(i64, usize)>>::default();
         for layer in aligned {

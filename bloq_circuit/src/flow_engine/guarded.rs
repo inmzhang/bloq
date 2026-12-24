@@ -536,6 +536,80 @@ impl<M: Copy + Ord> GuardedFlowEngine<M> {
         Ok(output)
     }
 
+    /// End the physical lifetimes consumed by a destructive boundary.
+    ///
+    /// Project latent joint checks onto the kernel of both axes of every
+    /// consumed input. Keep signed products that cancel there, including
+    /// conditional survivors. Ordinary flows remain for the final check.
+    ///
+    /// # Errors
+    ///
+    /// Returns a resource error when projecting the signed row space
+    /// exhausts the Boolean budget.
+    pub fn retire(
+        &mut self,
+        flows: &[BoundaryFlow<M>],
+        diagram: &mut BooleanDecisionDiagram,
+        domain: DecisionId,
+    ) -> Result<(), GuardedFlowError> {
+        if self.latent.is_empty() {
+            return Ok(());
+        }
+        let mut erased = BTreeMap::new();
+        diagram.charge(flows.len())?;
+        for flow in flows {
+            diagram.charge(flow.start.len())?;
+            for (q, _) in &flow.start {
+                let Some(&index) = self.qubits.get(&q.to_array()) else {
+                    continue;
+                };
+                let guard = erased.entry(index).or_insert(ZERO);
+                *guard = diagram.apply(BooleanOp::Or, *guard, flow.guard)?;
+            }
+        }
+        let mut affected = Vec::new();
+        let mut indices = Vec::new();
+        diagram.charge(self.latent.len())?;
+        for &index in &self.latent {
+            let row = &self.rows[index];
+            let terms = row.body.terms();
+            diagram.charge(terms.len())?;
+            if terms
+                .iter()
+                .any(|&(col, _)| erased.contains_key(&(col / 2)))
+            {
+                diagram.charge(row.parity.len().saturating_add(row.centers.len()))?;
+                affected.push(row.clone());
+                indices.push(index);
+            }
+        }
+        if affected.is_empty() {
+            return Ok(());
+        }
+        let mut algebra = Guarded {
+            engine: self,
+            diagram,
+            domain,
+        };
+        let mut space = algebra.space(&affected, &[], true)?;
+        for (index, guard) in erased {
+            for column in [2 * index, 2 * index + 1] {
+                space.eliminate_linear(&[(column, guard)], algebra.diagram)?;
+            }
+        }
+        let mut keep = Vec::new();
+        for witness in space.into_rows(algebra.diagram)? {
+            let mut product = algebra.product(&witness, &affected, &[])?;
+            product.latent = true;
+            keep.push(product);
+        }
+        for index in indices {
+            self.rows[index].body.active = ZERO;
+        }
+        self.rows.extend(keep);
+        self.compact(diagram, domain)
+    }
+
     fn insert_constant(
         &mut self,
         mut row: FlowRow<M>,
@@ -932,6 +1006,56 @@ impl<M: Copy + Ord> FlowAlgebra for Guarded<'_, M> {
 mod tests {
     use super::*;
     use glam::ivec2;
+
+    #[test]
+    fn retiring_a_patch_keeps_signed_products_and_other_branches() {
+        let mut diagram = BooleanDecisionDiagram::default();
+        let control = diagram.make_node(0, ZERO, ONE).unwrap();
+        let mut engine = GuardedFlowEngine::<usize>::default();
+        let paulis = |q| PauliMap::from_unique_entries([(ivec2(q, 0), Pauli::Y)]);
+        for (q, sign) in [(1, ZERO), (2, ONE)] {
+            let pair =
+                PauliMap::from_unique_entries([(ivec2(0, 0), Pauli::Y), (ivec2(q, 0), Pauli::Z)]);
+            let mut row = engine.source_body(&pair, ONE);
+            row.latent = true;
+            row.parity.insert(q as usize, ONE);
+            row.phase[1] = sign;
+            engine.rows.push(row);
+        }
+        let mut unrelated = engine.source_body(&paulis(3), ONE);
+        unrelated.latent = true;
+        engine.rows.push(unrelated);
+        engine.compact(&mut diagram, ONE).unwrap();
+        let closure = BoundaryFlow {
+            guard: control,
+            start: paulis(0),
+            end: PauliMap::default(),
+            measurements: vec![],
+            center: None,
+            sign: false,
+            marker: FlowMarker::Detector,
+            skip_unmatched: false,
+        };
+        engine.retire(&[closure], &mut diagram, ONE).unwrap();
+        // Measuring 0 leaves -Z1 Z2 and Y3. With the measurement
+        // disabled the original three-dimensional span survives.
+        for erased in [false, true] {
+            let enabled = |bit| diagram.evaluate(bit, |_| erased);
+            let mut rows = engine.rows.iter().filter(|r| enabled(r.body.active));
+            assert_eq!(rows.clone().count(), if erased { 2 } else { 3 });
+            if erased {
+                assert!(
+                    rows.clone()
+                        .all(|row| !enabled(row.body.get(0)) && !enabled(row.body.get(1)))
+                );
+                let pair = rows.find(|row| enabled(row.body.get(3))).unwrap();
+                assert!(enabled(pair.body.get(5)));
+                assert!(!enabled(pair.phase[0]));
+                assert!(enabled(pair.phase[1]));
+                assert!(enabled(pair.parity[&1]) && enabled(pair.parity[&2]));
+            }
+        }
+    }
 
     #[test]
     fn exact_closure_matches_ordered_signed_product() {

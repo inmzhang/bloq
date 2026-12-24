@@ -272,6 +272,31 @@ pub fn align_moment_lanes(
     graph: &SubGraph,
     lanes: Vec<MomentLane>,
 ) -> Result<Vec<AlignedLayer>, MomentAlignmentError> {
+    align_lanes(graph, lanes, false)
+}
+
+/// Align streams for causal execution, where source layers are hints.
+///
+/// Shift a lane as a unit when a predecessor ends above its first visible
+/// layer. The returned layers group compatible moments, not release times.
+/// The executor must still observe all dependencies and qubit reservations.
+/// Use [`align_moment_lanes`] for fixed-layer emission.
+///
+/// # Errors
+///
+/// Returns the same lane, timeline, cycle and size errors as [`align_moment_lanes`].
+pub fn align_causal_moment_lanes(
+    graph: &SubGraph,
+    lanes: Vec<MomentLane>,
+) -> Result<Vec<AlignedLayer>, MomentAlignmentError> {
+    align_lanes(graph, lanes, true)
+}
+
+fn align_lanes(
+    graph: &SubGraph,
+    lanes: Vec<MomentLane>,
+    causal: bool,
+) -> Result<Vec<AlignedLayer>, MomentAlignmentError> {
     let order = graph.deterministic_emit_order()?;
     let ranks: FxMap<_, _> = order
         .iter()
@@ -367,6 +392,33 @@ pub fn align_moment_lanes(
         }
     }
 
+    if causal {
+        // Carry the last visible layer across classical, guarded and empty
+        // nodes as well. The ordinary batching pass orders ties and still
+        // validates every reachable source/reader pair.
+        let mut ends = vec![i64::MIN; order.len()];
+        for (rank, &node) in order.iter().enumerate() {
+            let ready = graph
+                .incoming(node)
+                .map(|edge| ends[ranks[&edge.source]])
+                .max()
+                .unwrap_or(i64::MIN);
+            ends[rank] = ready;
+            let lane = &mut slices[rank];
+            if let Some(&(first, _)) = lane.iter().find(|(_, s)| !s.range.is_empty())
+                && first < ready
+            {
+                for (layer, _) in &mut *lane {
+                    *layer = ready
+                        .checked_add(*layer - first)
+                        .ok_or(MomentAlignmentError::InvalidTimeline { node })?;
+                }
+            }
+            if let Some(&(last, _)) = lane.iter().rfind(|(_, s)| !s.range.is_empty()) {
+                ends[rank] = last;
+            }
+        }
+    }
     let layers = partition_batches(graph, &order, &ranks, slices)?;
     layers
         .into_iter()
@@ -544,6 +596,26 @@ fn align_from_start(
     mut left: Vec<AlignedSlot>,
     right: Vec<AlignedSlot>,
 ) -> Result<Vec<AlignedSlot>, MomentAlignmentError> {
+    // Repeated memory lanes often differ only in their number of rounds.
+    // If right embeds in left, len(left) is optimal. Matching the earliest
+    // compatible slot leaves the largest possible suffix and agrees with
+    // the diagonal-first tie rule below. No DP table is needed in this case.
+    let mut available = left.iter();
+    if right.len() <= left.len()
+        && right
+            .iter()
+            .all(|b| available.any(|a| compatible(a.kind, b.kind)))
+    {
+        let mut slots = left.iter_mut();
+        for other in right {
+            let slot = slots
+                .find(|a| compatible(a.kind, other.kind))
+                .expect("the lane embeds");
+            slot.kind = slot.kind.or(other.kind);
+            slot.entries.extend(other.entries);
+        }
+        return Ok(left);
+    }
     const MAX_ALIGNMENT_CELLS: usize = 4 * 1024 * 1024;
     let width = right
         .len()
@@ -561,20 +633,6 @@ fn align_from_start(
             left_moments: left.len(),
             right_moments: right.len(),
         })?;
-    // Equally shaped lanes match at every position. Append directly so a
-    // wide parallel layer does not repeatedly copy all earlier entries.
-    if left.len() == right.len()
-        && left
-            .iter()
-            .zip(&right)
-            .all(|(a, b)| compatible(a.kind, b.kind))
-    {
-        for (slot, other) in left.iter_mut().zip(right) {
-            slot.kind = slot.kind.or(other.kind);
-            slot.entries.extend(other.entries);
-        }
-        return Ok(left);
-    }
     // ponytail: pairwise O(n²) DP is bounded to 4M cells; use linear-memory
     // reconstruction only if real compiled lanes hit this ceiling.
     let mut costs = vec![0usize; cells];
@@ -823,15 +881,43 @@ mod tests {
 
     #[test]
     fn pairwise_alignment_refuses_an_oversized_dp_table() {
-        let lane = vec![AlignedSlot::default(); 2048];
+        let lane = |kind| {
+            vec![
+                AlignedSlot {
+                    kind: Some(kind),
+                    ..Default::default()
+                };
+                2048
+            ]
+        };
 
         assert_eq!(
-            align_from_start(lane.clone(), lane),
+            align_from_start(lane(MomentKind::Measurement), lane(MomentKind::Reset)),
             Err(MomentAlignmentError::AlignmentTooLarge {
                 left_moments: 2048,
                 right_moments: 2048,
             })
         );
+    }
+
+    #[test]
+    fn long_compatible_memory_lanes_match_without_a_dp_table() {
+        let mut graph = SubGraph::new();
+        let a = add_node(&mut graph, 0, 0);
+        let b = add_node(&mut graph, 1, 0);
+        let lanes = vec![lane(a, rounds(1852), 0), lane(b, rounds(848), 1)];
+        let layers = align_moment_lanes(&graph, lanes).unwrap();
+        assert_eq!(layers.len(), 1);
+        assert_eq!(layers[0].slots.len(), 5556);
+        // Both are sources, so the shorter lane is end-anchored.
+        for (i, slot) in layers[0].slots.iter().enumerate() {
+            let offset = 5556 - 2544;
+            assert_eq!(slot.entries.len(), if i < offset { 1 } else { 2 });
+            for entry in &slot.entries {
+                let shift = if entry.node == b { offset } else { 0 };
+                assert_eq!(entry.moment + shift, i);
+            }
+        }
     }
 
     #[test]

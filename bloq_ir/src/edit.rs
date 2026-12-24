@@ -1065,16 +1065,18 @@ impl Bloq {
             (lower_detectors, lower_restarts),
             (original_detectors, original_restarts),
         ] = compose_seam_detectors(self.templates(), &lower_before, &upper_quantum.instances)?;
-        let offsets: FxSet<_> = padding.iter().map(|item| item.offset).collect();
+        // Recomposition visits the entire upper component. A detector may
+        // close entirely on a spatial neighbour (e.g. a Y cap or H wall)
+        // at a different offset. Include its actual record owners when
+        // expanding bundles for the stored-row check.
         let touched = lower_before
             .iter()
             .map(|instance| instance.id)
             .chain(
-                upper_quantum
-                    .instances
+                original_detectors
                     .iter()
-                    .filter(|instance| offsets.contains(&instance.offset))
-                    .map(|instance| instance.id),
+                    .flat_map(|row| row.parity.measurements())
+                    .map(|record| record.instance),
             )
             .collect::<FxSet<_>>();
         let mut lower_quantum = lower_quantum.clone();

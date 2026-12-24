@@ -2,39 +2,20 @@
 
 use bloq_circuit::guarded_flow::{self, GuardedFlowError};
 use bloq_ir::lowering::InstanceMeasurement;
-use bloq_utils::boolean::{BooleanDecisionDiagram, DecisionId};
 
 use crate::CompileError;
 
 pub(super) type BoundaryFlow = guarded_flow::BoundaryFlow<InstanceMeasurement>;
 pub(super) type GuardedCheck = guarded_flow::GuardedCheck<InstanceMeasurement>;
 
-#[derive(Default)]
-pub(super) struct GuardedFlowEngine(guarded_flow::GuardedFlowEngine<InstanceMeasurement>);
+pub(super) type GuardedFlowEngine = guarded_flow::GuardedFlowEngine<InstanceMeasurement>;
 
-fn compile_error(error: GuardedFlowError) -> CompileError {
-    match error {
-        GuardedFlowError::Invalid(reason) => super::assembly(reason),
-        GuardedFlowError::Resource(error) => error.into(),
-    }
-}
-
-impl GuardedFlowEngine {
-    pub(super) fn append(
-        &mut self,
-        flows: &[BoundaryFlow],
-        diagram: &mut BooleanDecisionDiagram,
-        domain: DecisionId,
-    ) -> Result<Vec<GuardedCheck>, CompileError> {
-        self.0.append(flows, diagram, domain).map_err(compile_error)
-    }
-
-    pub(super) fn finish(
-        self,
-        diagram: &mut BooleanDecisionDiagram,
-        domain: DecisionId,
-    ) -> Result<(), CompileError> {
-        self.0.finish(diagram, domain).map_err(compile_error)
+impl From<GuardedFlowError> for CompileError {
+    fn from(error: GuardedFlowError) -> Self {
+        match error {
+            GuardedFlowError::Invalid(reason) => super::assembly(reason),
+            GuardedFlowError::Resource(error) => error.into(),
+        }
     }
 }
 
@@ -44,7 +25,9 @@ mod tests {
     use bloq_ir::NodeDetectorParity;
     use bloq_utils::{
         Pauli,
-        boolean::{BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE},
+        boolean::{
+            BooleanDecisionDiagram, BooleanOp, DECISION_FALSE as ZERO, DECISION_TRUE as ONE,
+        },
     };
     use std::collections::BTreeMap;
 
@@ -184,7 +167,7 @@ mod tests {
             }
             // The same consumer overlap must be rejected when it is reachable.
             assert!(matches!(
-                GuardedFlowEngine::default().append(&consumers, &mut diagram, ONE),
+                GuardedFlowEngine::default().append(&consumers, &mut diagram, ONE).map_err(CompileError::from),
                 Err(CompileError::BranchAssembly { reason })
                     if reason == "incoming flow boundaries are not independent"
             ));
@@ -239,7 +222,7 @@ mod tests {
             assert!(check.parity.sign());
         }
         assert!(matches!(
-            run(ONE),
+            run(ONE).map_err(CompileError::from),
             Err(CompileError::BranchAssembly { reason }) if reason.contains("mixes discard and restart")
         ));
     }
@@ -282,7 +265,7 @@ mod tests {
             let mut engine = GuardedFlowEngine::default();
             engine.append(&creators[..old], &mut diagram, ONE).unwrap();
             assert!(matches!(
-                engine.append(incoming, &mut diagram, ONE),
+                engine.append(incoming, &mut diagram, ONE).map_err(CompileError::from),
                 Err(CompileError::BranchAssembly { reason }) if reason.contains("not independent")
             ));
             // The unreachable third generator is harmless on the other arm.

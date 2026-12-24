@@ -7,7 +7,7 @@ use quizx::graph::{GraphLike, VType};
 use quizx::params::{Parity, Var};
 use quizx::phase::Phase;
 use quizx::scalar::{Scalar4, Zero};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::zx::{CoeffFactorization, CoeffVec};
 use crate::{
@@ -16,8 +16,10 @@ use crate::{
 };
 
 use super::parity::{phase_constant, phase_value};
+use super::readouts::independent_readouts;
+use super::replay::measurement_support;
 use super::{
-    MeasurementKey, QuizxGraph, VerifyLogicalError, replay_fill, solve_evolved_correction,
+    MeasurementKey, QuizxGraph, VerifyLogicalError, replay_fills, solve_evolved_correction,
     stabilizer_supports_measurement,
 };
 
@@ -30,6 +32,19 @@ pub(super) fn named_readouts(
     basis: &RuntimeStabilizerBasis,
     records: &BTreeMap<String, MeasurementKey>,
 ) -> Result<BTreeMap<String, crate::Stabilizer>, VerifyLogicalError> {
+    Ok(named_rows(basis, records)?
+        .into_iter()
+        .map(|(name, row)| (name, basis.zx_graph().materialize_stabilizer(row)))
+        .collect())
+}
+
+fn named_rows(
+    basis: &RuntimeStabilizerBasis,
+    records: &BTreeMap<String, MeasurementKey>,
+) -> Result<BTreeMap<String, crate::PauliString>, VerifyLogicalError> {
+    if records.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let zx = basis.zx_graph();
     let components = records
         .iter()
@@ -69,6 +84,21 @@ pub(super) fn named_readouts(
             .or_default()
             .extend([(column, Pauli::X), (column, Pauli::Z)]);
     }
+    // Ordinary named seams each project onto one linear coordinate. The
+    // fallback also covers ORs of crossing arms and output-dependent names.
+    if components.iter().all(|(_, axes)| axes.len() == 1)
+        && let Some(rows) = independent_readouts(
+            basis.generators(),
+            &outputs,
+            &components
+                .iter()
+                .map(|(_, axes)| axes[0])
+                .collect::<Vec<_>>(),
+            &layers,
+        )
+    {
+        return Ok(records.keys().cloned().zip(rows).collect());
+    }
     components
         .iter()
         .map(|(name, target)| {
@@ -86,7 +116,7 @@ pub(super) fn named_readouts(
                     }
                     earliest_reading_row(basis.generators(), &constraints, target, &layers)
                 })
-                .map(|row| ((*name).to_owned(), zx.materialize_stabilizer(row)))
+                .map(|row| ((*name).to_owned(), row))
                 .ok_or_else(|| VerifyLogicalError::MeasurementPhaseUnavailable((*name).to_owned()))
         })
         .collect()
@@ -140,6 +170,18 @@ pub(super) struct ResolvedCorrection {
     pub(super) phases: BTreeMap<MeasurementKey, Parity>,
 }
 
+/// Nonzero entries of each variable in the native phase assignment, in
+/// stable key order. Toggling one variable cannot change another's entries.
+fn phase_columns(phases: &BTreeMap<MeasurementKey, Parity>) -> FxHashMap<Var, Vec<usize>> {
+    let mut columns = FxHashMap::<Var, Vec<usize>>::default();
+    for (index, parity) in phases.values().enumerate() {
+        for variable in parity.iter() {
+            columns.entry(variable).or_default().push(index);
+        }
+    }
+    columns
+}
+
 impl InternalCorrection {
     fn parity_columns(
         &self,
@@ -173,11 +215,17 @@ impl InternalCorrection {
     ) -> Result<Self, VerifyLogicalError> {
         let keys = measurement_keys(zx);
         let mut measurement_vars = named_phases.clone();
+        let mut occupied = named_phases
+            .keys()
+            .filter_map(|key| match key {
+                MeasurementKey::Node { pos, .. } => Some(*pos),
+                MeasurementKey::Edge { .. } => None,
+            })
+            .collect::<FxHashSet<_>>();
         let mut sampled = Vec::new();
         for key in keys {
             if measurement_vars.contains_key(&key)
-                || matches!(&key, MeasurementKey::Node { pos, .. }
-                if measurement_vars.keys().any(|named| matches!(named, MeasurementKey::Node { pos: named, .. } if named == pos)))
+                || matches!(&key, MeasurementKey::Node { pos, .. } if !occupied.insert(*pos))
             {
                 continue;
             }
@@ -188,29 +236,32 @@ impl InternalCorrection {
 
         let initial_basis = RuntimeStabilizerBasis::from_zx_graph(zx.clone())
             .map_err(|source| VerifyLogicalError::RuntimeBasisInitializationFailed { source })?;
-        let anchors = if sampled.is_empty() {
-            BTreeMap::new()
-        } else {
-            named_readouts(&initial_basis, &records)?
-        };
         if !sampled.is_empty() && !named_vars.is_empty() {
             // A free native phase can cross a named row. Compensate through the
             // same right-inverse that realizes named outcomes, so the action still
             // reads its supplied outcome after unnamed measurements are sampled.
-            for (name, readout) in &anchors {
-                let named = named_vars[name];
-                for (key, variable) in &sampled {
-                    if !stabilizer_supports_measurement(readout, key) {
-                        continue;
-                    }
-                    for (target, parity) in named_phases {
-                        if parity.iter().any(|value| value == named) {
-                            let target = measurement_vars
-                                .get_mut(target)
-                                .expect("named phase exists");
-                            *target = &*target + &Parity::single(*variable);
-                        }
-                    }
+            // Fresh anonymous variables are distinct and increasing. Add
+            // their entire XOR once per affected phase.
+            let query = measurement_support(zx, sampled.iter().map(|(key, _)| key));
+            let slots = phase_columns(&measurement_vars);
+            let mut phases = measurement_vars.values_mut().collect::<Vec<_>>();
+            for (name, row) in named_rows(&initial_basis, &records)? {
+                let Some(indices) = slots.get(&named_vars[&name]) else {
+                    continue;
+                };
+                let support = query(row);
+                if support.is_zero() {
+                    continue;
+                }
+                let delta = Parity::new(
+                    support
+                        .iter_ones()
+                        .map(|i| sampled[i].1)
+                        .collect::<Vec<_>>(),
+                    false,
+                );
+                for &index in indices {
+                    *phases[index] = &*phases[index] + &delta;
                 }
             }
         }
@@ -234,7 +285,8 @@ impl InternalCorrection {
     fn resolved_measurement_vars(
         &self,
         selectives: &FxHashMap<IVec3, MeasurementKey>,
-        rows: &[crate::Stabilizer],
+        basis: &RuntimeStabilizerBasis,
+        rows: BTreeMap<String, crate::PauliString>,
     ) -> Result<BTreeMap<MeasurementKey, Parity>, VerifyLogicalError> {
         let mut phases = BTreeMap::<MeasurementKey, Parity>::new();
         for (key, parity) in &self.measurement_vars {
@@ -248,16 +300,16 @@ impl InternalCorrection {
         if self.named_vars.is_empty() {
             return Ok(phases);
         }
-        let columns = phases
-            .keys()
-            .map(|key| {
-                let mut column = CoeffVec::zeros(rows.len());
-                for (row, surface) in rows.iter().enumerate() {
-                    column.set_bit(row, stabilizer_supports_measurement(surface, key));
+        let rank = rows.len();
+        let mut columns = vec![CoeffVec::zeros(rank); phases.len()];
+        {
+            let query = measurement_support(basis.zx_graph(), phases.keys());
+            for (index, row) in rows.into_values().enumerate() {
+                for key in query(row).iter_ones() {
+                    columns[key].set_bit(index, true);
                 }
-                column
-            })
-            .collect::<Vec<_>>();
+            }
+        }
         let factorization = CoeffFactorization::new(&columns);
         // A fill can move a later named readout onto different native records.
         // Reparameterize the whole affine fiber, rather than preserving an
@@ -272,24 +324,25 @@ impl InternalCorrection {
                 phase_constant(parity),
             );
         }
+        let slots = phase_columns(&phases);
+        let mut targets = phases.values_mut().collect::<Vec<_>>();
         for (row, (name, &variable)) in self.named_vars.iter().enumerate() {
-            let mut rhs = CoeffVec::singleton(row, rows.len());
-            for (column, parity) in columns.iter().zip(phases.values()) {
-                if parity.iter().any(|value| value == variable) {
-                    rhs.xor_assign(column);
-                }
+            let mut rhs = CoeffVec::singleton(row, rank);
+            for &index in slots.get(&variable).into_iter().flatten() {
+                rhs.xor_assign(&columns[index]);
+            }
+            if rhs.is_zero() {
+                continue;
             }
             let adjustment = factorization
                 .solve(&rhs)
                 .ok_or_else(|| VerifyLogicalError::MeasurementPhaseUnavailable(name.clone()))?;
-            for (index, parity) in phases.values_mut().enumerate() {
-                if adjustment.bit(index) {
-                    *parity = &*parity + &Parity::single(variable);
-                }
+            for index in adjustment.iter_ones() {
+                *targets[index] = &*targets[index] + &Parity::single(variable);
             }
         }
-        let mut constant = CoeffVec::zeros(rows.len());
-        for (column, parity) in columns.iter().zip(phases.values()) {
+        let mut constant = CoeffVec::zeros(rank);
+        for (column, parity) in columns.iter().zip(&targets) {
             if phase_constant(parity) {
                 constant.xor_assign(column);
             }
@@ -297,10 +350,8 @@ impl InternalCorrection {
         let adjustment = factorization.solve(&constant).ok_or_else(|| {
             VerifyLogicalError::MeasurementPhaseUnavailable("affine readout offset".into())
         })?;
-        for (index, parity) in phases.values_mut().enumerate() {
-            if adjustment.bit(index) {
-                *parity = parity.negated();
-            }
+        for index in adjustment.iter_ones() {
+            *targets[index] = targets[index].negated();
         }
         let directions = factorization.kernel_directions();
         if directions.len() > self.sampled.len() {
@@ -309,10 +360,8 @@ impl InternalCorrection {
             ));
         }
         for (direction, (_, variable)) in directions.iter().zip(&self.sampled) {
-            for (index, parity) in phases.values_mut().enumerate() {
-                if direction.bit(index) {
-                    *parity = &*parity + &Parity::single(*variable);
-                }
+            for index in direction.iter_ones() {
+                *targets[index] = &*targets[index] + &Parity::single(*variable);
             }
         }
         Ok(phases)
@@ -327,7 +376,6 @@ impl InternalCorrection {
         actions: &[ActionNode],
         selectives: &FxHashMap<IVec3, PauliBasis>,
     ) -> Result<ResolvedCorrection, VerifyLogicalError> {
-        let mut basis = self.initial_basis.clone();
         let mut keys = FxHashMap::default();
         let mut resolves = actions
             .iter()
@@ -337,11 +385,21 @@ impl InternalCorrection {
             })
             .collect::<Vec<_>>();
         resolves.sort_unstable_by_key(|&(z, ordinal, _)| (z, ordinal));
-        for (_, _, target) in resolves {
-            let (updated, key) = replay_fill(&basis, target, selectives[&target])?;
-            basis = updated;
-            keys.insert(target, key);
-        }
+        let fills = resolves
+            .into_iter()
+            .map(|(_, _, pos)| {
+                let chosen = selectives[&pos];
+                keys.insert(
+                    pos,
+                    MeasurementKey::Node {
+                        pos,
+                        pauli: Pauli::from(chosen),
+                    },
+                );
+                (pos, chosen)
+            })
+            .collect::<Vec<_>>();
+        let basis = replay_fills(&self.initial_basis, &fills)?;
         // A fill moves a selective record onto its chosen native key.
         let records = self
             .records
@@ -354,10 +412,8 @@ impl InternalCorrection {
                 (name.clone(), key.clone())
             })
             .collect();
-        let readouts = named_readouts(&basis, &records)?
-            .into_values()
-            .collect::<Vec<_>>();
-        let phases = self.resolved_measurement_vars(&keys, &readouts)?;
+        let readouts = named_rows(&basis, &records)?;
+        let phases = self.resolved_measurement_vars(&keys, &basis, readouts)?;
         Ok(ResolvedCorrection { basis, phases })
     }
 
@@ -574,5 +630,115 @@ fn insert_output_corrections(
             graph.add_edge(boundary, correction);
             graph.add_edge_with_type(correction, neighbor, edge_type);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PauliString;
+    use std::cmp::Reverse;
+
+    type Axis = (usize, Pauli);
+    const OUTPUTS: [Axis; 2] = [(0, Pauli::X), (0, Pauli::Z)];
+
+    // Dense oracle. Eliminate outputs, solve for each name, then clear the
+    // latest layers using only rows in the unnamed kernel as pivots.
+    fn reference_readouts(
+        mut rows: Vec<PauliString>,
+        names: &[Axis],
+        layers: &BTreeMap<Reverse<i32>, Vec<Axis>>,
+    ) -> Option<Vec<PauliString>> {
+        use crate::zx::gaussian_elimination_with_tracking as reduce;
+        let bit = |row: &PauliString, &(i, axis): &Axis| row.get(i) & axis;
+        let output_rank = reduce(&mut rows, &mut [], OUTPUTS, bit, None);
+        rows.drain(..output_rank);
+        let rank = reduce(&mut rows, &mut [], names.iter().copied(), bit, None);
+        if rank != names.len() {
+            return None;
+        }
+        let free = rows.len() - rank;
+        rows.rotate_left(rank);
+        let axes = layers.values().flatten().copied();
+        reduce(&mut rows, &mut [], axes, bit, Some(free));
+        Some(rows.split_off(free))
+    }
+
+    fn compare(
+        seed: &mut u32,
+        dates: &[i32],
+        names: &[Axis],
+        count: usize,
+    ) -> (Vec<PauliString>, Option<Vec<PauliString>>) {
+        let mut layers = BTreeMap::<_, Vec<_>>::new();
+        for (i, &z) in dates.iter().enumerate() {
+            let axes = [(i, Pauli::X), (i, Pauli::Z)];
+            layers.entry(Reverse(z)).or_default().extend(axes);
+        }
+        let paulis = [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z];
+        let mut term = |i| {
+            *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (i, paulis[(*seed >> 30) as usize])
+        };
+        let n = dates.len();
+        let rows: Vec<_> = (0..count)
+            .map(|_| PauliString::from_terms(n, (0..n).map(&mut term)))
+            .collect();
+        let packed = independent_readouts(&rows, &OUTPUTS, names, &layers);
+        assert_eq!(packed, reference_readouts(rows.clone(), names, &layers));
+        let duplicate = [names[0]; 2];
+        assert!(independent_readouts(&rows, &OUTPUTS, &duplicate, &layers).is_none());
+        (rows, packed)
+    }
+
+    #[test]
+    fn packed_readouts_match_dense_elimination_across_word_boundaries() {
+        let mut seed = 4217;
+        for n in [31, 32, 33, 64, 65, 129] {
+            let dates: Vec<_> = (0..n).map(|i| i32::try_from(i % 7).unwrap()).collect();
+            let names: Vec<_> = (1..n - 3)
+                .map(|i| (i, [Pauli::Z, Pauli::X][i % 2]))
+                .collect();
+            let mut solved = false;
+            for count in n..n + 12 {
+                solved |= compare(&mut seed, &dates, &names, count).1.is_some();
+            }
+            assert!(solved);
+        }
+    }
+
+    #[test]
+    fn simultaneous_named_readouts_match_exhaustive_minimum_layers() {
+        let dates = [0, 0, 1, 1, 3, 2, 3];
+        let names = [(1, Pauli::Z), (2, Pauli::X), (3, Pauli::Z)];
+        let mut seed = 7331;
+        let mut solved = 0;
+        for _ in 0..96 {
+            let (rows, answer) = compare(&mut seed, &dates, &names, dates.len());
+            let mut span = vec![PauliString::new(dates.len())];
+            for row in &rows {
+                for i in 0..span.len() {
+                    span.push(&span[i] ^ row);
+                }
+            }
+            let latest =
+                |row: &PauliString| row.iter_support().map(|(i, _)| dates[i]).max().unwrap();
+            let mut feasible = true;
+            for k in 0..names.len() {
+                let expected = std::array::from_fn(|j| j == k);
+                let eligible = |row: &PauliString| {
+                    row.get(0) == Pauli::I && names.map(|(i, axis)| row.get(i) & axis) == expected
+                };
+                let best = span.iter().filter(|r| eligible(r)).map(latest).min();
+                feasible &= best.is_some();
+                if let Some(answer) = &answer {
+                    assert!(span.contains(&answer[k]) && eligible(&answer[k]));
+                    assert_eq!(Some(latest(&answer[k])), best);
+                }
+            }
+            assert_eq!(answer.is_some(), feasible);
+            solved += usize::from(feasible);
+        }
+        assert!((1..96).contains(&solved));
     }
 }

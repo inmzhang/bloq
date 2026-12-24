@@ -13,8 +13,8 @@ use rand::{Rng, RngExt, SeedableRng, rngs::StdRng};
 use rustc_hash::FxHashMap;
 
 use crate::{
-    Action, ActionNode, BinaryOp, BlockGraph, Expr, FeedbackTarget, NodeKind, Pauli, PauliBasis,
-    PortRole, RuntimeStabilizerBasis, SelectiveKind, ZXGraph,
+    Action, ActionNode, BinaryOp, BlockGraph, Expr, FeedbackTarget, ModuleCertificationLimits,
+    NodeKind, Pauli, PauliBasis, PortRole, RuntimeStabilizerBasis, SelectiveKind, ZXGraph,
 };
 
 use super::correction::{InternalCorrection, ResolvedCorrection, fresh_var, named_readouts};
@@ -234,10 +234,23 @@ struct StructuralVerifier {
     targets: Vec<IVec3>,
     boundaries: BoundaryOrder,
     internal_measurements: InternalMeasurements,
+    limits: ModuleCertificationLimits,
     arms: Arc<Mutex<BTreeMap<Vec<bool>, Arc<LogicalVerifier>>>>,
 }
 
 impl StructuralVerifier {
+    fn project(
+        source: &BlockGraph,
+        targets: &[IVec3],
+        values: &[bool],
+        limits: ModuleCertificationLimits,
+    ) -> Result<BlockGraph, crate::BlockGraphError> {
+        let graph = source
+            .project_branches_deferred(targets.iter().copied().zip(values.iter().copied()))?;
+        crate::validate::validate_with_limits(&graph, limits)?;
+        Ok(graph)
+    }
+
     fn arm(&self, values: &[bool]) -> Result<Arc<LogicalVerifier>, VerifyLogicalError> {
         if let Some(arm) = self
             .arms
@@ -247,9 +260,7 @@ impl StructuralVerifier {
         {
             return Ok(Arc::clone(arm));
         }
-        let projected = self
-            .source
-            .project_branches(self.targets.iter().copied().zip(values.iter().copied()))?;
+        let projected = Self::project(&self.source, &self.targets, values, self.limits)?;
         let arm = Arc::new(LogicalVerifier::from_projection(
             &projected,
             Some(self.boundaries.clone()),
@@ -334,7 +345,12 @@ impl LogicalVerifier {
     ///
     /// Returns an error if graph conversion, boundaries, actions, or symbolic setup are invalid.
     pub fn new(source: &BlockGraph) -> Result<Self, VerifyLogicalError> {
-        Self::from_source(source, None, InternalMeasurements::Ignore)
+        Self::from_source(
+            source,
+            None,
+            InternalMeasurements::Ignore,
+            Default::default(),
+        )
     }
 
     /// Builds a verifier with caller-specified tensor-axis and boundary order.
@@ -346,7 +362,12 @@ impl LogicalVerifier {
         source: &BlockGraph,
         boundaries: BoundaryOrder,
     ) -> Result<Self, VerifyLogicalError> {
-        Self::from_source(source, Some(boundaries), InternalMeasurements::Ignore)
+        Self::from_source(
+            source,
+            Some(boundaries),
+            InternalMeasurements::Ignore,
+            Default::default(),
+        )
     }
 
     /// Builds a verifier that samples unnamed boundary/joint measurements and
@@ -360,7 +381,7 @@ impl LogicalVerifier {
     ///
     /// Returns an error if the graph or its internal correction system is invalid.
     pub fn with_internal_measurements(source: &BlockGraph) -> Result<Self, VerifyLogicalError> {
-        Self::from_source(source, None, InternalMeasurements::Correct)
+        Self::with_internal_measurements_and_limits(source, None, Default::default())
     }
 
     /// Internal-measurement mode with caller-specified boundary order.
@@ -374,37 +395,62 @@ impl LogicalVerifier {
         source: &BlockGraph,
         boundaries: BoundaryOrder,
     ) -> Result<Self, VerifyLogicalError> {
-        Self::from_source(source, Some(boundaries), InternalMeasurements::Correct)
+        Self::with_internal_measurements_and_limits(source, Some(boundaries), Default::default())
+    }
+
+    /// Like [`Self::with_internal_measurements`], with optional boundary
+    /// ordering. Limits apply separately to source readout analysis when
+    /// stale, branch selection, and each projected arm on a cache miss.
+    /// They do not bound QuiZX or the runtime stabilizer basis.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on invalid source, boundaries, correction system,
+    /// or exhausted readout validation budget.
+    pub fn with_internal_measurements_and_limits(
+        source: &BlockGraph,
+        boundaries: Option<BoundaryOrder>,
+        limits: ModuleCertificationLimits,
+    ) -> Result<Self, VerifyLogicalError> {
+        Self::from_source(source, boundaries, InternalMeasurements::Correct, limits)
     }
 
     fn from_source(
         source: &BlockGraph,
         boundaries: Option<BoundaryOrder>,
         internal_measurements: InternalMeasurements,
+        limits: ModuleCertificationLimits,
     ) -> Result<Self, VerifyLogicalError> {
         source.require_flat_hierarchy("logical verification")?;
         // Records must be readable before live outputs, as in compilation.
-        crate::validate::validate(&source.copy_local_geometry().fix_shadowed_faces())?;
+        crate::validate::validate_with_limits(
+            &source.copy_local_geometry().fix_shadowed_faces(),
+            limits,
+        )?;
         let regions = source.branch_regions()?;
         if regions.is_empty() {
             return Self::from_projection(source, boundaries, internal_measurements);
         }
-        let assignments = source
-            .branch_assignments_up_to(1)?
+        let actions = source.actions();
+        let targets: Vec<_> = regions.iter().map(|region| region.target).collect();
+        let values = source
+            .build_action_graph(&actions)?
+            .branch_values_up_to_with_limits(&targets, 1, limits.boolean_limits())
+            .map_err(crate::BlockGraphError::from)?
             .pop()
             .expect("Boolean branch conditions have a reachable assignment");
-        let projected = source.project_branches(assignments.iter().copied())?;
+        let projected = StructuralVerifier::project(source, &targets, &values, limits)?;
         let mut verifier = Self::from_projection(&projected, boundaries, internal_measurements)?;
         let boundaries = verifier.boundaries.clone();
-        let values = assignments.iter().map(|(_, value)| *value).collect();
         let arms = Arc::new(Mutex::new(BTreeMap::from([(
             values,
             Arc::new(verifier.clone()),
         )])));
         verifier.structural = Some(StructuralVerifier {
-            actions: source.actions(),
+            actions,
             source: source.clone(),
-            targets: assignments.iter().map(|(target, _)| *target).collect(),
+            targets,
+            limits,
             boundaries,
             internal_measurements,
             arms,
@@ -1194,6 +1240,45 @@ mod tests {
         circuit.to_graph()
     }
 
+    #[test]
+    fn internal_verifier_honors_the_flat_source_readout_budget() {
+        use crate::BlockGraphError::Stabilizer;
+        use crate::StabilizerError::ResourceLimited;
+        let build = LogicalVerifier::with_internal_measurements_and_limits;
+        let source = crate::GalleryItem::T.build().flatten().unwrap();
+        let limits = ModuleCertificationLimits {
+            max_local_columns: 1,
+            ..Default::default()
+        };
+        let exhausted = |error| {
+            let VerifyLogicalError::Graph(Stabilizer(ResourceLimited { phase, limit, .. })) = error
+            else {
+                panic!("unexpected failure: {error}")
+            };
+            assert_eq!((phase, limit), ("local ZX columns", 1));
+        };
+        // The scalar DAG is already certified. Its projected arms still
+        // need analysis, both initially and on a later cache miss.
+        let scalar = conditional_scalar_source();
+        assert!(scalar.action_graph().is_analyzed());
+        for graph in [&source, &scalar] {
+            exhausted(build(graph, None, limits).unwrap_err());
+        }
+        let verifier = LogicalVerifier::with_internal_measurements(&scalar).unwrap();
+        let mut structural = verifier.structural.unwrap();
+        structural.limits = limits;
+        structural.arms.lock().unwrap().clear();
+        exhausted(structural.arm(&[true]).unwrap_err());
+
+        LogicalVerifier::with_internal_measurements(&source).unwrap();
+        let order = BoundaryOrder::new(vec![IVec3::ZERO], vec![IVec3::Z * 2]);
+        let larger = ModuleCertificationLimits {
+            max_local_columns: 128,
+            ..limits
+        };
+        build(&source, Some(order), larger).unwrap();
+    }
+
     fn identity_source() -> BlockGraph {
         let mut source = BlockGraph::new();
         source.add_block(Block::new(IVec3::new(0, 0, 0), BlockKind::Port));
@@ -1278,16 +1363,42 @@ mod tests {
     }
 
     #[test]
-    fn multiplex_port_is_a_three_leg_z_spider() {
-        let mut source = BlockGraph::new();
-        source.add_block(
-            Block::new(IVec3::ZERO, BlockKind::Port)
-                .with_port_role(PortRole::Multiplex)
-                .unwrap(),
-        );
-        source.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        source.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
+    fn bent_multiplex_control_keeps_the_target_correction_on_the_target() {
+        let source = BlockGraph::from_blog_text(
+            "BLOG 1.0
+0: Port [0,1,1] role=multiplex
+1: XXZ [0,0,1]
+2: XXZ [1,0,1]
+3: XZZ [1,1,1]
+4: Port [1,1,0]
+5: Port [1,1,2]
+1 -> 0
+1 -> 2
+2 -> 3
+4 -> 3
+3 -> 5",
+        )
+        .unwrap();
+        let control = IVec3::new(0, 1, 1);
+        let (input, output) = (IVec3::new(1, 1, 0), IVec3::new(1, 1, 2));
+        for (inputs, outputs, gates) in [
+            ([control, input], [control, output], vec![0, 1]),
+            ([input, control], [output, control], vec![1, 0]),
+        ] {
+            let order = BoundaryOrder::new(inputs.into(), outputs.into());
+            let verifier =
+                LogicalVerifier::with_boundaries_and_internal_measurements(&source, order).unwrap();
+            let expected = circuit_graph(2, &[("cx", gates)]);
+            assert_eq!(verifier.verify(&expected, 32, 7).unwrap().verified, 32);
+        }
+    }
 
+    #[test]
+    fn multiplex_port_is_a_three_leg_z_spider() {
+        let source = BlockGraph::from_blog_text(
+            "BLOG 1.0\n0: Port [0,0,0] role=multiplex\n1: ZXZ [1,0,0]\n0 -> 1",
+        )
+        .unwrap();
         let verifier = LogicalVerifier::new(&source).unwrap();
         assert_eq!(verifier.boundaries.inputs, [IVec3::ZERO]);
         assert_eq!(verifier.boundaries.outputs, [IVec3::ZERO]);

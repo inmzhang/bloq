@@ -3,7 +3,11 @@
 use super::*;
 use std::cell::Cell;
 
-type ColumnPriority = (bool, std::cmp::Reverse<i64>, usize);
+// Eliminate unknown names first, then the latest records. At an equal
+// source layer eliminate a learned name before physical columns. Folding
+// an equally late readout can introduce an unnecessary path through a
+// patch that will be reused only after the requested cap has finished.
+type ColumnPriority = (bool, std::cmp::Reverse<i64>, bool, usize);
 
 #[derive(Clone, Copy, Default)]
 enum CandidateSummary {
@@ -43,10 +47,10 @@ impl ConstantReadoutBasis {
         let mut order = timing
             .columns
             .iter()
-            .map(|&(time, original)| (true, std::cmp::Reverse(time), original.0))
+            .map(|&(time, original)| (true, std::cmp::Reverse(time), true, original.0))
             .collect::<Vec<_>>();
         for &(_, column) in names {
-            order[column] = (false, std::cmp::Reverse(i64::MIN), column);
+            order[column] = (false, std::cmp::Reverse(i64::MIN), false, column);
         }
         let mut pending = Vec::with_capacity(physical);
         pending.extend(
@@ -121,7 +125,12 @@ impl ConstantReadoutBasis {
         diagram: &mut bloq_utils::boolean::BooleanDecisionDiagram,
     ) -> Result<(), BooleanResourceError> {
         diagram.charge(1)?;
-        let order = (true, std::cmp::Reverse(priority.0), priority.1.0);
+        let order = (
+            true,
+            std::cmp::Reverse(priority.0),
+            column < self.physical,
+            priority.1.0,
+        );
         if order == self.order[column] {
             return Ok(());
         }
@@ -229,7 +238,8 @@ impl ConstantReadoutBasis {
 #[derive(Clone, Debug)]
 pub(super) struct NativeGauge {
     pub(super) lambda: usize,
-    pub(super) generator: [usize; 4],
+    pub(super) generator: Vec<usize>,
+    rephase: bool,
 }
 
 /// A gauge generator scaled by its selector's complement.
@@ -261,7 +271,7 @@ impl GuardedSurfaceSpace {
         self.topology.diagram.charge(
             self.local
                 .len()
-                .saturating_add(self.topology.resolves.len().saturating_mul(1024))
+                .saturating_add(self.topology.resolves.len())
                 .saturating_add(actions.len())
                 .saturating_add(self.rows.iter().fold(0usize, |work, row| {
                     work.saturating_add(row.terms().len()).saturating_add(1)
@@ -307,6 +317,7 @@ impl GuardedSurfaceSpace {
                     if condition.is_some() {
                         return Ok(None);
                     }
+                    self.topology.diagram.charge(targets.len())?;
                     for target in targets {
                         feedback_columns.extend(self.feedback_support(
                             &target,
@@ -323,33 +334,100 @@ impl GuardedSurfaceSpace {
             crate::CancellationToken::checkpoint()?;
             let cap = cap.to_array();
             let view = &self.local[&cap][0];
-            if view.zx.nodes()[view.node].kind != NodeKind::Selective(crate::SelectiveKind::XY) {
-                return Ok(None);
-            }
-            let arms = view.zx.neighbor_edges(view.node).collect::<Vec<_>>();
-            let [(neighbor, edge)] = arms.as_slice() else {
+            // A ZY readout in the dual patch frame differs along X.
+            // Its invariant coefficient is Z. Swapping X and Z at
+            // every endpoint leaves the same protected kernel.
+            let NodeKind::Selective(kind) = view.zx.nodes()[view.node].kind else {
                 return Ok(None);
             };
-            let resource = view.zx.nodes()[*neighbor].pos.to_array();
-            let center = &self.local[&resource][0];
-            let legs = center.zx.neighbor_edges(center.node).collect::<Vec<_>>();
-            if view.zx.edge_by_id(*edge).hadamard
-                || center.zx.nodes()[center.node].kind != NodeKind::Z
-                || legs.len() != 3
-                || legs
-                    .iter()
-                    .any(|&(_, edge)| center.zx.edge_by_id(edge).hadamard)
-            {
+            let dual = kind == crate::SelectiveKind::YZ;
+            let prepared = kind == crate::SelectiveKind::XZ;
+            let mut arms = view.native_legs();
+            let (Some((mut resource, _, mut h)), None) = (arms.next(), arms.next()) else {
                 return Ok(None);
+            };
+            let mut generator = Vec::new();
+            let component = |a, b, z| 2 * self.columns[&SurfaceColumn::Edge(a, b)] + usize::from(z);
+            // Own each destination once. Both half-edges are support columns,
+            // with Z first on a Y arm so its paired X remains lambda.
+            let mut record = |a, b, axis: Pauli, reverse: Pauli| {
+                if !used.insert(b) || named_edges.contains(&edge_key(a, b)) {
+                    return false;
+                }
+                for (u, v, pauli) in [(a, b, axis), (b, a, reverse)] {
+                    if pauli != Pauli::X {
+                        generator.push(component(u, v, true));
+                    }
+                    if pauli != Pauli::Z {
+                        generator.push(component(u, v, false));
+                    }
+                }
+                true
+            };
+            let mut previous = cap;
+            let mut axis = if dual { Pauli::X } else { Pauli::Z };
+            let mut y_phase = None;
+            if prepared {
+                // Inspect at most four legs per spider (a fourth rejects the
+                // fork), three to distinguish the hub, and two at the Y cap.
+                self.topology.diagram.charge(3 * 4 + 3 + 2)?;
+                let Some([junction, ancilla, y, hub]) = self.prepared_fork(cap, resource) else {
+                    return Ok(None);
+                };
+                for (a, b) in [
+                    (cap, resource),
+                    (resource, junction),
+                    (junction, ancilla),
+                    (ancilla, y),
+                ] {
+                    if !record(a, b, Pauli::Y, Pauli::Y) {
+                        return Ok(None);
+                    }
+                }
+                y_phase = self.coordinates.bit(component(y, ancilla, false));
+                previous = junction;
+                resource = hub;
+                h = false;
             }
+            // An identity center admits two equal crossing Paulis, with I
+            // on the spare hub leg. A Hadamard swaps the incoming X and Z.
+            let legs = loop {
+                crate::CancellationToken::checkpoint()?;
+                let center = &self.local[&resource][0];
+                let kind = center.zx.nodes()[center.node].kind;
+                let incoming = if h { axis.flip() } else { axis };
+                if (!prepared && resource[2] >= previous[2])
+                    || !matches!(kind, NodeKind::X | NodeKind::Z)
+                    || incoming != kind.cross_pauli()
+                    || !record(previous, resource, axis, incoming)
+                {
+                    return Ok(None);
+                }
+                axis = incoming;
+                let legs = center.native_legs().collect::<smallvec::SmallVec<[_; 3]>>();
+                self.topology.diagram.charge(legs.len())?;
+                if legs.len() == 3 {
+                    break legs;
+                }
+                if prepared || legs.len() != 2 {
+                    return Ok(None);
+                }
+                let Some(&(next, _, flip)) = legs.iter().find(|leg| leg.0 != previous) else {
+                    return Ok(None);
+                };
+                previous = resource;
+                resource = next;
+                h = flip;
+            };
             let mut source = None;
             let mut data = None;
-            for &(neighbor, _) in &legs {
-                let node = center.zx.nodes()[neighbor];
-                match node.kind {
-                    NodeKind::T => source = Some(node.pos.to_array()),
-                    NodeKind::X | NodeKind::Z => data = Some(node.pos.to_array()),
-                    _ if node.pos.to_array() == cap => {}
+            for (pos, kind, flip) in legs {
+                if pos == previous {
+                    continue;
+                }
+                match kind {
+                    NodeKind::T if (axis == Pauli::Z) ^ flip => source = Some(pos),
+                    NodeKind::X | NodeKind::Z => data = Some(pos),
                     _ => return Ok(None),
                 }
             }
@@ -357,16 +435,18 @@ impl GuardedSurfaceSpace {
                 return Ok(None);
             };
             let source_view = &self.local[&source][0];
-            if source_view.zx.neighbor_edges(source_view.node).count() != 1
-                || cap[..2] != resource[..2]
+            if source_view.native_legs().take(2).count() != 1
+                || (!prepared && previous[..2] != resource[..2])
                 || source[..2] != resource[..2]
-                || resource[2].checked_add(1) != Some(cap[2])
+                || (!prepared && resource[2].checked_add(1) != Some(previous[2]))
                 || resource[2].checked_sub(1) != Some(source[2])
-                || !used.insert(resource)
-                || !used.insert(source)
+                || !record(resource, source, axis, Pauli::Z)
             {
                 return Ok(None);
             }
+            self.topology
+                .diagram
+                .charge(generator.len().saturating_add(2))?;
             let Some(decision) = self.topology.diagram.node(selector) else {
                 return Ok(None);
             };
@@ -376,36 +456,90 @@ impl GuardedSurfaceSpace {
             };
             if !matches!((decision.low, decision.high), (ZERO, ONE) | (ONE, ZERO))
                 || names.get(name) != Some(&edge_key(data, resource))
-                || [edge_key(cap, resource), edge_key(source, resource)]
-                    .iter()
-                    .any(|edge| named_edges.contains(edge))
             {
                 return Ok(None);
             }
-            let directed = [
-                (cap, resource),
-                (resource, cap),
-                (source, resource),
-                (resource, source),
-            ];
-            let generator = directed
-                .map(|(left, right)| 2 * self.columns[&SurfaceColumn::Edge(left, right)] + 1);
-            let Some(lambda) = self.coordinates.bit(generator[0] - 1) else {
+            let Some(lambda) = self.coordinates.bit(generator[0] ^ 1) else {
                 return Ok(None);
             };
-            if self.node_components(cap)[0] != [(lambda, ONE)]
-                || generator
-                    .iter()
-                    .filter_map(|&column| self.coordinates.bit(column))
-                    .any(|column| feedback_columns.contains(&column))
-                || !has_local_z_pair(center, cap, source)
-            {
+            if self.node_components(cap)[usize::from(dual)] != [(lambda, ONE)] {
                 return Ok(None);
             }
+            // A constant Z on the terminal YZ edge accounts for HYH=-Y.
+            // Its coefficient changes only along this generator and
+            // is available with the selector already charged to lambda.
+            let mut rephase = false;
+            for &bit in &generator {
+                if let Some(column) = self.coordinates.bit(bit)
+                    && feedback_columns.contains(&column)
+                {
+                    // The prepared-Y feedback can vary on the lifted Y
+                    // leg. The selector gate on lambda covers that
+                    // correction as well as the cap itself.
+                    if Some(column) != y_phase
+                        && (!dual || Some(column) != self.coordinates.bit(generator[0]))
+                    {
+                        return Ok(None);
+                    }
+                    rephase = true;
+                }
+            }
             // The required temporal orientation makes the lambda arm finish last.
-            gauges.push(NativeGauge { lambda, generator });
+            gauges.push(NativeGauge {
+                lambda,
+                generator,
+                rephase,
+            });
         }
         Ok(Some(gauges))
+    }
+
+    /// With the center reconstructed, Y-Y crosses either elbow. The Y-Y-Z
+    /// junction requires an X spider (broadcast Z, paired X). No internal
+    /// Hadamard may swap those axes.
+    fn prepared_fork(&self, cap: Position, socket: Position) -> Option<[Position; 4]> {
+        let view = |p: Position| &self.local[&p][0];
+        let kind = |p| view(p).zx.nodes()[view(p).node].kind;
+        let children = |p, parent| {
+            if !matches!(kind(p), NodeKind::X | NodeKind::Z) {
+                return None;
+            }
+            let mut parent_seen = false;
+            let mut children = smallvec::SmallVec::<[Position; 2]>::new();
+            for (q, _, h) in view(p).native_legs().take(4) {
+                if h {
+                    return None;
+                }
+                if q == parent {
+                    parent_seen = true;
+                } else {
+                    children.push(q);
+                }
+            }
+            parent_seen.then_some(children)
+        };
+        let [junction] = *children(socket, cap)?.as_slice() else {
+            return None;
+        };
+        let [mut ancilla, mut hub] = *children(junction, socket)?.as_slice() else {
+            return None;
+        };
+        if view(ancilla).native_legs().take(3).count() != 2 {
+            std::mem::swap(&mut ancilla, &mut hub);
+        }
+        let [y] = *children(ancilla, junction)?.as_slice() else {
+            return None;
+        };
+        let z = socket[2];
+        (kind(junction) == NodeKind::X
+            && kind(y) == NodeKind::Y
+            && view(y).native_legs().take(2).count() == 1
+            && cap[..2] == socket[..2]
+            && z.checked_add(1) == Some(cap[2])
+            && y[..2] == ancilla[..2]
+            && z.checked_sub(1) == Some(y[2])
+            && [hub, junction, ancilla].iter().all(|p| p[2] == z))
+        .then_some([junction, ancilla, y, hub])
     }
 
     pub(super) fn lift_native_surfaces(&mut self) -> Result<(), BlockGraphError> {
@@ -421,6 +555,12 @@ impl GuardedSurfaceSpace {
                 generator: gauge.row(&self.coordinates),
             });
         }
+        let feedback = if gauges.iter().any(|g| g.rephase) {
+            let actions = self.topology.source.actions();
+            Some((self.index_feedbacks(&actions)?, actions))
+        } else {
+            None
+        };
         let mut selected = Vec::new();
         for index in 0..self.surfaces.len() {
             crate::CancellationToken::checkpoint()?;
@@ -443,6 +583,13 @@ impl GuardedSurfaceSpace {
                     )?;
                 }
             }
+            if let Some((columns, actions)) = &feedback
+                && !selected.is_empty()
+            {
+                let lifted = self.surfaces[index].row.clone();
+                self.surfaces[index].feedbacks =
+                    self.feedbacks::<true>(&lifted, actions, columns)?;
+            }
             self.check_readout_roots(by_lambda.values_mut().flatten().map(|lift| &mut lift.flip))?;
         }
         // All lifted coefficients become roots before physical consumers hold ids.
@@ -451,22 +598,47 @@ impl GuardedSurfaceSpace {
     }
 }
 
-fn has_local_z_pair(center: &SurfaceTopology, cap: [i32; 3], source: [i32; 3]) -> bool {
-    use bloq_utils::PauliString;
+type Position = [i32; 3];
 
-    let zx = &center.zx;
-    let width = zx.total_ids();
-    let target = PauliString::from_terms(
-        width,
-        zx.neighbor_edges(center.node)
-            .filter(|&(neighbor, _)| [cap, source].contains(&zx.nodes()[neighbor].pos.to_array()))
-            .map(|(_, edge)| (edge, Pauli::Z)),
-    );
-    let mut span = crate::zx::stabilizer::PauliSpan::new(width);
-    for terms in zx.local_stabilizer_flow_supports_for_node_kind(center.node, NodeKind::Z) {
-        span.insert_if_independent(PauliString::from_terms(width, terms));
+impl SurfaceTopology {
+    fn native_legs(&self) -> impl Iterator<Item = (Position, NodeKind, bool)> {
+        self.zx.neighbor_edges(self.node).map(|(neighbor, edge)| {
+            let node = self.zx.nodes()[neighbor];
+            (
+                node.pos.to_array(),
+                node.kind,
+                self.zx.edge_by_id(edge).hadamard,
+            )
+        })
     }
-    span.reduce(&target).is_identity()
+}
+
+#[cfg(test)]
+#[test]
+fn equal_time_readouts_do_not_acquire_a_fold_just_to_cancel_a_shared_record() {
+    let mut diagram = bloq_utils::boolean::BooleanDecisionDiagram::default();
+    // a = p + q and b = p + r. If p pivots before a, b = a + q + r
+    // requires the unrelated q, even though both forms close at layer 5.
+    let timing = ReadoutTiming::new(vec![5, 4, 3, 5, i64::MAX], vec![], ONE, 0);
+    let mut basis = ConstantReadoutBasis::new(
+        &timing,
+        &[("a".into(), 3), ("b".into(), 4)],
+        3,
+        &mut diagram,
+    )
+    .unwrap();
+    let row = |cols: [usize; 3]| BooleanRow::from_terms(ONE, cols.map(|c| (c, ONE)));
+    basis.insert(row([0, 1, 3]), &mut diagram).unwrap();
+    basis
+        .make_known(3, timing.columns[3], &mut diagram)
+        .unwrap();
+    basis.insert(row([0, 2, 4]), &mut diagram).unwrap();
+    let (readout, time) = basis
+        .ready_candidate(4, &[false, true], &timing.columns, &mut diagram)
+        .unwrap()
+        .unwrap();
+    assert_eq!(time, 5);
+    assert_eq!(readout.terms(), row([0, 2, 4]).terms());
 }
 
 #[cfg(test)]

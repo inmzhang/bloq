@@ -128,12 +128,18 @@ pub(super) fn pivot_output_correction_rows(
     output_cols: &[usize],
     input_cols: &[usize],
     protected_cols: &[usize],
+    is_multiplex: impl Fn(usize) -> bool,
 ) -> Vec<(OutputCorrectionRow, PauliString)> {
     debug_assert_eq!(outputs.len(), output_cols.len());
     let num_pivoted = gaussian_elimination_with_tracking(
         &mut rows,
         &mut coeffs,
-        axis_pivot_constraints(output_cols.iter().copied()),
+        // The multiplex Z component belongs to the open input. Its
+        // output supports Z corrections only, read through the X axis.
+        // Follow the same convention as the guarded terminal solve.
+        axis_pivot_constraints(output_cols.iter().copied())
+            .into_iter()
+            .filter(|&(col, axis)| axis == Pauli::X || !is_multiplex(col)),
         |row, &(col, basis)| row.get(col) & basis,
         None,
     );
@@ -177,7 +183,10 @@ pub(super) fn pivot_output_correction_rows(
                 .iter()
                 .zip(output_cols)
                 .filter_map(|(&output, &col)| {
-                    let pauli = row.get(col);
+                    let mut pauli = row.get(col);
+                    if is_multiplex(col) {
+                        pauli = Pauli::from_xz(pauli & Pauli::X, false);
+                    }
                     (pauli != Pauli::I).then_some((output, pauli))
                 })
                 .collect::<Vec<_>>();
@@ -397,7 +406,15 @@ mod tests {
             .map(|index| CoeffVec::singleton(index, 3))
             .collect::<Vec<_>>();
         let solve = |rows, coeffs| {
-            pivot_output_correction_rows(rows, coeffs, &[ivec3(0, 0, 1)], &[3], &[0, 1], &[2])
+            pivot_output_correction_rows(
+                rows,
+                coeffs,
+                &[ivec3(0, 0, 1)],
+                &[3],
+                &[0, 1],
+                &[2],
+                |_| false,
+            )
         };
         let expected = solve(vec![r.clone(), k.clone(), j.clone()], coeffs.clone());
         assert_eq!(expected.len(), 1);

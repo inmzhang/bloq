@@ -405,10 +405,23 @@ impl ActionDag {
 
     pub(crate) fn attach_guarded_dependencies(
         &mut self,
-        edges: impl IntoIterator<Item = (usize, usize, ActionDependency)>,
+        edges: impl AsRef<[(usize, usize, ActionDependency)]>,
     ) -> Result<(), BlockGraphError> {
-        for (from, to, reason) in edges {
-            self.add_dependency(self.ordered[from], self.ordered[to], reason);
+        // The planner groups by predecessor. Seed each group from the graph
+        // so explicit dependencies and non-contiguous duplicates also count.
+        for group in edges.as_ref().chunk_by(|a, b| a.0 == b.0) {
+            let source = self.ordered[group[0].0];
+            let mut seen: rustc_hash::FxHashSet<_> = self
+                .graph
+                .edges(source)
+                .map(|e| (e.target(), *e.weight()))
+                .collect();
+            for &(_, to, reason) in group {
+                let target = self.ordered[to];
+                if seen.insert((target, reason)) {
+                    self.graph.add_edge(source, target, reason);
+                }
+            }
         }
         self.validate_semantics()?;
         self.analyzed = true;
@@ -1286,6 +1299,36 @@ mod tests {
         assert!(matches!(
             dag.set_measurement_observable(0, MeasurementObservable::Concrete(PauliBasis::Z)),
             Err(SetMeasurementObservableError::NotMeasurementNode { ordinal: 0 })
+        ));
+    }
+
+    #[test]
+    fn bulk_support_preserves_edge_order_reasons_and_cycles() {
+        use crate::ActionDependency::{Classical, ReadoutParity, SelectiveSupport};
+        let mut actions = vec![Action::Measure {
+            name: "m".into(),
+            target: MeasureTarget::Node(ivec3(0, 0, 0)),
+        }];
+        actions.extend((0..128).map(|i| Action::Let {
+            name: format!("v{i}"),
+            expr: Expr::Var("m".into()),
+        }));
+        let mut dag = ActionDag::from_actions(&actions);
+        let mut reference = dag.clone();
+        let edges = (1..actions.len())
+            .flat_map(|to| [Classical, ReadoutParity, ReadoutParity].map(|reason| (0, to, reason)))
+            .chain([(1, 2, SelectiveSupport), (0, 1, ReadoutParity)])
+            .collect::<Vec<_>>();
+        for &(from, to, reason) in &edges {
+            reference.add_dependency(reference.ordered[from], reference.ordered[to], reason);
+        }
+        dag.attach_guarded_dependencies(edges).unwrap();
+        assert!(dag.dependencies().eq(reference.dependencies()));
+        assert!(matches!(
+            dag.attach_guarded_dependencies([(2, 0, ReadoutParity)]),
+            Err(BlockGraphError::InvalidAction(
+                InvalidActionError::DependencyCycle { .. }
+            ))
         ));
     }
 

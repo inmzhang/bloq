@@ -75,7 +75,9 @@ pub struct BlockGraph {
     block_id: HashMap<IVec3, u32, FxBuildHasher>,
     reserved_by_position: HashMap<IVec3, SmallVec<[IVec3; 1]>, FxBuildHasher>,
     pub(crate) branches: Vec<crate::BranchRegion>,
-    action_graph: ActionDag,
+    // Installed DAGs are immutable. Copying a definition for linking or
+    // shadow normalization must not duplicate all its displayed surfaces.
+    action_graph: Arc<ActionDag>,
     action_inputs: BTreeSet<String>,
     /// Error from the last post-mutation DAG rebuild, if it failed. While set,
     /// [`action_graph`](Self::action_graph) holds an unvalidated best-effort DAG.
@@ -101,7 +103,7 @@ impl Default for BlockGraph {
             block_id: HashMap::default(),
             reserved_by_position: HashMap::default(),
             branches: Vec::new(),
-            action_graph: ActionDag::default(),
+            action_graph: Arc::default(),
             action_inputs: BTreeSet::new(),
             action_graph_error: None,
             name: Self::ENTRY_MODULE.to_string(),
@@ -133,7 +135,7 @@ impl BlockGraph {
             block_id: self.block_id.clone(),
             reserved_by_position: self.reserved_by_position.clone(),
             branches: self.branches.clone(),
-            action_graph: self.action_graph.clone(),
+            action_graph: Arc::clone(&self.action_graph),
             action_inputs: self.action_inputs.clone(),
             action_graph_error: self.action_graph_error.clone(),
             ..Self::default()
@@ -441,20 +443,20 @@ impl BlockGraph {
                     .map(|(i, pos)| (pos, i))
                     .collect();
                 let mut union = petgraph::unionfind::UnionFind::new(positions.len());
-                for pipe in self.layer(z).spacelike_pipes() {
-                    let (src, dst) = pipe.endpoints();
-                    let (Some(src), Some(dst)) =
-                        (self.get_endpoint_block(src), self.get_endpoint_block(dst))
-                    else {
-                        continue;
-                    };
-                    // A cube anchored lower merely overlaps this layer; it
-                    // belongs to its own layer's partition, not this one's.
-                    let (Some(&src), Some(&dst)) = (index.get(&src.pos()), index.get(&dst.pos()))
-                    else {
-                        continue;
-                    };
-                    union.union(src, dst);
+                // Edges already join the endpoint owners, even at the top of
+                // a tall cube or the far corner of a planar rotation. The
+                // layer index excludes neighbors anchored lower. Scan each
+                // adjacency once instead of projecting every pipe at every z.
+                for (src, pos) in positions.iter().enumerate() {
+                    let node = NodeIndex::from(self.block_id[pos]);
+                    for edge in self.inner.edges(node) {
+                        if edge.weight().dir.is_spatial()
+                            && let Some(&dst) = index.get(&self.inner[edge.target()].pos())
+                            && src < dst
+                        {
+                            union.union(src, dst);
+                        }
+                    }
                 }
 
                 let mut groups: Vec<Vec<IVec3>> = Vec::new();
@@ -556,13 +558,51 @@ impl BlockGraph {
         &self,
         limits: crate::ModuleCertificationLimits,
     ) -> Result<ActionDag, BlockGraphError> {
+        let mut surfaces = Vec::new();
+        let mut dag = self.visit_local_action_surfaces(limits, |row| {
+            if row.is_measurement() {
+                surfaces.push(row);
+            }
+        })?;
+        dag.attach_measurement_surfaces(surfaces);
+        Ok(dag)
+    }
+
+    /// Derive a flat source's action DAG and visit its displayed signed rows
+    /// one at a time, in the order of [`Self::planned_surfaces`]. The returned
+    /// DAG retains the guarded dependencies but no measurement stabilizers.
+    /// Unreachable displayed arms emit no rows. Callers should discard partial
+    /// results if analysis is cancelled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for hierarchies or the same analysis failures as
+    /// [`Self::analyze_action_graph_with_limits`].
+    pub fn visit_flat_action_surfaces(
+        &self,
+        limits: crate::ModuleCertificationLimits,
+        visit: impl FnMut(StabilizerGenerator),
+    ) -> Result<ActionDag, BlockGraphError> {
+        self.require_flat_source("flat action surfaces")?;
+        self.visit_local_action_surfaces(limits, visit)
+    }
+
+    fn visit_local_action_surfaces(
+        &self,
+        limits: crate::ModuleCertificationLimits,
+        mut visit: impl FnMut(StabilizerGenerator),
+    ) -> Result<ActionDag, BlockGraphError> {
+        crate::CancellationToken::checkpoint()?;
         let mut plan = self.plan_local_readouts(limits)?;
         let mut dag = self.build_action_graph(&self.actions())?;
         dag.attach_guarded_dependencies(plan.action_dependencies()?)?;
         crate::CancellationToken::checkpoint()?;
         // A displayed selection the guards cannot reach has no surfaces to show.
-        if let Some(surfaces) = shown_surfaces(&plan, &self.shown_branch_arms())? {
-            dag.attach_measurement_surfaces(surfaces);
+        if let Some((zx, values)) = shown_branch(&plan, &self.shown_branch_arms())? {
+            for row in plan.iter_materialized_surfaces(&zx, &values) {
+                crate::CancellationToken::checkpoint()?;
+                visit(row);
+            }
         }
         Ok(dag)
     }
@@ -598,8 +638,9 @@ impl BlockGraph {
         limits: crate::ModuleCertificationLimits,
     ) -> Result<Vec<StabilizerGenerator>, BlockGraphError> {
         let plan = self.plan_correlation_readouts(limits)?;
-        shown_surfaces(&plan, assignments)?
-            .ok_or_else(|| InvalidActionError::UnreachableBranchSelection.into())
+        let (zx, values) = shown_branch(&plan, assignments)?
+            .ok_or(InvalidActionError::UnreachableBranchSelection)?;
+        Ok(plan.materialize_surfaces(&zx, &values))
     }
 
     /// Returns the actions in source order.
@@ -1022,8 +1063,12 @@ impl BlockGraph {
 
     /// Single point of installation for the cached DAG, keeping
     /// `action_graph_error` in lockstep with `action_graph`.
-    pub(crate) fn install_action_graph(&mut self, dag: ActionDag, error: Option<BlockGraphError>) {
-        self.action_graph = dag;
+    pub(crate) fn install_action_graph(
+        &mut self,
+        dag: impl Into<Arc<ActionDag>>,
+        error: Option<BlockGraphError>,
+    ) {
+        self.action_graph = dag.into();
         self.action_graph_error = error;
     }
 
@@ -1083,7 +1128,7 @@ impl BlockGraph {
 
         // Physical analysis needs the candidate installed, so swap it in and
         // roll back if it turns out to be unanalyzable.
-        let previous = std::mem::replace(&mut self.action_graph, dag);
+        let previous = std::mem::replace(&mut self.action_graph, Arc::new(dag));
         let previous_error = self.action_graph_error.take();
         if let Err(err) = self.analyze_installed_actions(limits) {
             self.install_action_graph(previous, previous_error);
@@ -2809,12 +2854,12 @@ impl BlockGraph {
     }
 }
 
-/// Materializes `plan` under one branch arm selection, or `None` when its
-/// guards cannot reach that selection.
-fn shown_surfaces(
+/// Graph and complete values of a displayed selection, or `None` when
+/// the guards cannot reach it.
+pub(crate) fn shown_branch(
     plan: &crate::GuardedReadoutPlan,
     assignments: &[(IVec3, bool)],
-) -> Result<Option<Vec<StabilizerGenerator>>, BlockGraphError> {
+) -> Result<Option<(ZXGraph, Vec<bool>)>, BlockGraphError> {
     let source = &plan.topology.source;
     let absent =
         crate::branch::branch_values(source.branch_definitions(), assignments.iter().copied())?
@@ -2841,7 +2886,7 @@ fn shown_surfaces(
         )
     };
     let zx = ZXGraph::from_block_graph_for_analysis(&shown)?;
-    Ok(Some(plan.materialize_surfaces(&zx, &values)))
+    Ok(Some((zx, values)))
 }
 
 impl std::fmt::Display for BlockGraph {
@@ -3081,6 +3126,39 @@ fn normalize_action_z(action: &Action, min_z: i32, max_z: i32) -> Result<Action,
 mod tests {
     use super::*;
     use crate::{BranchArm, Expr, GalleryItem, SelectiveKind, StabilizerError};
+
+    #[test]
+    fn streamed_rows_reconstitute_analyzed_actions() {
+        use crate::GalleryItem::{THTH, TWithPreparedY, ThreeBitAdder};
+        let limits = crate::ModuleCertificationLimits::DEFAULT;
+        let adder = ThreeBitAdder.build();
+        assert!(matches!(
+            adder.visit_flat_action_surfaces(limits, |_| unreachable!()),
+            Err(BlockGraphError::HierarchyRequiresFlatten { .. })
+        ));
+        for program in [adder, THTH.build(), TWithPreparedY.build()] {
+            let graph = program.materialize_root_graph().unwrap();
+            let expected = graph.analyze_action_graph().unwrap();
+            let mut rows = Vec::new();
+            let mut dag = graph
+                .visit_flat_action_surfaces(limits, |row| rows.push(row))
+                .unwrap();
+            assert_eq!(rows, graph.stabilizers().unwrap());
+            assert!(dag.is_analyzed());
+            assert!(
+                dag.ordered_nodes()
+                    .all(|n| n.measurement_stabilizer.is_none())
+            );
+            assert!(dag.dependencies().eq(expected.dependencies()));
+            dag.attach_measurement_surfaces(rows);
+            assert!(dag.ordered_nodes().eq(expected.ordered_nodes()));
+            let mut tiny = limits;
+            tiny.max_local_columns = 1;
+            graph
+                .visit_flat_action_surfaces(tiny, |_| unreachable!())
+                .unwrap_err();
+        }
+    }
 
     #[test]
     fn cube_height_edits_preserve_connected_endpoints() {
@@ -3347,6 +3425,22 @@ mod tests {
         let restored = BlockGraph::from_text(&full).unwrap();
         assert_eq!(restored.to_blog_body_text(), source);
         assert_eq!(restored.to_blog_text(), full);
+    }
+
+    #[test]
+    fn cloned_sources_share_readouts_until_their_actions_change() {
+        let graph = BlockGraph::from_text(include_str!("../assets/t.blog")).unwrap();
+        let mut copy = graph.clone();
+        assert!(std::ptr::eq(graph.action_graph(), copy.action_graph()));
+        copy.set_actions_deferred(graph.actions()).unwrap();
+        assert!(!copy.action_graph().is_analyzed());
+        assert!(graph.action_graph().is_analyzed());
+        let copy = copy.analyze_actions().unwrap();
+        assert!(
+            copy.action_graph()
+                .ordered_nodes()
+                .eq(graph.action_graph().ordered_nodes())
+        );
     }
 
     #[test]
@@ -4357,6 +4451,25 @@ module main {
         check(&graph, Some(CubeKind::XZZ));
         graph.remove_pipe(port, IVec3::Y).unwrap();
         check(&graph, None);
+    }
+
+    #[test]
+    fn spatial_components_join_top_endpoints_only_for_common_anchors() {
+        let graph = BlockGraph::from_blog_text(
+            "BLOG 1.0
+0: ZXZ [0,0,0] height=2d
+1: ZXZ [1,0,0] height=2d
+2: ZXZ [2,0,1]
+[1,0,1] -> -X
+[1,0,1] -> +X",
+        )
+        .unwrap();
+        let expected = BTreeMap::from([
+            (0, vec![vec![IVec3::ZERO, IVec3::X]]),
+            (1, vec![vec![IVec3::new(2, 0, 1)]]),
+        ]);
+        assert_eq!(graph.cube_layer_components(), expected);
+        assert_eq!(graph.spatial_layer_components(), expected);
     }
 
     #[test]

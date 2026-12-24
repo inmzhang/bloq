@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use bloq_circuit::{BodyId, DetectorTerm, LoopStateId, Op};
 use bloq_utils::boolean::BooleanDecisionDiagram;
@@ -1346,12 +1346,6 @@ fn validate_graph<'a>(
     validate_edge_cardinality(graph, &mut predicates)?;
     work.charge(predicates.steps().saturating_sub(work.steps()))?;
     validate_outputs(graph)?;
-    let order_index = order
-        .iter()
-        .enumerate()
-        .map(|(index, &id)| (id, index))
-        .collect::<FxMap<_, _>>();
-
     for (id, quantum) in graph.quantum_nodes() {
         for instance in &quantum.instances {
             if templates.get(instance.template_id).is_none() {
@@ -1362,13 +1356,7 @@ fn validate_graph<'a>(
             }
         }
     }
-    measurements.levels.push(ReadOrder {
-        graph,
-        order_index,
-        reader: None,
-        pending: Vec::new(),
-        visited: FxSet::default(),
-    });
+    measurements.levels.push(ReadOrder::new(graph, &order));
     for (id, node) in graph.nodes() {
         if let Some(slot) = node.activation {
             if node.try_quantum().is_some() {
@@ -2021,15 +2009,36 @@ struct MeasurementChecks<'a> {
 
 struct ReadOrder<'a> {
     graph: &'a SubGraph,
-    order_index: FxMap<BloqNodeId, usize>,
+    order_index: Vec<usize>,
     reader: Option<BloqNodeId>,
-    pending: Vec<BloqNodeId>,
-    visited: FxSet<BloqNodeId>,
+    pending: VecDeque<BloqNodeId>,
+    visited: Vec<u32>,
+    epoch: u32,
 }
 
-impl ReadOrder<'_> {
+impl<'a> ReadOrder<'a> {
+    fn new(graph: &'a SubGraph, order: &[BloqNodeId]) -> Self {
+        // Stable graph indices are local to the level and may have holes.
+        // Their range is bounded by the backing graph's allocated slots.
+        let len = order.iter().map(|id| id.0 as usize + 1).max().unwrap_or(0);
+        let mut order_index = vec![0; len];
+        for (i, id) in order.iter().enumerate() {
+            order_index[id.0 as usize] = i;
+        }
+        Self {
+            graph,
+            order_index,
+            reader: None,
+            pending: VecDeque::new(),
+            visited: vec![0; len],
+            epoch: 0,
+        }
+    }
+
     // Resume one reverse traversal across all the reader's records, including
-    // separate parity rows. Stop as soon as all requested owners are known.
+    // separate parity rows. Search breadth first: a detector's nearby sources
+    // can sit beside the entire history of an unrelated data wire. Walking
+    // that history for every new reader can exhaust the WF-7 work budget.
     fn reaches(
         &mut self,
         owner: BloqNodeId,
@@ -2041,18 +2050,27 @@ impl ReadOrder<'_> {
         }
         if self.reader != Some(reader) {
             self.reader = Some(reader);
-            self.visited.clear();
+            // A long range parity can visit an entire level. Retain O(1)
+            // setup for each subsequent local detector, without changing
+            // traversal order or the validation work charged for any edge.
+            self.epoch = self.epoch.wrapping_add(1);
+            if self.epoch == 0 {
+                self.visited.fill(0);
+                self.epoch = 1;
+            }
             self.pending.clear();
-            self.pending.push(reader);
+            self.pending.push_back(reader);
         }
-        while !self.visited.contains(&owner) {
-            let Some(next) = self.pending.pop() else {
+        while self.visited[owner.0 as usize] != self.epoch {
+            let Some(next) = self.pending.pop_front() else {
                 return Ok(false);
             };
             for edge in self.graph.incoming(next) {
                 work.charge(1)?;
-                if self.visited.insert(edge.source) {
-                    self.pending.push(edge.source);
+                let stamp = &mut self.visited[edge.source.0 as usize];
+                if *stamp != self.epoch {
+                    *stamp = self.epoch;
+                    self.pending.push_back(edge.source);
                 }
             }
         }
@@ -2086,7 +2104,7 @@ impl MeasurementChecks<'_> {
             .map_or(source.owner, |s| s.region);
         let reader = path.segments().get(depth).map_or(node, |s| s.region);
         let level = &mut self.levels[depth];
-        let future = level.order_index[&owner] > level.order_index[&reader];
+        let future = level.order_index[owner.0 as usize] > level.order_index[reader.0 as usize];
         if !future && level.reaches(owner, reader, work)? {
             return Ok(());
         }
@@ -2164,6 +2182,46 @@ mod tests {
 
     fn node(pos: glam::IVec3) -> BloqNode {
         BloqNode::from_members(vec![SourceBlockRef { pos }])
+    }
+
+    #[test]
+    fn measurement_order_finds_nearby_owners_before_deep_history() {
+        let mut graph = SubGraph::new();
+        let ids: Vec<_> = (0..38)
+            .map(|z| graph.add_node(node(ivec3(0, 0, z))))
+            .collect();
+        graph.remove_node(ids[0]);
+        for step in ids[1..33].windows(2) {
+            graph.add_edge(step[0], step[1], BloqEdge::Order);
+        }
+        let [owner, via, first, second, isolated] = ids[33..] else {
+            unreachable!()
+        };
+        graph.add_edge(owner, via, BloqEdge::Order);
+        // Opposite insertion orders exercise both incoming-edge orders.
+        for (reader, left, right) in [(first, via, ids[32]), (second, ids[32], via)] {
+            graph.add_edge(left, reader, BloqEdge::Order);
+            graph.add_edge(right, reader, BloqEdge::Order);
+        }
+        let mut search = super::ReadOrder::new(&graph, &ids[1..]);
+        // Both a deleted slot and an epoch rollover must be harmless.
+        search.epoch = u32::MAX - 1;
+        let mut work = super::BooleanDecisionDiagram::default();
+        for reader in [first, second] {
+            let start = work.steps();
+            assert!(search.reaches(owner, reader, &mut work).unwrap());
+            assert!(work.steps() - start <= 4);
+            assert!(!search.reaches(isolated, reader, &mut work).unwrap());
+            assert!(search.reaches(ids[1], reader, &mut work).unwrap());
+        }
+        for reader in graph.node_ids() {
+            for owner in graph.node_ids().rev() {
+                assert_eq!(
+                    search.reaches(owner, reader, &mut work).unwrap(),
+                    graph.has_path(owner, reader),
+                );
+            }
+        }
     }
 
     /// [`BloqValidationError`]'s own contract: a well-formedness message leads

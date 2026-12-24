@@ -87,7 +87,10 @@ pub use instruction::{
     DEFAULT_DECODER_LATENCY_ROUNDS, Instruction, Program, SourceRole, SourceSchedule, TaskFunction,
     TaskOrigin,
 };
-pub use lower::{DEFAULT_MAX_QUANTUM_VARIANTS, LowerError, LoweringConfig, SourceTiming, lower};
+pub use lower::{
+    DEFAULT_MAX_QUANTUM_VARIANTS, LowerError, LoweringConfig, SourceTiming, lower,
+    lower_with_flatten_limits,
+};
 pub use program::{
     DEFAULT_RUS_ATTEMPT_CAP, InputSeed, OutputLogical, PreparationContext, SavedOutput,
     ShotContext, ShotFrame, run_bloq, run_bloq_with_captured_outputs, run_bloq_with_hook,

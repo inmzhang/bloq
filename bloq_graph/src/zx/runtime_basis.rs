@@ -308,6 +308,24 @@ impl RuntimeStabilizerBasis {
         &self,
         fills: &[(IVec3, PauliBasis)],
     ) -> Result<RuntimeStabilizerBasis, RuntimeBasisError> {
+        self.fill_basis(fills, false)
+    }
+
+    /// Verification consumes a complete relation, without observing
+    /// intermediate generators or the ordering of terminal representatives.
+    #[cfg(feature = "verify")]
+    pub(crate) fn terminal_relation(
+        &self,
+        fills: &[(IVec3, PauliBasis)],
+    ) -> Result<Self, RuntimeBasisError> {
+        self.fill_basis(fills, true)
+    }
+
+    fn fill_basis(
+        &self,
+        fills: &[(IVec3, PauliBasis)],
+        terminal: bool,
+    ) -> Result<Self, RuntimeBasisError> {
         if fills.is_empty() {
             return Ok(self.clone());
         }
@@ -340,7 +358,8 @@ impl RuntimeStabilizerBasis {
             .collect::<Vec<_>>();
         let mut rows = self.rows.clone();
         let mut readout_coeffs = self.readout_coeffs.clone();
-        for (column, chosen) in columns {
+        let terminal = terminal && columns.len() == remaining.len() && columns.len() > 1;
+        for &(column, chosen) in &columns {
             CancellationToken::checkpoint()?;
             remaining.retain(|constraint| constraint.col != column);
             let pivots = gaussian_elimination_with_tracking(
@@ -355,7 +374,26 @@ impl RuntimeStabilizerBasis {
             );
             rows.drain(..pivots);
             readout_coeffs.drain(..pivots);
-            normalize_selective_support_in_place(&mut rows, Some(&mut readout_coeffs), &remaining)?;
+            if !terminal {
+                normalize_selective_support_in_place(
+                    &mut rows,
+                    Some(&mut readout_coeffs),
+                    &remaining,
+                )?;
+            }
+        }
+        // A fill intersects the relation with a linear kernel. Intermediate
+        // normalizations only choose different generators of that relation.
+        // A surviving row with the selected Pauli at each site witnesses
+        // that every earlier prefix had an allowed pivot there: a prefix
+        // spanned only by I and the forbidden Pauli could not contain it.
+        // Without that certificate replay in order to retain all errors.
+        if terminal
+            && !columns
+                .iter()
+                .all(|&(col, chosen)| rows.iter().any(|row| row.get(col) == chosen))
+        {
+            return self.apply_selective_fills(fills);
         }
 
         Ok(RuntimeStabilizerBasis {
@@ -442,6 +480,7 @@ impl RuntimeStabilizerBasis {
             &output_cols,
             &self.input_columns,
             &protected,
+            |col| self.zx_graph.nodes()[col].role == crate::PortRole::Multiplex,
         );
         Ok((self.zx_graph, rows))
     }
@@ -476,7 +515,12 @@ fn protected_boundary_columns(zx: &ZXGraph, prepared: &[usize], outputs: &[usize
         .chain(
             zx.nodes()
                 .iter()
-                .filter(|node| node.is_output_port(zx) && !outputs.contains(&node.id))
+                // Multiplex Z stays on the input side of the row even
+                // when this particular output was requested.
+                .filter(|node| {
+                    node.role == crate::PortRole::Multiplex
+                        || (node.is_output_port(zx) && !outputs.contains(&node.id))
+                })
                 .map(|node| node.id),
         )
         .collect::<Vec<_>>();
@@ -528,6 +572,46 @@ mod tests {
                     .derive_output_correction_surfaces(requested)
                     .unwrap()
             );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "verify")]
+    fn terminal_replay_preserves_the_full_relation_and_readout_coordinates() {
+        let source = GalleryItem::THTH.build().flatten().unwrap();
+        let zx = source.to_zx_graph().unwrap();
+        let basis = RuntimeStabilizerBasis::from_zx_graph(zx)
+            .unwrap()
+            .with_t_nodes_as_ports();
+        let canonical = |mut b: RuntimeStabilizerBasis| {
+            let axes = (0..b.zx_graph.total_ids()).flat_map(|i| [(i, Pauli::X), (i, Pauli::Z)]);
+            let rank = gaussian_elimination_with_tracking(
+                &mut b.rows,
+                &mut b.readout_coeffs,
+                axes,
+                |row, &(column, axis)| row.get(column) & axis,
+                None,
+            );
+            assert_eq!(rank, b.rows.len());
+            b
+        };
+        for x in [PauliBasis::X, PauliBasis::Z] {
+            for y in [PauliBasis::X, PauliBasis::Z] {
+                let mut fills = [(ivec3(2, 1, 2), x), (ivec3(2, 3, 2), y)];
+                for _ in 0..2 {
+                    let explicit = basis
+                        .apply_selective_fill(fills[0].0, fills[0].1)
+                        .unwrap()
+                        .apply_selective_fill(fills[1].0, fills[1].1)
+                        .unwrap();
+                    assert_same_runtime(&basis.apply_selective_fills(&fills).unwrap(), &explicit);
+                    assert_same_runtime(
+                        &canonical(basis.terminal_relation(&fills).unwrap()),
+                        &canonical(explicit),
+                    );
+                    fills.reverse();
+                }
+            }
         }
     }
 
