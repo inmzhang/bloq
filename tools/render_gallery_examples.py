@@ -2,7 +2,8 @@
 
 Run with: uv run --project bloq_py --no-sync python tools/render_gallery_examples.py
 Build the native editor first with cargo build -p bloq_editor --locked.
-Its off-screen gallery renderer supplies the PNG images (--editor overrides its path).
+Its off-screen gallery renderer supplies the PNG images (--editor overrides its
+path; --skip-thumbnails refreshes Markdown using existing PNGs).
 BLOG and viewer geometry are read from the native gallery during the site build.
 """
 
@@ -15,41 +16,41 @@ import subprocess
 import bloq
 
 EXAMPLES = {
-    "cnot": ("CNOT", "The control and target enter through separate Ports and leave through their corresponding outputs. Spatial merge and split geometry implements the controlled X operation without measuring either logical output."),
-    "cz_spatial_h": ("CZ with a spatial Hadamard", "A Hadamard on a spatial connection changes the boundary basis at the interaction. The two input wires remain available at the outputs after the controlled Z operation."),
-    "cz_temporal_h": ("CZ with a temporal Hadamard", "This alternative CZ layout places the Hadamard on a temporal connection. Compare its pipe orientation with the spatial-Hadamard version to see two layouts for the same gate."),
-    "s_gate": ("S gate", "The data patch interacts with an ancilla that ends in a Y-basis measurement. The data input and output stay open, so this component can be placed between other gates."),
-    "t_gate": ("T gate", "A T resource couples to the data patch. A named parity readout chooses the resource patch's X or Y measurement, while the data patch continues to the output."),
-    "t_gate_structural_branch": ("T gate with a structural branch", "The ZZ parity measurement selects the geometry after T injection. The true arm adds a Y cap and applies Z feedback to the output."),
-    "t_with_prepared_y": ("T gate with a prepared Y state", "This variant supplies a prepared Y ancilla for the Clifford correction. Its explicit ancilla geometry makes the correction part of the teleportation layout."),
-    "t_comparison": ("T-state comparison", "Two T resources are compared through a joint parity readout and a selective X/Y measurement. A final discard action rejects the shot when its corrected comparison result is one."),
-    "phase_gradient": ("Phase-gradient sequence", "Reusable injection modules form a single-qubit chain of 22 signed π/4 rotations about X and Z, followed by a Hadamard. The source shows repeated definitions, rotated instances, and explicit quantum seams."),
-    "and_4t": ("Four-T AND", "Two multiplex control inputs remain live while four T injections produce an AND output. This temporary AND component can supply the nonlinear intermediate value needed by a larger arithmetic circuit."),
-    "ccz_injected_and": ("CCZ-injected AND", "Three resource Ports receive a joint CCZ state from the caller. Multiplex data controls, selective caps, and conditional feedback produce the temporary AND output for later carry logic."),
-    "ccz_injected_maj": ("CCZ-injected MAJ", "The majority carry slice consumes a caller-supplied CCZ state. Its interface exposes the next carry together with the intermediate wires needed by the UMA slice."),
-    "uma": ("UMA", "The unmajority-and-add slice consumes the carry-stage intermediate wires and extracts a sum output. Named measurements select the final caps, providing the adaptive uncomputation step."),
-    "three_bit_adder": ("Three-bit controlled adder", "A three-bit controlled addition is assembled from reusable carry and uncompute modules. Five externally supplied CCZ states drive the nonlinear operations; measurement-dependent final CZ branches supply the corrections."),
-    "ten_bit_adder": ("Ten-bit controlled adder", "This larger controlled addition extends the same module pattern to ten bits and nineteen external CCZ states. Its full source illustrates repeated arithmetic stages, routing, classical bindings, and adaptive corrections."),
-    "toffoli_from_and_delayed_cz": ("Toffoli from AND", "A four-T temporary AND is combined with a delayed CZ correction. The target output carries z XOR (x AND y), while the two control wires are retained."),
-    "ccz_gate_teleport": ("CCZ gate teleportation", "Three multiplex data wires couple to an externally supplied CCZ state. Three named joint measurements choose explicit correction branches, and pairs of outcomes control the remaining Pauli feedback."),
-    "ccz_4x3x7_tels": ("CCZ factory with TELS", "The factory prepares a CCZ resource using T injections and parity checks in a 4-by-3 layout. The time-efficient lattice-surgery (TELS) checks are expressed through cube heights, named values, and a discard condition."),
-    "ccz_4x3x6": ("CCZ factory without TELS", "This factory uses the related 4-by-3 construction without the TELS check. Its measured checks and discard action define which shots are retained as resource preparations."),
-    "ccz_2x3x16": ("Serial CCZ factory", "The 2×3 core runs for 16 surgery layers. Supply T states at the eight purple ports on one side. The BLOG interface declares the first two as data and the remaining six as T resources. The conditional checks couple directly to the shared comparator. [Latte source](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/ccz_1p2x3_17.lat)"),
-    "ccz_4x2x12": ("CCZ factory with a selective parity check", "The 4×2 core runs for 12 surgery layers and takes eight T states at purple ports on one side. Structural branches own the Y preparations for S corrections. A selective Y/Z cap supplies the final comparison readout. [Latte source](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/ccz_1p4x2_12.lat)"),
-    "perfect_3x3x13": ("Ten-to-two factory, 3×3", "Ten T states produce two T† states in a 3×3 layout. Latte’s output check applies T before measuring X, which gives the T† convention. [Latte source](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_3x3_13.lat)"),
-    "perfect_2x3x28": ("Ten-to-two factory, 2×3", "Ten T states produce two T† states in a 2×3 layout over 28 surgery layers. Two selective caps supply the discard checks. [Latte source](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_2x3_28.lat)"),
-    "bell_state": ("Bell state", "A connected preparation layout creates a two-qubit Bell state. The open output Ports expose the prepared logical qubits to a caller or to later components."),
-    "ghz": ("GHZ state", "A row of connected preparation cubes creates a four-qubit GHZ state. Each output Port retains one member of the entangled state."),
-    "ghz_slide_then_glide": ("GHZ with slides and glides", "After preparing a four-qubit GHZ state, walking blocks move the patches through a slide and then a glide. Start and end coordinates record each movement explicitly."),
-    "ghz_patch_rotations": ("GHZ with patch rotations", "The four GHZ patches pass through rotation blocks before reaching their output Ports. These blocks change patch boundary orientation during the computation, rather than rotating a whole module instance."),
-    "1d-yoked": ("1D yoked layout", "Six logical wires pass through a shared lattice-surgery layout with extended-duration cubes and patch rotations. The graph shows how the yoked arrangement joins patches while preserving its public input and output interface."),
-    "thth": ("T–H–T–H sequence", "Two T teleportations and two Hadamards form a single-qubit gate sequence. Its resource and adaptive-measurement stages also make it useful for examining execution dependencies and live-patch waiting."),
-    "three_cnots": ("Compressed three CNOTs", "A compact graph combines three CNOT interactions on the a, b, and c wires. Spatial and temporal Ports expose the mixed-orientation interface of this compressed layout."),
-    "steane_encoding": ("Steane encoding", "A compressed encoding network joins its logical wires through spatial merge and split geometry. The named Ports identify the input and output boundaries of the encoding component."),
-    "x_memory": ("X-basis memory", "A logical patch is initialized, held through a memory cube, and measured in the X basis. This closed experiment is a small starting point for inspecting physical circuits and detector consistency."),
-    "y_memory": ("Y-basis memory", "Y initialization and measurement surround a memory cube. The Y boundaries exercise the corresponding preparation and readout constructions without open logical Ports."),
-    "move_rotation": ("Rotation through movement", "The logical wire turns through spatial connections before reaching its output. The changing cube orientations rotate its boundary types without using an explicit patch-rotation block."),
-    "stability": ("Stability experiment", "An isolated spatial cube forms a closed stability experiment with no open logical Ports. It provides a minimal layout for studying stabilizer extraction and detector consistency."),
+    "cnot": ("CNOT", "Open-port logical CNOT implemented via an ancilla patch, spatial ZZ and XX lattice-surgery merges, and terminal ancilla Z readout."),
+    "cz_spatial_h": ("CZ with a spatial Hadamard", "Open-port logical CZ coupling control and target wires across a basis-exchanging spatial Hadamard domain wall."),
+    "cz_temporal_h": ("CZ with a temporal Hadamard", "Open-port logical CZ realized by sandwiching a standard CNOT geometry between temporal Hadamard transitions on the target wire."),
+    "s_gate": ("S gate", "Open-port logical S gate coupling a continuing data patch to an X-initialized ancilla terminated in a temporal Y-basis measurement."),
+    "t_gate": ("T gate", "Adaptive logical T gate consuming a cultivated T block via a spatial ZZ merge (`mzz`) that selects an X- or Y-basis ancilla readout."),
+    "t_gate_structural_branch": ("T gate with a structural branch", "Logical T gate variant in which the decoded ZZ merge parity resolves a structural `branch` selecting an explicit Y-cap and Z-feedback S correction."),
+    "t_with_prepared_y": ("T gate with a prepared Y state", "Logical T gate teleportation supplying a pre-initialized Y ancilla for the conditional Clifford S correction."),
+    "t_comparison": ("T-state comparison", "Consistency check comparing two cultivated T blocks via a joint parity merge, selective X/Y readout, and `discard` postselection on disagreement."),
+    "phase_gradient": ("Phase-gradient sequence", "Hierarchical single-qubit sequence of 22 signed π/4 X/Z rotations assembled from four reusable T-injection definitions and a closing Hadamard seam."),
+    "and_4t": ("Four-T AND", "Temporary logical AND gadget (`z = x ∧ y`) consuming four cultivated T states while preserving both control inputs via `Multiplex` Z-ports."),
+    "ccz_injected_and": ("CCZ-injected AND", "Temporary logical AND slice coupling two `Multiplex` control wires to three caller-supplied `ccz` resource ports with selective caps and conditional feedback."),
+    "ccz_injected_maj": ("CCZ-injected MAJ", "Ripple-carry majority (`MAJ`) module consuming one external `ccz` triple and exporting the carry and intermediate wires required by `UMA`."),
+    "uma": ("UMA", "Unmajority-and-add (`UMA`) module uncomputing temporary carry state from `MAJ` and extracting the modular sum bit via adaptive measurements."),
+    "three_bit_adder": ("Three-bit controlled adder", "Hierarchical three-bit controlled ripple-carry adder (`|q⟩|i⟩|t⟩ ↦ |q⟩|i⟩|t + q·i mod 8⟩`) consuming five external CCZ triples with structural CZ cleanup."),
+    "ten_bit_adder": ("Ten-bit controlled adder", "Ten-bit hierarchical controlled ripple-carry adder scaling the `InjectedAnd`/`MAJ`/`UMA` module library across nineteen external CCZ triples."),
+    "toffoli_from_and_delayed_cz": ("Toffoli from AND", "Logical Toffoli gate (`z ⊕ (x ∧ y)`) combining a four-T temporary AND with adaptive delayed-CZ uncomputation via two selective `XZ` caps."),
+    "ccz_4x3x7_tels": ("CCZ factory with TELS", "8T-to-1CCZ distillation factory in a 4×3 footprint using temporally encoded lattice surgery (TELS, ⌈2d/3⌉-round cubes) and a five-readout Z-parity `discard` check."),
+    "ccz_4x3x6": ("CCZ factory without TELS", "Baseline 8T-to-1CCZ distillation factory in a 4×3×6 layout with full d-round surgery merges and terminal X-parity `discard` postselection."),
+    "ccz_2x3x16": ("Serial CCZ factory", "Compact 2×3×16 serial CCZ distillation factory accepting eight external T inputs along one boundary and coupling conditional checks to a shared comparator. ([Latte reference](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/ccz_1p2x3_17.lat))"),
+    "ccz_4x2x12": ("CCZ factory with a selective parity check", "Compact 4×2×12 CCZ distillation factory with eight lateral T inputs, structural Y-preparation S-correction branches, and a selective YZ comparator cap. ([Latte reference](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/ccz_1p4x2_12.lat))"),
+    "perfect_3x3x13": ("Ten-to-two factory, 3×3", "10T-to-2T† distillation factory in a 3×3×13 footprint (following Latte's T† output convention). ([Latte reference](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_3x3_13.lat))"),
+    "perfect_2x3x28": ("Ten-to-two factory, 2×3", "10T-to-2T† distillation factory in a narrow 2×3×28 footprint using six selective `YX` caps, two feeding `discard` postselection checks. ([Latte reference](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_2x3_28.lat))"),
+    "ccz_gate_teleport": ("CCZ gate teleportation", "Three-qubit CCZ gate teleportation coupling three `Multiplex` data wires to an external `ccz` triple with three structural CZ branches and quadratic Z feedback."),
+    "bell_state": ("Bell state", "Two-qubit Bell-pair preparation via spatial lattice surgery exported through two open output `Port`s."),
+    "ghz": ("GHZ state", "Four-qubit GHZ preparation around a central `XXZ` hub with four spatial arms and open temporal output `Port`s."),
+    "ghz_slide_then_glide": ("GHZ with slides and glides", "Cardinal slides and diagonal glides (`walk` blocks) translate all four patches. The output is a GHZ state with a Hadamard applied to each qubit."),
+    "ghz_patch_rotations": ("GHZ with patch rotations", "Explicit 90° `rotate` blocks reorient patch boundaries. The output is a four-qubit GHZ state with a Hadamard applied to each qubit."),
+    "1d-yoked": ("1D yoked layout", "Six-wire 1D yoked surface-code memory/routing layout combining variable-height cubes and patch rotations behind open temporal `Port`s."),
+    "thth": ("T–H–T–H sequence", "Single-qubit H·T·H·T sequence interleaving two cultivated T-gate teleportations and two Hadamards, exhibiting cross-gate causal readout coupling."),
+    "three_cnots": ("Compressed three CNOTs", "Compact three-wire (`a, b, c`) network of three CNOT interactions exposing a mixed spatial and temporal `Port` boundary."),
+    "steane_encoding": ("Steane encoding", "Seven-qubit Steane `[[7, 1, 3]]` logical encoding network realized via compressed spatial merge-and-split surgery."),
+    "x_memory": ("X-basis memory", "Closed single-patch X-basis memory experiment initializing, maintaining, and transversally reading out logical `|+⟩`."),
+    "y_memory": ("Y-basis memory", "Closed single-patch Y-basis memory experiment bracketing a memory cube with twist-based temporal Y initialization and readout."),
+    "move_rotation": ("Rotation through movement", "Boundary-basis rotation achieved solely by cornering a patch through orthogonal spatial cubes without an explicit `rotate` primitive."),
+    "stability": ("Stability experiment", "Closed zero-logical-qubit spatial-cube stability experiment testing macroscopic stabilizer parity conservation across time."),
 }
 
 CATEGORIES = {
@@ -75,14 +76,17 @@ See [the tested distance and noise model](../circuit-constructions.md#distance-b
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--editor", type=Path)
+    parser.add_argument("--skip-thumbnails", action="store_true",
+                        help="Regenerate Markdown pages using existing PNG thumbnails")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     pages = root / "docs" / "gallery"
     images = root / "docs" / "_static" / "gallery"
     pages.mkdir(exist_ok=True)
     images.mkdir(exist_ok=True)
-    editor = args.editor or root / "target" / "debug" / "bloq_editor"
-    subprocess.run([str(editor), "--export-gallery-thumbnails", str(images)], check=True)
+    if not args.skip_thumbnails:
+        editor = args.editor or root / "target" / "debug" / "bloq_editor"
+        subprocess.run([str(editor), "--export-gallery-thumbnails", str(images)], check=True)
     entries = list(bloq.GalleryItem)
     assert set(EXAMPLES) == {item.id for item in entries}, "Every gallery entry needs an explanation"
     assert set(CATEGORIES) == {category for item in entries for category in item.categories}
@@ -104,13 +108,13 @@ def main():
             + f"## Block graph\n\n```{{bloq-view}} {item.id}\n```\n\n"
             "## BLOG source\n\n"
             f"```{{gallery-blog}} {item.id}\n```\n\n"
-            "See [BLOG Format](../graphs/blog.md) for the syntax or return to\n"
+            "See [BLOG Format](../graphs/blog.md) for syntax details or return to\n"
             "[all examples](index.md).\n"
         )
         print(item.id)
     (pages / "index.md").write_text(
         "---\nhide-toc: true\n---\n\n# Examples\n\n"
-        "Here we show the construction of some compilable surface code computations.\n\n"
+        f"Catalog of {len(entries)} built-in surface-code block graphs spanning Clifford primitives, magic-state cultivation and distillation factories, and modular arithmetic.\n\n"
         "```{raw} html\n<div class=\"bloq-gallery-filters\" role=\"group\" aria-label=\"Gallery category\" hidden>\n"
         '<button type="button" data-category="all" aria-pressed="true">All</button>\n'
         + "\n".join(f'<button type="button" data-category="{key}" aria-pressed="false">{label}</button>'

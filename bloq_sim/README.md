@@ -1,9 +1,9 @@
 # bloq_sim
 
-An interactive near-Clifford simulator in safe Rust. Apply gates, inspect exact
-Pauli expectations, sample or force a measurement, and continue the same shot.
-The state is pure up to a global phase. Noise channels sample individual Pauli
-errors, so a noisy shot is a trajectory.
+An interactive near-Clifford simulator in `#![forbid(unsafe_code)]` Rust. Apply
+Clifford and non-Clifford gates, query double-precision Pauli expectations
+without collapsing state, sample or postselect measurements, and continue
+evolving the same trajectory. Noise channels sample single-shot Pauli faults.
 
 ```rust
 use bloq_sim::{Pauli, PauliString, TableauSimulator};
@@ -22,23 +22,38 @@ assert_eq!(sim.peek_z(1)?, 1.0);
 # Ok::<(), bloq_sim::SimError>(())
 ```
 
-A packed inverse Clifford tableau relates physical Paulis to virtual qubits.
-Inactive virtual qubits are fixed to zero. Each independent active factor has
-its own complex amplitudes, so the exponential cost depends on the largest
-interacting component. A Clifford gate changes only the tableau. Measurements
-can shrink or remove factors. Expectation queries never join them.
+## Factored inverse-tableau representation
 
-Use `active_qubits()`, `component_count()`, and `max_component_qubits()` to
-inspect the factorization. `rank()` counts the largest component's nonzero
-amplitudes, with a minimum of one. `effective_rank()` counts the terms of
-the expanded tensor product, saturating at `usize::MAX`. These are storage
-diagnostics, not a search for a minimal stabilizer decomposition.
+A packed inverse Clifford tableau maps physical Pauli operators to virtual
+qubits, where inactive virtual qubits remain fixed in |0⟩. Disjoint
+entangled subsets of active virtual qubits are stored as independent amplitude
+components (switching adaptively between sparse and dense representations);
+exponential memory and compute scale with the largest coupled component rather
+than total active non-Clifford count. Clifford gates
+update only the tableau, projective measurements can shrink or split components,
+and expectation queries never merge components.
 
-Each component supports up to 64 virtual qubits and defaults to at most
-1,048,576 nonzero amplitudes. Independent factors do not share this limit.
-Operations returning an error leave the register and sampling stream unchanged.
+Diagnostic accessors expose the current factorization:
 
-The standalone crate uses only `thiserror` by default. Enable `runtime-simd`
-for portable x86-64 builds to select AVX2 or AVX-512 kernels for large dense
-components on supported CPUs. The VM enables this feature. Other architectures
-use the same loops compiled for the target, including NEON on AArch64.
+- `active_qubits()`, `component_count()`, and `max_component_qubits()` report
+  live virtual qubit count, factor count, and maximum factor width.
+- `rank()` reports the maximum nonzero amplitude count in any single component
+  (at least `1`); `effective_rank()` reports their product across components,
+  saturating at `usize::MAX`. Both are storage diagnostics rather than minimal
+  stabilizer-rank decompositions.
+
+## Resource limits and numerical precision
+
+Each component supports up to 64 virtual qubits and defaults to a cap of
+2²⁰ (`1,048,576`) nonzero amplitudes (`set_rank_cap`), enforced per
+component including intermediate tensor products. Amplitude updates prune
+entries with magnitude at most ε = 10⁻¹² by default
+(`set_prune_epsilon`) to suppress floating-point cancellation noise. Any
+instruction or batch that exceeds a resource bound returns `SimError` and rolls
+back both the quantum state and the PRNG stream (`SimRng`).
+
+The standalone crate depends only on `thiserror` by default. Enabling
+`runtime-simd` on x86-64 dispatches AVX2 or AVX-512 kernels for large dense
+components (`bloq_vm` enables this feature automatically). On AArch64, the
+compiler auto-vectorizes eligible safe Rust loops to NEON with the default
+target features. The crate retains `#![forbid(unsafe_code)]`.

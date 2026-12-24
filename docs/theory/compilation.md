@@ -1,19 +1,10 @@
 # Compilation Pipeline
 
-Compilation turns a block graph into a physical program. Bloq plans which
-logical relations each measurement and output correction needs, builds the
-fault-tolerant physical circuits for every block, and binds the two together with
-the classical logic that runs between them. The result is
-[Bloq IR](../backends/ir.md). Backend emission is a separate step.
-
-This chapter walks through each compilation stage. The logical planning stage
-is explained in [Correlation Surfaces](correlation-surfaces.md), and the
-physical circuits in [Circuit Constructions](../circuit-constructions.md).
-
-## Compile a graph
-
-The same entry point accepts a local `BlockGraph` or a graph containing module
-definitions and placed instances. Here we compile a gallery CNOT at distance 3:
+Compilation lowers a `BlockGraph` (flat or hierarchical) at an odd code distance
+$d \in [3, 255]$ into a self-contained [Bloq IR](../backends/ir.md) program.
+Logical correlation planning and physical circuit-template synthesis meet at
+observable gateways, leaving static Stim emission and dynamic VM execution to
+downstream backends.
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -29,7 +20,7 @@ program.save("cnot.bloqir")
 ```rust
 use bloq::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result {
     let graph = GalleryItem::CNOT.build();
     let program = compile(&graph, 3)?;
     std::fs::write("cnot.bloqir", program.to_text())?;
@@ -44,279 +35,161 @@ bloq compile --gallery cnot -d 3 --backend ir-text -o cnot.bloqir
 :::
 ::::
 
-## Stages at a glance
+## Pipeline overview
 
 ```{mermaid}
 flowchart LR
-  src["Block graph"] --> val["1 Validation"]
-  val --> cert["2 Certification"]
-  cert --> corr["3 Correlations"]
-  corr --> place["4 Placement"]
-  place --> tmpl["5 Templates"]
-  tmpl --> read["6 Readouts"]
-  read --> fin["7 Finalization"]
-  fin --> ir["Bloq IR"]
+  src["BlockGraph"] --> val["1. Validation"]
+  val --> cert["2. Certification"]
+  cert --> corr["3. Correlations"]
+  corr --> place["4. Placement"]
+  place --> tmpl["5. Templates & Flows"]
+  tmpl --> read["6. Readout Lowering"]
+  read --> fin["7. Finalization"]
+  fin --> ir["Bloq IR (v2)"]
 ```
 
-| Stage | Operation | Question it answers | Result |
-| --- | --- | --- | --- |
-| 1. Validation | Validating source | Is the source well formed and within size limits? | Checked source |
-| 2. Certification | Certifying module | Do module definitions keep their interface contracts? | Linked definitions, or a cached artifact |
-| 3. Correlations | Planning correlations | Which logical relations recover each value and output frame? | Readout plan |
-| 4. Placement | Placing physical blocks | Which extraction schedule does each patch use, and where? | Scheduled physical cases |
-| 5. Templates | Binding physical program | Which circuits realize the blocks, and which checks join them? | Placed instances and detectors |
-| 6. Readouts | Lowering readouts | Which physical records realize each planned relation? | Observables and classical program |
-| 7. Finalization | Finalizing program | How do the pieces form one ordered, checked program? | Optimized Bloq IR |
+| Stage | Distance-dependent? | Responsibility | Output |
+| --- | :---: | --- | --- |
+| **1. Validation** | No | Check face compatibility, interface wiring, `ActionDag` acyclicity, and expanded size caps | Validated hierarchy |
+| **2. Certification** | No | Certify child module readout closure bottom-up and link qualified instance namespaces | Certified linked definitions |
+| **3. Correlations** | No | Solve guarded correlation space, causal readout waves, and echelon output Pauli frames | `GuardedReadoutPlan` |
+| **4. Placement** | Yes | Assign physical $(2d+2)$ grid coordinates, CNOT/wall clocks, `T` spill cells, and `Port` expansions | Scheduled local physical cases |
+| **5. Templates & Flows** | Yes | Synthesize cached `LoweringTemplate`s, place instances, and compose cross-block detectors | Placed quantum nodes & detector bundles |
+| **6. Readout Lowering** | Yes | Bind planned surfaces through template gateways into `Observable`, `ReadoutRecipe`, and `Compute` nodes | Quantum-classical dependency graph |
+| **7. Finalization** | Yes | Enforce live-qubit occupancy ordering, optimize classical DAG, and verify spatial layout | Assembled `Bloq` program |
 
-Stages 1 to 3 read only the block graph and do not depend on code distance.
-Stages 4 to 7 build physical circuits whose size grows with distance.
+Stages 1–3 depend solely on logical spacetime topology; stages 4–7 scale with
+code distance $d$.
 
 ## 1. Validation
 
-Bloq first checks that the source describes a valid computation:
+Structural validation verifies pipe face matching, `Port`/`T`/cap degree rules,
+module quantum/classical interface arity and resource tags, action target
+validity, and `ActionDag` acyclicity. Expanded block, instance, and cell counts
+are computed analytically across the module DAG prior to expansion so
+exponentially nested hierarchies exceeding `ModuleCertificationLimits` fail
+immediately without allocating physical memory.
 
-- Pipes join compatible faces, and Ports, T resources, and caps have their
-  required connections.
-- Module instances match their definitions' quantum and classical interfaces.
-- Action names are unique, targets exist, and the action dependency graph is
-  acyclic.
-- The expanded graph fits the configured counts of blocks, instances, and
-  occupied cells.
+## 2. Module certification
 
-The size check counts the expanded graph from the module hierarchy before any
-expansion. A small definition graph can expand exponentially, so Bloq refuses
-an oversized source before spending memory on it.
+When compiling via a reusable `CompileContext`, Bloq first checks its compiled
+artifact cache by configuration and canonical BLOG source (one-shot `compile`
+bypasses artifact caching). On a cache miss, hierarchical graphs are certified
+bottom-up:
 
-## 2. Certification
+1. **Factored relation reuse:** Definitions matching a cached local declaration,
+   certification budget, and ordered child fingerprints reuse solved internal
+   seam relations.
+2. **Namespace linking:** Parents transform child placements, qualify action and
+   record paths, and elide pure identity wrappers.
+3. **Boundary closure check:** Every child definition's named readouts must
+   close before its own live outputs, and the linked root is re-verified after
+   parent connections fuse seams.
 
-A reusable compile context can look up a finished hierarchical artifact by
-configuration and resolved BLOG text. The one-shot `compile` path skips that
-lookup and returns the freshly assembled IR directly.
+## 3. Guarded correlation planning
 
-On a cache miss, a hierarchical graph is prepared definition by definition:
+Bloq constructs the ROBDD-guarded topology—tracking Boolean control reachability
+so mutually exclusive or correlated selectors (such as $a$ and $\neg a$) are
+never expanded into unreachable joint assignments—and runs compositional seam
+elimination, causal wave readout selection, and upper-triangular output-frame
+derivation (see [Correlation Surfaces](correlation-surfaces.md)). Later stages
+consume the resulting readout and frame recipes without revisiting the
+stabilizer space.
 
-1. **Reuse logical relations.** Bloq visits children before parents. The local
-   declaration and ordered child fingerprints locate a cache candidate.
-   Reuse requires the same certification limits, the same local declaration
-   and the same prepared children, so a fingerprint collision is harmless.
-2. **Link.** A parent places each prepared child and qualifies its names.
-   Empty identity wrappers contribute only a path prefix. Each instance owns
-   its outcome names and physical records.
-3. **Certify.** Each child definition's public interface is checked: every
-   named readout must close before its live outputs. The root is checked again
-   after composition, because a new connection can make a locally valid
-   readout unsafe.
+## 4. Physical placement and scheduling
 
-A local graph without modules skips the first two steps. The composition
-algorithm is still evolving. [Modules](../modules/index.md) describes the
-authoring model it implements.
+Placement maps distinct local neighborhood cases onto the physical doubled
+lattice (offset $(2d+2)(x, y)$, with checked integer overflow) without
+enumerating $2^s$ global branch combinations:
 
-## 3. Correlations
+- **Component CNOT and domain-wall schedules:** Spatially connected blocks in a
+  layer share a unified syndrome-extraction schedule (4, 5, or 6 entangling
+  slots depending on junctions, spatial Hadamard walls, and planar-rotation
+  displacements; see [Circuit Constructions](../circuit-constructions.md)).
+  Spatial Hadamard rings within a single $z$ layer are rejected
+  (`SpatialHadamardRing`).
+- **Coalesced walks:** Adjacent `walk` blocks on the same layer sharing a
+  displacement vector merge tick-by-tick into one quantum node while keeping
+  distinct measurement record ownership.
+- **T-cultivation spill reservation:** `T` escape spill footprints are reserved
+  against the union of all reachable branch alternatives, prioritizing columns
+  without earlier live outputs and earliest factory start times.
+- **Port expansion:** Spatial `Port`s expand into an inferred single-layer
+  interface cube (or attach at a planar-rotation corner) with an ideal temporal
+  stabilizer MPP boundary; reversed temporal `Port`s allocate private simulator
+  qubits with `IdealPortAdapter` provenance.
 
-This stage computes the logical side of the program. It first builds the
-**guarded topology**: shared Boolean functions describing reachability, and
-the locally reachable neighborhood variants of each block.
-Reachability here describes Boolean control, not the probability of a quantum
-outcome. If one selector is $a$ and another is $\neg a$, the planner does not
-treat all four joint choices as reachable.
+## 5. Templates, split walls, and detector composition
 
-The composed-surface planner reuses compatible definition relations and closes
-parent seams with Boolean-guarded coefficients. It keeps rows in compact
-coordinates while preserving original queries, physical support, and phases;
-[correlation reduction](correlation-surfaces.md#signs) describes the invariants.
-Public summaries share the complete relation's signed certificate, while
-production prepares support without computing certificate phases. The planner
-then selects named readouts in causal waves and derives terminal frame equations:
+For each distinct block signature (kind, round count, effective connectivity,
+boundary bases, slot schedule, and `T` surgery side), worker threads synthesize
+one compiler-internal **`LoweringTemplate`** combining:
 
-| Recipe | Contents |
-| --- | --- |
-| Named readout | A surface for the value, earlier corrected values it folds in, and its feedback terms |
-| Terminal frame | One equation per output axis, with references to later frame bits |
-| Logical readout | A closed surface, such as a memory or stability observable |
+- a physical circuit on template-relative coordinates (with spatial-Hadamard
+  link byproducts folded into parities and live-qubit `CPAULI` ops);
+- internal template detectors, `REPEAT` loop-carried detector states, and `T`
+  postselection `restarts`;
+- open **boundary flows** for cross-block composition; and
+- an **observable gateway** mapping local Pauli boundary patterns to
+  template-local measurement records and reference offsets.
 
-Planning finishes before any physical work starts. Later stages consume this
-plan and never revisit the correlation space. [Correlation
-Surfaces](correlation-surfaces.md) explains the algorithm.
+Once Stage 6 consumes the observable gateway, the persisted IR **`Template`**
+(`BloqTemplate`) retains only the circuit, detectors, loop states, restarts, and
+boundary flows. Template IDs are assigned deterministically in lowering order
+regardless of worker thread completion timing.
 
-## 4. Placement
+### Split spatial walls and guarded flow retirement
 
-Placement decides how each patch is realized physically:
+When an unguarded spatial-Hadamard wall component branches into distinct live
+outgoing seams (for example, one patch entering an adaptive wait while its
+neighbor continues independently), lowering inserts a shared one-round closing
+extraction node (`MemoryPadding` provenance) to establish the split patches'
+independent boundary syndromes before cancellable waits diverge. At destructive
+readout boundaries, the guarded flow engine retires latent wall parities while
+preserving surviving signed stabilizer products. Repeated cross-instance
+detector patterns are deduplicated into the shared detector-bundle pool.
 
-- **Schedules.** Patches joined by spatial pipes need compatible syndrome
-  extraction schedules. Bloq groups each spatial component and selects
-  a common schedule. Ordinary and Hadamard pipes both connect patches
-  for timing. A planar rotation fixes the direction of the five-slot
-  sweep in a wall component. Only Hadamard pipes count when checking
-  for a forbidden ring. The [wall rules](../circuit-constructions.md#spatial-hadamard)
-  assign the visits from the linked geometry and check for collisions,
-  hook orientation and the order of opposite-basis interactions.
-- **Walks.** Adjacent walks on the same source layer with the same movement
-  share one quantum node. Their templates merge tick by tick, so slides and
-  glides run together while preserving each patch's measurement records.
-- **Reservations.** T-resource spill cells are reserved against the union of
-  all alternatives that can occupy them. Among the free sides, Bloq avoids
-  columns holding an earlier output, then prefers the side that lets the factory
-  start earliest, counting the T's own column. Equal releases go to the spill
-  column whose next use is latest.
-- **Ports.** A spatial Port expands into an inferred cube and a temporal
-  boundary. Reversed temporal roles use ideal Bell adapters. Shared boundary
-  planning reserves private input/output qubits against all reachable geometry;
-  the IR records which instances implement ideal boundaries.
-- **Coordinates.** A block at $(x,y)$ is placed at physical offset
-  $(x,y)\cdot(2d+2)$. Coordinate overflow is a typed error.
+## 6. Readout lowering and Clifford proxies
 
-Bloq places each distinct local case once. Joint assignments of independent
-choices are not expanded, so placement work follows the number of distinct
-local shapes rather than $2^s$ for $s$ selectors.
+For each planned readout, output-frame axis, and closed logical observable,
+lowering evaluates local Pauli support on touched instances and queries their
+template gateways to emit:
 
-## 5. Templates
+- **Indexed observables** (carrying one decoder query with corrected and flip
+  outputs), reusable unindexed observable fragments joined via ordered
+  composition edges, and deduplicated readout-recipe pool entries;
+- **Readout and feedback fold edges** propagating earlier corrected measurements
+  and anticommuting Pauli feedback;
+- **Boolean compute and shot-discard nodes**, guarded quantum instance
+  memberships, and repeat-until-success regions for native `T` cultivation.
 
-This stage builds and places the physical circuits.
+When compiling a **Clifford distance proxy** (`compile_clifford_proxy` /
+`--clifford-proxy`), Bloq certifies the full guarded source, restricts its
+signed relation to a jointly reachable selective-cap pin vector (ordered by
+expanded `(z, x, y)` coordinates; structural branches require explicit
+projection), replaces `T` blocks with ideal stabilizer input ports, and retains
+temporal-Hadamard and spatial-wall gateway reference offsets on its frame
+observables.
 
-**Build templates once.** A block's **signature** includes its kind, round
-count, connectivity, boundary bases, schedule and T-surgery side. For ordinary
-blocks Bloq caches one **template** per distinct signature. A template holds:
+## 7. Finalization and live-qubit protection
 
-- the fault-tolerant physical circuit;
-- its internal detectors, derived from the circuit's own stabilizer flows;
-- its **boundary flows**, the flows it leaves open for neighbors to close;
-- its **observable gateway**, which maps a local Pauli pattern to the
-  template's measurement records.
+Finalization binds logical input/output cuts, inserts occupancy `Order` edges,
+simplifies the classical `Compute`/fragment DAG (preserving guards, selectors,
+retry roots, and fold roles), and checks same-layer physical qubit layout
+disjointness. (Routine `compile` executes these stage-specific checks directly;
+pass `validate=True` in Python or call `CompileContext::compile_and_validate` /
+`Bloq::validate` to run the separate whole-program IR audit.)
 
-A selective cap has one template per basis. A T block has cultivation and
-escape templates, or the configured ideal preparation.
+Crucially, boundary flows identify physical qubits holding **live quantum
+state** across unresolved readouts, selectors, or output frames (respecting
+padded columns, quantum-edge guards, and unconditional same-seam temporal
+Hadamard overlaps). Whole patch lifetimes may order sequentially, but any causal
+dependency that forces a new allocation onto qubits inside an unfinished live
+patch lifetime fails compilation with `CompileError::LiveQubitReuse` (or
+`ConditionalRegionLivenessUnsupported` when conditional region occupancy cannot
+be summarized soundly). The compiler never drops liveness edges to force a
+schedule.
 
-Bloq derives signatures from the linked geometry, including Hadamards at
-module seams and any wire folding that crosses those seams. Native workers
-compile the distinct signatures required by the local guarded cases.
-Concurrent requests for the same signature share one build. Each program
-assigns template IDs in lowering order, so worker completion order leaves the
-IR unchanged.
-
-**Bind spatial Hadamards after linking.** A parent can extend a wall or
-turn an end into a shared corner. Bloq computes the clock on the connected
-geometry after linking. A guarded projection uses neighboring checks for
-timing and binds only the blocks and pipes in its local plan.
-
-Within one compiler configuration, the block kind, effective connectivity,
-round count and ordered visit slots identify the reusable template of a
-cube or planar rotation. Translation leaves this key unchanged. The compiler
-applies link corrections to the placed templates before composing their flows.
-Each shared check belongs to one pipe. Its observable gateway takes the
-crossing Pauli in the negative endpoint's frame, just as temporal
-realignment takes the lower endpoint's Pauli. The usual gateway
-decomposition combines the X and Z records for Y. Lowering accounts
-for the sign of $HYH=-Y$ separately.
-
-**Place instances.** An instance places a template at an offset for one source
-block. Two instances of the same template share circuit data but own distinct
-measurement records. Structural branches become guarded instance membership
-rather than separate subgraphs.
-
-**Compose checks.** Bloq composes the boundary flows of adjacent instances.
-Each flow that closes becomes a detector, or a retry check inside a T retry
-region. Detector recipes that repeat across the program are stored once in a
-shared bundle and referenced by each use. Template-internal detectors are not
-recomposed per instance.
-
-The number of reusable templates depends on the distinct signatures and
-clocks. Placement-specific link corrections can produce additional variants.
-A patch has $O(d^2)$ qubits and an ordinary cube runs $d$ rounds.
-
-## 6. Readouts
-
-This stage binds each planned recipe to physical records. For every block
-that a planned surface touches, Bloq reconstructs the surface's local Pauli
-pattern and asks that instance's gateway for the records that realize it. The
-records of all blocks combine into one complete `Observable` node per named
-readout or output axis. That node carries both the raw parity and the
-corrected value. The decoder estimates the difference between them.
-
-Named readouts and output frames preserve the authored physical outcome
-convention; lowering adds no separate tensor-sign bit. Closed logical
-observables absorb their gateway transport offsets into the reference parity.
-The Clifford proxy also retains public observable references for its frame
-equations: temporal-Hadamard offsets are collected together with pipe records
-and combined with spatial wall offsets. These references are distinct from
-the signed correlation certificate described in
-[Correlation Surfaces](correlation-surfaces.md#signs).
-
-The Clifford distance proxy certifies the full guarded source, restricts its
-signed relation to jointly reachable pins, and keeps the source's planned
-readouts and frames under those pins as its public rows. Pins follow expanded
-`(z, x, y)` block order, and structural branches require explicit projection.
-The proxy replaces T regions with perfect input ports and omits source
-feedback; check the original program with the logical or physical execution
-oracles.
-
-The source's classical behavior becomes IR nodes:
-
-| Source behavior | IR representation |
-| --- | --- |
-| Named logical measurement | Raw `Observable` parity and corrected `Observable` value |
-| Earlier corrected value in a recipe | `ReadoutFold` dependency |
-| Pauli feedback | `FeedbackFold` contributions to affected readouts and output frames |
-| Boolean expression | `Compute` node |
-| Measurement-basis selection | Guarded quantum alternatives, selected by corrected values |
-| Shot rejection | `Discard` effect |
-| Retried T preparation | `RepeatUntilSuccess` region with accepted exports |
-
-A shared record parity can appear once in an unindexed observable fragment.
-Ordered `Compose` edges refer to that fragment at each use. Record sharing
-keeps the order of boundary Pauli products, including repeated operands.
-
-A record in an alternative that was not taken is unavailable, and only an
-accepted retry attempt exports its records and resource patch. The
-compiler additionally checks that the emitted dependency graph is
-acyclic before accepting its result.
-
-## 7. Finalization
-
-Finalization turns the assembled pieces into one program:
-
-1. **Bind the logical interface.** Record which instances own each input and
-   output cut. Planning state is released after this step.
-2. **Order occupancy.** Add ordering edges so that a qubit is reused only after
-   its previous owner finishes. Alternatives may share qubits only when their
-   guards cannot hold together.
-3. **Optimize.** Simplify the classical dependency graph while preserving
-   activation guards, selectors, retry roots, and fold roles. Infer each cut's
-   logical operators from the optimized IR.
-4. **Check the layout.** Confirm that no two coexisting instances claim the
-   same physical qubit at the same time.
-
-Occupancy ordering also protects pending quantum state while a readout or
-selector is unavailable. Boundary flows identify the qubits that must remain
-live between a producer and its consumer. A complete patch lifetime may move
-before or after another use, but a dependency that forces reuse inside that
-lifetime is a `LiveQubitReuse` compile error. The compiler never resolves that
-conflict by discarding the required lifetime ordering. Conditional uses are
-checked under their shared predicates; region reuse is rejected when its
-conditional body cannot be summarized in the containing Boolean domain.
-
-The result records the code distance and construction convention as metadata.
-
-## Measuring reuse
-
-The source-planner probe separates topology construction, relation composition,
-and causal readout planning, and reports computed and reused seam equations:
-
-```sh
-cargo run --release --locked -p bloq_graph --example profile_source_planner -- 32
-```
-
-The argument selects an adder width; `yoke:32` selects yoked memory and
-`file:program.blog` loads an authored hierarchy. Add `--flat` to omit module
-relations or `--samples 3` to repeat planning. Definition preparation is timed
-separately; the reference excludes certification and is not a cold-compiler
-baseline.
-
-The selective cap benchmark compares cold compilation, warm block
-templates, and reused definitions under changed parent bindings.
-
-```sh
-cargo bench --locked -p bloq_compile --bench bench -- selective-definition-inventory
-```
-
-Cache-warming setup is outside the timed compilation iterations. Instance
-mapping, selector binding, and physical record allocation still run in each case.
+For planner and template-cache profiling commands, see
+[Benchmarking](../development/benchmarks.md).

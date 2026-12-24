@@ -1,39 +1,42 @@
 # Rust API Reference
 
-The generated <a href="rust/bloq/index.html">Rust API reference</a> documents the
-`bloq` facade, including item signatures, typed errors, and executable examples.
-The website builds it from the same source as this documentation version. Use
-this page to choose an entry point, then follow the generated reference for its
-arguments and contracts.
+The generated <a href="rust/bloq/index.html">rustdoc API reference</a> documents
+all public types, signatures, error contracts, and doctested examples in the
+`bloq` facade and its workspace crates.
 
-## Namespaces
+## Crate namespaces
 
-Start with `bloq::prelude::*` for graph authoring, compilation, and ordinary Stim
-emission. Use explicit modules for specialized types. The facade re-exports the
-workspace crates, so importing a type through `bloq::ir`, for example, does not
-create a wrapper around `bloq_ir`.
+Import `bloq::prelude::*` for standard `BlockGraph` construction, compilation,
+and static Stim emission, and reach into explicit sub-namespaces for IR
+traversal, simulation, and dynamic execution. Every namespace directly
+re-exports the corresponding workspace crate without adapter wrappers:
 
-| Namespace | Responsibility |
-| --- | --- |
-| `bloq::graph` | Source blocks, pipes, actions, module interfaces, BLOG I/O, and logical analysis |
-| `bloq::compile` | Validated configuration, contexts, progress, template caches, and compiled objects |
-| `bloq::ir` | Physical programs, graph traversal and edits, templates, regions, readouts, and codecs |
-| `bloq::circuit` | Physical operations, coordinates, noise models, and Clifford flows |
-| `bloq::stim` | Static emission, segments, Stim/clifft text dialects, and pure-Rust circuit remapping |
-| `bloq::utils` | Pauli algebra, geometry vocabulary, and shared supporting types |
-| `bloq::viz` | Graph geometry, module views and action DAG SVG export with feature `viz` |
-| `bloq::sim` | Interactive near-Clifford simulation with feature `sim` or `vm` |
-| `bloq::vm` | Dynamic physical execution and verification with feature `vm` |
+| Facade module | Backing crate | Scope |
+| --- | --- | --- |
+| `bloq::graph` | `bloq_graph` | `BlockGraph`, `BLOG` parser/serializer, actions, modules, guarded surfaces, and optional QuiZX verification |
+| `bloq::compile` | `bloq_compile` | `CompileConfig`, `CompileContext`, template caches, Clifford proxies, and `CompileError` |
+| `bloq::ir` | `bloq_ir` | `Bloq` program DAG, pools, validation, structural queries, memory-round edits, and `.bloqir`/`.bloq` codecs |
+| `bloq::circuit` | `bloq_circuit` | `CoordCircuit`, `NoiseModel`, `FlowEngine`, and detector slicing |
+| `bloq::stim` | `bloq_stim` | Static Stim/Clifft emission, segmented plans, pure-Rust `remap_stim_circuit`, and optional `StimFlowVerifier` |
+| `bloq::utils` | `bloq_utils` | Pauli operators, lattice directions, ROBDD Boolean algebra, and colors |
+| `bloq::viz` | `bloq_viz` | glTF 2.0, HTML block/module viewers, and `ActionDag` SVG rendering (`viz` feature) |
+| `bloq::sim` | `bloq_sim` | Interactive factored inverse-tableau near-Clifford simulator (`sim` or `vm` feature) |
+| `bloq::vm` | `bloq_vm` | Untimed noiseless verification and timed causal VM runtime (`vm` feature) |
 
-The [feature reference](../guide.md#cargo-feature-flags) lists the optional
-capabilities. Ordinary graph authoring, compilation, IR access, and Stim text
-emission require no features.
+See [Rust Feature Flags](../guide.md) for opt-in Cargo features.
 
-## Interactive simulation
+(interactive-simulation)=
+## Interactive near-Clifford simulation (`bloq::sim`)
 
-Enable `sim` to drive a register one operation at a time. This example prepares
-two independent T states, checks an X expectation without disturbing the state,
-then selects the +1 outcome. The second qubit remains active.
+Enabling `sim` exposes the standalone
+<a href="rust/bloq_sim/index.html">`bloq_sim`</a> engine. The `vm` feature also
+enables `bloq_sim/runtime-simd` for runtime AVX2/AVX-512 dispatch on x86-64.
+On AArch64, the compiler auto-vectorizes eligible loops in the
+`#![forbid(unsafe_code)]` crate to NEON with the default target features.
+
+The example below
+prepares two unentangled $|T\rangle$ states, queries a double-precision Pauli
+expectation non-destructively, and postselects qubit `0` onto $+X$:
 
 ```rust
 use bloq::sim::{Pauli, PauliString, TableauSimulator};
@@ -55,49 +58,32 @@ fn main() -> bloq::Result {
 }
 ```
 
-The `sim` feature uses the standalone
-<a href="rust/bloq_sim/index.html">bloq_sim crate</a> with its default
-features. The `vm` feature also enables
-`bloq_sim/runtime-simd`, which selects AVX2 or AVX-512 kernels for large
-dense components on supported x86-64 CPUs. AArch64 uses the target's native
-NEON instructions with either feature.
+- **Factored storage diagnostics:** `active_qubits()`, `component_count()`, and
+  `max_component_qubits()` report live virtual-qubit count, independent tensor
+  factor count, and maximum factor width. `rank()` returns the largest nonzero
+  amplitude count in a single factor ($\ge 1$); `effective_rank()` returns their
+  product across factors (saturating at `usize::MAX`).
+- **Transactional batches and RNG state:** `apply_batch` and `apply_batch_into`
+  execute slices of `sim::Instruction` atomically, rolling back both quantum
+  state and `SimRng` (`rng_state()` / `set_rng_state()`) on any `SimError` (such
+  as exceeding `set_rank_cap`, default $2^{20}$ amplitudes per component).
+- **VM aliases:** `bloq::vm` re-exports `TableauSimulator` as `Simulator`
+  alongside `EnginePauli`, `EnginePauliString`, and `SimError`.
 
-VM callbacks use `Simulator` as an alias for `TableauSimulator`. The VM also
-exports `EnginePauli`, `EnginePauliString`, and `SimError`. Import the full
-simulator API from `bloq::sim`, or from `bloq_vm::sim` when using the VM crate
-directly. Include a catch-all arm when matching the non-exhaustive `SimError`.
+## Exhaustive IR enums versus `#[non_exhaustive]` errors
 
-Use `PauliString::set()` to replace a factor while retaining its coefficient.
-Inspect packed operands with `num_qubits()`, `x_words()`, and `z_words()`.
-Pass a slice of `sim::Instruction` values to `apply_batch()`, or reuse a
-`sim::BatchOutcome` with `apply_batch_into()`. Both methods roll back the
-register and random stream if any instruction fails. Use `rng_state()` and
-`set_rng_state()` to transfer a sampling stream between simulators.
+Public error enums (`BlockGraphError`, `CompileError`, `BloqValidationError`,
+`StimEmissionError`, `StimNoiseError`, `StimRemapError`, `StimVerifyError`,
+`SimError`, `LowerError`, `RuntimeError`) are marked `#[non_exhaustive]`;
+include a wildcard arm (`other => return Err(other.into())`) when pattern
+matching so minor releases can add diagnostic variants compatibly. Conversely,
+structural IR data enums (`BloqNodeKind`, `ClassicalNode`, `RegionNode`,
+`NodeProvenance`, `ValueRole`) are intentionally exhaustive so downstream
+backends fail compilation rather than silently ignoring new IR constructs.
 
-The simulator stores independent groups of active qubits as separate components.
-`active_qubits()`, `component_count()`, and `max_component_qubits()` report the
-total number of active qubits, the number of components, and the width of the
-largest component. `rank()` returns the largest number of nonzero amplitudes
-in one component, with a minimum of one. `effective_rank()` multiplies those
-amplitude counts, saturating at `usize::MAX`.
-
-## Matching Stim errors
-
-`StimEmissionError`, `StimNoiseError`, `StimRemapError`, and `StimVerifyError`
-are non-exhaustive.
-If your code lists every variant in a `match`, add a catch-all arm so it can
-handle future diagnostics. For example, use `other => return Err(other)` to
-propagate unhandled errors when the enclosing function returns the same error type.
-
-## Local API documentation
-
-From a Cargo project that depends on `bloq`, build its enabled API with:
+## Building local rustdoc
 
 ```sh
-cargo doc -p bloq --no-deps --open
+cargo doc -p bloq --no-deps --open                  # enabled features in a consumer crate
+cargo doc -p bloq --all-features --no-deps --open   # complete facade surface in a Bloq checkout
 ```
-
-Enable the features you use in that project's dependency declaration before
-building the docs. In the Bloq source tree, `just docs bloq` builds the facade
-reference with its default features. To include every optional API from the
-source tree, run `cargo doc -p bloq --all-features --no-deps --open`.

@@ -1,22 +1,38 @@
 # Logical CNOT
 
-This tutorial shows how to represent and compile a logical CNOT gate with Bloq,
-then simulate and decode it with Stim and PyMatching.
+An open-port logical CNOT block graph can be constructed programmatically,
+inspected through its generating correlation surfaces, closed into
+hardware-executable memory experiments via automatic port filling, and decoded
+under circuit-level depolarizing noise with Stim and PyMatching.
 
-Install the tutorial's sampling dependencies in your Python project:
+Download {download}`tutorial_cnot.py <../examples/tutorial_cnot.py>` and run it
+with the published release in an isolated environment.
 
 ```sh
-uv add "bloq-py==0.1.1" stim pymatching
+uv run --no-project --with "bloq-py==0.2.0" --with stim --with pymatching python tutorial_cnot.py
 ```
 
-## Build the block graph
+To reproduce the development site's `BLOQIR 2` output, run from the root of a
+[source checkout](../getting-started/installation.md#source-and-development-setup).
+Add PyMatching for this run because the development dependencies omit it.
+
+```sh
+uv run --project bloq_py --with pymatching python docs/examples/tutorial_cnot.py
+```
+
+## Spacetime construction
+
+Logical CNOT via lattice surgery initializes an ancilla patch in $|+\rangle$,
+executes a $\overline{Z}_c\overline{Z}_a$ merge with the control wire followed
+by an $\overline{X}_a\overline{X}_t$ merge with the target wire, and measures
+the ancilla in $Z$:
 
 ```{figure} ../assets/paper/preliminary-cnot-physical.svg
 :alt: CNOT parity-measurement circuit with a plus-state ancilla, conditional X/Z corrections, and four lattice-surgery patch snapshots.
 :width: 100%
 
-Logical CNOT via $ZZ$ and $XX$ parity measurements, ancilla $Z$ readout,
-and measurement-dependent Pauli corrections.
+Measurement-based CNOT protocol and corresponding 2D rotated surface-code patch
+slices across four time layers.
 ```
 
 ```{literalinclude} ../examples/tutorial_cnot.py
@@ -28,18 +44,16 @@ and measurement-dependent Pauli corrections.
 ```{bloq-view} cnot
 ```
 
-## Inspect the correlation surfaces
+## Generating correlation surfaces
 
-For control $c$ and target $t$, CNOT transports the Pauli operators as follows:
-
-| Input | Output |
-| --- | --- |
-| $X_c$ | $X_cX_t$ |
-| $Z_c$ | $Z_c$ |
-| $X_t$ | $X_t$ |
-| $Z_t$ | $Z_cZ_t$ |
-
-Compute a generating basis and inspect its external support:
+Up to measurement-dependent Pauli signs, CNOT maps input Pauli generators on
+control $c$ and target $t$ according to
+$\overline{X}_c \mapsto \overline{X}_c \overline{X}_t$,
+$\overline{Z}_c \mapsto \overline{Z}_c$,
+$\overline{X}_t \mapsto \overline{X}_t$, and
+$\overline{Z}_t \mapsto \overline{Z}_c \overline{Z}_t$. Query
+`graph.stabilizers()` to inspect an $\mathbb{F}_2$ basis of the correlation
+space:
 
 ```{literalinclude} ../examples/tutorial_cnot.py
 :language: python
@@ -47,36 +61,39 @@ Compute a generating basis and inspect its external support:
 :end-before: "# [correlations-end]"
 ```
 
-Generators can be combined, so a returned row need not match one table row
-verbatim. The complete relation determines the map.
+Because any invertible $\mathbb{F}_2$-linear combination of generators spans the
+same stabilizer relation, individual returned basis rows may combine two
+canonical generators (for example, $Z_c Z_t \mapsto Z_t$). The four canonical
+boundary projections are rendered below:
 
 ::::{md-tab-set}
-:::{md-tab-item} X control → X control · X target
+:::{md-tab-item} $\overline{X}_c \to \overline{X}_c \overline{X}_t$
 ```{bloq-view} cnot
 :surface: XXIX
 ```
 :::
-:::{md-tab-item} Z control → Z control
+:::{md-tab-item} $\overline{Z}_c \to \overline{Z}_c$
 ```{bloq-view} cnot
 :surface: ZZII
 ```
 :::
-:::{md-tab-item} X target → X target
+:::{md-tab-item} $\overline{X}_t \to \overline{X}_t$
 ```{bloq-view} cnot
 :surface: IIXX
 ```
 :::
-:::{md-tab-item} Z target → Z control · Z target
+:::{md-tab-item} $\overline{Z}_t \to \overline{Z}_c \overline{Z}_t$
 ```{bloq-view} cnot
 :surface: IZZZ
 ```
 :::
 ::::
 
-Read [Correlation Surfaces](../theory/correlation-surfaces.md) for the signed
-algebra and decoder-corrected readout interpretation.
+## Compilation and open-port Stim emission
 
-## Compile and emit
+Compile at $d = 3$, export Bloq IR and its dependency SVG, and emit the static
+open-boundary Stim circuit (where open `Port`s lower to noiseless multi-qubit
+stabilizer `MPP` boundaries):
 
 ```{literalinclude} ../examples/tutorial_cnot.py
 :language: python
@@ -84,26 +101,20 @@ algebra and decoder-corrected readout interpretation.
 :end-before: "# [compile-end]"
 ```
 
-`cnot.bloqir` retains the physical program; `cnot.svg` shows its dependencies.
-`cnot.stim` is the static backend circuit. Its Ports are still ideal open
-boundaries: compilation has not chosen physical input states or measurements.
-
-The CLI can perform the corresponding gallery workflow:
+Equivalent CLI invocation:
 
 ```sh
 bloq compile --gallery cnot -d 3 --backend ir-text -o cnot.bloqir
 bloq emit cnot.bloqir -o cnot.stim
 ```
 
-## Auto-fill a closed experiment
+## Closing ports into hardware experiments and noisy decoding
 
-A block graph with open Ports represents a logical channel that can be simulated
-with ideal boundaries. To run a complete experiment on quantum hardware, prepare
-the input states and measure the outputs in chosen logical bases.
-
-Automatic filling chooses compatible preparation/readout boundaries from the
-source correlation relation. It returns closed graphs and the relations each
-experiment measures. Select the first compatible variant here:
+Physical quantum processors cannot execute multi-qubit ideal `Port` `MPP`s; a
+hardware benchmarking experiment instead prepares product stabilizer input
+states and measures outputs transversally. `fill_ports_auto` constructs a
+covering set of compatible X/Z preparation and readout experiments by greedily
+coloring the generator incompatibility graph:
 
 ```{literalinclude} ../examples/tutorial_cnot.py
 :language: python
@@ -111,10 +122,8 @@ experiment measures. Select the first compatible variant here:
 :end-before: "# [fill-end]"
 ```
 
-## Sample and decode with noise
-
-Apply a uniform depolarizing noise model with strength $p=10^{-3}$, then
-sample detector events and decode with PyMatching:
+Annotate uniform circuit-level depolarizing noise at $p = 10^{-3}$, extract the
+detector error model, and decode detector shots with PyMatching:
 
 ```{literalinclude} ../examples/tutorial_cnot.py
 :language: python
@@ -122,14 +131,12 @@ sample detector events and decode with PyMatching:
 :end-before: "# [noise-end]"
 ```
 
-Download {download}`the complete runnable example <../examples/tutorial_cnot.py>`.
-See [Stim's API reference](https://github.com/quantumlib/Stim/blob/main/doc/python_api_reference_vDev.md)
-for further sampling and detector-model options.
+## Retained logical failure scaling
 
-## Simulation Results
-
-The plots show simulation results for four independent logical observables of
-the open-port CNOT, labeled by their correlation surfaces.
+The curves below show decoded logical error probabilities per shot across odd
+code distances and physical error rates for four independent observables from
+two auto-filled CNOT experiments (figure titles retain the historical experiment
+observable labels `fill0-L0/L1` and `fill1-L0/L1`):
 
 ```{figure} ../assets/experiments/cnot-fill0-L0.svg
 :alt: Logical error probability for X control to X control times X target.
@@ -146,6 +153,3 @@ the open-port CNOT, labeled by their correlation surfaces.
 ```{figure} ../assets/experiments/cnot-fill1-L1.svg
 :alt: Logical error probability for Z target to Z control times Z target.
 ```
-
-Continue with [Logical T Gate](t-gate.md) to add resource retries and
-measurement-dependent basis selection.

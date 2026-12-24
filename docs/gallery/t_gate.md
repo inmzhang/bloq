@@ -1,6 +1,6 @@
 # T gate
 
-A T resource couples to the data patch. A named parity readout chooses the resource patch's X or Y measurement, while the data patch continues to the output.
+Adaptive logical T gate consuming a cultivated T block via a spatial ZZ merge (`mzz`) that selects an X- or Y-basis ancilla readout.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A T resource couples to the data patch. A named parity readout chooses the resou
 ```{gallery-blog} t_gate
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

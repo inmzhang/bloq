@@ -1,14 +1,14 @@
 Bloq IR
 ├── Compiled Templates: 10
-├── Nodes: 20
+├── Nodes: 25
 │   ├── Compute: 6
 │   ├── Discard: 0
-│   ├── Observable: 7
+│   ├── Observable: 12
 │   ├── Quantum: 6
 │   └── RepeatUntilSuccess: 1
-├── Edges: 32
-│   ├── Compose: 2
-│   ├── Order: 14
+├── Edges: 41
+│   ├── Compose: 7
+│   ├── Order: 15
 │   ├── Quantum: 5
-│   └── Value: 11
+│   └── Value: 14
 └── Static: No

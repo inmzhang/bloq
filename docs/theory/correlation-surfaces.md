@@ -1,607 +1,344 @@
 # Correlation Surfaces
 
-[Preliminaries](prerequisites.md#correlation-surfaces)
-introduced correlation surfaces as representations of logical observables on
-a pipe diagram. To compute them, Bloq converts the block graph into a
-corresponding ZX diagram, where each block becomes a node and each pipe becomes
-an edge.
-
-## From a block graph to a ZX diagram
-
-Bloq extends the X and Z spiders from
-[Preliminaries](prerequisites.md#zx-calculus) with explicit nodes for open Ports,
-Y boundaries, T resources, and selective measurements. These specialized nodes
-retain the resource and measurement information needed to compute correlation
-surfaces:
-
-| Block graph element | Corresponding ZX element | Meaning |
-| --- | --- | --- |
-| X-type cube (`XZZ`, `ZXZ`, `ZZX`) | Zero-phase X spider | Each incident pipe contributes a leg |
-| Z-type cube (`ZXX`, `XZX`, `XXZ`) | Zero-phase Z spider | Each incident pipe contributes a leg |
-| Walking block | X or Z spider, according to its boundary type | The extended block contributes one node; its pipes attach at its start and end positions |
-| Patch rotation | Zero-phase Z spider | The extended block contributes one node with its displaced endpoint geometry |
-| Fixed X measurement cap | One-legged, zero-phase Z spider | Terminates the wire with an X-basis measurement |
-| Fixed Z measurement cap | One-legged, zero-phase X spider | Terminates the wire with a Z-basis measurement |
-| Y block | Specialized Y node | One-legged Z spider with phase $+\pi/2$ for temporal preparation and $-\pi/2$ for temporal measurement or a spatial Y endpoint |
-| Port | Open boundary node | Exposes a logical input or output; a multiplex Port also retains its stationary output |
-| T block | Specialized T resource boundary | An open resource leg during correlation analysis; its fixed T-state tensor is a one-legged Z spider with phase $\pi/4$ |
-| Selective cap (`XY`, `XZ`, `YZ`) | Specialized selective boundary | Keeps both allowed measurement bases and the condition selecting between them |
-| Ordinary pipe | Ordinary ZX edge | Joins the corresponding nodes' legs |
-| Hadamard pipe | Hadamard ZX edge | Exchanges X and Z across the connection |
-
-Cube types use the boundary basis on the axis that differs from the other two.
-The conversion accounts for faces covered by pipe attachments before assigning
-the spider type. Pipe length and block duration affect the physical construction,
-while this diagram records the logical connectivity.
-
-A selective cap stays open while its basis is unresolved. For a fixed choice,
-it becomes the X, Z, or Y measurement tensor in the table. The first named basis
-is selected when the resolve condition is true and the second when it is false.
-Structural branches similarly provide alternative node and edge patterns, as
-described under [Dynamic choices](#dynamic-choices).
-
-Bloq builds the **correlation space** from the diagram's local tensors and the
-constraints joining their pipe ends, then chooses surfaces for named readouts
-and output corrections:
+A **correlation surface** specifies a logical stabilizer flow across a spacetime
+block graph: its boundary intersections define an input-to-output logical Pauli
+relation, and its interior support identifies the physical merge and readout
+measurements whose parity tracks the relation's sign. To compute correlation
+surfaces across hierarchical modules and adaptive control branches, Bloq
+translates the `BlockGraph` into an extended **ZX diagram** and solves a
+symbolic $\mathbb{F}_2$-linear constraint system with exact $\mathbb{Z}_4$ phase
+tracking.
 
 ```{mermaid}
 flowchart LR
-  src["ZX diagram"] --> loc["Local tensors<br/>rows per node"]
-  loc --> seam["Seam elimination<br/>match pipe ends"]
-  seam --> rel["Correlation space<br/>guarded basis"]
-  rel --> named["Causal readouts<br/>named measurements"]
-  named --> frames["Terminal frames<br/>output corrections"]
-  frames --> rest["Logical readouts<br/>closed surfaces"]
+  src["Extended ZX diagram"] --> loc["1. Local spider & boundary generators"]
+  loc --> seam["2. Guarded seam elimination"]
+  seam --> rel["Guarded correlation space"]
+  rel --> named["3. Causal readout waves"]
+  named --> frames["4. Echelon output Pauli frames"]
+  frames --> rest["Closed logical observables"]
 ```
 
-The physical records that realize each chosen surface are bound later, during
-[compilation](compilation.md).
+Physical measurement record indices are bound subsequently during
+[compilation](compilation.md) via each block template's observable gateway.
 
-## Surfaces as binary vectors
+## Extended ZX translation
 
-A correlation surface assigns a Pauli operator to each place it can occupy.
-Bloq computes support on two kinds of places, called **columns**:
+Beyond zero-phase $X$ and $Z$ spiders
+([Preliminaries](prerequisites.md#zx-calculus-correspondence)), Bloq retains
+specialized boundary nodes so resource ports, $Y$ twists, and unresolved
+selective measurements remain first-class algebraic objects:
 
-| Column | Count | Meaning of its Pauli |
+| Block-graph element | ZX node / edge | Algebraic role |
 | --- | --- | --- |
-| Half-edge | Two per pipe | The surface's operator on that pipe, in the frame of the block it leaves |
-| Isolated block | One per block with no incident pipe | The independent memory observable of a block whose prepared and measured faces have no connecting pipe |
+| X-type cube (`XZZ`, `ZXZ`, `ZZX`) | Zero-phase $X$ spider | Degree $k$ equals incident pipe count |
+| Z-type cube (`ZXX`, `XZX`, `XXZ`) | Zero-phase $Z$ spider | Degree $k$ equals incident pipe count |
+| Walking block (`walk`) | Zero-phase $X$ or $Z$ spider | Single node typed by its unobstructed boundary kind |
+| Patch rotation (`rotate`) | Zero-phase $Z$ spider | Single node connecting its displaced spatial/temporal endpoints |
+| Fixed `X` / `Z` cap | Degree-1 zero-phase $Z$ / $X$ spider | Projects incident wire onto $X$ or $Z$ eigenvalue |
+| `Y` block | Phase $\pm\pi/2$ degree-1 $Z$ spider | $+\pi/2$ for $+Z$ preparation; $-\pi/2$ for $-Z$ readout or spatial $Y$ cap |
+| `Port` | Open boundary wire | External input/output leg (`Multiplex` ports also expose a retained stationary output) |
+| `T` block | Open resource boundary | Treated as an open leg during stabilizer elimination (state $\lvert T\rangle$ is a $\pi/4$ $Z$ spider) |
+| Selective cap (`XY`, `XZ`, `YZ`) | Guarded boundary wire | Imposes a selector-dependent commutation constraint |
+| Pipe (`->` / `-H>`) | Ordinary / Hadamard ZX edge | Identifies endpoint Paulis (or exchanges $X \leftrightarrow Z$ across `-H>`) |
 
-Each Pauli is stored as two bits $(x,z)$, with $I=00$, $X=10$, $Z=01$, and
-$Y=11$. A surface on $C$ columns is therefore a vector in
-$\mathbb{F}_2^{2C}$. Multiplying two surfaces multiplies their Paulis column
-by column, which XORs their bit vectors. Support is linear, so linear algebra
-over $\mathbb{F}_2$ applies. Signs are not linear, and
-[a later section](#signs) treats them separately.
+A cube's spider basis is determined by the unobstructed axis pair whose boundary
+basis differs from the other two axes. Selective caps remain open until their
+guarded commutation equation is imposed (`true` selects the first basis letter,
+`false` the second).
 
-A Hadamard pipe exchanges X and Z between its two ends. Bloq keeps each
-half-edge in its own block's frame and applies the exchange only where the two
-halves meet.
+## Symplectic binary encoding
 
-For a block with an incident pipe, center support is derived from its legs.
-At a Z spider the broadcast X bit equals the X bit of any leg; the physical
-crossing Z bit is present when any incident leg has Z support. An X spider
-exchanges X and Z. A Port, T resource, selective cap, or Y boundary copies its
-single leg's Pauli in the boundary's frame. The crossing bit uses OR rather
-than XOR, so Bloq reconstructs it after combining edge vectors, when the
-surface is queried or bound to physical records. It is not an algebraic column.
-Guarded topologies retain an isolated-block column wherever an active variant
-has no incident pipe.
+Every correlation surface is encoded over $C$ **columns**:
 
-## Step 1: Local tensors
+1. **Half-edges** ($2P$ columns for $P$ pipes): one column per oriented pipe
+   endpoint $a \to b$, expressed in block $a$'s local Pauli frame.
+2. **Isolated blocks** ($I$ columns): one center column per zero-degree block
+   (such as a closed single-cell memory cube with prepared $-Z$ and measured
+   $+Z$ faces; guarded topologies retain an isolated column whenever any
+   reachable branch variant leaves the block with degree zero).
 
-Bloq writes down a small set of generating rows for every ZX node. Each row is a
-surface confined to that block and its half-edges. The table below gives the
-rows for a node with $k$ incident pipes:
+Encoding single-column Paulis as $(x, z) \in \mathbb{F}_2^2$ ($I = 00$,
+$X = 10$, $Z = 01$, $Y = 11$) embeds unsigned surface support into
+$\mathbb{F}_2^{2C}$, turning pointwise Pauli multiplication into bitwise XOR.
 
-| ZX element | Generating rows |
+For any block with at least one incident pipe, interior block-center support is
+reconstructed deterministically from its half-edges rather than stored as an
+independent column: at a $Z$ spider, the broadcast $X$ bit equals any leg's $X$
+bit, whereas the crossing $Z$ bit is the Boolean **OR** over all incident legs'
+$Z$ bits (dually for an $X$ spider). Because OR is nonlinear over $\mathbb{F}_2$,
+center crossing bits are evaluated on reconstructed leg vectors only when
+surfaces are rendered or bound to physical gateway records.
+
+## Step 1: Local tensor generators
+
+Each ZX node of degree $k \ge 1$ contributes local generator rows supported
+solely on its incident half-edges:
+
+| ZX node | Local $\mathbb{F}_2$ generators |
 | --- | --- |
-| Z spider | $Z$ on adjacent legs $i$ and $i+1$, for $i=1,\dots,k-1$; $X$ on every leg |
-| X spider | Exchange $X$ and $Z$ in the Z spider rows |
-| Open boundary (Port, T resource, or selective cap) | $X$ on the leg; $Z$ on the leg |
-| Y node | $Y$ on the leg |
+| $Z$ spider (legs $1,\dots,k$) | $Z_i Z_{i+1}$ for $i = 1,\dots,k-1$, and $\prod_{i=1}^k X_i$ |
+| $X$ spider (legs $1,\dots,k$) | $X_i X_{i+1}$ for $i = 1,\dots,k-1$, and $\prod_{i=1}^k Z_i$ |
+| Open boundary (`Port`, `T`, selective cap) | $X_1$ and $Z_1$ |
+| `Y` node | $Y_1$ |
+| Isolated X/Z block ($k = 0$) | Single center memory observable |
 
-For a Z spider with three legs, the rows are
+Because a 3D lattice block has degree $k \le 6$, each node contributes at most
+six sparse rows.
 
-$$
-Z_1Z_2,\qquad Z_2Z_3,\qquad X_1X_2X_3,
-$$
+## Step 2: Seam elimination and dimension
 
-These rows generate exactly the spider rule
-from Preliminaries: X support occupies all legs or none, and Z support occupies
-an even number of legs. A block has at most six incident pipes, so it
-contributes at most six rows. Each row touches at most six columns.
-
-A closed face adds no leg. An isolated-block column carries its value instead: a
-single cube with a prepared and a measured face has only one row, on its
-center, which is the memory observable.
-
-## Step 2: Seam elimination
-
-A pipe joins two half-edges, $a\to b$ and $b\to a$. A surface is consistent
-on the pipe when both halves carry the same Pauli. This gives two linear
-constraints per pipe:
+Joining half-edges $a \to b$ and $b \to a$ across an ordinary pipe enforces two
+$\mathbb{F}_2$-linear seam equations:
 
 $$
-x_{a\to b}\oplus x_{b\to a}=0,\qquad z_{a\to b}\oplus z_{b\to a}=0.
+x_{a\to b} \oplus x_{b\to a} = 0, \qquad z_{a\to b} \oplus z_{b\to a} = 0
 $$
 
-A Hadamard pipe pairs $x_{a\to b}$ with $z_{b\to a}$ and $z_{a\to b}$ with
-$x_{b\to a}$ instead.
+(exchanging $x_{b\to a} \leftrightarrow z_{b\to a}$ across a Hadamard pipe).
+Sweeping seams in nondecreasing order of their later endpoint's $z$ layer,
+Gaussian elimination selects one violating pivot row $p$ per active constraint,
+XORs $p$ into all other violating rows via a sparse column index, and discards
+$p$ while preserving interior half-edge columns for visualization and physical
+gateway queries.
 
-Bloq starts from all local rows and imposes the constraints one at a time:
+### Subspace dimension before and after planning
 
-```text
-for each seam constraint c, in sweep order:
-    S ← rows that violate c            (found through a column index)
-    if S is empty: continue            (c already holds)
-    p ← first row in S
-    for each other row r in S:
-        r ← r ⊕ p                      (r now satisfies c)
-    remove p
-```
-
-Each step keeps exactly the combinations of rows that satisfy the constraint.
-After the last pipe, the remaining rows form a basis of the correlation space.
-The internal columns are not deleted: a row's support on internal half-edges
-is the surface as it is drawn in the viewer.
-
-Constraints are processed in the order of their later endpoint's time layer,
-so elimination sweeps forward through the computation. The column index
-visits only rows that touch the current pipe. Rows that no longer touch an
-unprocessed pipe are not visited again. Readout planning later reorders
-columns along the graph's longest spatial extent to limit fill-in. That
-reordering does not change the source equation order.
-
-### The size of the space
-
-Let $P$ be the number of pipes, $L$ the number of open legs (Ports, T
-resources, and selective caps), and $I$ the number of isolated X/Z blocks.
-Every pipe end belongs to a node's leg list,
-so the local rows number
+In a fixed-topology graph with $P$ pipes, $L$ open degree-1 boundary legs
+(`Port`s, `T` resources, and unfilled selective caps), and $I$ isolated blocks,
+summing node degrees yields $R_0 = 2P + L + I$ initial rows. If $2P - \delta$
+seam constraints are linearly independent ($\delta$ redundant constraints), the
+**unfilled seam-eliminated subspace** has dimension
 
 $$
-R_0 = 2P + L + I.
+r = R_0 - (2P - \delta) = L + I + \delta,
 $$
 
-Each of the $2P$ constraints either finds a pivot and removes one row, or
-already holds. Let $\delta$ count those that already hold. The final basis then
-has
+comprising $L$ boundary-coupled generators and $I + \delta$ **closed surfaces**
+(memory, stability, and closed merge parities):
 
-$$
-r = R_0 - (2P-\delta) = L + I + \delta
-$$
-
-rows. $L$ of them describe how open legs relate. The other $I+\delta$ are
-**closed surfaces**, which touch no open leg. Memory and stability observables,
-and merge parities whose surface closes on measurements, belong to this
-group. Gallery graphs show both terms:
-
-| Graph | Open legs $L$ | Basis size $r$ | Closed surfaces $I+\delta$ |
+| Gallery graph | Open legs $L$ | Unfilled basis size $r$ | Closed surfaces $I + \delta$ |
 | --- | ---: | ---: | ---: |
 | `x_memory` | 0 | 1 | 1 |
 | `bell_state` | 2 | 2 | 0 |
 | `cnot` | 4 | 4 | 0 |
-| `t_gate` | 4 | 4 | 0 |
+| `t_gate` (unfilled) | 4 | 4 | 0 |
 | `steane_encoding` | 7 | 7 | 0 |
 
-## Signs
+Note the stage distinction when querying public APIs: for `t_gate`, the unfilled
+relation has $r = 4$ generators (input, output, `T` source, and unresolved `XY`
+cap), whereas `BlockGraph::stabilizers()` reports the **post-planning**
+surfaces after resolving `mzz` and filling the selective cap (yielding one
+`measurement` surface and two `logical` output-frame surfaces).
 
-Support alone does not determine a relation. A three-leg Z spider has
-generators $g_1=X_1X_2X_3$ and $g_2=Z_1Z_2$, both with eigenvalue $+1$.
-Their exact product is
+(signs)=
+## Signs and coordinate compression
 
-$$
-g_1g_2=(XZ)_1(XZ)_2X_3=-Y_1Y_2X_3.
-$$
-
-The unsigned operator $Y_1Y_2X_3$ therefore has eigenvalue $-1$. If those three
-operators are measured, their outcome bits obey $y_1\oplus y_2\oplus x_3=1$.
-A detector or readout built from the correct support but the wrong sign
-reports the opposite parity.
+Unsigned $\mathbb{F}_2$ support does not fix observable parity: on a three-leg
+$Z$ spider, $+X_1 X_2 X_3$ and $+Z_1 Z_2$ multiply to
+$(XZ)_1 (XZ)_2 X_3 = -Y_1 Y_2 X_3$, requiring outcome parity
+$y_1 \oplus y_2 \oplus x_3 = 1$.
 
 ```{figure} signed-junction.svg
 :alt: Three-legged Z spider with generators XXX and ZZI whose exact product is minus YYX.
 
-The sign is part of the relation.
+Exact Pauli multiplication on a three-leg $Z$ spider introduces a deterministic
+$-1$ sign on $Y_1 Y_2 X_3$.
 ```
 
-A correlation surface carries Pauli support and a **constant sign**. For a
-fixed Clifford process $K$ with outcomes $\mu$, its complete relation reads
+For a fixed Clifford Kraus branch $K(\mu)$ with measurement record vector $\mu$,
+a signed correlation surface satisfies
 
 $$
-QK(\mu)P=(-1)^{h\cdot\mu\oplus\sigma}K(\mu),
+Q\,K(\mu)\,P = (-1)^{h \cdot \mu \,\oplus\, \sigma}\,K(\mu),
 $$
 
-where $P$ acts on inputs and open resource legs, $Q$ acts on outputs, $h$
-selects the measurement outcomes, and $\sigma$ is the constant parity in the
-chosen operator and outcome convention. Each local minus toggles this bit.
+where $P$ acts on input/resource legs, $Q$ acts on outputs, $h$ selects interior
+measurement records, and $\sigma \in \{0,1\}$ is the constant sign parity
+accumulated modulo $4$ from local tensor factors (each pair of $Y$ legs on an
+$X$/$Z$ spider, open-boundary $XX \cdot ZZ = -YY$ products, terminal $Y$-effect
+transposition $Y^T = -Y$, Hadamard transport $HYH = -Y$, and contracted $Y$
+half-edges).
 
-A complete tensor witness determines its sign from local Pauli algebra:
+### Coordinate compression and sign ownership
 
-- Every pair of Y legs at an X/Z spider contributes a minus.
-- An open boundary's XX and ZZ generators multiply to a negative YY
-  center-and-leg pair.
-- A terminating Y effect contributes a minus from transposition.
-- Moving Y through a Hadamard changes its sign: $HYH=-Y$.
-- Contracting two Y half-edges contributes a minus.
+To scale elimination across large graphs without losing exact witnesses or
+introducing double-counted signs, Bloq separates algebraic compression from
+physical sign binding:
 
-These rules use the tensor's local frames. The tensor representation of an
-input-to-output map uses transposed input operators. Converting it to operator
-transport adds a minus for each input Y because $Y^T=-Y$. For example, the YY
-stabilizer of a Hadamard tensor is positive while Y transport through H still
-carries a minus. These are expressions of the same signed
-correlation in different conventions; count every factor once in the chosen
-convention.
+- **Invertible coordinate reduction:** On fixed module-free topologies, the
+  solver eliminates wire, spider, and identity equalities and simplifies parity
+  systems via forest elimination and term-reducing substitutions, maintaining
+  projection $P$ and lift $L$ operators satisfying $PL = I$ on reduced solutions
+  and $LP = I$ on original coordinates. Physical gateway binding always lifts
+  back to original half-edges before evaluating nonlinear spider-center OR
+  crossings. In modular or guarded graphs, columns merge only when raw Boolean
+  coefficients agree identically (including outside active row guards).
+- **Responsibility partitioning:**
 
-Compilation binds each local Pauli pattern to the physical measurement records
-and boundary operators that realize it. Known constants enter the resulting
-parity where required by the readout convention. Named measurements and output
-frames retain their authored outcome labels; closed logical checks absorb
-known offsets into their reference parity. Binding does not add the tensor
-sign a second time.
-
-The representations have separate responsibilities:
-
-| Representation | Producer and consumer | Sign ownership |
+| Representation | Consumer | Phase / sign contract |
 | --- | --- | --- |
-| Guarded Pauli support (`BooleanRow`) | Surface construction, seam elimination, and causal planning | No phase is stored; production lowering consumes local support |
-| Signed certificate (`PhasedPauliString`, `FlowWitness`) | Module summaries and signed elimination | Exact local tensor factors retain phases modulo four; replay transports them into the linked graph |
-| Materialized `Stabilizer::sign` | Dense surface materialization for analysis, verification, and diagnostics | Reconstructed from the signed relation; required to distinguish positive and negative correlations |
-| Gateway transport offset | Temporal Hadamard and spatial wall binding | Normalizes closed logical observables to their physical reference |
-| Authored outcome labels and output frames | Physical instruments and native readout lowering | Records, folds, feedback, and decoder flips determine the value; no extra tensor sign is XORed in |
-| Proxy observable reference offsets | Public observable binding and proxy frame emission | Accumulated with the frame surface's gateway offset; distinct from `Stabilizer::sign` |
+| Guarded support (`BooleanRow`) | Seam elimination and causal readout planning | Unsigned ROBDD-guarded $\mathbb{F}_2$ support |
+| Signed certificate (`PhasedPauliString`, `FlowWitness`) | `ModuleSummary` and linked-module replay | Exact $\mathbb{Z}_4$ local tensor phases; authoritative on public boundary prefixes |
+| `Stabilizer::sign` | Inspection, QuiZX/logical verification, and diagnostics | Reconstructed $\sigma \in \{0,1\}$ from the signed witness |
+| Gateway transport offsets | Closed logical observables and Clifford proxies | Temporal-Hadamard and spatial-wall physical reference offsets |
+| Lowered readouts and `OutputFrame`s | Native Bloq IR execution | Physical record conventions, folds, feedback, and decoder flips realize the authored sign directly without XORing an extra tensor $\sigma$ |
 
-The planner keeps correlation rows compact while retaining queries into the
-original ZX diagram. For fixed topologies without module scopes, it merges
-wire, spider, and identity equalities, then simplifies the remaining parity
-equations by forest elimination, repeated-term cancellation, common-tail
-matching, and substitutions that reduce the number of terms. Every eliminated
-coordinate has an exact recovery equation; closed and internal modes remain.
+### Ideal Bell boundary adapters
 
-Projection $P$ and reconstruction $L$ are inverse on the complete relations:
-$PL=I$ on reduced solutions and $LP=I$ on original solutions. An original linear
-query $q$ becomes $qL$. After solving, equal coordinate functions share storage.
-Original query and generator order preserve readout and resource reference
-choices. Physical binding reconstructs the original arms before computing a
-crossing center's OR; XORing center values would not preserve that nonlinear
-query. Crossing readout isolation currently requires a constant local relation.
+Reversed temporal `Port`s execute ideal Bell preparation or Bell measurement on
+a private simulator qubit, recording outcomes $(b_{XX}, b_{ZZ})$ satisfying
+$XX = (-1)^{b_{XX}}$, $ZZ = (-1)^{b_{ZZ}}$, and
+$YY = (-1)^{b_{XX} \oplus b_{ZZ} \oplus 1}$. The boundary gateway incorporates
+these records and the input transpose factor $Y^T = -Y$ once into readouts,
+selectors, and frames; reversed orientation never implies postselection without
+an explicit [`discard`](../graphs/actions.md#discard) action.
 
-Module and conditional relations merge columns only when their raw Boolean
-coefficients agree, including outside row activation. They preserve seam order
-and do not apply the fixed-topology forest across branches. Reused relations and
-query fragments retain each instance's physical ownership and original query
-mapping. Aliases of a completed relation do not apply to unsolved generators.
+(dynamic-choices)=
+## Guarded elimination for dynamic control
 
-Signed projection tables reconstruct exact local witnesses and multiply their
-phases modulo four. This recovers the tensor sign once even when a boundary
-projection omits interior factors. When a certificate is placed in a linked
-graph, its transformed witness supplies the authoritative phase and must
-reproduce the materialized raw Pauli row. Public boundary rows share the
-complete certificate's prefix; compact certificate elimination preserves that
-prefix and canonicalizes only the closed suffix. Installed composed phase
-bases remain authoritative.
-Physical fragment caches retain transport offsets even when their first
-consumer is an output frame, because a later closed logical query can reuse it.
+Selective caps and structural `branch` regions define a family of $2^s$ static
+graphs indexed by Boolean selector valuations $\chi \in \{0,1\}^s$. Rather than
+enumerating $2^s$ eliminations, Bloq performs a single symbolic elimination in
+which every row carries an **activation guard** $a(\chi)$ and every matrix entry
+is a Boolean function $f(\chi)$ represented as a shared reduced ordered binary
+decision diagram (ROBDD):
 
-`RuntimeStabilizerBasis::from_zx_graph` derives supported fixed relations in
-compact coordinates, then restores explicit rows in original order. Selective
-fills update those rows and their readable-value provenance together. Verifier
-output correction evaluates original measurement queries on the final combinations;
-closed reference constraints still use signed surfaces.
+1. **Guarded local rows:** Variant-dependent blocks emit each distinct local
+   row once, guarded by the disjunction of the branch conditions producing it.
+2. **Disjoint pivot partitioning:** For constraint $c$, candidate row $r_i$
+   receives pivot guard $g_i(\chi) = a_i(\chi) \land c(r_i)(\chi) \land \bigwedge_{j < i} \neg g_j(\chi)$,
+   forming the partitioned pivot $p = \bigoplus_i g_i(\chi)\,r_i$.
+3. **Residual activation and guarded row update:** Each candidate updates its
+   activation to $a'_i(\chi) = a_i(\chi) \land \neg g_i(\chi)$ (dropping rows
+   with $a'_i \equiv 0$) and updates its vector via
+   $r'_i \leftarrow r_i \oplus (a'_i(\chi) \land c(r_i)(\chi))\,p$.
 
-The Clifford proxy collects temporal-Hadamard reference offsets while binding
-the corresponding pipe records and combines them with spatial wall offsets by
-XOR. Its frame equations retain these references without a separate edge scan.
+Pointwise soundness holds across all reachable valuations: evaluating active
+rows at any reachable $\chi$ spans the exact correlation space of the concrete
+graph selected by $\chi$ (even when subspace rank varies with $\chi$). Guards
+track **Boolean control reachability** from source expressions, independent of
+quantum Born probabilities.
 
-### Bell boundary outcomes
+### Selective caps and certified native $T$-readout gauges
 
-Ideal Port adapters retain both Bell measurement bits $b_{XX}$ and $b_{ZZ}$.
-Their signed relations are $XX=(-1)^{b_{XX}}$, $ZZ=(-1)^{b_{ZZ}}$, and
-$YY=(-1)^{b_{XX}\oplus b_{ZZ}\oplus1}$, since $XX\,ZZ=-YY$.
-The gateway includes these records and the input transpose sign $Y^T=-Y$
-exactly once in corrected readouts, selectors, and output frames. Spatial
-Port surgery uses the same signed binding. Orientation alone never requests
-postselection; selecting a Bell sector requires an explicit
-[discard condition](../graphs/actions.md#discard).
-
-## Dynamic choices
-
-Selective caps and structural branches make a block graph a family of graphs.
-Assign a value to every selector variable, and you obtain one ordinary graph.
-With $s$ independent selectors, eliminating each graph separately would cost
-$2^s$ times one elimination. Bloq runs a single elimination instead, over
-coefficients that are Boolean functions of the selectors.
-
-### Guarded rows
-
-Each row has an **activation guard** $a(\chi)$, and each of its bits is a
-Boolean function of the selector assignment $\chi$. Bloq stores these
-functions as reduced ordered binary decision diagrams, so equal functions
-share storage. The construction changes in three places:
-
-- **Local tensors.** A block whose shape depends on a choice contributes each
-  distinct local row once. That row is active on the OR of the guards of the
-  variants that produce it.
-- **Pivot choice.** For each assignment, the pivot is the first candidate
-  that violates the constraint under that assignment. Candidate $r$ becomes
-  the pivot on the guard $a_r(\chi)\wedge c(r)(\chi)\wedge\neg(\text{earlier
-  pivot})$. Pivot guards stay disjoint.
-- **Scaled XOR.** A row is updated as $r\leftarrow r\oplus f(\chi)\,p$,
-  where $f$ is the row's own constraint value.
-
-The invariant is pointwise. For every reachable assignment $\chi$, the active
-rows evaluated at $\chi$ span the correlation space of the graph that $\chi$
-selects. Hadamard pipes inside a branch work the same way: the seam
-constraint receives the guard under which that pipe is a Hadamard.
-
-The number of independent surfaces can depend on the choice. Elimination with
-a guarded coefficient $b$ can produce
+At a selective cap measuring basis $B(\chi) = (B_x(\chi), B_z(\chi))$, any valid
+surface must commute with $B(\chi)$ on the incident leg $e$:
 
 $$
-\begin{pmatrix}1&b\\b&1\end{pmatrix}
-\longmapsto
-\begin{pmatrix}1&b\\0&1\oplus b\end{pmatrix},
+B_z(\chi)\,x_e \oplus B_x(\chi)\,z_e = 0.
 $$
 
-which has rank two for $b=0$ and rank one for $b=1$. The second row is active
-only on $b=0$, and the guarded basis retains it only there.
+For an `XY` cap with selector $b$ (`true` $\to X$, `false` $\to Y$), this yields
+$(1 \oplus b)\,x_e \oplus z_e = 0$. Keeping guarded rows prevents unphysical
+cross-branch mixing (multiplying an $X$-arm stabilizer by a $Y$-arm stabilizer
+would produce $Z_e$, which commutes with neither arm).
 
-### Selective caps
-
-A selective cap measures one of two bases. Its incident-leg Pauli must commute with
-the chosen basis $B$. For $B=(B_x,B_z)$ this is the linear constraint
-
-$$
-B_z\,x_e\oplus B_x\,z_e=0,
-$$
-
-whose coefficients depend on the selector. An XY cap chooses $X$ when its
-selector $b$ is true and $Y$ when it is false, so the constraint becomes
-$(1\oplus b)\,x_e\oplus z_e=0$. It permits $\{I,Y\}$ for $b=0$ and
-$\{I,X\}$ for $b=1$.
-Bloq imposes this constraint by the same elimination as a seam.
-
-Certified fixed native T gadgets use a constant X-cap reference relation,
-retaining a complete GF(2) basis between causal waves. The cap-X coordinate
-inherits the selector's availability time. Each selected witness is lifted into
-the original X/Y relation before physical binding, preserving named projections,
-feedback, and resource sectors. Unsupported inputs use the general guarded
-planner; resource errors propagate without resetting their budgets.
-
-Keeping alternatives as guarded rows matters because their union is not a
-vector space. Multiplying the $X$ and $Y$ alternatives yields $Z$ support,
-which neither arm admits.
-
-Guards describe **source reachability**: which Boolean assignments the
-authored control can produce. They say nothing about Born probabilities. A
-reachable choice can have zero probability for a particular input or resource
-state, and a signed stabilizer relation does not by itself establish a
-non-Clifford branch's probability.
+**Certified native $T$-readout gauges.** Common $T$-teleportation gadgets—including
+canonical `XY`/`YX` caps, dual `YZ`/`ZY` caps (with $HYH = -Y$ sign restoration),
+lateral-Hadamard seams, transported intermediaries (`memory`, `walk`, `rotate`),
+and prepared-`Y` fork (`XZ`/`ZX`) layouts—satisfy local spider invariants that
+allow Bloq to solve causal waves in an unguarded $\mathbb{F}_2$ reference gauge
+fixed to the cap's canonical **true-arm basis** ($X$ for `XY`/`XZ`, $Y$ for
+`YZ`). The reference coordinate inherits the selector's causal availability
+epoch, and accepted witnesses lift analytically back to the full selective
+relation before physical binding. Layouts outside these certified local
+invariants fall back automatically to general ROBDD-guarded elimination without
+resetting resource budgets.
 
 ## Step 3: Causal readouts
 
-A named measurement `m = measure target` needs a surface whose physical parity
-reads $m$. Bloq adds one **named coordinate** $n_m$ to every row. Its value is
-the row's bit at the target column on the measured axis. A surface $w$ can
-serve as the readout of $m_i$ when it meets four conditions:
+To resolve each named measurement $m_i$ (`m_i = measure target`), Bloq appends a
+**named projection coordinate** $n_{m_i}$ recording each row's target-axis
+support. A surface $w$ is an admissible readout witness for $m_i$ at a causal
+wave with already-resolved measurement set $K$ if and only if:
 
-1. **Named projection.** $n_{m_i}(w)=1$, and every other named coordinate in
-   $w$ belongs to a measurement already known.
-2. **Output closure.** $w$ has identity support on every live output.
-3. **Availability.** Every guard and coefficient in $w$ depends only on known
-   outcomes. $w$ avoids blocks whose shape still depends on an unknown
-   outcome. Its overlap with any feedback whose condition is still unknown is
-   even.
-4. **Activation.** $w$ is active on every reachable choice.
+1. **Named projection:** $n_{m_i}(w) = 1$, and $n_{m_j}(w) = 0$ for all
+   unresolved $m_j \notin K \cup \{m_i\}$.
+2. **Live-output closure:** $w$ carries identity support ($I$) on every ordinary
+   live output port, and at most $Z$ support ($I$ or $Z$) on the retained output
+   of any live `Multiplex` port, across all reachable choices. (An observable
+   with nontrivial support on an unmeasured live output conflates measurement
+   faults with output data faults and cannot be decoded in isolation.)
+3. **Causal availability:** All ROBDD guards and coefficients of $w$ depend only
+   on variables in $K$, and $w$ avoids unresolved structural branch geometry.
+   For each `feedback` action whose condition is unresolved given $K$, the
+   mod-2 sum of symplectic overlaps of $w$ with all targets of that action
+   must be zero. An even number of anticommuting targets within one action
+   cancel in pairs.
+4. **Universal activation:** $a_w(\chi) = 1$ on all reachable control valuations.
 
-Source validation, dependency analysis, `stabilizers()`, and physical
-compilation all apply these four conditions to the same guarded relation. A
-named record whose only readout reaches a live output is therefore invalid at
-validation, not only at compilation. Compilation separately derives the
-terminal output frames.
+Source validation, `ActionDag` analysis, `stabilizers()`, and compilation
+enforce these four conditions on the same guarded relation, rejecting
+unclosable or acausal readouts (`UnavailableControlParity`) prior to physical
+circuit synthesis.
 
-Some readouts must wait for earlier values. A selective cap can be read only
-after the value that chooses its basis is known. Bloq therefore plans in
-**causal waves**:
+### Wave progression and earliest-witness tie-breaking
 
-```text
-known ← outcomes that this graph does not name
-V ← correlation space with live outputs eliminated and selective caps filled
-while some named measurement is unknown:
-    impose availability for the current known set
-    reduce V on the coordinates of unknown names
-    accept every name m whose reduced row is n_m alone,
-        always active, and computable from known values
-    if nothing is accepted: fail with UnavailableControlParity
-    known ← known ∪ accepted names
-```
+Causal planning iterates in waves, releasing availability pivots monotonically
+as newly accepted readouts enter $K$ without restarting elimination. Because
+unnamed merges and later terminal caps carry no $n_m$ coordinate, multiple
+admissible witnesses can differ by closed surfaces (for instance, a named merge
+followed by a second unnamed merge on the same patches). Bloq prefers earlier
+witnesses under conservative completion weights across reachable choices
+(without claiming independent per-branch schedule optimality) by ordering
+columns latest-completion-time first:
 
-These conditions do not by themselves make $\operatorname{parity}(w)$ the
-authored record: unnamed merges and terminal measurements carry no named
-coordinate, so a surface can also pick up their records. When a named merge is
-repeated by a later unnamed merge between the same patches, both records agree
-and a surface through both has constant parity. Among the surfaces that meet
-the four conditions, Bloq therefore prefers the one that completes earliest.
-Each physical column carries a completion time: its layer, raised by the guards
-of the blocks it touches and by the condition of any feedback that toggles it.
-A known name's column carries the time its own readout completed, so a fold
-costs as much as the readout it reuses. Bloq reduces each readout against the
-relation latest column first, breaking ties by layer and then by longer spatial
-extent. The accepted surface keeps late support only when no earlier witness
-exists, so it does not reach a later record it does not need. An earlier
-unnamed record can still be required, as for a parity read jointly with a
-terminal measurement. This selection rule removes the repeated-merge failure;
-it is not a general proof that a surface never depends on an unnamed record in
-the same layer.
+- Physical columns carry their layer epoch, raised by touched branch guards and
+  anticommuting feedback conditions; learned named coordinates carry the
+  completion epoch of their own readout.
+- **Equal-layer tie-breaking:** Within the same completion layer, elimination
+  eliminates **already-learned named coordinates before physical columns** (then
+  breaks remaining ties by spatial extent). If an earlier wave learned
+  $a = p \oplus q$ and a same-layer readout satisfies $b = p \oplus r = a \oplus q \oplus r$,
+  preferring physical elimination over $a$ would retain unnecessary physical
+  support on an unrelated reused patch, whereas prioritizing learned names
+  isolates each readout's physical footprint cleanly.
 
-Availability constraints only relax as values become known. Bloq keeps their
-pivots between waves and releases each constraint when its condition becomes
-available, so later waves do not restart elimination. An accepted readout is
-removed from the live relation, and later readouts refer to it by name. Its
-defining relation is restored while a later readout chooses its witness, so
-that witness can move to an earlier equivalent coset through the known value.
+### Decoder-corrected readout value
 
-Source `z` is a preference, not a control deadline: a readout may extend above
-its controlled cap. Lowering orders the required records before the cap, and
-scheduling preserves the pending state or rejects destructive qubit reuse.
-The timing preference is conservative across reachable choices; it does not
-find a separately optimal schedule for every branch.
-
-### Corrected values
-
-An accepted surface becomes a recipe for the **corrected** named value:
+Each accepted witness $w_i$ lowers to the decoder-corrected logical value
 
 $$
 \operatorname{corrected}(m_i)
 = \operatorname{parity}(w_i)
-\oplus \bigoplus_{j<i} L_{ij}\operatorname{corrected}(m_j)
-\oplus \text{feedback}
-\oplus \widehat\delta_i .
+\oplus \bigoplus_{j \prec i} L_{ij}\,\operatorname{corrected}(m_j)
+\oplus \operatorname{feedback}(w_i)
+\oplus \widehat{\delta}_i,
 $$
 
-The $L_{ij}$ terms, called folds, are the named coordinates of earlier
-measurements in $w_i$, and $\widehat\delta_i$ is the decoder's flip estimate.
-Here $\operatorname{parity}(w_i)$ uses the authored physical measurement
-records. Their outcome convention already realizes the relation's constant
-sign, so the implemented named recipe adds no separate $\sigma_i$ term.
-Closed logical observables use their own gateway reference offsets as
-described under [Signs](#signs).
+where $L_{ij} = n_{m_j}(w_i)$ folds **corrected** earlier values (never raw
+records, so corrected single-measurement faults do not corrupt downstream branch
+selection) and $\widehat{\delta}_i$ is the decoder's flip prediction for $w_i$.
 
-Folds use corrected values, not raw records. Suppose a first parity $r_1$
-reads $m_1$, while a later parity $r_{2,b}$ reads $m_2\oplus m_1$ under a
-choice $b=m_1$. With decoder estimates $\widehat\delta_1$ and
-$\widehat\delta_2$:
+## Step 4: Echelon output Pauli frames
 
-$$
-\begin{aligned}
-m_1&=r_1\oplus\widehat\delta_1,& b&=m_1,\\
-m_2&=r_{2,b}\oplus m_1\oplus\widehat\delta_2.
-\end{aligned}
-$$
+Once all named measurements are resolved, Bloq derives output Pauli-frame
+equations and residual closed observables:
 
-If a record error turns an ideal $m_1=1$ into $r_1=0$, the decoder estimate
-$\widehat\delta_1=1$ still selects $b=1$. Selecting from the raw record would
-run a different continuation.
-
-### Why readouts must close before live outputs
-
-A relation that touches a live output can flip because of a record error or an
-error on that output. A decoder estimate for that relation then does not
-estimate the record's error alone, and execution does not measure the output
-to tell the two apart. Every named readout therefore needs identity support on
-ordinary live outputs in every reachable choice. The spatial `Multiplex`
-interface admits $I$ or $Z$ support, because its physical split routes X and Y
-requests to the separate output.
-
-Closure applies to the chosen readout surface, not to every basis row. Another
-combination from the complete relation can supply an output-safe
-representative when one basis row reaches an output.
-
-### Readouts at a spider
-
-A named measurement on a cube's cross axis, such as a merge parity read at the
-cube, crosses the spider through two of its legs. That value is not linear in
-the center column. Bloq selects readable representatives from the composed
-relation and plans with their dual coordinates. A conditional presentation of
-such a readout is rejected with a typed error rather than replaced by one
-branch.
-
-## Step 4: Terminal frames
-
-After every named value is known, the remaining surfaces determine the Pauli
-frame of each surviving output:
-
-1. **Remove named coordinates.** Eliminate each $n_m$. The rows left have
-   zero named projection, so a frame equation cannot reuse a named record
-   implicitly.
-2. **Fill selective caps.** Impose every cap's commutation constraint.
-3. **Pivot on outputs.** For each output and each of its two bits, eliminate
-   that column. The pivot row is the frame equation for that axis. X support
-   on an output constrains its Z correction, and Z support constrains its X
-   correction. A `Multiplex` output pivots on its X bit only.
-4. **Normalize inputs.** Reduce each frame equation's input operators against
-   surfaces with no output support. That reduction preserves prepared T
-   resource operators and the `Multiplex` Z direction.
-5. **Keep the rest.** Rows still left touch no output. They become logical
-   readouts, such as memory and stability observables.
-
-Frame equations stay in echelon form. An equation can contain bits of a later
-output. Those bits become guarded references to the later frame value, and
-the emitted classical program performs the back-substitution. Expanding every
-earlier equation through every later pivot instead can make the Boolean
-coefficients grow exponentially.
-
-Each frame equation has its own decoder flip, the XOR of its corrected and raw
-observables. The raw terms are exactly the surface's physical parity, so the
-frame reads the corrected observable directly.
-
-The raw indexed equations for an `OutputFrame` can change basis.
-For example, `shorten_output_rows` can replace $r_i$ by
-$r_i \oplus g r_j$ for $j>i$ when this makes the row sparser.
-This unit upper-triangular operation is invertible for either value of the
-guard $g$. Back-substitution applies the same combination to the feedback
-signs. The expanded corrections (`frame_x`, `frame_z`) and `logical_bloch`
-therefore stay invariant even when individual decoder parities change.
-
-### Feedback
-
-A Pauli feedback action contributes to every surface that anticommutes with
-it. For a feedback $F$ on a wire, the coefficient on surface $w$ is the
-symplectic product of $F$ with $w$'s Pauli on that wire. Bloq XORs this over
-every target, including duplicates, and ANDs the result with the action's
-condition. Known feedback enters a recipe as a fold; feedback whose condition
-is still unknown imposes an availability constraint.
-
-### What the plan produces
-
-| Planned surface | Physical result |
-| --- | --- |
-| Named readout | Raw parity, decoder query, and corrected value |
-| Terminal frame equation | Pauli-frame bit for the surviving output |
-| Closed logical surface | Logical observable for decoding |
-
-The plan does not contain detectors. Detectors come from the physical
-templates' stabilizer flows, which [compilation](compilation.md) composes
-across blocks. Logical support alone does not determine every physical check.
+1. Eliminate all named coordinates $n_m$ and impose all selective-cap
+   commutation constraints.
+2. Pivot sequentially on each surviving output port's $(x, z)$ legs ($X$ support
+   on an output leg determines its $Z$-frame bit; $Z$ support determines its
+   $X$-frame bit; `Multiplex` retained outputs pivot only on $X$).
+3. Normalize input operators against zero-output rows (preserving `T` resource
+   legs and `Multiplex` $Z$ correlations) while keeping output equations in
+   **unit upper-triangular echelon form**: references to later output legs lower
+   to classical back-substitution rather than inline ROBDD expansion, preventing
+   exponential Boolean blowup, with optional sparsity shortening
+   ($r_i \leftarrow r_i \oplus g\,r_j$ for $j > i$) preserving expanded
+   `frame_x` / `frame_z` values identically.
+4. Any remaining zero-output rows form **closed logical observables** (memory
+   and stability checks). Physical syndrome **detectors** are not planned here;
+   they arise from composing block-template stabilizer flows during
+   [compilation](compilation.md).
 
 ## Module composition
 
-For [modular graphs](../modules/index.md), Bloq computes correlations from the
-innermost instances outward. A definition retains the result of closing its
-internal seams, with external half-edges left open. Compatible instances reuse
-that result through local column and Boolean-variable mappings. The relation
-retains both correlations reaching exposed Ports and closed surfaces, including
-complete interior support in native half-edge frames.
-
-The parent combines these child relations with its own local tensors and
-applies the same seam constraints at connected Ports. Pauli support must match
-across each connection, with X and Z exchanged on a Hadamard seam. Compatible
-combinations form the parent's correlation space. Repeating this through the
-hierarchy produces surfaces that can span several module instances.
-
-`ModuleSummary` and production compilation share this factored relation.
-The public signed certificate is a presentation of its complete rows; deriving
-that presentation does not solve the internal seams again. Production keeps
-Boolean coefficients factored and does not enumerate joint selector assignments.
-Instance positions, outcome names, and physical measurement records remain
-distinct even when their relation or physical templates are shared.
-
-Reuse requires the same ordered tensor and seam equations after renaming
-columns and Boolean variables. Translation alone does not change those
-equations. Rotations or port replacements that change the local tensor or
-boundary frame produce separate compatible variants. Local topology construction,
-column mapping, and parent seam composition still cost work for each use.
-
-Named readouts and terminal frames are then selected from the composed relation
-using the guarded and causal rules above. Classical bindings and feedback can
-create dependencies across modules. Named readouts are checked both within
-their definitions and after composition to ensure they still close before
-live outputs.
-
-When the named coordinates uniquely determine every zero-output surface
-after the selective fills, Bloq keeps the reduced equations between waves.
-Only newly available constraints release rows into the next solve. With full
-output and fill pivots, the planner can then clear the named coordinates of
-the output equations in reverse causal order. A private kernel or conditional
-rank calls for the general elimination and normalization described above.
+For hierarchical `BlockGraph`s, Bloq solves correlation spaces bottom-up. Each
+module definition eliminates its internal seams once while leaving external
+`Port` half-edges open; compatible instances (identical ordered tensor and seam
+equations up to column and Boolean-variable renaming, such as pure translations)
+reuse this factored relation directly while keeping distinct physical instance
+ownership and record namespaces. `ModuleSummary` exposes the signed boundary
+certificate from the same solved relation without re-eliminating internal seams.

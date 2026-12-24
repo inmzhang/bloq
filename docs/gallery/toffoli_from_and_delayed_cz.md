@@ -1,6 +1,6 @@
 # Toffoli from AND
 
-A four-T temporary AND is combined with a delayed CZ correction. The target output carries z XOR (x AND y), while the two control wires are retained.
+Logical Toffoli gate (`z ⊕ (x ∧ y)`) combining a four-T temporary AND with adaptive delayed-CZ uncomputation via two selective `XZ` caps.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A four-T temporary AND is combined with a delayed CZ correction. The target outp
 ```{gallery-blog} toffoli_from_and_delayed_cz
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

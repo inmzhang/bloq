@@ -1,36 +1,36 @@
 # Controlled Addition
 
-The `three_bit_adder` gallery entry combines reusable arithmetic stages into
-controlled addition. This example shows quantum composition, classical
-corrections, and an explicit resource interface. Start with
-[reusable modules](index.md).
+The `three_bit_adder` gallery architecture composes six reusable arithmetic
+definitions into a coherent three-bit controlled ripple-carry adder,
+demonstrating hierarchical quantum seam fusion, backward classical phase
+bindings, structural CZ correction branches, and typed external $|CCZ\rangle$
+resource ports.[^low26-adder]
 
-## Goal and interfaces
+## Unitary specification and boundary contract
 
-For little-endian three-bit registers $i$ and $t$, the corrected logical map is
+For control qubit $q$ and little-endian three-bit quantum registers
+$i = (i_0, i_1, i_2)$ and $t = (t_0, t_1, t_2)$, the frame-corrected logical
+isometry implements
 
 $$
-|q\rangle|i\rangle|t\rangle
-\longmapsto |q\rangle|i\rangle|t+qi\pmod 8\rangle.
+|q\rangle |i\rangle |t\rangle \longmapsto |q\rangle |i\rangle |(t + q\,i) \bmod 8\rangle,
 $$
 
-For example, $q=1$, $i=3$, and $t=2$ give sum $5$. With $q=0$, the target
-register stays $2$. The operation preserves the control and addend, including
-their coherent superpositions. It is not a classical integer calculator.
+preserving phase coherence across arbitrary superpositions of $(q, i, t)$.
 
-| Boundary | Names | Meaning |
+| Interface group | Declared ports | Semantics |
 | --- | --- | --- |
-| Control | `q_in`, `q_out` | One preserved data qubit |
-| Addend | `i0_in` … `i2_in`, `i0_out` … `i2_out` | Three preserved data qubits, least significant bit first |
-| Target and sum | `t0_in` … `t2_in`, `s0_out` … `s2_out` | Target input and corrected sum output |
-| Resources | `bit0_and_ccz_*`, `bit0_maj_ccz_*`, `bit1_and_ccz_*`, `bit1_maj_ccz_*`, `bit2_and_ccz_*` | Fifteen quantum ports, grouped into five three-qubit CCZ states |
-| Classical results | `raw_erase_0`, `raw_erase_1`, `raw_erase_2` | Exported erase readouts; internal actions use their corrected recipes |
+| Control wire | `q_in`, `q_out` (`data`) | Preserved single-qubit control |
+| Addend register | `i0_in`…`i2_in`, `i0_out`…`i2_out` (`data`) | Preserved little-endian addend |
+| Target / sum register | `t0_in`…`t2_in`, `s0_out`…`s2_out` (`data`) | In-place modular sum |
+| Magic-state inputs | `bit{0,1,2}_and_ccz_{0,1,2}`, `bit{0,1}_maj_ccz_{0,1,2}` (`ccz`) | Fifteen input ports grouped into five $\mathrm{CCZ}\lvert +\rangle^{\otimes 3}$ triples |
+| Classical outputs | `raw_erase_0`, `raw_erase_1`, `raw_erase_2` | Exported uncomputation readouts |
 
 :::{important}
-Executing this adder requires five externally prepared CCZ states. Supply
-$\mathrm{CCZ}|+\rangle^{\otimes 3}$ at each resource triple. The `ccz` type checks
-connections; it does not prepare that state. The VM's preparation hooks can
-inject these resources.
+Resource annotations (`ccz`) validate port wiring without synthesizing magic
+states. Physical verification in [Bloq VM](../backends/vm.md) must inject
+$\mathrm{CCZ}|+\rangle^{\otimes 3}$ across each triple via input preparation
+hooks.
 :::
 
 ::::{md-tab-set}
@@ -38,69 +38,69 @@ inject these resources.
 ```{bloq-view} three_bit_adder
 ```
 :::
-:::{md-tab-item} Modules
+:::{md-tab-item} Module ownership
 ```{bloq-view} three_bit_adder
 :modules:
 ```
 :::
 ::::
 
-## Inspect the reusable construction
+## Hierarchical stage decomposition
 
-The source contains six helper definitions and `main`. The root places eight
-instances:
+`main` instantiates eight child modules from six reusable definitions, routing
+connecting cubes and parent `Port`s explicitly:
 
 ```{literalinclude} ../../bloq_graph/assets/three_bit_adder.blog
-:language: text
+:language: blog
 :start-at:   bit0_and: InjectedAnd
 :end-at:   bit2_tail: TailParity
 ```
 
-| Definition | Role |
+| Definition | Logical function |
 | --- | --- |
-| `InjectedAnd` | Form the temporary $q\land i_k$ using a CCZ resource |
-| `HeadMaj`, `BulkMaj` | Propagate carries using CCZ resources |
-| `HeadUmaParked`, `BulkUmaParked` | Uncompute carries and return sum bits |
-| `TailParity` | Handle the highest bit without another majority stage |
+| `InjectedAnd` | Computes ancilla $i'_k = q \land i_k$ via $\lvert CCZ\rangle$ gate teleportation |
+| `HeadMaj`, `BulkMaj` | Propagates ripple carries $c_{k+1}$ using $\lvert CCZ\rangle$ triples |
+| `TailParity` | Computes MSB sum bit $s_2$ directly without allocating an outgoing carry |
+| `BulkUmaParked`, `HeadUmaParked` | Uncomputes temporary carries and extracts $s_1, s_0$ with conditional CZ phase cleanup |
 
 ```{mermaid}
 flowchart LR
-  q["q and addend i"] --> injected["3 InjectedAnd instances"]
-  injected --> head["HeadMaj: bit 0"] --> bulk["BulkMaj: bit 1"] --> tail["TailParity: bit 2"]
-  tail -. corrected carry bit .-> uma1["BulkUmaParked: bit 1"]
-  uma1 -. corrected carry bit .-> uma0["HeadUmaParked: bit 0"]
-  tail --> s2["s2"]
-  uma1 --> s1["s1"]
-  uma0 --> s0["s0"]
+  q["q, i0..i2"] --> injected["3 × InjectedAnd"]
+  injected --> head["HeadMaj (bit 0)"] --> bulk["BulkMaj (bit 1)"] --> tail["TailParity (bit 2)"]
+  tail -. "classical phase/carry" .-> uma1["BulkUmaParked (bit 1)"]
+  uma1 -. "classical phase/carry" .-> uma0["HeadUmaParked (bit 0)"]
+  tail --> s2["s2_out"]
+  uma1 --> s1["s1_out"]
+  uma0 --> s0["s0_out"]
 ```
 
-This diagram shows logical dependencies. The BLOG file also authors the physical
-routing cubes and ports that connect the stages.
-
-For example, the first stage connects majority outputs to its uncompute stage:
-
-```text
-bit0_maj.c_k_plus_1_duplicate -> bit0_uma.c_k_plus_1
-bit0_maj.c_k_xor_i_prime_k -> bit0_uma.i_prime_k
-bit0_maj.c_k_xor_t_k -> bit0_uma.t_k
-```
-
-The final corrections are structural CZ choices controlled by the erase
-readouts. Classical bindings carry phase information backward:
+Forward quantum seams hand intermediate wires directly from `MAJ` to `UMA`
+(`bit0_maj.c_k_plus_1_duplicate -> bit0_uma.c_k_plus_1`,
+`bit0_maj.c_k_xor_i_prime_k -> bit0_uma.i_prime_k`,
+`bit0_maj.c_k_xor_t_k -> bit0_uma.t_k`), while classical `=>` bindings propagate
+erase parities backward along the uncomputation sweep to resolve structural CZ
+branches:
 
 ```{literalinclude} ../../bloq_graph/assets/three_bit_adder.blog
-:language: text
+:language: blog
 :start-at:   bit1_uma.carry_z =>
 :end-at:   bit2_tail.m_ikprime =>
 ```
 
-Removing these bindings or selecting final CZ arms independently changes the
-coherent channel. A truth table on computational-basis inputs alone would not
-detect every resulting phase error.
+Suppressing these backward phase-cleanup signals (for example, replacing them
+with constant `false` or resolving the final CZ branches independently; simply
+omitting a declared classical `in` binding is rejected by module validation)
+leaves computational-basis truth tables intact while corrupting relative phases
+in superposition. Accordingly, the logical verifier (`verify_gallery.rs`)
+samples branch outcomes, compares selected computational-basis input pairs and
+their relative phases within tolerance, and verifies zero weight on one wrong
+computational output per probe.
 
-## Load and compile
+## Hierarchical compilation
 
-Compile at code distance three and save text Bloq IR:
+Bloq compiles the module hierarchy directly (532 blocks when flattened), reusing
+internal definition correlation relations across repeated `InjectedAnd`
+instances:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -121,7 +121,7 @@ program.save("three-bit-adder.bloqir")
 ```rust
 use bloq::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result {
     let source = GalleryItem::ThreeBitAdder.build();
     assert_eq!(source.instances.len(), 8);
     std::fs::write("three-bit-adder.blog", source.to_blog_text())?;
@@ -132,38 +132,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 :::
-::::
-
-Compilation uses the hierarchy directly. The saved BLOG retains its reusable
-definitions and instances.
-
-The CLI can compile the gallery directly:
-
-```bash
+:::{md-tab-item} CLI
+```sh
 bloq compile --gallery three_bit_adder -d 3 --backend ir-text -o three-bit-adder.bloqir
 bloq validate three-bit-adder.bloqir
 ```
+:::
+::::
 
-Or download {download}`the full three-bit adder BLOG
-<../../bloq_graph/assets/three_bit_adder.blog>` and compile that file. Open it in
-the [editor](https://bloqec.com/editor/), select **Modules**, then open a linked
-definition tab to inspect a stage's implementation.
+Download {download}`three_bit_adder.blog <../../bloq_graph/assets/three_bit_adder.blog>`
+to inspect individual module tabs in the [browser editor](https://bloqec.com/editor/).
+For larger-scale compilation benchmarking across the same stage library, the
+gallery also includes `ten_bit_adder` (19 external $|CCZ\rangle$ triples).
 
-## Verify the adaptive result
-
-The IR retains the adaptive final CZ choices and classical dependencies. Use
-the [verification VM](../backends/vm.md) for simulation with the supplied CCZ
-states. A static Stim circuit requires a supported pinned realization and does
-not execute these runtime choices.
-
-| Gallery entry | Purpose | External CCZ states |
-| --- | --- | --- |
-| `three_bit_adder` | Executable controlled addition example | 5 |
-| `ten_bit_adder` | Larger compilation and scaling example | 19 |
-
-The AND/MAJ/UMA resource constructions draw on the arithmetic layouts in
-[Low et al., *A Denser Planar Surface Code*](https://arxiv.org/abs/2605.30455).
-The authored BLOG supplies the actual routing, readout, and correction behavior.
-Continue with [phase-gradient rotations](phase-gradient.md) for repeated
-single-qubit resource injection, or [compilation](../theory/compilation.md) for
-the steps that produce these circuits and dependencies.
+[^low26-adder]: G. H. Low et al., *A Denser Planar Surface Code*, [arXiv:2605.30455 (2026)](https://arxiv.org/abs/2605.30455).

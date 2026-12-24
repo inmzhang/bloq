@@ -1,6 +1,6 @@
 # Rotation through movement
 
-The logical wire turns through spatial connections before reaching its output. The changing cube orientations rotate its boundary types without using an explicit patch-rotation block.
+Boundary-basis rotation achieved solely by cornering a patch through orthogonal spatial cubes without an explicit `rotate` primitive.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The logical wire turns through spatial connections before reaching its output. T
 ```{gallery-blog} move_rotation
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

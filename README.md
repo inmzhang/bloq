@@ -9,103 +9,103 @@
 
 <!-- bloq-intro-start -->
 
-Turning a logical algorithm into an executable surface code program requires
-several compilation stages:
+Executing a logical quantum algorithm on a rotated surface code requires
+lowering logical operations through spacetime layout design into fault-tolerant
+physical circuits and real-time classical control:
 
 ![Compilation pipeline from quantum algorithm to circuit, ZX diagram, BlockGraph, physical program, and backend target. Bloq compiles the BlockGraph into the physical program.](docs/assets/compilation-toolchain.svg)
 
-Bloq compiles surface code spacetime layouts into physical programs with the
-circuit, decoding, and classical-control information needed for simulation and
-hardware execution. It connects the logical layout to a physical instruction
-stream that combines quantum operations with classical control.
+**Bloq** compiles surface-code spacetime layouts into physical quantum-classical
+programs containing physical gate schedules, syndrome detectors, logical
+observables, and classical control dependencies.
 
-The input is a `BlockGraph`: a 3D spacetime layout composed of primitive logical
-blocks and actions such as measurement-controlled branches and logical Pauli
-feedback. The same graph can own reusable definitions, placed instances, and
-their quantum and classical interfaces. Loading and saving retain that
-hierarchy; one compile API handles both local and composed graphs.
-The output is **Bloq IR**, which records physical gates, detectors, logical
-observables, classical control, and source provenance.
+The compiler takes a `BlockGraph`—a 3D spacetime layout of topological blocks,
+lattice-surgery pipes, hierarchical module instances, and measurement-driven
+actions—and emits **Bloq IR**, a structured intermediate representation consumed
+by static circuit emitters, dynamic verification simulators, and custom hardware
+backends. Hierarchical definitions and flat layouts share a single source
+representation and compilation entry point.
 
-Bloq provides Rust and Python APIs, a CLI, and an interactive editor.
+Bloq provides Rust and Python libraries, a command-line interface, and an
+interactive 3D desktop and WebGPU browser editor.
 
 <!-- bloq-intro-end -->
 
-Start with the [documentation](https://bloqec.com/docs/dev/) or
-[open the browser editor](https://bloqec.com/editor/).
+Consult the [development documentation](https://bloqec.com/docs/dev/), the
+[latest release documentation](https://bloqec.com/docs/stable/), or the
+[browser editor](https://bloqec.com/editor/).
 
 ## Feature highlights
 
-- **Surface Code Building Blocks** Compose cubes for memory and lattice surgery,
-  patch rotations, walking patches (sliding or gliding), Y-basis initialization
-  and measurement, logical Hadamards, and T-state cultivation.
-- **Dynamic Quantum-Classical Computation** Express logical measurements,
-  classical bindings, Pauli feedback, measurement-controlled branch selection,
-  repeat-until-success regions, and shot discard.
-- **Reusable Modules** Define logical components such as AND, MAJ, and UMA
-  independently, then compose and link them into larger computations such as
-  adders, retaining their quantum and classical interfaces.
-- **Correlation Surfaces** A shared logical model tracks measurement
-  signs, byproduct operators, and authored feedback across modules and reachable
-  branches, deriving corrected readouts and output Pauli frames together.
-- **Physical Circuits And Decoding Information** Block and pipe constructions
-  have physical circuit realizations with detector and logical-observable
-  information for downstream decoding and correction.
-- **An Editable Physical IR** Rust and Python APIs expose physical operations,
-  control dependencies, and provenance. Use the IR for backend
-  emission, causal timing and synchronization, and memory-round padding.
-- **Visualization** Export graphs as glTF scenes or HTML viewers and action
-  DAGs as SVG. In Rust, enable `viz` and import `bloq::prelude::*`.
+- **Topological Building Blocks** Memory and junction cubes, lattice-surgery
+  pipes, 90° axial and planar patch rotations, sliding and gliding patch
+  translations, temporal and spatial `Y`-basis blocks, temporal and spatial
+  Hadamard transitions, and magic-state cultivation (`T`).
+- **Adaptive Quantum-Classical Control** Named logical parities, Boolean
+  bindings, conditional Pauli feedback, runtime basis selection, structural
+  geometry branching, repeat-until-success regions, and shot postselection.
+- **Hierarchical Module Composition** Parameterized definitions with typed
+  quantum ports and Boolean interfaces, rigid-body placement transforms, and
+  compositional correlation-surface solving across module seams.
+- **Guarded Correlation Surfaces** Symbolic ROBDD-guarded GF(2)
+  stabilizer analysis derives causal readout recipes, decoder flip targets, and
+  output Pauli frames across all reachable control paths without enumerating
+  all 2ˢ paths for `s` selectors.
+- **Fault-Tolerant Circuit Realization** Shared circuit templates, compatible
+  multi-patch CNOT and flagged domain-wall schedules, and automatic detector and
+  observable flow composition.
+- **Structured Physical IR** Compact template, detector-bundle, and
+  readout-recipe pools with level-scoped dependency graphs, transactional
+  memory-round padding, and text (`.bloqir`) and binary (`.bloq`) codecs.
+- **Visualization and Simulation** Export 3D glTF/HTML block and module viewers,
+  action-DAG and IR dependency SVGs, static Stim circuits, and dynamic
+  trajectories via the factored near-Clifford `bloq_sim` engine and Bloq VM.
 
 ## Relationship with TQEC
 
-Bloq grew out of work on [TQEC](https://github.com/tqec/tqec) and is a substantial
-Rust rewrite and extension of its block-graph compilation approach. Its design
-focuses on reusable modules, explicit physical-program semantics, and dynamic
-classical control.
+Bloq originated from research on [TQEC](https://github.com/tqec/tqec) and
+rearchitects topological block-graph compilation in Rust around hierarchical
+modules, guarded correlation surfaces for adaptive Clifford+T control, and an
+explicit physical-program IR.
 
 ## Installation
 
-Install the CLI with Cargo:
+The commands below install the latest published stable release (`0.2.0`); match
+installed release packages with the
+[stable documentation](https://bloqec.com/docs/stable/). Unreleased features on
+`main` (including `BLOQIR 2`, `bloq::viz`, and `bloq::sim`) require building from
+a [source checkout](https://bloqec.com/docs/dev/getting-started/installation.html#source-and-development-setup).
+
+Install the CLI via Cargo (Rust 1.98.0+) or `uv` (Python 3.10+):
 
 ```sh
-cargo install bloq-cli --version 0.1.1 --locked
+cargo install bloq-cli --version 0.2.0 --locked
+# or, in an isolated Python tool environment:
+uv tool install "bloq-py==0.2.0"
 ```
 
-Or install the CLI in an isolated Python environment with `uv`
-(Python 3.10 or newer):
+Add the library to a Rust or Python project:
 
 ```sh
-uv tool install "bloq-py==0.1.1"
+cargo add bloq@=0.2.0
+pip install "bloq-py==0.2.0"
 ```
 
-For a Rust project:
-
-```sh
-cargo add bloq@=0.1.1
-```
-
-For a Python project (Python 3.10 or newer):
-
-```sh
-pip install "bloq-py==0.1.1"
-```
-
-The Python distribution is `bloq-py`; the import and CLI remain `bloq`.
-
-See [Contributing](CONTRIBUTING.md) and the [installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
-for source builds, development setup, and editor prerequisites.
+The PyPI distribution is `bloq-py` (do not install the unrelated `bloq` package
+on PyPI); both the Python module and CLI executable are named `bloq`. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
+for prebuilt desktop editor archives and development setup.
 
 ## Usage
 
-This example implements a logical T gate. The purple block represents
-T-state cultivation, then lattice surgery implements the MZZ parity measurement
-between the T state and the data qubit. The MZZ outcome selects whether we measure
-the consumed T state in the X or Y basis.
+The BLOG specification below implements a logical `T` gate by teleportation.
+Block `3` prepares a |T⟩ state via cultivation and lattice-surgery escape. The
+spatial pipe `[0, 0, 1] -> +X` measures the joint logical `ZZ` parity `mzz`
+against the data patch. The action `resolve 5 if mzz` selects the `Y/X`
+measurement basis on the consumed ancilla patch. ([Interactive viewer](https://bloqec.com/docs/dev/getting-started/quickstart.html#dynamic-logical-t-gate).)
 
-[Explore the interactive T-gate block graph](https://bloqec.com/docs/dev/getting-started/quickstart.html#dynamic-logical-t-gate).
-
-Save the following BLOG source as `t-gate.blog`:
+Save the specification as `t-gate.blog`:
 
 ```blog
 BLOG 1.0
@@ -131,8 +131,7 @@ module main {
 }
 ```
 
-The examples below compile this layout at code distance 11 and save Bloq IR,
-which retains its dynamic control flow.
+Compile at code distance `d = 11` to text Bloq IR:
 
 ### CLI
 
@@ -165,50 +164,43 @@ program = bloq.compile(graph, distance=11)
 program.save("t-gate.bloqir")
 ```
 
-Compiled Bloq IR records physical gates, detectors, logical observables,
-classical control, and source provenance. This T-gate program also retains
-basis selection, output Pauli frames, and the cultivation retry region.
+The emitted Bloq IR preserves the repeat-until-success cultivation region,
+decoded basis selection, detector and observable recipes, and output Pauli-frame
+equations:
 
 [![Compiled T-gate Bloq IR showing quantum nodes, classical dependencies, and the nested repeat-until-success cultivation region.](docs/assets/t-gate-program.svg)](docs/assets/t-gate-program.svg)
 
 ## Documentation
 
-The documentation is hosted on the [Bloq website](https://bloqec.com/). Some quick links are shown below:
-
-- [Getting started](https://bloqec.com/docs/dev/getting-started/quickstart.html)
+- [Quick Start](https://bloqec.com/docs/dev/getting-started/quickstart.html)
 - [User Guide](https://bloqec.com/docs/dev/user-guide.html)
-- [CLI reference](https://bloqec.com/docs/dev/reference/cli.html)
-- [Python API](https://bloqec.com/docs/dev/api/python.html)
-- [Rust API](https://bloqec.com/docs/dev/api/rust.html)
-- [Browser editor](https://bloqec.com/editor/)
+- [CLI Reference](https://bloqec.com/docs/dev/reference/cli.html)
+- [Python API Reference](https://bloqec.com/docs/dev/api/python.html)
+- [Rust API Reference](https://bloqec.com/docs/dev/api/rust.html)
+- [Browser Editor](https://bloqec.com/editor/)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and verification.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for workspace setup, verification suites,
+and contribution policy.
 
 ## Citation
-
-If you use Bloq in your work, please cite the software repository:
 
 ```bibtex
 @misc{zhang2026bloq,
   author       = {Zhang, Yiming},
-  title        = {{Bloq}: Compiling dynamic Clifford+T surface code computations to fault-tolerant programs.},
+  title        = {{Bloq}: Compiling dynamic Clifford+T surface code computations to fault-tolerant programs},
   year         = {2026},
   howpublished = {GitHub repository},
   url          = {https://github.com/inmzhang/bloq}
 }
 ```
 
-Our paper describing Bloq will be available soon.
-
 ## AI Acknowledgement
 
-Generative AI tools assist Bloq's software development and documentation,
-including drafting and reviewing code, analyzing implementations, and editing
-prose. Human contributors remain responsible for design, correctness,
-validation, and release decisions. See the
-[AI contribution policy](CONTRIBUTING.md#ai-assisted-contributions) for review
-and disclosure requirements.
+Generative AI tools assist Bloq's software engineering and documentation under
+human review and architectural ownership. Contributors remain responsible for
+design, correctness, verification, and release decisions; see the
+[AI contribution policy](CONTRIBUTING.md#ai-assisted-contributions).
 
 Licensed under [Apache-2.0](LICENSE).

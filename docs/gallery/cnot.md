@@ -1,6 +1,6 @@
 # CNOT
 
-The control and target enter through separate Ports and leave through their corresponding outputs. Spatial merge and split geometry implements the controlled X operation without measuring either logical output.
+Open-port logical CNOT implemented via an ancilla patch, spatial ZZ and XX lattice-surgery merges, and terminal ancilla Z readout.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The control and target enter through separate Ports and leave through their corr
 ```{gallery-blog} cnot
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

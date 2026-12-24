@@ -1,6 +1,6 @@
 # GHZ state
 
-A row of connected preparation cubes creates a four-qubit GHZ state. Each output Port retains one member of the entangled state.
+Four-qubit GHZ preparation around a central `XXZ` hub with four spatial arms and open temporal output `Port`s.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A row of connected preparation cubes creates a four-qubit GHZ state. Each output
 ```{gallery-blog} ghz
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

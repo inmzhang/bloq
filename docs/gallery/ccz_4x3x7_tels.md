@@ -1,6 +1,6 @@
 # CCZ factory with TELS
 
-The factory prepares a CCZ resource using T injections and parity checks in a 4-by-3 layout. The time-efficient lattice-surgery (TELS) checks are expressed through cube heights, named values, and a discard condition.
+8T-to-1CCZ distillation factory in a 4×3 footprint using temporally encoded lattice surgery (TELS, ⌈2d/3⌉-round cubes) and a five-readout Z-parity `discard` check.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The factory prepares a CCZ resource using T injections and parity checks in a 4-
 ```{gallery-blog} ccz_4x3x7_tels
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

@@ -1,13 +1,15 @@
 Python API Reference
 ====================
 
-The ``bloq`` namespace provides the main workflow: author or load a
-``BlockGraph``, compile it to ``Bloq``, then emit a circuit or lower the program
-for VM verification. Import ``bloq.ir`` for the concrete types returned by IR
-accessors. These are the same native objects, with no conversion layer.
+The ``bloq`` module exposes the top-level compilation, verification, and
+visualization pipeline—authoring or loading a ``BlockGraph``, compiling to a
+``Bloq`` physical program, and lowering to ``stim.Circuit`` or ``VmProgram``.
+The ``bloq.ir`` submodule exposes the concrete node, template, detector-bundle,
+and recipe types backing ``Bloq`` inspection and editing. Both namespaces bind
+directly to native Rust structures without intermediate Python wrappers.
 
-This page groups signatures and generated docstrings by task. For a complete
-first program, use the :doc:`quickstart <../getting-started/quickstart>`.
+Signatures are extracted automatically from ``pyo3-stub-gen`` type stubs; see
+:doc:`Quick Start <../getting-started/quickstart>` for introductory examples.
 
 .. currentmodule:: bloq
 
@@ -16,16 +18,15 @@ first program, use the :doc:`quickstart <../getting-started/quickstart>`.
 Compilation
 -----------
 
-``compile`` returns a ``Bloq`` program at an odd code distance in ``3..=255``.
-It accepts both local and hierarchical sources through ``BlockGraph``. Pass
-``validate=True`` to request a full IR audit after compilation; required local
-checks run in either case.
+``compile`` lowers a flat or hierarchical ``BlockGraph`` at an odd code distance
+in ``3..=255`` into a ``Bloq`` program (pass ``validate=True`` to run the full
+whole-program IR audit in addition to local stage checks).
 
-The free ``compile`` function shares a process-wide template cache with no
-automatic eviction. Use ``clear_compile_cache`` between large distance sweeps,
-or a ``CompileContext`` when a Python object should own a fixed configuration
-and private cache. A context can serve concurrent callers. Budget overrides use
-``limits={"FIELD": count}``; ``None`` disables that field's limit.
+One-shot ``compile`` calls share a process-wide template cache without automatic
+eviction; call ``clear_compile_cache`` between large parameter sweeps, or
+instantiate ``CompileContext`` for thread-safe isolated caching and fixed
+configuration. Override ``ModuleCertificationLimits`` budgets via
+``limits={"FIELD": count}`` (``None`` disables a specific field cap).
 
 .. autofunction:: bloq.compile
 
@@ -40,11 +41,11 @@ and private cache. A context can serve concurrent callers. Budget overrides use
 Clifford proxies
 ----------------
 
-Clifford proxies replace T resources with perfect input ports and pin selective
-sites to measurement arms. Supply the pins explicitly, or use the random helper
-with a seed for reproducibility. These programs support circuit-distance
-analysis; they do not verify the original non-Clifford computation or replace
-structural branch selection.
+Clifford proxies certify the guarded correlation space, pin selective caps to a
+jointly reachable measurement-arm vector (explicitly or via a reproducible PRNG
+seed), and replace ``T`` blocks with ideal stabilizer input ports for static
+circuit-distance analysis (see :doc:`Verification and Limitations <../backends/verification>`).
+Structural ``branch`` regions must be projected prior to proxy compilation.
 
 .. autofunction:: bloq.compile_clifford_proxy
 
@@ -53,14 +54,11 @@ structural branch selection.
 Source authoring
 ----------------
 
-``BlockGraph`` owns source geometry, actions, and module definitions. Its BLOG
-load/save operations retain authored hierarchy; compilation consumes that same
-graph representation. Call ``flatten()`` only when an independent flat projection
-is needed, such as for an explicit port-filling experiment.
-
-Use ``ActionDag`` and expressions for named measurements, feedback, and control.
-``GalleryItem.load()`` supplies reusable examples. The
-:doc:`BLOG format <../graphs/blog>` describes the corresponding source syntax.
+``BlockGraph`` represents spacetime blocks, pipes, actions, and hierarchical
+module definitions, preserving module hierarchy across ``BLOG`` load/save and
+compilation. Call ``flatten()`` only when an explicit flat projection is
+required (such as automatic port filling). See :doc:`BLOG Format <../graphs/blog>`
+for textual syntax.
 
 .. autoclass:: bloq.BlockGraph
    :members:
@@ -113,16 +111,14 @@ Use ``ActionDag`` and expressions for named measurements, feedback, and control.
 IR programs and graph traversal
 -------------------------------
 
-``Bloq`` owns the physical program, shared templates, and nested control regions.
-Loading a text or binary artifact decodes it without a full audit; call
-``validate()`` when that audit is required. Structural statistics count stored
-region bodies once, independently of how many attempts execution may take.
+``Bloq`` owns the compiled dependency DAG, shared pools, and nested
+``RepeatUntilSuccess`` regions. Codec loaders validate syntactic structure
+without running ``validate()``. ``BloqStats`` counts each stored region body
+once regardless of runtime retry counts.
 
-Node IDs are local to one graph level. Preserve the owning path in walk results
-when identifying nested nodes; the same numeric ID can occur in different
-regions. Accessors return snapshots, including detached ``SubGraph`` values, so
-changing an inspected object does not edit the original program. Use the
-program's editing methods for mutations.
+Node IDs are local to each ``SubGraph`` level; pair them with ``WalkNode.path``
+when addressing nested region bodies. Read accessors return detached snapshots,
+so program mutations must go through ``Bloq`` editing methods.
 
 .. autoclass:: bloq.Bloq
    :members:
@@ -163,15 +159,12 @@ program's editing methods for mutations.
 Quantum circuits and templates
 ------------------------------
 
-A ``Template`` stores a reusable physical circuit; a ``TemplateInstance`` gives
-it a program-wide identity and layout offset. A ``QuantumNode`` groups placed
-instances, detectors, and restart syndromes. Template-local coordinates and
-measurement indices acquire their instance meaning only after placement.
-
-``QuantumGuard`` selects conditional membership. ``TemporalPipe`` and
-``PipeSeam`` describe the quantum connection between stages, including recorded
-memory padding. Custom backends must account for guards and seams as well as the
-operations in each template.
+A ``Template`` stores a reusable relative-coordinate physical circuit, internal
+detectors, loop states, restarts, and open boundary flows; a
+``TemplateInstance`` binds a ``Template`` to a concrete 2D lattice offset and
+record namespace inside a ``QuantumNode``. ``QuantumGuard`` controls conditional
+instance/detector/restart membership, and ``TemporalPipe`` / ``PipePadding``
+describe inter-stage quantum seams and memory-round templates.
 
 .. autoclass:: bloq.ir.Circuit
    :members:
@@ -224,14 +217,11 @@ operations in each template.
 Classical control and readouts
 ------------------------------
 
-Value edges connect a producer's result to a consumer's input slot. A
-``ClassicalExpr`` refers to those slots, not directly to arbitrary graph node IDs.
-Keep operand order and parity constants when interpreting expressions.
-
-Regions contain nested graphs and export values across their boundaries. A
-retry region exports the accepted attempt's results. Activation decides whether
-a node runs; it is separate from the expression's parity inputs. ``ValueRole``
-records how dependencies participate in corrected readouts and feedback.
+``Value`` edges bind producer outputs (``Corrected`` or ``Flip``) to numbered
+consumer input slots referenced by ``ClassicalExpr``. ``RegionNode``
+encapsulates ``RepeatUntilSuccess`` retry bodies (repeating while the restart
+predicate evaluates to ``True``). Conditional ``activation`` gates evaluation
+without XORing into readout parities.
 
 .. autoclass:: bloq.ir.ClassicalNode
    :members:
@@ -284,14 +274,11 @@ records how dependencies participate in corrected readouts and feedback.
 Detectors and restart syndromes
 -------------------------------
 
-Detector and restart parities reference measurements in template-local or
-placed-instance coordinates. A parity can also contain a constant sign or
-loop-carried state, so a list of measurement indices alone may be incomplete.
-
-Quantum nodes contain both inline detector rows and shared ``DetectorBundleUse``
-entries. Each use binds a bundle's owner slots to instances and adds its placement
-offset. Include both representations when counting or emitting detectors; use
-activation applies to the whole bundle use.
+Detector and restart parities combine template-local or instance-qualified
+measurements with constant reference signs and ``REPEAT`` loop-carried state
+registers. ``QuantumNode`` instances carry both inline ``NodeDetector`` rows and
+parameterized ``DetectorBundleUse`` references, while ``ReadoutRecipe`` entries
+deduplicate shared observable measurement and boundary-operator lists.
 
 .. autoclass:: bloq.ir.DetectorTerm
    :members:
@@ -348,13 +335,11 @@ activation applies to the whole bundle use.
 Logical boundaries and provenance
 ---------------------------------
 
-Boundary operators bind logical Pauli support to a particular instance and its
-input or output face. A ``LogicalOutput`` retains its owning instance: equal
-qubit support does not make two physical cuts interchangeable.
-
-Node and instance provenance link compiled work to source blocks, actions, and
-module placements. Use that provenance for source-aware inspection, and allow
-for synthetic nodes that have no authored origin.
+``LogicalOutput`` anchors logical X/Z Pauli operators to a specific owning
+``TemplateInstance`` (physical coordinate equality across time does not identify
+distinct logical cuts). ``NodeProvenance`` and ``InstanceProvenance`` trace
+compiled IR back to authored ``BlockGraph`` elements or mark compiler-synthesized
+constructs.
 
 .. autoclass:: bloq.ir.LogicalOutput
    :members:
@@ -383,16 +368,11 @@ for synthetic nodes that have no authored origin.
 Stim backend
 ------------
 
-Use ``compile_to_stim`` for a one-call source-to-circuit workflow, or
-``emit_stim`` to reuse an existing IR program. Both return a ``stim.Circuit``;
-use its ``to_file(path)`` method to save it. Stim emission requires a supported
-fixed execution structure; retry regions and unpinned guarded quantum membership
-need dynamic execution or an explicit supported projection first.
-
-Emission plans and per-node segments expose the lowering for custom consumers.
-Select ``dialect="stim"`` or ``dialect="clifft"`` where a text-emission API accepts
-it. Isolated T-attempt artifacts expose cultivation circuits separately from the
-whole program. See :doc:`emission <../backends/emission>` for backend restrictions.
+``compile_to_stim`` and ``emit_stim`` return a ``stim.Circuit`` for static
+Clifford programs. Per-node emission plans, segmented circuits, Stim/Clifft
+dialect converters, pure-Rust ``remap_stim_circuit``, and single-attempt
+``T`` cultivation exporters support custom lowering and calibration workflows
+(see :doc:`Backend Emission <../backends/emission>`).
 
 .. autofunction:: bloq.compile_to_stim
 
@@ -439,23 +419,18 @@ whole program. See :doc:`emission <../backends/emission>` for backend restrictio
 VM verification
 ---------------
 
-``run_noiseless`` executes native physical circuits and retry regions with
-ideal input preparation and output-boundary capture. It returns corrected
-logical marginals and optional joint Pauli signatures, including outputs whose
-physical patches are reused later. It has no hardware timing or noise model.
-Explicit noise already present in the supplied IR still executes.
+``run_noiseless`` executes compiled physical circuits, adaptive choices, and
+``RepeatUntilSuccess`` regions with ideal boundaries and zero decoder flips,
+reporting corrected single-qubit marginals and optional :math:`4^k - 1`
+nontrivial joint Pauli expectations (:math:`k \le 6`), including reused output
+patches.
 
 .. autofunction:: bloq.run_noiseless
 
-``lower_vm`` prepares a reusable ``VmProgram``; each ``run`` executes a dynamic
-shot with its own seed and runtime limits. Check ``VmRunResult.discarded`` before
-requesting corrected logical Bloch vectors, because a discarded shot has no
-committed logical result.
-
-The VM verifies measurement-dependent control and physical output states using
-mock decoding and timing models. Its traces explain execution, but are not a
-stable program persistence format or a claim about decoder performance. See
-:doc:`VM verification <../backends/vm>` for model assumptions.
+``lower_vm`` lowers ``Bloq`` IR once into a reusable ``VmProgram`` for seeded
+causal timing, QEC wait, and stochastic mock-decoder simulations; verify
+``not result.discarded`` before reading ``logical_bloch()`` (see
+:doc:`VM Verification <../backends/vm>`).
 
 .. autofunction:: bloq.lower_vm
 
@@ -470,11 +445,9 @@ stable program persistence format or a claim about decoder performance. See
 ZX logical analysis
 -------------------
 
-Convert a source graph to its ZX diagram and inspect logical stabilizers before
-physical compilation. This layer describes the source's logical relation;
-physical detectors, scheduling, and decoder behavior require the compiled IR and
-its backends. See :doc:`logical correlations <../theory/correlation-surfaces>`
-for the relation between stabilizers and named readouts.
+Translate a ``BlockGraph`` into its extended ``ZXGraph`` and inspect source
+correlation surfaces prior to physical compilation (see
+:doc:`Correlation Surfaces <../theory/correlation-surfaces>`).
 
 .. autofunction:: bloq.to_zx_graph
 
@@ -501,11 +474,8 @@ for the relation between stabilizers and named readouts.
 Pauli operators and geometry
 ----------------------------
 
-Pauli operators and measurement bases describe logical and physical support.
-``PauliString`` represents Hermitian Pauli support without an explicit phase;
-retain signs separately when an enclosing readout or parity carries them.
-``Direction`` identifies a signed lattice direction, while ``UDirection``
-identifies an unsigned axis.
+Foundational unsigned Pauli strings, single-qubit Pauli bases, and signed/unsigned
+3D lattice directions.
 
 .. autoclass:: bloq.Pauli
    :members:
@@ -534,15 +504,11 @@ identifies an unsigned axis.
 Errors and warnings
 -------------------
 
-Catch ``BloqError`` for domain failures, or a specific subclass when recovery
-depends on the stage: parsing, compilation, IR validation, emission, or VM
-execution. A resource-limited ``CompileError`` means computation stopped at a
-budget; it does not prove that the source is invalid.
-
-Normal Python errors retain their meaning. Sequence indexing and mapping lookup
-raise ``IndexError`` and ``KeyError``; argument coercion can raise ``TypeError``
-or ``OverflowError``; filesystem access raises ``OSError``. ``CompileWarning``
-uses Python's warnings system for advisories from successful compilation.
+Domain failures raise ``BloqError`` subclasses scoped by compilation or
+execution stage (note that a budget-exhausted ``CompileError`` indicates a
+resource cap rather than source invalidity). Standard Python lookups and
+coercions raise ``IndexError``, ``KeyError``, ``TypeError``, ``OverflowError``,
+or ``OSError``; compiler advisories emit ``CompileWarning``.
 
 .. autoclass:: bloq.BloqError
    :members:
@@ -595,10 +561,8 @@ uses Python's warnings system for advisories from successful compilation.
 Format and metadata constants
 -----------------------------
 
-Use these constants for codec extensions, version checks, and compiler metadata
-lookups instead of duplicating their string values. Exchange-format versions
-identify the serialized layout; ``__version__`` identifies the installed Python
-package. See :doc:`Bloq IR <../backends/ir>` for persistence choices.
+Canonical file extensions, ``BLOQIR 2`` codec version numbers, compiler metadata
+keys, and package version string.
 
 .. autodata:: bloq.ir.BLOQ_TEXT_EXTENSION
 

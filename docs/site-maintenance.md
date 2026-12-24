@@ -1,155 +1,112 @@
 # Website Maintenance
 
-The website uses one documentation tree, `docs/`. Sphinx renders Markdown and
-the Python API; `cargo doc` supplies the Rust API. The browser editor is built
-separately and assembled with those outputs.
+The Bloq website (`bloqec.com`) is assembled by `tools/site.py` from one
+documentation source tree (`docs/`): Sphinx renders MyST Markdown chapters and
+stub-typed Python autodoc, `cargo doc` generates the multi-crate Rust API
+reference, and Bevy + `wasm-bindgen` bundle the WebGPU browser editor and its
+standalone headless worker.
 
-## Build and preview
+## Local build and preview
 
-Use the [development tools](getting-started/installation.md#checkout-and-development-tools)
-and WebAssembly setup from the installation page. The Bevy CLI version and
-build environment are pinned in `.github/workflows/site-build.yml`.
+Ensure the pinned Rust toolchain, `uv` environment, and (for full site builds)
+`wasm32-unknown-unknown`, `bevy_cli`, and matching `wasm-bindgen-cli` are
+installed (see [Installation](getting-started/installation.md#web-editor-development)).
 
 ```sh
-just site-docs       # fast documentation preview
-just site-preview   # serve target/site on port 8000
+just site-docs      # Fast Sphinx-only preview -> target/site/docs/dev/
+just site-preview   # Serve target/site/ at http://localhost:8000
 ```
 
-| Local path | Content |
+:::{note}
+`just site-docs` (`tools/site.py build --docs-only`) builds **only** the Sphinx
+HTML chapters and Python API reference under `/docs/dev/`. It omits `/editor/`
+and `/docs/dev/api/rust/`, and link validation skips those subpaths in
+`--docs-only` mode.
+:::
+
+Before publishing or reviewing navigation/bundling changes, assemble and audit
+the complete distribution:
+
+```sh
+just site           # Sphinx + rustdoc + bloq_editor_worker WASM + bloq_editor web bundle
+just site-check     # Unit tests + manifest, local link/anchor, WASM ABI, and host-path privacy checks
+```
+
+`tools/site.py` compiles `bloq_editor_worker` in an isolated Cargo invocation
+with `--remap-path-prefix` (and `wasm-opt` when available) prior to bundling
+`bloq_editor`, rejecting any bundle that leaks host filesystem paths, private
+repository tokens, `.doctrees` caches, or `*_in_worker` symbols in
+`bloq_editor.js`. An existing remapped editor bundle may be supplied via
+`just site --editor-bundle target/bevy_web/web-release/bloq_editor`.
+
+## Authoring chapters, directives, and API references
+
+- **Navigation:** Top-level tabs are declared in `docs/index.md`; User Guide
+  chapters and tutorials are ordered in `docs/user-guide.md` (with Material
+  sidebar reparenting in `docs/conf.py` tested by
+  `bloq_py/tests/test_docs.py`).
+- **Executable examples:** Maintain tested scripts in `docs/examples/` and embed
+  them via `literalinclude`. After IR or API changes, regenerate saved
+  `.bloqir`/`.stim`/`.txt`/`.svg` captures from a fresh `just py-develop` build
+  and verify all examples in clean temporary directories.
+- **Custom Sphinx directives (`docs/conf.py`):**
+  - `{bloq-view} <name>` — interactive 3D viewer from a gallery ID or
+    `:source: <path>`, with mutually exclusive `:modules:`,
+    `:surface: <Pauli-word>`, or `:measurement: <name>` (projects structural
+    branches to `true` arms), plus optional `:pop-faces:`.
+  - `{gallery-blog} <gallery_id>` — canonical resolved `BLOG` source.
+  - `{detector-slices} <case_name>` — compiled physical detector-slice SVG
+    and source/Stim download links from `docs/_static/constructions/manifest.json`.
+- **Generated APIs:** Run `just py-stub` after modifying PyO3 signatures,
+  `just py-docs` to verify Sphinx (`-W`), and `just doc-check` (`-D warnings -D missing_docs`)
+  for Rust. Every public symbol in `bloq.__all__` and `bloq.ir.__all__` must
+  appear exactly once in `docs/api/python.rst`; legacy `_autosummary` and
+  `/pydoc/` URLs redirect automatically.
+
+## Versioned release snapshots and publication
+
+| Hosted subpath | Origin |
 | --- | --- |
-| `/` | Homepage in the development documentation version |
-| `/docs/dev/` | Development documentation |
-| `/editor/` | Current browser editor |
-
-Before publishing, assemble and check the complete site:
-
-```sh
-just site
-just site-check
-```
-
-The site build compiles `bloq_editor_worker` separately, runs the matching
-`wasm-bindgen` CLI and uses `wasm-opt` for the worker when available. Bevy
-bundles the UI and worker loaders with their respective WebAssembly modules.
-A reusable editor bundle must contain both modules, the compilation and recovery
-scripts and the recovery storage helper from the checked-out source.
+| `/docs/dev/` (and `/` redirect) | Current `main` development build |
+| `/docs/<TAG>/` | Immutable snapshot built in isolation from Git tag `<TAG>` |
+| `/docs/stable/` | Alias copy of the explicitly promoted `<TAG>` snapshot |
+| `/editor/` | Current WebGPU browser editor build |
 
 ```sh
-just site --editor-bundle target/bevy_web/web-release/bloq_editor
+just site --tag v0.2.0
+just site --stable v0.2.0
 ```
 
-Output stays under `target/site/`. The checker verifies local links, anchors,
-assets, version metadata, and accidental private/build-host paths. Reused WASM
-must carry the same host-path remapping as the normal editor build.
+Release snapshots build prose, Python bindings, and rustdoc exclusively from
+their archived tag commit and cannot be overwritten by a different commit. In
+GitHub Actions (`.github/workflows/website.yml`), `main` publishes daily at
+02:47 UTC when new commits exist; manual dispatches support preview-only runs
+(`publish=false`) as well as snapshot addition (`release_tag`) and stable
+promotion (`make_stable`), always preserving existing release directories on
+`gh-pages`. Manual dispatches default to `publish=false`. Preview the snapshot
+and stable alias together.
 
-## Maintain the chapters
+```sh
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=false
+```
 
-Edit chapter sources in `docs/`. Update `docs/index.md` for site navigation and
-`docs/user-guide.md` for the User Guide's chapter order.
+After verifying the preview artifact, deploy with the same tag and `publish=true`.
 
-- Explain current behavior with short prose, tables, and diagrams.
-- Keep runnable examples in `docs/examples/` and include them with `literalinclude`.
-- After API or IR changes, rerun affected examples in temporary directories.
-  Validate saved IR and refresh its downloads, captured output, and diagrams together.
+```sh
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=true
+```
 
-Use these directives for illustrations:
+## Visual and statistical asset generators
 
-| Directive or option | Use |
+| Asset family | Generator script |
 | --- | --- |
-| `bloq-view` | Interactive block graph from a gallery entry, or a BLOG file with `:source:` |
-| `:modules:` | Show module ownership |
-| `:surface:` | Show a correlation surface from a Pauli word over lexicographically sorted Ports |
-| `:measurement:` | Show a named measurement's correlation surface |
-| `:pop-faces:` | Expose the surface through selected face directions |
-| `detector-slices` | Embed a generated physical-construction diagram |
+| Block-catalog SVG thumbnails | `tools/render_block_thumbnails.py` |
+| Gallery Markdown pages and PNG thumbnails | `tools/render_gallery_examples.py` (requires `cargo build -p bloq_editor --locked` unless `--skip-thumbnails` is passed) |
+| Physical construction `.blog`/`.stim`/`.svg` slices | `tools/render_construction_slices.py` |
+| 2D ZX/paper companion SVGs | `tools/render_viewer_companions.py --paper-figures <dir>` |
+| Retained tutorial experiment plots | `tools/plot_tutorial_results.py` |
 
-Correlation overlays show support. Named-measurement illustrations project
-structural branches to their true arms.
-See [Update visual assets](#update-visual-assets) for regeneration tools.
-
-## Generate the API references
-
-Python signatures come from generated stubs and docstrings from the bindings.
-The functional reference in `docs/api/python.rst` lists each public export once;
-`bloq_py/tests/test_docs.py` checks that coverage.
-
-```sh
-just py-stub        # after changing binding annotations
-just py-docs        # rebuild canonical Sphinx sources
-just doc-check      # check public Rust documentation
-```
-
-Old Python per-object URLs redirect to inline API anchors, preserving method
-fragments. Do not hand-edit generated stubs or duplicate binding docstrings.
-
-## Retain release versions
-
-| URL | Source |
-| --- | --- |
-| `/docs/dev/` | Working development source |
-| `/docs/TAG/` | An existing, immutable release tag |
-| `/docs/stable/` | A selected retained release snapshot |
-
-```sh
-just site --tag TAG
-just site --stable TAG
-```
-
-Replace `TAG` with an existing release tag. Tagged prose, Python bindings, and
-Rust API are built from that same checkout. An existing snapshot cannot be
-replaced by a different commit. `versions.json` records each version's source
-and pages; the selector retains the current page when it exists in the target.
-
-The `gh-pages` branch retains release directories. Preserve those directories
-when assembling a new version. The hosted editor shows its own current version;
-historical documentation does not select a historical editor build.
-
-## Publish a reviewed build
-
-CI checks documentation, Python bindings, and web editor compilation for relevant
-changes. The website workflow assembles and publishes the latest `main` daily at
-02:47 UTC (10:47 Asia/Shanghai), skipping it when that commit is already published.
-Full builds produce a validated `bloq-site-preview` artifact. Publishing reuses
-that artifact and preserves retained release snapshots and the stable alias.
-
-For an immediate preview, run the website workflow with `publish` disabled.
-For a manual publication, run it with `publish` enabled;
-optional `release_tag` adds a release snapshot and `make_stable` selects it.
-Package releases are separate; see [Releases](releasing.md).
-
-```{important}
-Review the assembled site before changing the deployed version. Keep previous
-release snapshots when publishing.
-```
-
-The workflow restores retained snapshots, builds the new tree, and deploys that
-same tree to GitHub Pages. Domain and HTTPS settings belong to repository
-maintainers; the generated `CNAME` names `bloqec.com`.
-
-## Update visual assets
-
-Site styling lives in `docs/_static/site.css`; logo sources live in
-`docs/assets/logos/`. Use `bloq-view` for interactive graphs and the public IR
-export API for dependency diagrams.
-
-| Asset | Generator |
-| --- | --- |
-| Blocks and Pipes thumbnails | `tools/render_block_thumbnails.py` |
-| Gallery pages and thumbnails | `tools/render_gallery_examples.py` |
-| 2D companions to paper figures | `tools/render_viewer_companions.py --paper-figures <directory>` |
-| Retained tutorial plots | `tools/plot_tutorial_results.py` |
-| Physical construction diagrams | `tools/render_construction_slices.py` |
-
-Run the thumbnail and gallery generators with
-`uv run --project bloq_py --no-sync python <script>`.
-Before generating gallery thumbnails, build the editor with
-`cargo build -p bloq_editor --locked`. Use the generator's `--editor` option
-to select another binary.
-
-Keep experiment settings beside their results, and record source URLs and
-hashes in `docs/assets/source-provenance.json`. Replot retained statistical data
-without resampling. Historical circuit bundles keep their original circuits
-and metadata for replay.
-
-To regenerate the THTH occupation figure, use the settings in its saved caption.
-Update its SVG, interval CSV, caption, and provenance hashes together.
+Run Python generators via `uv run --project bloq_py --no-sync python <script>`.
+Do not overwrite historical Monte Carlo archives or paper figures recorded in
+`docs/assets/source-provenance.json` without updating their provenance SHA-256
+records in lockstep.

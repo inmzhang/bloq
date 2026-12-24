@@ -1,6 +1,6 @@
 # CCZ-injected MAJ
 
-The majority carry slice consumes a caller-supplied CCZ state. Its interface exposes the next carry together with the intermediate wires needed by the UMA slice.
+Ripple-carry majority (`MAJ`) module consuming one external `ccz` triple and exporting the carry and intermediate wires required by `UMA`.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The majority carry slice consumes a caller-supplied CCZ state. Its interface exp
 ```{gallery-blog} ccz_injected_maj
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

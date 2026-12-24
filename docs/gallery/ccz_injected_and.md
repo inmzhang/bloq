@@ -1,6 +1,6 @@
 # CCZ-injected AND
 
-Three resource Ports receive a joint CCZ state from the caller. Multiplex data controls, selective caps, and conditional feedback produce the temporary AND output for later carry logic.
+Temporary logical AND slice coupling two `Multiplex` control wires to three caller-supplied `ccz` resource ports with selective caps and conditional feedback.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Three resource Ports receive a joint CCZ state from the caller. Multiplex data c
 ```{gallery-blog} ccz_injected_and
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

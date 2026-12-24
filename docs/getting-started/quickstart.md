@@ -1,17 +1,26 @@
 # Quick Start
 
-In this guide, we walk through compiling two simple logical computations:
-a static logical CNOT and a dynamic logical T gate. Each step is shown in
-Python, Rust, and the `bloq` CLI; pick whichever you installed in
-[Installation](installation.md). Both examples load built-in gallery graphs, so
-you do not need to write any source yet.
+Bloq supports two primary compilation workflows, demonstrated below on built-in
+gallery circuits at code distance $d = 3$:
 
-## Static Logical CNOT
+1. **Static Clifford compilation** (`cnot`), which lowers directly to Bloq IR
+   and emits a single deterministic Stim circuit.
+2. **Adaptive non-Clifford compilation** (`t_gate`), which lowers magic-state
+   cultivation retries and measurement-selected basis choices into structured
+   Bloq IR for dynamic execution or verification.
 
-### Load the gallery graph
+:::{note}
+The `BLOQIR 2` outputs shown below correspond to a development checkout of
+`main` (see [Installation](installation.md)).
+:::
 
-The `cnot` gallery entry implements a logical CNOT with control and target input
-and output ports. Load it and print its BLOG definition:
+## Static logical CNOT
+
+### 1. Load the block graph
+
+The `cnot` gallery entry implements a two-qubit logical CNOT via an ancilla
+patch and $\overline{Z}\otimes\overline{Z}$ / $\overline{X}\otimes\overline{X}$
+lattice-surgery merges between open temporal `Port` blocks:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -34,8 +43,6 @@ and output ports. Load it and print its BLOG definition:
 bloq gallery
 bloq view --gallery cnot --html
 ```
-The gallery command lists available entries; the viewer writes `cnot.html`.
-The BLOG source is displayed below and can also be opened in the editor's gallery.
 :::
 ::::
 
@@ -49,9 +56,11 @@ The BLOG source is displayed below and can also be opened in the editor's galler
 :::
 ::::
 
-### Compile to Bloq IR
+### 2. Compile to Bloq IR and visualize dependencies
 
-We then compile the block graph into Bloq IR format.
+Compiling at $d = 3$ resolves correlation surfaces, generates reusable physical
+circuit templates, composes cross-block stabilizer detectors, and binds output
+Pauli-frame equations:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -72,19 +81,27 @@ We then compile the block graph into Bloq IR format.
 :::{md-tab-item} CLI
 ```sh
 bloq compile --gallery cnot -d 3 --backend ir-text -o cnot.bloqir
+bloq view cnot.bloqir --svg --include-classical -o cnot.svg
 ```
 :::
 ::::
 
-Bloq IR is a graph-based representation of a physical quantum program. Quantum
-nodes place reusable circuit templates; classical nodes construct logical
-readouts, decode measurements, and compute control values. Quantum, value, and
-order edges describe their dependencies. The IR also retains detectors, logical
-boundary operators, dynamic regions, and source provenance.
+Because `cnot` contains neither retry regions nor runtime guards
+(`program.stats().is_static == True`), its IR forms a fixed DAG of quantum
+placements (`Quantum`), indexed logical readouts (`Observable`), and output
+Pauli-frame expressions (`Compute`). Render the dependency graph with
+`program.to_svg(include_classical=True)` (Python) or `program.to_svg(true)`
+(Rust):
 
-The same program can be saved as human-readable text (`.bloqir`) or compact binary
-(`.bloq`). See [Inspect and exchange Bloq IR](../backends/ir.md) for its structure,
-codecs, and inspection APIs. Here is the compiled CNOT in text form:
+```{raw} html
+<div class="bloq-output bloq-ir-graph" role="region" aria-label="CNOT IR graph including classical nodes" tabindex="0">
+```
+```{image} ../assets/quickstart-cnot-ir.svg
+:alt: Compiled CNOT dependency graph including quantum and classical nodes.
+```
+```{raw} html
+</div>
+```
 
 ```{raw} html
 <div class="bloq-output" role="region" aria-label="Compiled CNOT Bloq IR" tabindex="0">
@@ -96,46 +113,13 @@ codecs, and inspection APIs. Here is the compiled CNOT in text form:
 </div>
 ```
 
-{download}`Download the CNOT IR <../examples/quickstart-cnot.bloqir>`.
+{download}`Download complete CNOT Bloq IR (quickstart-cnot.bloqir) <../examples/quickstart-cnot.bloqir>`.
 
-### Visualize the IR graph
+### 3. Emit a static Stim circuit
 
-Export the graph as SVG, including its classical nodes:
-
-::::{md-tab-set}
-:::{md-tab-item} Python
-```python
-Path("cnot.svg").write_text(cnot_program.to_svg(include_classical=True), encoding="utf-8")
-```
-:::
-:::{md-tab-item} Rust
-```rust
-std::fs::write("cnot.svg", cnot_program.to_svg(true))?;
-```
-:::
-:::{md-tab-item} CLI
-```sh
-bloq view cnot.bloqir --svg --include-classical -o cnot.svg
-```
-:::
-::::
-
-```{raw} html
-<div class="bloq-output bloq-ir-graph" role="region" aria-label="CNOT IR graph including classical nodes" tabindex="0">
-```
-```{image} ../assets/quickstart-cnot-ir.svg
-:alt: Compiled CNOT dependency graph including quantum and classical nodes and nested regions.
-```
-```{raw} html
-</div>
-```
-
-### Optional: emit to Stim
-
-Bloq includes a default emitter from static Bloq IR to the Stim backend. It
-translates physical operations and logical readouts into a circuit with detector
-and observable annotations. See [Stim emission](../backends/emission.md#stim) for supported
-IR constructs and emission options.
+For static Clifford programs, the Stim emitter linearizes node templates in
+topological order and resolves all detectors and logical observables into one
+global measurement record (`rec[-k]`):
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -160,8 +144,6 @@ bloq emit cnot.bloqir -o cnot.stim
 :::
 ::::
 
-The following is the emitted noiseless CNOT circuit:
-
 ```{raw} html
 <div class="bloq-output" role="region" aria-label="Emitted CNOT Stim circuit" tabindex="0">
 ```
@@ -172,16 +154,17 @@ The following is the emitted noiseless CNOT circuit:
 </div>
 ```
 
-{download}`Download the Stim circuit <../examples/quickstart-cnot.stim>`.
+{download}`Download emitted Stim circuit (quickstart-cnot.stim) <../examples/quickstart-cnot.stim>`.
 
-## Dynamic Logical T Gate
+(dynamic-logical-t-gate)=
+## Dynamic logical $T$ gate
 
-### Load the gallery graph
+### 1. Load the block graph
 
-The `t_gate` implements a logical T gate using a cultivated T resource state
-and gate teleportation. It demonstrates dynamic features: a repeat-until-success
-cultivation protocol and measurement-basis selection conditioned on a logical
-measurement result.
+The `t_gate` gallery layout couples a cultivated `T` block (`[1, 0, 0]`) to a
+data wire through a spatial $\overline{Z}\otimes\overline{Z}$ merge (`mzz`) and
+terminates the ancilla in a selective `XY` measurement cap (`resolve 5 if !mzz`,
+selecting $X$ when `mzz == 0` and $Y$ when `mzz == 1`):
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -203,7 +186,6 @@ measurement result.
 ```sh
 bloq view --gallery t_gate --html
 ```
-Open `t_gate.html` to inspect the gallery graph.
 :::
 ::::
 
@@ -217,7 +199,7 @@ Open `t_gate.html` to inspect the gallery graph.
 :::
 ::::
 
-### Compile to Bloq IR
+### 2. Compile to dynamic Bloq IR
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -238,11 +220,34 @@ Open `t_gate.html` to inspect the gallery graph.
 :::{md-tab-item} CLI
 ```sh
 bloq compile --gallery t_gate -d 3 --backend ir-text -o t-gate.bloqir
+bloq view t-gate.bloqir --svg --include-classical -o t-gate.svg
 ```
 :::
 ::::
 
-The resulting IR retains runtime control alongside physical circuits:
+Unlike `cnot`, this program cannot be emitted as a single static Stim circuit
+(`emit_stim` raises `StimEmissionError`):
+
+- **Nested `RepeatUntilSuccess` region (`N4`):** Encapsulates $T$-state
+  cultivation and escape. Inside the region body, a `Compute` node takes the
+  Boolean OR of two logical observable `Flip` predictions as the restart
+  predicate (`true` repeats; `false` accepts), while physical postselection
+  syndromes (`restart`) abort failed attempts early.
+- **Guarded basis selection (`N2`):** Decoded `mzz` (`Observable 2`, node `N8`)
+  drives mutually exclusive guards enabling either the transversal $X$-readout
+  instance or the twist $Y$-readout instance, together with conditionally
+  activated `Observable fragment` nodes (`when`) that compose into the surviving
+  data output's Pauli-frame observable (`Observable 3`, node `N12`).
+
+```{raw} html
+<div class="bloq-output bloq-ir-graph" role="region" aria-label="T Gate IR graph including classical nodes" tabindex="0">
+```
+```{image} ../assets/quickstart-t-ir.svg
+:alt: Compiled T-gate dependency graph showing quantum nodes, classical readouts, guarded fragments, and the RepeatUntilSuccess cultivation region.
+```
+```{raw} html
+</div>
+```
 
 ```{raw} html
 <div class="bloq-output" role="region" aria-label="Compiled dynamic T gate Bloq IR" tabindex="0">
@@ -254,52 +259,18 @@ The resulting IR retains runtime control alongside physical circuits:
 </div>
 ```
 
-{download}`Download the T-gate IR <../examples/quickstart-t.bloqir>`.
-The cultivation region uses `RepeatUntilSuccess`. Decoded `mzz` controls guarded
-quantum instances for the selective X/Y measurement, and classical dependencies
-carry corrected logical readouts. Inside the region, a `Compute` node ORs the
-two observables' `Flip` outputs and supplies the explicit restart predicate.
-Both decoder predictions must be false for success; physical postselection
-failures also retry.
+{download}`Download complete T-gate Bloq IR (quickstart-t.bloqir) <../examples/quickstart-t.bloqir>`.
 
-### Visualize the IR graph
-
-::::{md-tab-set}
-:::{md-tab-item} Python
-```python
-Path("t-gate.svg").write_text(t_program.to_svg(include_classical=True), encoding="utf-8")
-```
-:::
-:::{md-tab-item} Rust
-```rust
-std::fs::write("t-gate.svg", t_program.to_svg(true))?;
-```
-:::
-:::{md-tab-item} CLI
-```sh
-bloq view t-gate.bloqir --svg --include-classical -o t-gate.svg
-```
-:::
-::::
-
-```{raw} html
-<div class="bloq-output bloq-ir-graph" role="region" aria-label="T Gate IR graph including classical nodes" tabindex="0">
-```
-```{image} ../assets/quickstart-t-ir.svg
-:alt: Compiled T Gate dependency graph including quantum and classical nodes and nested regions.
-```
-```{raw} html
-</div>
-```
-
-See the [Bloq IR chapter](../backends/ir.md) of the User Guide for node kinds,
-output frames, observable composition, and retry conditions.
+To verify or simulate dynamic Bloq IR, lower it to the [Bloq VM](../backends/vm.md);
+for static circuit-distance analysis of a fixed selective path, compile a
+[Clifford proxy](../backends/verification.md).
 
 ## Next steps
 
-- Read the [User Guide](../user-guide.md) to learn the basic concepts and how
-  compilation works.
-- Explore the [Examples](../gallery/index.md) to see built-in computations and
-  their block graphs in [BLOG format](../graphs/blog.md).
-- Consult the references for the complete [Python API](../api/python.rst),
-  [Rust API](../api/rust.md), and [CLI](../reference/cli.md).
+- [Interactive Editor](editor.md) — author geometry and live BLOG in 3D.
+- [User Guide](../user-guide.md) — formal model, correlation surfaces, circuit
+  constructions, Bloq IR semantics, and verification layers.
+- [Examples](../gallery/index.md) — 35 built-in Clifford, magic-state factory,
+  and arithmetic block graphs.
+- [CLI](../reference/cli.md), [Python API](../api/python.rst), and
+  [Rust API](../api/rust.md) — complete interface specifications.

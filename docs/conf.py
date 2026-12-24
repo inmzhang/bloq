@@ -321,8 +321,6 @@ def _guide_navigation(app, pagename, templatename, context, doctree):
     def reparent(entry):
         if entry.aria_label == "Tutorials":
             entry.caption_only = True
-        if entry.aria_label == "Backend Emission":
-            entry.children = []  # Detailed workflow pages stay linked from the chapter.
         for child in entry.children:
             child.parent = entry
             reparent(child)

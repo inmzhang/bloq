@@ -1,6 +1,6 @@
 # GHZ with patch rotations
 
-The four GHZ patches pass through rotation blocks before reaching their output Ports. These blocks change patch boundary orientation during the computation, rather than rotating a whole module instance.
+Explicit 90° `rotate` blocks reorient patch boundaries. The output is a four-qubit GHZ state with a Hadamard applied to each qubit.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The four GHZ patches pass through rotation blocks before reaching their output P
 ```{gallery-blog} ghz_patch_rotations
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

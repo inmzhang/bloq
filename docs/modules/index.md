@@ -1,158 +1,99 @@
 # Modules
 
-Modules define reusable block graph components that can be composed into larger
-surface code computations. Define a component once, then place instances of it
-wherever that operation is needed. Each instance has its own geometry placement
-and logical values, while sharing the same definition.
+Modules encapsulate block-graph subcircuits behind typed quantum and classical
+interfaces so multi-stage surface-code architectures—such as ripple-carry adders
+and rotation chains—can be verified and solved compositionally rather than
+authored as monolithic flat coordinate grids.
 
-Reuse keeps repeated layouts consistent and makes larger graphs easier to build,
-check, and understand. A component exposes a small named interface, so its caller
-can connect operations without managing their internal block IDs or action names.
-Definitions can contain other instances, allowing a circuit to be assembled at
-several levels of detail.
+A **definition** (`module Name { ... }`) owns a private namespace of block IDs,
+spacetime coordinates, branch regions, and actions, exposing only declared
+quantum `Port`s and Boolean inputs/outputs. An **instance** places a definition
+under an affine lattice transform in a parent module. The root definition
+`module main` defines the external boundary of the complete program.
 
-A **definition** contains blocks, pipes, [actions](../graphs/actions.md), and its
-public interface. An **instance** places that definition in a parent graph. The
-parent connects quantum ports and passes classical results between instances.
+Module ownership can be rendered without flattening the hierarchy via
+`write_module_html_viewer` / `write_module_gltf_file` in Rust (`viz` feature) or
+`export_html_viewer(..., module_view=True)` / `export_gltf(..., module_view=True)`
+in Python, and via `bloq view --module-view` on the CLI.
 
-The **root module**, named `main`, is the entry point for the complete
-computation. It can contain its own blocks and actions as well as child
-instances, and connects those children into the larger graph. Its quantum ports
-define the computation's external inputs and outputs, and its classical outputs
-expose named logical results. The other named definitions form its reusable
-component library.
+## Composition model
 
-The module viewer groups instances by definition. With the Rust
-[`viz` feature](../guide.md#render-a-graph) and `bloq::prelude::*`, call
-`graph.write_module_html_viewer(2.0, "modules.html", &[])?` for an interactive
-legend or `graph.write_module_gltf_file(2.0, "modules.gltf", &[])?` for a
-colored model. Python exposes the same views through `module_view=True` on
-`export_html_viewer` and `export_gltf`. Both leave the authored hierarchy intact.
-
-## Module structure
-
-| Part | BLOG spelling | Purpose |
+| Construct | `BLOG` syntax | Role |
 | --- | --- | --- |
-| Definition | `module Stage { ... }` | Store a reusable block graph |
-| Quantum port | `in q_in: data = 0` | Expose a logical boundary at a Port block |
-| Classical input or output | `in basis`, `out bit = mz` | Receive or export a Boolean value |
-| Instance | `child0: Stage @ [0, 0, 0]` | Place a definition in its parent |
-| Quantum connection | `child0.q_out -> child1.q_in` | Join two quantum boundaries |
-| Classical binding | `read.bit => cap.basis` | Supply a value to a child's classical input |
+| Definition | `module Stage { ... }` | Reusable parameterized block-graph component |
+| Quantum interface | `in q_in: data = 0`<br>`out q_out: data = 2` | Bind a public port name and resource tag to a local `Port` block |
+| Classical interface | `in sel`<br>`out parity = m0 ^ m1` | Declare a required Boolean input or export a corrected Boolean expression |
+| Instance placement | `s0: Stage @ [2, 0, 4] rotate Z 180` | Instantiate `Stage` under rotation $R$ about $[0,0,0]$ followed by translation $t$ |
+| Quantum seam | `s0.q_out -> s1.q_in`<br>`0 -H> s0.q_in` | Elide interface `Port`s and fuse adjacent neighbor blocks (or re-export to a parent `Port`) |
+| Classical binding | `s0.parity => s1.sel` | Route a parent value or child classical output into a child classical input |
 
-### Definitions
+### Quantum interfaces and seam fusion
 
-A definition owns its local blocks, pipes, actions, and interface. Its block
-IDs and action names belong to that definition. Reusing it does not require
-renaming those elements by hand. Each instance gives them a separate context.
+Every quantum port of every child instance must be connected **exactly once** in
+its parent:
 
-A definition may also contain child instances. Definitions can be nested,
-but cannot call themselves through a cycle.
+1. **Child-to-child fusion (`c0.out -> c1.in` or `-H>`):** Both child `Port`
+   blocks are removed and their interior neighboring blocks are joined directly.
+   After applying each instance's placement transform, the two interior blocks
+   must occupy adjacent connectable cells with matching port polarity
+   (`output` $\to$ `input`), identical resource tags (`data`, `ccz`, etc.), and
+   compatible patch boundary bases. Hadamard flags compose mod 2 across the
+   three participating segments (the two child `Port` pipes and the parent
+   connection): an odd total yields a `-H>` seam and an even total yields `->`.
+2. **Parent re-export (`parent_port -> c0.in` or `c1.out -> parent_port`):**
+   Exposes a child boundary as part of the parent's own public interface when a
+   parent `Port` coincides with the transformed child `Port` position and
+   matches its polarity and resource tag, or connects a child boundary directly
+   to a parent-owned interior block.
 
-### Quantum ports
+Connections never perform automatic spatial or temporal routing. Resource tags
+(`data`, `ccz`, `t`, etc.) enforce static interface typing without inserting
+state-preparation circuits.
 
-A quantum interface names the Port blocks through which logical states enter
-or leave a definition:
+### Rigid-body transforms and orientation constraints
 
-| Declaration | Meaning |
-| --- | --- |
-| `in q_in: data = 0` | Incoming logical state at Port block 0 |
-| `out q_out: data = 2` | Outgoing logical state at Port block 2 |
-
-The connection determines the patch face; the Port's role determines whether
-the interface is an input or output. Explicit temporal roles are independent
-of the past or future connection; `role=auto` infers the role from time.
-Spatial Ports require an explicit role. A multiplex Port also retains the
-stationary output described in [Blocks and Pipes](../graphs/concepts.md).
-
-The parent must connect **every quantum port of each child instance exactly
-once**. To expose a child port at the parent's interface, connect it to a parent
-Port at the same position after rotation and translation, with the same input
-or output direction and resource type. To compose children, connect an output
-to an input of the same resource type. Their exposed neighboring blocks must
-be adjacent with compatible faces; a Hadamard seam supplies a basis change.
-Connections provide no automatic routing. The parent's public inputs and
-outputs remain open to its caller.
-
-The **resource type** is an annotation of a port's intended use. It does not
-change the geometry or physical instructions generated by compilation.
-`data` labels an ordinary logical wire; `ccz` labels a qubit of a three-qubit
-$|CCZ\rangle$ resource. The
-[CCZ teleportation example](../graphs/actions.md#ccz-gate-teleportation) declares
-three inputs such as `in ccz_0: ccz = 3`, one for each resource qubit. The caller
-supplies their joint state. Simulation and verification setups can use these
-annotations to choose input states and expected logical behavior. Module
-validation checks that connected ports have matching labels; the annotations
-themselves do not prepare or certify the resource state.
-
-### Classical inputs and outputs
-
-A classical interface carries Boolean values.
-`in basis` declares an input that the parent must supply.
-`out bit = mz` exports a named measurement, while `out odd = m1 ^ m2`
-exports an expression. Measurement values are corrected logical results, as
-explained in [Actions](../graphs/actions.md#named-measurement).
-
-The parent uses the public name, such as `read.bit`, rather than the child's
-private measurement name `mz`. A binding such as `read.bit => cap.basis`
-supplies that result to another instance. It creates a classical dependency
-and does not add a pipe between patches.
-
-Each required classical input binds once. Dependencies must remain acyclic,
-and an executable root has no unresolved classical inputs. Composition also
-rechecks named readouts against the quantum outputs that remain live after
-connection.
-
-### Instances and placement
-
-An instance names its definition and gives its placement. For example,
-`child1: Stage @ [0, 0, 1] rotate Z 180` rotates the definition about its own
-origin, then translates it into the parent. For a local position $p$, the
-parent position is
+An instance placement `inst: Def @ t rotate Axis deg` maps every local
+coordinate $p \in \mathbb{Z}^3$ to
 
 $$
-p_{\mathrm{parent}} = R p + t.
+p_{\mathrm{parent}} = R p + t,
 $$
 
-The transform applies to blocks, pipes, action targets, and interface positions.
-Nested instances compose these transforms. The names `child0.q_in` and
-`child1.q_in` identify different uses of the same public port.
+transforming block anchors, pipe directions, face bases, and action targets
+recursively across nested hierarchies. Allowed rotations $R \in SO(3, \mathbb{Z})$
+depend on the primitives anywhere inside `Def`'s transitive hierarchy:
 
-Static definitions with default cube heights can rotate about any axis.
-Definitions containing T, selective, walking, patch rotation, or custom height
-blocks must preserve `+Z`. Y blocks permit coordinate half turns. The supported
-orientation is checked across the complete nested definition.
-
-### Quantum connections
-
-The parent writes each quantum connection explicitly:
-
-| Connection | Effect |
+| Primitives present in `Def` | Permitted instance rotations |
 | --- | --- |
-| `0 -> child0.q_in` | Replace the child's input Port with parent block 0 |
-| `child0.q_out -> child1.q_in` | Remove the two child Ports and join their neighboring blocks |
-| `child1.q_out -> 1` | Replace the child's output Port with parent block 1 |
+| Static `height=d` cubes, pipes, `Port`s, and fixed `X`/`Z` measurement caps only | Arbitrary $90^\circ$ rotations about `X`, `Y`, or `Z` |
+| Temporal or spatial `Y` blocks | Identity or $180^\circ$ half-turns about coordinate axes |
+| `T`, selective caps, `walk`, `rotate`, or non-default `height` cubes | Rotations about `Z` only (preserving forward time $+Z$) |
 
-Place the instances so the exposed boundaries are compatible. Directions,
-resource types, face bases, and geometry must agree after transformation.
-Connections add no automatic routing. On a direct child-to-child connection,
-an authored `-H>` composes with the Hadamards on both child Port pipes.
-Pairs cancel, so the seam changes basis only when the total count is odd.
+The constraints are cumulative. Combining a `Y` block with any time-oriented
+primitive in the last row permits only the identity ($0^\circ$) or
+`rotate Z 180`. Quarter-turns about `Z` ($\pm90^\circ$) violate the `Y`
+constraint.
 
-Child action targets follow the instance's rotation and translation. Feedback
-on a consumed Port transfers to the retained wire in its endpoint Pauli frame;
-X and Z exchange when it crosses a Hadamard pipe. The compiler composes
-measurement correlation surfaces across the seam, so feedback in `child0` can
-flip a measurement in `child1` and create a dependency between their actions.
-A child's public Boolean inputs are supplied through explicit classical bindings.
+### Classical interfaces and cross-seam causality
+
+Classical inputs (`in name`) must each be bound once via `=>`, and the resulting
+inter-module Boolean dependency graph must be acyclic (`main` cannot declare
+unresolved classical `in` parameters). When a child's `feedback` targets a
+consumed interface `Port`, compilation transfers the Pauli correction onto the
+fused seam wire in the appropriate local frame (swapping $X \leftrightarrow Z$
+across `-H>`). Because correlation surfaces compose across module seams
+(see [Correlation Surfaces](../theory/correlation-surfaces.md#module-composition)),
+upstream feedback in one instance can toggle a downstream readout in another,
+and live-output closure is verified both per definition and on the linked root
+graph.
 
 ## Examples
 
-### Compose three CNOTs
+### Sequential composition: three cascaded CNOTs
 
-`main` places `child0`, `child1`, and `child2` from one `CNOT` definition. Each
-uses the same control and target logical qubits. The parent connects each
-CNOT's outputs directly to the next CNOT's inputs.
+`main` instantiates a single `CNOT` definition three times along $+Z$ and fuses
+each stage's outputs directly into the next stage's inputs, retaining only four
+parent-owned external `Port`s:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -181,25 +122,11 @@ CNOT's outputs directly to the next CNOT's inputs.
 :modules:
 ```
 
-The internal Ports disappear at the seams. The external Ports remain the
-parent's input and output interface. All three CNOT instances share one
-definition and its module color; the parent owns the four external Ports.
+### Multi-module arithmetic slice: AND–MAJ–UMA
 
-### Controlled-adder
-
-A bulk stage of a controlled adder combines the gallery's CCZ-injected **AND**,
-**MAJ** (majority), and **UMA** (unmajority and add) components, following the
-arithmetic layouts in [Low et al., *A Denser Planar Surface Code*](https://arxiv.org/abs/2605.30455).
-AND forms the temporary bit $i'_k = q \land i_k$. MAJ combines it with the
-incoming carry $c_k$ and target bit $t_k$ to produce the outgoing carry
-$c_{k+1}$. UMA uncomputes the temporary carry information and extracts the sum
-bit `out_k`.
-
-`main` places these definitions as `child0`, `child1`, and `child2`. The AND
-output feeds MAJ, and four MAJ outputs feed UMA. UMA's input Port pipes for
-`c_k` and `c_k_xor_t_k` supply the two Hadamards, so all four connections
-use `->`. AND and MAJ each receive one supplied
-$|CCZ\rangle$ state through three resource Ports.
+A single ripple-carry controlled-adder bit-slice composes CCZ-injected `AND`
+($i'_k = q \land i_k$), `MAJ` (carry propagation $c_{k+1}$), and `UMA` (carry
+uncomputation and sum extraction), following Low et al.[^low26]:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -229,14 +156,12 @@ $|CCZ\rangle$ state through three resource Ports.
 :modules:
 ```
 
-Each component retains its own measurements, resolves, and feedback. The parent
-owns the external Ports and the connecting cube. This standalone bulk slice is
-an analysis example: its named readouts still touch live outputs. The
-[complete controlled adder](adder.md) connects neighboring stages and closes
-those readouts for execution.
+In isolation, this open bulk slice leaves intermediate carry readouts open on
+live outputs and therefore serves as a structural analysis fixture rather than a
+standalone compilable root; [Controlled Addition](adder.md) terminates the carry
+chain with head and tail modules so all readouts close before live outputs.
 
-Continue with [BLOG Format](../graphs/blog.md) to write and exchange complete
-module hierarchies as source files.
+[^low26]: G. H. Low et al., *A Denser Planar Surface Code*, [arXiv:2605.30455 (2026)](https://arxiv.org/abs/2605.30455).
 
 ```{toctree}
 :hidden:

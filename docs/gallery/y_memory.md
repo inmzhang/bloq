@@ -1,6 +1,6 @@
 # Y-basis memory
 
-Y initialization and measurement surround a memory cube. The Y boundaries exercise the corresponding preparation and readout constructions without open logical Ports.
+Closed single-patch Y-basis memory experiment bracketing a memory cube with twist-based temporal Y initialization and readout.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Y initialization and measurement surround a memory cube. The Y boundaries exerci
 ```{gallery-blog} y_memory
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

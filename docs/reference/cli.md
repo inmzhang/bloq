@@ -1,41 +1,33 @@
 # CLI Reference
 
-The `bloq` executable turns BLOG source into physical IR or Stim circuits. It also
-converts, validates, and inspects saved IR and renders source and dependency
-graphs. Native installations and the Python package use the same command runner. See
-[installation](../getting-started/installation.md#cli) for package options.
+The `bloq` command-line executable compiles `BLOG` specifications into
+[Bloq IR](../backends/ir.md) or [Stim](../backends/emission.md#stim) circuits,
+converts and audits saved IR artifacts, and exports 3D geometry viewers and IR
+dependency SVGs. Both native `bloq-cli` installations and the `bloq-py` Python
+distribution execute the same Rust command runner (`bloq_cli::run`).
 
-Use `bloq --help` or `bloq <command> --help` for the options supported by your
-installed version. Compilation starts from BLOG; `emit`, `stats`, and `validate`
-start from a saved program and do not compile the source again.
-
-## Commands and source selection
+## Synopsis and exit codes
 
 ```text
-bloq [OPTIONS] [INPUT]       # shortcut for bloq compile
-bloq compile [OPTIONS] [INPUT]
+bloq [OPTIONS] -d <DISTANCE> (<INPUT> | --gallery <ID>)   # root shortcut for `bloq compile`
+bloq compile [OPTIONS] -d <DISTANCE> (<INPUT> | --gallery <ID>)
 bloq emit [OPTIONS] <INPUT>
 bloq validate <INPUT>
 bloq stats <INPUT>
-bloq view [OPTIONS] [INPUT]
+bloq view [OPTIONS] (<INPUT> | --gallery <ID>)
 bloq gallery
 bloq completion <SHELL>
 ```
 
-`compile` accepts exactly one BLOG path or `--gallery ID`. `view` accepts the same
-choices and also supports saved IR. Run `bloq gallery` to list the installed
-entries and categories.
+- **Global verbosity flags:** `-v, --verbose` (stage diagnostics on `stderr`)
+  and `-q, --quiet` (suppress status messages while retaining errors and
+  requested `stdout` payloads) are global flags accepted before or after any
+  subcommand; passing both is a parse error.
+- **Exit status:** `0` on success (including `--help`, `--version`, and broken
+  output pipes closed early by downstream readers), `1` on domain/compile/I/O
+  failure, and `2` on CLI argument-parsing conflicts.
 
-`-v, --verbose` adds compilation diagnostics; `-q, --quiet` suppresses status
-output. They conflict with each other. Place them after a named subcommand, for
-example `bloq compile --quiet input.blog -d 3`. Quiet mode retains errors and
-requested artifact or inspection output. `bloq --version` prints the version.
-
-Exit status is **0** for success, **1** for command failure, and **2** for argument
-parsing errors. Help and a reader closing an output pipe also return 0. A parsed
-argument that fails a later check, such as an unsupported distance, returns 1.
-
-## Compile
+## `bloq compile`
 
 ```sh
 bloq compile memory.blog -d 3 --backend ir-text -o memory.bloqir
@@ -43,75 +35,56 @@ bloq compile --gallery y_memory -d 3,5 --backend ir-binary -o memory.bloq
 bloq compile --gallery cnot -d 3 --fill 0 -o cnot-memory.stim
 ```
 
-| Option | Meaning |
+| Option | Semantics |
 | --- | --- |
-| `-d, --distance` | Required code distance; repeat or comma-separate values. Each must be odd and in `3..=255` |
-| `--backend` | `stim` (default), `ir-text`, or `ir-binary` |
-| `--auto-fill` | Close an open Clifford source into every compatible memory experiment and compile all variants |
-| `--fill N` | Compile only compatible fill N, indexed from zero |
-| `-j, --jobs N` | Concurrent distance/fill targets; positive integer. Default: available cores capped at 4 |
-| `--limit FIELD=COUNT` | Override a compiler resource field; repeat for several fields, or use `unlimited` |
-| `--prepare-t-with-mpps` | Use product-state resets and one stabilizer MPP instead of T-state cultivation |
-| `--align-moments` | Align compatible Clifford node moments by z layer in noiseless Stim; requires `--backend stim` |
-| `--clifford-proxy` | Replace T resources with perfect ports and sample a static selective path |
-| `--proxy-seed SEED` | Reproducible seed, requires `--clifford-proxy` |
-| `-o, --output PATH` | Output path, or base path for multiple targets |
-| `-p, --print` | Write artifact data to stdout; conflicts with `--output` |
+| `-d, --distance <D[,D...]>` | Required odd code distance(s) in `3..=255` (repeatable or comma-separated) |
+| `--backend <BACKEND>` | `stim` (default), `ir-text` (`.bloqir`), or `ir-binary` (`.bloq`) |
+| `--auto-fill` | Close open ports of a static Clifford graph into a covering set of compatible memory experiments (via greedy incompatibility-graph coloring) and compile each variant (conflicts with `--fill`) |
+| `--fill <N>` | Compile only zero-indexed auto-fill variant `N` (conflicts with `--auto-fill` at parse time) |
+| `-j, --jobs <N>` | Maximum concurrent `(distance, fill)` compilation targets (default: `min(cores, 4)`) |
+| `--limit <FIELD=COUNT\|unlimited>` | Override a `ModuleCertificationLimits` field (repeatable; last value per field wins) |
+| `--prepare-t-with-mpps` | Skip cultivation retries using product-state resets, one physical `T` gate, and a noiseless stabilizer `MPP` per `T` block |
+| `--align-moments` | Merge compatible Clifford moments within each $z$ layer (`--backend stim` only) |
+| `--clifford-proxy` | Replace `T` blocks with ideal Clifford ports and sample one jointly reachable static selective path |
+| `--proxy-seed <SEED>` | Deterministic RNG seed for `--clifford-proxy` (requires `--clifford-proxy`; recorded in IR metadata) |
+| `-o, --output <PATH>` | Destination path (or base stem when emitting multiple targets; conflicts with `--print`) |
+| `-p, --print` | Stream compiled artifact to `stdout` (conflicts with `--output`; IR backends reject multi-target `--print`) |
 
-### Output files and streams
+### Output naming, preflight checks, and file safety
 
-Without `--output`, files are named `<stem>-d<D>[-fill<N>].<extension>` next to the source.
-Gallery runs write to the current directory.
-Extensions are `.stim`, `.bloqir`, and `.bloq`.
+- **Default filenames:** Omitting `--output` writes `<stem>-d<D>[-fill<N>].<ext>`
+  beside the input `.blog` file (or in the current working directory for
+  `--gallery`). A `-fill<N>` suffix is appended whenever `--auto-fill` or
+  `--fill <N>` is active.
+- **Explicit `--output`:** Used verbatim when a run produces a single target
+  (even with `--fill <N>`). Otherwise, `-d<D>` is inserted before `<PATH>`'s
+  extension when multiple distances are requested, and `-fill<N>` is inserted
+  independently when multiple fill variants are emitted.
+- **Collision preflight and atomic write checks:** Before compiling, `bloq`
+  rejects duplicate resolved output paths (such as `-d 3,3`) and output paths
+  aliasing the input file (including hard links). Symlink destinations and
+  missing parent directories fail during atomic file writing. Multi-target runs
+  are not transactional across separate files.
 
-An explicit output path is used unchanged for one target, regardless of backend.
-With `-d 3,5 -o memory.bloq`, the files are `memory-d3.bloq` and
-`memory-d5.bloq`. A `-fill<N>` suffix is added when several fill variants are
-emitted. Choose an extension matching the backend so later commands select the
-correct codec.
+### Semantic and budget constraints
 
-Status and stage progress go to stderr.
-`--print` reserves stdout for artifact data, including raw binary bytes for `ir-binary`.
-Stim can print several artifacts consecutively, with their labels on stderr;
-stdout alone does not preserve those file boundaries. Print one target per call
-when a consumer expects one circuit. The IR backends reject multi-artifact
-`--print` runs.
+Compilation preserves open `Port`s unless `--auto-fill` or `--fill` is passed
+(both materialize a flat Clifford projection and reject `T` or selective graphs).
+`--backend stim` rejects `RepeatUntilSuccess` regions, unpinned quantum guards,
+and `Discard` effects; use `ir-text` or `ir-binary` to retain dynamic control.
+With `--prepare-t-with-mpps`, `bloq stats` reports `Static: Yes` if cultivation
+retries were the only source of dynamic control. Static Stim emission still
+rejects the physical `T` gate. For distance analysis, `--clifford-proxy`
+substitutes ideal Clifford ports and pins selective caps without projecting
+structural `branch` regions or simulating non-Clifford channels.
 
-File writes replace regular destinations atomically. Output paths that alias the
-input, including hard links, are rejected, as are symlink destinations. Parent
-directories must already exist. A run producing several files is not one atomic
-transaction: completed files can remain if another target fails.
+Exhausting a `--limit` field aborts compilation with a resource-budget refusal
+rather than proving the input graph invalid (see
+[Verification and Limitations](../backends/verification.md#resource-budget-refusals-versus-semantic-invalidity)).
 
-### Source and backend semantics
+## `bloq emit`
 
-Compilation preserves the authored source, including ideal open seams.
-Ports are never filled implicitly.
-`--auto-fill` and `--fill` are separate Clifford experiment transforms and materialize a flat graph.
-They do not accept T/selective graphs. `--fill N` selects from the same variants
-as `--auto-fill`; if both are given, the selected fill wins.
-
-The static Stim backend cannot emit `RepeatUntilSuccess` regions or unpinned guarded quantum membership.
-Choose an IR backend to retain the program's control semantics.
-`--clifford-proxy` is for static distance checks. It does not simulate the original T computation and does not project structural branches.
-The seed is reused across that run's distances/fills and is recorded in the resulting IR metadata.
-
-`--jobs` changes target concurrency, not emitted artifacts.
-A one-target run ignores it; module compilation has its own worker policy.
-Compilation stages describe current work, not a completion percentage or ETA.
-
-### Resource limits
-
-```sh
-bloq compile input.blog -d 3 --backend ir-binary -o output.bloq \
-  --limit max_witness_nodes=2000000 --limit max_boolean_steps=unlimited
-```
-
-The last override for a field wins.
-Source size, allocation, realization, proof, and search caps remain finite by default; cumulative compiler Boolean work has an unlimited default.
-Overrides are not total-memory or wall-clock limits.
-An exhausted budget is a resource refusal, not proof of an invalid source or an unreachable choice.
-
-## Emit saved IR
+Converts or lowers a saved Bloq IR v2 file without recompiling `BLOG`:
 
 ```sh
 bloq emit memory.bloq -o memory.stim
@@ -120,104 +93,57 @@ bloq emit memory.bloqir --backend ir-binary -o memory.bloq
 bloq emit memory.bloqir --validate --print
 ```
 
-| Option | Meaning |
+| Option | Semantics |
 | --- | --- |
-| `--backend` | `stim` (default), `ir-text`, or `ir-binary` |
-| `--validate` | Run the full IR well-formedness audit before emission or conversion |
-| `--align-moments` | Noiseless aligned Stim; rejects IR backends |
-| `-o, --output PATH` | Output path; default replaces the input extension |
-| `-p, --print` | Artifact data on stdout; conflicts with `--output` |
+| `--backend <BACKEND>` | `stim` (default), `ir-text`, or `ir-binary` |
+| `--validate` | Run the full whole-program `Bloq::validate` audit prior to emission |
+| `--align-moments` | Emit moment-aligned noiseless Stim (`--backend stim` only) |
+| `-o, --output <PATH>` | Output path (defaults to replacing input extension; must not overwrite input) |
+| `-p, --print` | Stream output to `stdout` |
 
-The extension selects the input codec: `.bloq` is binary and `.bloqir` is text.
-For other extensions, the loader tries text and then binary. Giving binary data a
-`.bloqir` extension therefore fails instead of selecting a different codec.
+**Input codec dispatch:** `.bloq` selects binary and `.bloqir` selects text. For
+other extensions, the CLI attempts text parsing first—preserving text/version
+diagnostics whenever a `BLOQIR` header is present—and falls back to binary
+decoding otherwise. (Python's `Bloq.load`/`Bloq.save` instead require explicit
+`.bloqir` or `.bloq` extensions.)
 
-IR conversion preserves the program without recompiling BLOG. Decoding checks
-the format, while `--validate` additionally audits the complete IR. Ordinary
-emission retains its backend checks but does not run that audit. Request it for
-external or hand-edited programs. When converting to the input's existing codec,
-provide a different `--output` path or use `--print`: overwriting the input is
-rejected.
-
-## Inspect IR structure
+## `bloq stats` and `bloq validate`
 
 ```sh
 bloq stats program.bloqir
-bloq stats program.bloq
+bloq validate program.bloq
 ```
 
-Prints a tree with compiled templates, nodes, edges, and `Static: Yes/No`.
-Nodes and edges include a breakdown by concrete type across all nested graph
-levels. Every stored region body counts once, independently of runtime retries.
-Zero-count types are shown too.
+- **`bloq stats <INPUT>`:** Decodes `.bloqir` or `.bloq` and prints template,
+  node, and edge counts summed across all nested `SubGraph` levels (counting
+  each stored `RepeatUntilSuccess` body once), plus `Static: Yes/No`. A program
+  is `Static` if and only if it contains no `RepeatUntilSuccess` region,
+  node/region `activation` predicate, quantum membership guard, guarded quantum
+  edge, or `Discard` node (`Static: Yes` does not by itself imply Stim
+  emittability if backend-unsupported constructs exist).
+- **`bloq validate <INPUT>`:** Executes `Bloq::validate()` on saved IR (not
+  `.blog` source) and reports the first structural or semantic violation.
 
-Static means the IR contains no conditional or retry region, activation
-predicate, quantum membership guard, guarded quantum seam, or discard.
-Ordinary classical computation and fixed-tape conditional Pauli corrections
-retain a fixed execution structure. Static does not guarantee Stim emittability.
-
-The command reads either IR codec without flattening, recompiling, or running
-the whole-program audit. Overflowing structural counts return errors. Use `bloq validate`
-for an explicit audit.
-Rust exposes `program.stats()?`; Python exposes `program.stats()` with read-only
-fields and the same printable summary.
-
-## Validate saved IR
+## `bloq view`, `bloq gallery`, and `bloq completion`
 
 ```sh
-bloq validate memory.bloqir
-bloq validate memory.bloq
-```
-
-Runs the full IR audit and reports the first violation.
-The audit checks graph structure, dependencies, boundaries, and control regions.
-Success establishes IR well-formedness; it does not compare the program with an
-intended logical map, simulate a shot, or guarantee that Stim can emit it.
-
-This command accepts IR, not BLOG. Source validation occurs through graph APIs
-and compilation. Use `emit --validate` when an audit should gate conversion or
-Stim emission in the same invocation.
-
-## View a graph
-
-```sh
-bloq view memory.blog
 bloq view --gallery cnot --html
-bloq view --gallery cnot --gltf --pop-face=-Y
 bloq view --gallery three_bit_adder --module-view --html
 bloq view cnot.bloqir --svg --include-classical -o cnot-ir.svg
-```
-
-| Option | Meaning |
-| --- | --- |
-| `--gltf` | Generate a graph model |
-| `--html` | Generate an HTML viewer with its model embedded |
-| `--svg` | Render saved `.bloqir` or `.bloq` IR as a nested dependency graph |
-| `--include-classical` | Show classical nodes and their edges in IR SVG |
-| `--module-view` | Color source geometry by module definition, with a legend; the hierarchy is preserved |
-| `-o, --output PATH` | IR SVG path; default replaces the input extension with `.svg` |
-| `--pipe-length FLOAT` | Rendered pipe length, default `2.0` |
-| `--pop-face DIRECTION` | Remove outward faces toward `+X`, `-X`, `+Y`, `-Y`, `+Z`, or `-Z`; repeat for several directions |
-
-Without a view flag, BLOG generates both model and HTML; saved IR generates SVG.
-It writes beside the source or in the current directory for gallery entries.
-For BLOG, `--gltf` and `--html` may be combined; `--output` and
-`--include-classical` apply only to saved IR. Geometry exports use a flattened
-rendering projection by default. `--module-view` retains the hierarchy and colors
-it by definition without changing the source. The model shows logical geometry,
-not a physical execution schedule.
-
-The IR SVG preserves region nesting and typed dependencies; it does not unroll
-retries or instantiate physical gates. Classical nodes are hidden unless
-`--include-classical` is given. SVG generation does not run a full IR audit.
-
-## Gallery and completions
-
-```sh
 bloq gallery
 bloq completion zsh > _bloq
 ```
 
-The gallery is versioned with the installed software; use its listing instead of assuming a historical list is current.
-Completion shells are `bash`, `elvish`, `fish`, `powershell`, and `zsh`.
-Install the generated script according to your shell's completion setup.
+| `bloq view` option | Target | Semantics |
+| --- | --- | --- |
+| `--gltf` / `--html` | `BLOG` / `--gallery` | Export glTF 2.0 model and/or embedded HTML viewer (both enabled by default for `BLOG`) |
+| `--module-view` | `BLOG` / `--gallery` | Color geometry by module definition with an interactive legend while preserving hierarchy |
+| `--pipe-length <FLOAT>` | `BLOG` / `--gallery` | Visual pipe length scaling (default `2.0`) |
+| `--pop-face <DIR>` | `BLOG` / `--gallery` | Hide outward faces along `+X`, `-X`, `+Y`, `-Y`, `+Z`, or `-Z` (repeatable) |
+| `--svg` | `.bloqir` / `.bloq` | Render nested IR dependency DAG as SVG (default for saved IR) |
+| `--include-classical` | `.bloqir` / `.bloq` | Include `Observable`, `Compute`, and `Discard` nodes and classical edges in IR SVG |
+| `-o, --output <PATH>` | `.bloqir` / `.bloq` | Explicit output path for IR SVG |
+
+`bloq gallery` lists all compiled-in gallery IDs and category tags;
+`bloq completion <bash|elvish|fish|powershell|zsh>` writes shell completion
+scripts to `stdout`.

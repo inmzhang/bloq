@@ -1,6 +1,6 @@
 # X-basis memory
 
-A logical patch is initialized, held through a memory cube, and measured in the X basis. This closed experiment is a small starting point for inspecting physical circuits and detector consistency.
+Closed single-patch X-basis memory experiment initializing, maintaining, and transversally reading out logical `|+⟩`.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A logical patch is initialized, held through a memory cube, and measured in the 
 ```{gallery-blog} x_memory
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).
