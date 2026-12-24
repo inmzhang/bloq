@@ -75,7 +75,7 @@ chumsky = { version = "0.14", default-features = false, features = ["std", "prat
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = "4.6.11"
 color-eyre = "0.6.5"
-cpu-dispatch = "0.3.0"
+cpu-dispatch = "0.3.1"
 criterion = "0.8.2"
 eyre = "0.6.14"
 getrandom = "0.4.2"
