@@ -2875,7 +2875,7 @@ impl GuardedSurfaceSpace {
         if let Some(gauges) = &self.native_gauges {
             for (gauge, &(_, selector)) in gauges.iter().zip(&self.topology.resolves) {
                 guards
-                    .entry(gauge.generator[0] - 1)
+                    .entry(gauge.generator[0] ^ 1)
                     .or_default()
                     .push(selector);
             }
