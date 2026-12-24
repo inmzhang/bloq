@@ -14,7 +14,7 @@ use glam::IVec3;
 use smallvec::SmallVec;
 
 use super::guarded_surfaces::{
-    GuardedSurface, GuardedSurfaceKind, SurfaceColumn, SurfaceCoordinates,
+    GuardedSurface, GuardedSurfaceKind, SurfaceColumn, SurfaceCoordinates, SurfaceProjection,
 };
 use super::{NodeKind, Stabilizer, StabilizerGenerator, StabilizerRowKind, ZXGraph};
 use crate::{BlockGraphError, GuardedTopology, Pauli, StabilizerError};
@@ -59,38 +59,28 @@ impl GuardedReadoutPlan {
     pub(crate) fn action_dependencies(
         &mut self,
     ) -> Result<Vec<(usize, usize, crate::ActionDependency)>, BlockGraphError> {
+        self.action_dependencies_impl(true)
+    }
+
+    fn action_dependencies_impl(
+        &mut self,
+        prune_fixed: bool,
+    ) -> Result<Vec<(usize, usize, crate::ActionDependency)>, BlockGraphError> {
         use crate::{Action, ActionDependency, GuardedVariable};
 
-        let actions = self.topology.source.actions();
-        let names = actions
-            .iter()
-            .enumerate()
-            .filter_map(|(ordinal, action)| match action {
+        let mut names = BTreeMap::new();
+        let mut resolves = BTreeMap::new();
+        let mut targets = BTreeMap::new();
+        for node in self.topology.source.action_graph().ordered_nodes() {
+            match &node.action {
                 Action::Measure { name, .. } | Action::Let { name, .. } => {
-                    Some((name.clone(), ordinal))
+                    names.insert(name.clone(), node.ordinal)
                 }
-                _ => None,
-            })
-            .collect::<BTreeMap<_, _>>();
-        let resolves = actions
-            .iter()
-            .enumerate()
-            .filter_map(|(ordinal, action)| match action {
-                Action::Resolve { target, .. } => Some((target.to_array(), ordinal)),
-                _ => None,
-            })
-            .collect::<BTreeMap<_, _>>();
-        let targets = actions
-            .iter()
-            .enumerate()
-            .filter_map(|(ordinal, action)| {
-                if let Action::Branch { target, .. } = action {
-                    Some((target.to_array(), ordinal))
-                } else {
-                    None
-                }
-            })
-            .collect::<BTreeMap<_, _>>();
+                Action::Resolve { target, .. } => resolves.insert(target.to_array(), node.ordinal),
+                Action::Branch { target, .. } => targets.insert(target.to_array(), node.ordinal),
+                _ => continue,
+            };
+        }
         let branches = self
             .topology
             .branches
@@ -101,36 +91,46 @@ impl GuardedReadoutPlan {
                     .map(|&ordinal| (name.clone(), ordinal))
             })
             .collect::<BTreeMap<_, _>>();
+        // Only physical branch owners and selective endpoints can add
+        // dependencies here. Keep the upstream owner map for every branch
+        // (including common cuts), and query all constrained domains. In a
+        // flat full domain skip a fixed site only if even the entire image
+        // of its Pauli coordinates fits within the case limit.
+        let prune =
+            prune_fixed && self.topology.site_branches.is_empty() && self.topology.domain == ONE;
+        let inspect = prune.then(|| {
+            let bits = self.case_limit.checked_ilog2().unwrap_or(0) as usize;
+            self.local
+                .iter()
+                .filter(|(_, variants)| {
+                    variants.iter().any(|v| {
+                        v.selector.is_some() || v.guard != ONE || 2 * v.columns().count() > bits
+                    })
+                })
+                .map(|(&position, _)| position)
+                .collect::<rustc_hash::FxHashSet<_>>()
+        });
         let mut edges = Vec::new();
         for index in 0..self.surfaces.len() {
-            let GuardedSurfaceKind::Readout { name, folds } = self.surfaces[index].kind.clone()
-            else {
+            let surface = &self.surfaces[index];
+            let GuardedSurfaceKind::Readout { name, folds } = &surface.kind else {
                 continue;
             };
-            let consumer = names[&name];
-            // Guard outcomes choose geometry, fills, or feedback. Only a fold
-            // actually consumes another readout's decoded parity.
+            let consumer = names[name];
+            // A fold consumes the decoded parity. Geometry and fill guards do not.
+            let domain = self.topology.domain;
+            let diagram = &mut self.topology.diagram;
             for (predecessor, guard) in folds {
-                if self
-                    .topology
-                    .diagram
-                    .constrain(guard, self.topology.domain)?
-                    != ZERO
-                {
+                if diagram.constrain(*guard, domain)? != ZERO {
                     edges.push((
-                        names[&predecessor],
+                        names[predecessor],
                         consumer,
                         ActionDependency::ReadoutParity,
                     ));
                 }
             }
-            for (ordinal, guard) in self.surfaces[index].feedbacks.clone() {
-                if self
-                    .topology
-                    .diagram
-                    .constrain(guard, self.topology.domain)?
-                    != ZERO
-                {
+            for &(ordinal, guard) in &surface.feedbacks {
+                if diagram.constrain(guard, domain)? != ZERO {
                     edges.push((
                         ordinal as usize,
                         consumer,
@@ -138,8 +138,12 @@ impl GuardedReadoutPlan {
                     ));
                 }
             }
-            for position in self.support_sites(index) {
-                let cases = self.local_cases(index, IVec3::from_array(position), ONE)?;
+            for position in self.support_sites_matching(index, |p| {
+                inspect.as_ref().is_none_or(|sites| sites.contains(p))
+            }) {
+                let cases =
+                    self.local_queries()
+                        .local_patterns(index, IVec3::from_array(position), ONE)?;
                 if !cases.is_empty() {
                     // Even a constant selector must choose the physical owner
                     // before a record in that branch can be read.
@@ -158,7 +162,7 @@ impl GuardedReadoutPlan {
                         let predecessor = branches[name];
                         edges.push((predecessor, consumer, ActionDependency::BranchSupport));
                     }
-                    if cases.iter().any(|case| case.selective.is_some())
+                    if cases.iter().any(|(_, case)| case.selective.is_some())
                         && let Some(&predecessor) = resolves.get(&position)
                     {
                         edges.push((predecessor, consumer, ActionDependency::SelectiveSupport));
@@ -624,12 +628,21 @@ impl GuardedReadoutPlan {
     /// Original owners of nonzero compact coordinates, as the union of this
     /// query's sorted fragments. Named-readout coordinates are not physical support.
     pub fn support_sites(&self, surface: usize) -> BTreeSet<[i32; 3]> {
+        self.support_sites_matching(surface, |_| true)
+    }
+
+    fn support_sites_matching(
+        &self,
+        surface: usize,
+        keep: impl Fn(&[i32; 3]) -> bool,
+    ) -> BTreeSet<[i32; 3]> {
         if self.surfaces[surface].row.terms().is_empty() {
             return BTreeSet::new();
         }
         self.fragment_uses[surface]
             .iter()
             .flat_map(|&fragment| self.fragments[fragment].1.iter().copied())
+            .filter(keep)
             .collect()
     }
 
@@ -659,11 +672,27 @@ impl GuardedReadoutPlan {
         zx: &ZXGraph,
         values: &[bool],
     ) -> Vec<StabilizerGenerator> {
-        let evaluate = |bit| self.topology.diagram.evaluate(bit, |index| values[index]);
-        (0..self.surfaces.len())
-            .filter_map(|surface| {
-                let stabilizer = self.materialize_surface_with(surface, zx, evaluate)?;
-                let kind = match &self.surfaces[surface].kind {
+        self.iter_materialized_surfaces(zx, values).collect()
+    }
+
+    pub(crate) fn iter_materialized_surfaces(
+        &self,
+        zx: &ZXGraph,
+        values: &[bool],
+    ) -> impl Iterator<Item = StabilizerGenerator> {
+        let evaluate = move |bit| self.topology.diagram.evaluate(bit, |index| values[index]);
+        let mut index = None;
+        self.surfaces
+            .iter()
+            .enumerate()
+            .filter_map(move |(surface, recipe)| {
+                if !evaluate(recipe.row.active) {
+                    return None;
+                }
+                let projection = index.get_or_insert_with(|| SurfaceProjection::new(self, zx));
+                let paulis = projection.expand(&recipe.row, zx, evaluate);
+                let stabilizer = signed_member(zx, surface, paulis);
+                let kind = match &recipe.kind {
                     GuardedSurfaceKind::Readout { name, .. } => {
                         StabilizerRowKind::Measurement { name: name.clone() }
                     }
@@ -674,7 +703,6 @@ impl GuardedReadoutPlan {
                 (!stabilizer.paulis.is_identity())
                     .then(|| StabilizerGenerator::new(stabilizer, kind))
             })
-            .collect()
     }
 
     fn materialize_surface_with(
@@ -696,11 +724,15 @@ impl GuardedReadoutPlan {
                 zx,
                 evaluate,
             );
-            zx.materialize_member_stabilizer(paulis).unwrap_or_else(|| {
-                panic!("frozen surface {surface} must belong to the signed branch relation")
-            })
+            signed_member(zx, surface, paulis)
         })
     }
+}
+
+fn signed_member(zx: &ZXGraph, surface: usize, paulis: crate::PauliString) -> Stabilizer {
+    zx.materialize_member_stabilizer(paulis).unwrap_or_else(|| {
+        panic!("frozen surface {surface} must belong to the signed branch relation")
+    })
 }
 
 /// Sort and deduplicate fragment positions, charging comparison work.
@@ -1007,6 +1039,43 @@ mod tests {
     use bloq_utils::boolean::DECISION_TRUE as ONE;
 
     #[test]
+    fn fixed_site_pruning_preserves_all_dependency_reasons_and_tight_image_limits() {
+        let limits = ModuleCertificationLimits::DEFAULT;
+        let mut saved = 0;
+        let mut limited = 0;
+        for item in [
+            GalleryItem::THTH,
+            GalleryItem::TWithPreparedY,
+            GalleryItem::PhaseGradientK4,
+            GalleryItem::TGateStructuralBranch,
+            GalleryItem::ThreeBitAdder,
+        ] {
+            let graph = item.build().materialize_root_graph().unwrap();
+            for limit in [0, 1, limits.max_guarded_domain_size] {
+                let run = |prune| {
+                    let mut plan = graph.plan_local_readouts(limits).unwrap();
+                    plan.case_limit = limit;
+                    let before = plan.topology.diagram.steps();
+                    let result = plan
+                        .action_dependencies_impl(prune)
+                        .map_err(|e| e.to_string());
+                    (result, plan.topology.diagram.steps() - before)
+                };
+                let (actual, steps) = run(true);
+                let (reference, full) = run(false);
+                assert_eq!(actual, reference);
+                if actual.is_err() {
+                    assert!(limit <= 1);
+                    limited += 1;
+                } else {
+                    saved += full - steps;
+                }
+            }
+        }
+        assert!(saved > 0 && limited > 0);
+    }
+
+    #[test]
     fn constant_action_dependencies_do_not_scan_unrelated_boolean_nodes() {
         let source = crate::BlockGraph::from_text(
             "BLOG 1.0\nmodule main {\n0: ZXZ [0,0,0]\nm = measure 0\n}",
@@ -1199,8 +1268,32 @@ mod tests {
         );
     }
 
+    fn assert_bulk_matches_single_rows(plan: &GuardedReadoutPlan) {
+        let source = &plan.topology.source;
+        for arms in source.branch_assignments_up_to(usize::MAX).unwrap() {
+            let (zx, values) = crate::graph::shown_branch(plan, &arms).unwrap().unwrap();
+            let mut rows = plan.iter_materialized_surfaces(&zx, &values);
+            for (i, recipe) in plan.surfaces.iter().enumerate() {
+                let single = plan.materialize_surface_with(i, &zx, |guard| {
+                    plan.topology.diagram.evaluate(guard, |v| values[v])
+                });
+                let Some(single) = single.filter(|s| !s.paulis.is_identity()) else {
+                    continue;
+                };
+                let row = rows.next().unwrap();
+                let name = match &recipe.kind {
+                    GuardedSurfaceKind::Readout { name, .. } => Some(name.as_str()),
+                    _ => None,
+                };
+                assert_eq!(row.measurement_name(), name);
+                assert_eq!(row.stabilizer, single);
+            }
+            assert!(rows.next().is_none());
+        }
+    }
+
     #[test]
-    fn local_views_match_dense_crossing_reconstruction() {
+    fn local_views_and_bulk_rows_match_dense_crossing_reconstruction() {
         let conditional = crate::lower_blog_graph_ast_deferred(
             &crate::parse_blog_program_to_ast(include_str!(
                 "../../../docs/fixtures/conditional_cz_strip.blog"
@@ -1237,6 +1330,7 @@ mod tests {
             // Planning can compact and renumber the diagram owning these guards.
             let original = relation.topology.diagram.clone();
             let mut plan = relation.plan_readouts().unwrap();
+            assert_bulk_matches_single_rows(&plan);
             for surface in 0..plan.surfaces.len() {
                 for position in plan
                     .support_sites(surface)

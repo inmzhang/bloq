@@ -4650,6 +4650,68 @@ fn readable_choices(
     Err(unavailable().into())
 }
 
+/// Transpose of the original-bit -> reduced-coordinate map for one concrete
+/// graph. Each physical column is a distinct node or *directed* half-edge.
+/// Consequently an original axis has exactly one writer. A reverse Hadamard
+/// frame swaps its two destination bits. Named readouts have no destination.
+pub(super) struct SurfaceProjection {
+    offsets: Vec<usize>,
+    bits: Vec<usize>,
+}
+
+impl SurfaceProjection {
+    pub(super) fn new(plan: &GuardedReadoutPlan, zx: &ZXGraph) -> Self {
+        let width = 2 * plan.columns.len();
+        let mut offsets = vec![0; width + 1];
+        for original in 0..width {
+            if let Some(bit) = plan.coordinates.bit(original) {
+                offsets[bit] += 1;
+            }
+        }
+        // Turn counts into exclusive ends, then fill backwards to leave starts.
+        for i in 1..offsets.len() {
+            offsets[i] += offsets[i - 1];
+        }
+        let mut bits = vec![usize::MAX; offsets[width]];
+        for (index, column) in plan.columns.iter().enumerate() {
+            let destination = column.zx_column(zx);
+            for axis in 0..2 {
+                if let Some(bit) = plan.coordinates.bit(2 * index + axis) {
+                    offsets[bit] -= 1;
+                    // An unselected branch may have no such column. As in
+                    // materialize_row, require it only for a nonzero value.
+                    if let Some((id, flip)) = destination {
+                        bits[offsets[bit]] = 2 * id + (axis ^ usize::from(flip));
+                    }
+                }
+            }
+        }
+        Self { offsets, bits }
+    }
+
+    pub(super) fn expand(
+        &self,
+        row: &BooleanRow,
+        zx: &ZXGraph,
+        evaluate: impl Fn(DecisionId) -> bool,
+    ) -> crate::PauliString {
+        let mut paulis = crate::PauliString::new(zx.total_ids());
+        for &(bit, guard) in row.terms() {
+            if bit >= self.offsets.len() - 1 || !evaluate(guard) {
+                continue;
+            }
+            for &target in &self.bits[self.offsets[bit]..self.offsets[bit + 1]] {
+                assert_ne!(target, usize::MAX, "active surface column missing");
+                let id = target / 2;
+                let axis = [Pauli::X, Pauli::Z][target % 2];
+                paulis.set(id, paulis.get(id) | axis);
+            }
+        }
+        zx.reconstruct_raw_centers(&mut paulis);
+        paulis
+    }
+}
+
 pub(super) fn materialize_row(
     columns: impl IntoIterator<Item = (SurfaceColumn, usize)>,
     coordinates: &SurfaceCoordinates,
