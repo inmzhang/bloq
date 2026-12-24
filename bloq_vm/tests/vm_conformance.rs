@@ -1536,8 +1536,10 @@ fn wait_runs_one_full_round_then_idles_to_a_known_deadline() {
     assert_eq!(idles, [(Some(WaitReason::Synchronization), 6.0, 10.0)]);
 }
 
-#[test]
-fn wait_sees_a_decoder_deadline_through_a_classical_chain() {
+#[rstest::rstest]
+#[case(0)]
+#[case(40)]
+fn wait_sees_a_decoder_deadline_through_a_classical_chain(#[case] diamonds: usize) {
     let task = |label: &str, dependencies, output, qubits, duration, instruction| Task {
         label: label.to_owned(),
         release: 0.0,
@@ -1670,9 +1672,39 @@ fn wait_sees_a_decoder_deadline_through_a_classical_chain() {
             ..Program::default()
         }
     };
-    let program = make_program(1.0, 2);
-
+    // Forty diamonds give over a trillion paths to the same decoder.
+    let mut program = make_program(1.0, 2);
+    let mut tasks = program.entry.tasks.into_vec();
+    let mut tail = 4;
+    for _ in 0..diamonds {
+        let first = u32::try_from(program.tasks.len()).unwrap();
+        let input = program.tasks[tail as usize].output.unwrap();
+        for i in 0..3 {
+            let mut node = program.tasks[4].clone();
+            node.output = Some(program.bit_count);
+            if i < 2 {
+                node.dependencies = Box::new([tail]);
+                node.instruction = Instruction::Eval(BoolOp::Copy(input));
+            } else {
+                node.dependencies = Box::new([first, first + 1]);
+                let x = BoolOp::Copy(program.bit_count - 2);
+                let y = BoolOp::Copy(program.bit_count - 1);
+                node.instruction = Instruction::Eval(BoolOp::And(Box::new([x, y])));
+            }
+            program.bit_count += 1;
+            tasks.push(first + i);
+            program.tasks.push(node);
+            program.task_origins.push(TaskOrigin::default());
+        }
+        tail = first + 2;
+    }
+    program.entry.tasks = tasks.into();
+    let Instruction::WaitFor { until, .. } = &mut program.tasks[6].instruction else {
+        unreachable!();
+    };
+    *until = Box::new([tail]);
     let artifact = run(&program, RuntimeConfig::default()).unwrap().artifact;
+    assert_eq!(artifact.finished_at, 8.0);
     assert_eq!(artifact.metadata.decoder_latency_rounds, 2);
     let rounds = artifact
         .events
@@ -1729,7 +1761,7 @@ fn wait_sees_a_decoder_deadline_through_a_classical_chain() {
     )));
     let wait_metadata = &artifact.metadata.tasks[6];
     assert_eq!(wait_metadata.dependencies, [5]);
-    assert_eq!(wait_metadata.wait_until, [4]);
+    assert_eq!(wait_metadata.wait_until, [tail]);
     assert_eq!(wait_metadata.output, None);
     assert_eq!(
         wait_metadata.origin.as_ref().unwrap().function,

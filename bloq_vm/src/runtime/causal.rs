@@ -244,12 +244,6 @@ struct RoundGroup<'a> {
     wait_reason: Option<WaitReason>,
 }
 
-#[derive(Default)]
-struct CausalBlockers {
-    causal_cut: bool,
-    decoder_latency: bool,
-}
-
 enum BoundValues<'a> {
     Bindings(&'a [BoundaryBinding]),
     Recipe(Box<[Arc<BoundValues<'a>>]>),
@@ -302,8 +296,16 @@ fn binding_product(
     Ok(())
 }
 
-pub(super) fn run(program: &Program, config: RuntimeConfig) -> Result<RunResult, RuntimeError> {
-    Machine::new(program, config)?.run()
+pub(super) fn run(
+    program: &Program,
+    config: RuntimeConfig,
+    rank_cap: Option<usize>,
+) -> Result<RunResult, RuntimeError> {
+    let mut machine = Machine::new(program, config)?;
+    if let Some(cap) = rank_cap {
+        machine.simulator.set_rank_cap(cap);
+    }
+    machine.run()
 }
 
 fn filled_register<T: Clone>(
@@ -1837,8 +1839,11 @@ impl<'a> Machine<'a> {
                 .iter()
                 .map(|cycle| cycle.round_duration)
                 .fold(0.0, f64::max);
+            // The VM state is immutable for this query. Multiple paths and
+            // siblings may lead to the same classical prerequisite.
+            let mut estimates = FxHashMap::default();
             let known = run.until.iter().try_fold(self.now, |target, until| {
-                Some(target.max(self.known_completion(*until)?))
+                Some(target.max(self.known_completion(*until, &mut estimates)?))
             });
             if let Some(target) = known
                 && target > self.now + TIME_EPSILON
@@ -1863,15 +1868,11 @@ impl<'a> Machine<'a> {
         Ok(progress)
     }
 
-    fn known_completion(&self, task: TaskId) -> Option<f64> {
-        self.known_completion_inner(task, &mut FxHashSet::default())
-    }
-
     fn classify_wait(&self, task: TaskId) -> WaitReason {
         let Some(run) = self.waits.get(&task) else {
             return WaitReason::Synchronization;
         };
-        let unresolved = run
+        let mut unresolved = run
             .until
             .iter()
             .copied()
@@ -1883,18 +1884,35 @@ impl<'a> Machine<'a> {
         {
             return WaitReason::Synchronization;
         }
-        let mut blockers = CausalBlockers::default();
-        let mut visiting = FxHashSet::default();
-        for blocker in unresolved {
-            self.collect_causal_blockers(blocker, &mut visiting, &mut blockers);
+        // The answer depends on reachable leaves, not the number of paths
+        // to them. Direct synchronization has already won above. A single
+        // causal cut then dominates every pending decoder.
+        let mut seen = FxHashSet::default();
+        let mut reason = WaitReason::Synchronization;
+        while let Some(blocker) = unresolved.pop() {
+            if !seen.insert(blocker) {
+                continue;
+            }
+            if self.scheduled_decoder_deadline(blocker).is_some() {
+                reason = WaitReason::DecoderLatency;
+                continue;
+            }
+            let value = &self.program.tasks[blocker as usize];
+            let previous = unresolved.len();
+            if completes_without_duration(&value.instruction) {
+                unresolved.extend(
+                    value
+                        .dependencies
+                        .iter()
+                        .copied()
+                        .filter(|&id| self.states[id as usize].end().is_none()),
+                );
+            }
+            if unresolved.len() == previous {
+                return WaitReason::CausalCut;
+            }
         }
-        if blockers.causal_cut {
-            WaitReason::CausalCut
-        } else if blockers.decoder_latency {
-            WaitReason::DecoderLatency
-        } else {
-            WaitReason::Synchronization
-        }
+        reason
     }
 
     fn is_direct_synchronization(&self, task: TaskId) -> bool {
@@ -1907,39 +1925,6 @@ impl<'a> Machine<'a> {
                 | Instruction::MemoryRounds { .. }
                 | Instruction::Idle { .. }
         )
-    }
-
-    fn collect_causal_blockers(
-        &self,
-        task: TaskId,
-        visiting: &mut FxHashSet<TaskId>,
-        blockers: &mut CausalBlockers,
-    ) {
-        if self.states[task as usize].end().is_some() || !visiting.insert(task) {
-            return;
-        }
-        if self.scheduled_decoder_deadline(task).is_some() {
-            blockers.decoder_latency = true;
-            visiting.remove(&task);
-            return;
-        }
-        let value = &self.program.tasks[task as usize];
-        let mut descended = false;
-        if completes_without_duration(&value.instruction) {
-            for dependency in value
-                .dependencies
-                .iter()
-                .copied()
-                .filter(|dependency| self.states[*dependency as usize].end().is_none())
-            {
-                descended = true;
-                self.collect_causal_blockers(dependency, visiting, blockers);
-            }
-        }
-        if !descended {
-            blockers.causal_cut = true;
-        }
-        visiting.remove(&task);
     }
 
     fn scheduled_decoder_deadline(&self, task: TaskId) -> Option<f64> {
@@ -1959,14 +1944,17 @@ impl<'a> Machine<'a> {
             .min_by(f64::total_cmp)
     }
 
-    fn known_completion_inner(
+    fn known_completion(
         &self,
         task: TaskId,
-        visiting: &mut FxHashSet<TaskId>,
+        estimates: &mut FxHashMap<TaskId, Option<f64>>,
     ) -> Option<f64> {
-        if !visiting.insert(task) {
-            return None;
+        if let Some(&cached) = estimates.get(&task) {
+            return cached;
         }
+        // A cycle remains unknown. Cache only for one immutable query,
+        // since a later event may change the answer.
+        estimates.insert(task, None);
         let result = (|| {
             let state = *self.states.get(task as usize)?;
             if let Some(end) = state.end() {
@@ -1992,7 +1980,7 @@ impl<'a> Machine<'a> {
             let value = &self.program.tasks[task as usize];
             let mut start = value.release;
             for dependency in &value.dependencies {
-                start = start.max(self.known_completion_inner(*dependency, visiting)?);
+                start = start.max(self.known_completion(*dependency, estimates)?);
             }
             if completes_without_duration(&value.instruction) {
                 return Some(start);
@@ -2026,7 +2014,7 @@ impl<'a> Machine<'a> {
             let end = start + duration;
             end.is_finite().then_some(end)
         })();
-        visiting.remove(&task);
+        estimates.insert(task, result);
         result
     }
 

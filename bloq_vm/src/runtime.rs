@@ -600,7 +600,25 @@ pub enum RuntimeError {
 ///
 /// Returns a typed program, resource-limit, decoder, or backend failure.
 pub fn run(program: &Program, config: RuntimeConfig) -> Result<RunResult, RuntimeError> {
-    causal::run(program, config)
+    causal::run(program, config, None)
+}
+
+/// Execute with a per-component limit on nonzero simulator amplitudes.
+///
+/// The bound also applies to intermediate tensor products. It changes only
+/// the resource budget of this shot. The ordinary [`run()`] keeps the
+/// simulator default.
+///
+/// # Errors
+///
+/// Returns the same errors as [`run()`], including a backend error if the
+/// requested cap cannot accommodate an operation.
+pub fn run_with_rank_cap(
+    program: &Program,
+    config: RuntimeConfig,
+    cap: usize,
+) -> Result<RunResult, RuntimeError> {
+    causal::run(program, config, Some(cap))
 }
 
 fn validate_program(program: &Program) -> Result<(), RuntimeError> {

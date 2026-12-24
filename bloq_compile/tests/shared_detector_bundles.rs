@@ -83,6 +83,51 @@ fn detector_rows(bloq: &Bloq) -> Vec<(LevelPath, BloqNodeId, Vec<NodeDetector>)>
         .collect()
 }
 
+#[test]
+fn padding_a_join_recomposes_detectors_owned_by_the_spatial_y_neighbour() {
+    // The temporal seam feeds (0,0,2). A check closed entirely by the
+    // adjoining Y instance belongs to the same upper component.
+    let graph = bloq_graph::BlockGraph::from_blog_text(
+        "BLOG 1.0
+0: Port [0,0,0] role=input
+1: XZX [0,0,1]
+2: ZXX [0,0,2]
+3: Y [0,1,2]
+4: Port [0,0,3] role=output
+0 -> 1
+1 -H> 2
+2 -> 3
+2 -> 4",
+    )
+    .unwrap();
+    let mut shared = CompileContext::new(CompileConfig::new(3))
+        .compile_and_validate(&graph)
+        .unwrap()
+        .bloq;
+    let to = shared.node_by_block(IVec3::new(0, 0, 2)).unwrap();
+    let from = shared
+        .incoming(to)
+        .find(|edge| matches!(edge.edge, bloq_ir::BloqEdge::Quantum(_)))
+        .unwrap()
+        .source;
+    let mut expanded = inline_expanded(&shared);
+    for ir in [&mut expanded, &mut shared] {
+        ir.insert_memory_rounds(
+            bloq_ir::MemoryRoundTarget::Edge {
+                path: LevelPath::default(),
+                from,
+                to,
+            },
+            3,
+        )
+        .unwrap();
+        ir.validate().unwrap();
+    }
+    assert_eq!(detector_rows(&shared), detector_rows(&expanded));
+    let report = bloq_vm::run_bloq(&shared, 8, 17).unwrap();
+    assert!(report.all_detectors_constant());
+}
+
 fn reachable_choices(bloq: &Bloq, mask: u8) -> BTreeMap<String, bool> {
     let selectors = bloq
         .nodes()
