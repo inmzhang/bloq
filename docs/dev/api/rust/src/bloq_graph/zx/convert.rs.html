@@ -892,162 +892,161 @@
 <a href=#892 id=892 data-nosnippet>892</a>            zx.edge_at(ivec3(<span class="number">1</span>, <span class="number">1</span>, <span class="number">0</span>), Direction::XPLUS).unwrap().id,
 <a href=#893 id=893 data-nosnippet>893</a>            column
 <a href=#894 id=894 data-nosnippet>894</a>        );
-<a href=#895 id=895 data-nosnippet>895</a>        <span class="attr">#[cfg(feature = <span class="string">"gltf"</span>)]
-<a href=#896 id=896 data-nosnippet>896</a>        </span><span class="macro">assert_eq!</span>(
-<a href=#897 id=897 data-nosnippet>897</a>            zx.measurement_outcome_position(<span class="string">"m"</span>),
-<a href=#898 id=898 data-nosnippet>898</a>            <span class="prelude-val">Some</span>(glam::vec3(<span class="number">1.5</span>, <span class="number">1.</span>, <span class="number">0.</span>))
-<a href=#899 id=899 data-nosnippet>899</a>        );
-<a href=#900 id=900 data-nosnippet>900</a>    }
-<a href=#901 id=901 data-nosnippet>901</a>
-<a href=#902 id=902 data-nosnippet>902</a>    <span class="attr">#[test]
-<a href=#903 id=903 data-nosnippet>903</a>    </span><span class="kw">fn </span>to_zx_graph_preserves_action_dag_metadata() {
-<a href=#904 id=904 data-nosnippet>904</a>        <span class="kw">let </span>graph = <span class="kw">crate</span>::GalleryItem::T
-<a href=#905 id=905 data-nosnippet>905</a>            .build()
-<a href=#906 id=906 data-nosnippet>906</a>            .materialize_root_graph()
-<a href=#907 id=907 data-nosnippet>907</a>            .expect(<span class="string">"gallery flat projection"</span>);
-<a href=#908 id=908 data-nosnippet>908</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
-<a href=#909 id=909 data-nosnippet>909</a>
-<a href=#910 id=910 data-nosnippet>910</a>        <span class="kw">let </span>block_measurements = graph
-<a href=#911 id=911 data-nosnippet>911</a>            .action_graph()
-<a href=#912 id=912 data-nosnippet>912</a>            .ordered_nodes()
-<a href=#913 id=913 data-nosnippet>913</a>            .map(|node| node.measurement)
-<a href=#914 id=914 data-nosnippet>914</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
-<a href=#915 id=915 data-nosnippet>915</a>        <span class="kw">let </span>zx_measurements = zx
-<a href=#916 id=916 data-nosnippet>916</a>            .action_graph()
-<a href=#917 id=917 data-nosnippet>917</a>            .ordered_nodes()
-<a href=#918 id=918 data-nosnippet>918</a>            .map(|node| node.measurement)
-<a href=#919 id=919 data-nosnippet>919</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
-<a href=#920 id=920 data-nosnippet>920</a>
-<a href=#921 id=921 data-nosnippet>921</a>        <span class="macro">assert_eq!</span>(zx_measurements, block_measurements);
-<a href=#922 id=922 data-nosnippet>922</a>    }
-<a href=#923 id=923 data-nosnippet>923</a>
-<a href=#924 id=924 data-nosnippet>924</a>    <span class="attr">#[test]
-<a href=#925 id=925 data-nosnippet>925</a>    </span><span class="kw">fn </span>block_graph_roundtrip_preserves_non_measure_actions() {
-<a href=#926 id=926 data-nosnippet>926</a>        <span class="kw">use </span>glam::ivec3;
-<a href=#927 id=927 data-nosnippet>927</a>
-<a href=#928 id=928 data-nosnippet>928</a>        <span class="kw">let </span><span class="kw-2">mut </span>graph = BlockGraph::new();
-<a href=#929 id=929 data-nosnippet>929</a>        graph.add_block(Block::new(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), BlockKind::Cube(CubeKind::ZXZ)));
-<a href=#930 id=930 data-nosnippet>930</a>        graph
-<a href=#931 id=931 data-nosnippet>931</a>            .set_actions(<span class="macro">vec!</span>[
-<a href=#932 id=932 data-nosnippet>932</a>                Action::Measure {
-<a href=#933 id=933 data-nosnippet>933</a>                    target: MeasureTarget::Node(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)),
-<a href=#934 id=934 data-nosnippet>934</a>                    name: <span class="string">"m0"</span>.into(),
-<a href=#935 id=935 data-nosnippet>935</a>                },
-<a href=#936 id=936 data-nosnippet>936</a>                Action::Let {
-<a href=#937 id=937 data-nosnippet>937</a>                    name: <span class="string">"alias"</span>.into(),
-<a href=#938 id=938 data-nosnippet>938</a>                    expr: Expr::Var(<span class="string">"m0"</span>.into()),
-<a href=#939 id=939 data-nosnippet>939</a>                },
-<a href=#940 id=940 data-nosnippet>940</a>                Action::DiscardIf(Expr::Var(<span class="string">"alias"</span>.into())),
-<a href=#941 id=941 data-nosnippet>941</a>            ])
-<a href=#942 id=942 data-nosnippet>942</a>            .unwrap();
-<a href=#943 id=943 data-nosnippet>943</a>
-<a href=#944 id=944 data-nosnippet>944</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
-<a href=#945 id=945 data-nosnippet>945</a>        <span class="macro">assert_eq!</span>(zx.actions(), graph.actions());
-<a href=#946 id=946 data-nosnippet>946</a>
-<a href=#947 id=947 data-nosnippet>947</a>        <span class="kw">let </span>rebuilt = BlockGraph::try_from(<span class="kw-2">&amp;</span>zx).unwrap();
-<a href=#948 id=948 data-nosnippet>948</a>        <span class="macro">assert_eq!</span>(rebuilt.actions(), graph.actions());
-<a href=#949 id=949 data-nosnippet>949</a>    }
-<a href=#950 id=950 data-nosnippet>950</a>
-<a href=#951 id=951 data-nosnippet>951</a>    <span class="attr">#[test]
-<a href=#952 id=952 data-nosnippet>952</a>    </span><span class="kw">fn </span>walking_block_converts_to_single_zx_node_from_boundary_kind() {
-<a href=#953 id=953 data-nosnippet>953</a>        <span class="kw">let </span><span class="kw-2">mut </span>graph = BlockGraph::new();
-<a href=#954 id=954 data-nosnippet>954</a>        graph.add_block(Block::new(
-<a href=#955 id=955 data-nosnippet>955</a>            ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>),
-<a href=#956 id=956 data-nosnippet>956</a>            BlockKind::Walking(
-<a href=#957 id=957 data-nosnippet>957</a>                WalkingKind::new(WalkingBoundaryKind::XZZ, glam::IVec2::new(<span class="number">1</span>, <span class="number">1</span>)).unwrap(),
-<a href=#958 id=958 data-nosnippet>958</a>            ),
-<a href=#959 id=959 data-nosnippet>959</a>        ));
-<a href=#960 id=960 data-nosnippet>960</a>
-<a href=#961 id=961 data-nosnippet>961</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
-<a href=#962 id=962 data-nosnippet>962</a>
-<a href=#963 id=963 data-nosnippet>963</a>        <span class="macro">assert_eq!</span>(zx.nodes().len(), <span class="number">1</span>);
-<a href=#964 id=964 data-nosnippet>964</a>        <span class="macro">assert_eq!</span>(zx.nodes()[<span class="number">0</span>].kind, NodeKind::X);
-<a href=#965 id=965 data-nosnippet>965</a>        <span class="macro">assert_eq!</span>(zx.nodes()[<span class="number">0</span>].pos, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>));
-<a href=#966 id=966 data-nosnippet>966</a>    }
-<a href=#967 id=967 data-nosnippet>967</a>
-<a href=#968 id=968 data-nosnippet>968</a>    <span class="attr">#[test]
-<a href=#969 id=969 data-nosnippet>969</a>    </span><span class="kw">fn </span>test_zx_to_block_graph_roundtrip_for_all_galleries() {
-<a href=#970 id=970 data-nosnippet>970</a>        <span class="kw">for </span>gallery <span class="kw">in </span>[
-<a href=#971 id=971 data-nosnippet>971</a>            GalleryItem::CNOT,
-<a href=#972 id=972 data-nosnippet>972</a>            GalleryItem::CZSpatialH,
-<a href=#973 id=973 data-nosnippet>973</a>            GalleryItem::CZTemporalH,
-<a href=#974 id=974 data-nosnippet>974</a>            GalleryItem::S,
-<a href=#975 id=975 data-nosnippet>975</a>            GalleryItem::TWithPreparedY,
-<a href=#976 id=976 data-nosnippet>976</a>            GalleryItem::CCZFactoryWithTels,
-<a href=#977 id=977 data-nosnippet>977</a>            GalleryItem::THTH,
-<a href=#978 id=978 data-nosnippet>978</a>        ] {
-<a href=#979 id=979 data-nosnippet>979</a>            <span class="kw">let </span>graph = gallery
-<a href=#980 id=980 data-nosnippet>980</a>                .build()
-<a href=#981 id=981 data-nosnippet>981</a>                .materialize_root_graph()
-<a href=#982 id=982 data-nosnippet>982</a>                .expect(<span class="string">"gallery flat projection"</span>);
-<a href=#983 id=983 data-nosnippet>983</a>            assert_roundtrip_matches(<span class="kw-2">&amp;</span>graph);
-<a href=#984 id=984 data-nosnippet>984</a>        }
-<a href=#985 id=985 data-nosnippet>985</a>    }
-<a href=#986 id=986 data-nosnippet>986</a>
-<a href=#987 id=987 data-nosnippet>987</a>    <span class="attr">#[test]
-<a href=#988 id=988 data-nosnippet>988</a>    </span><span class="kw">fn </span>test_selective_boundary_nodes_must_be_timelike() {
-<a href=#989 id=989 data-nosnippet>989</a>        <span class="kw">let </span>zx = ZXGraph {
-<a href=#990 id=990 data-nosnippet>990</a>            nodes: <span class="macro">vec!</span>[
-<a href=#991 id=991 data-nosnippet>991</a>                ZXNode::new(<span class="number">0</span>, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::Selective(SelectiveKind::XZ)),
-<a href=#992 id=992 data-nosnippet>992</a>                ZXNode::new(<span class="number">1</span>, ivec3(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::X),
-<a href=#993 id=993 data-nosnippet>993</a>            ],
-<a href=#994 id=994 data-nosnippet>994</a>            edges: <span class="macro">vec!</span>[
-<a href=#995 id=995 data-nosnippet>995</a>                ZXEdge {
-<a href=#996 id=996 data-nosnippet>996</a>                    n1: <span class="number">0</span>,
-<a href=#997 id=997 data-nosnippet>997</a>                    n2: <span class="number">1</span>,
-<a href=#998 id=998 data-nosnippet>998</a>                    id: <span class="number">2</span>,
-<a href=#999 id=999 data-nosnippet>999</a>                    hadamard: <span class="bool-val">false</span>,
-<a href=#1000 id=1000 data-nosnippet>1000</a>                },
-<a href=#1001 id=1001 data-nosnippet>1001</a>                ZXEdge {
-<a href=#1002 id=1002 data-nosnippet>1002</a>                    n1: <span class="number">1</span>,
-<a href=#1003 id=1003 data-nosnippet>1003</a>                    n2: <span class="number">0</span>,
-<a href=#1004 id=1004 data-nosnippet>1004</a>                    id: <span class="number">3</span>,
-<a href=#1005 id=1005 data-nosnippet>1005</a>                    hadamard: <span class="bool-val">false</span>,
-<a href=#1006 id=1006 data-nosnippet>1006</a>                },
-<a href=#1007 id=1007 data-nosnippet>1007</a>            ],
-<a href=#1008 id=1008 data-nosnippet>1008</a>            adjacency: CsrAdjacency::from_edges(<span class="number">2</span>, <span class="kw-2">&amp;</span>[(<span class="number">0</span>, <span class="number">1</span>, <span class="number">2</span>), (<span class="number">1</span>, <span class="number">0</span>, <span class="number">3</span>)]),
-<a href=#1009 id=1009 data-nosnippet>1009</a>            pos_to_node: FxHashMap::from_iter([(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>), (ivec3(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">1</span>)]),
-<a href=#1010 id=1010 data-nosnippet>1010</a>            action_graph: <span class="kw">crate</span>::ActionDag::default(),
-<a href=#1011 id=1011 data-nosnippet>1011</a>            total_ids: <span class="number">4</span>,
-<a href=#1012 id=1012 data-nosnippet>1012</a>            cross_incident: Default::default(),
-<a href=#1013 id=1013 data-nosnippet>1013</a>            stabilizer_phase_basis: Default::default(),
-<a href=#1014 id=1014 data-nosnippet>1014</a>        };
-<a href=#1015 id=1015 data-nosnippet>1015</a>
-<a href=#1016 id=1016 data-nosnippet>1016</a>        <span class="kw">let </span>err = zx
-<a href=#1017 id=1017 data-nosnippet>1017</a>            .to_block_graph()
-<a href=#1018 id=1018 data-nosnippet>1018</a>            .expect_err(<span class="string">"spacelike selective should be rejected"</span>);
-<a href=#1019 id=1019 data-nosnippet>1019</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#1020 id=1020 data-nosnippet>1020</a>            err,
-<a href=#1021 id=1021 data-nosnippet>1021</a>            ZXError::SpecialNodeNotTimeLike {
-<a href=#1022 id=1022 data-nosnippet>1022</a>                pos,
-<a href=#1023 id=1023 data-nosnippet>1023</a>                kind: NodeKind::Selective(<span class="kw">_</span>)
-<a href=#1024 id=1024 data-nosnippet>1024</a>            } <span class="kw">if </span>pos == ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)
-<a href=#1025 id=1025 data-nosnippet>1025</a>        ));
-<a href=#1026 id=1026 data-nosnippet>1026</a>    }
-<a href=#1027 id=1027 data-nosnippet>1027</a>
-<a href=#1028 id=1028 data-nosnippet>1028</a>    <span class="attr">#[test]
-<a href=#1029 id=1029 data-nosnippet>1029</a>    </span><span class="kw">fn </span>validate_for_program_rejects_non_selective_resolve_targets() {
-<a href=#1030 id=1030 data-nosnippet>1030</a>        <span class="kw">let </span>zx = ZXGraph {
-<a href=#1031 id=1031 data-nosnippet>1031</a>            nodes: <span class="macro">vec!</span>[ZXNode::new(<span class="number">0</span>, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::X)],
-<a href=#1032 id=1032 data-nosnippet>1032</a>            edges: <span class="macro">vec!</span>[],
-<a href=#1033 id=1033 data-nosnippet>1033</a>            adjacency: CsrAdjacency::from_edges(<span class="number">1</span>, <span class="kw-2">&amp;</span>[]),
-<a href=#1034 id=1034 data-nosnippet>1034</a>            pos_to_node: FxHashMap::from_iter([(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>)]),
-<a href=#1035 id=1035 data-nosnippet>1035</a>            action_graph: ActionDag::from_actions(<span class="kw-2">&amp;</span>[Action::Resolve {
-<a href=#1036 id=1036 data-nosnippet>1036</a>                target: ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>),
-<a href=#1037 id=1037 data-nosnippet>1037</a>                condition: Expr::Var(<span class="string">"m0"</span>.into()),
-<a href=#1038 id=1038 data-nosnippet>1038</a>            }]),
-<a href=#1039 id=1039 data-nosnippet>1039</a>            total_ids: <span class="number">1</span>,
-<a href=#1040 id=1040 data-nosnippet>1040</a>            cross_incident: Default::default(),
-<a href=#1041 id=1041 data-nosnippet>1041</a>            stabilizer_phase_basis: Default::default(),
-<a href=#1042 id=1042 data-nosnippet>1042</a>        };
-<a href=#1043 id=1043 data-nosnippet>1043</a>
-<a href=#1044 id=1044 data-nosnippet>1044</a>        <span class="kw">let </span>err = zx
-<a href=#1045 id=1045 data-nosnippet>1045</a>            .validate_for_program()
-<a href=#1046 id=1046 data-nosnippet>1046</a>            .expect_err(<span class="string">"non-selective resolve target should be rejected"</span>);
-<a href=#1047 id=1047 data-nosnippet>1047</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#1048 id=1048 data-nosnippet>1048</a>            err,
-<a href=#1049 id=1049 data-nosnippet>1049</a>            ZXError::InvalidResolveTarget { pos } <span class="kw">if </span>pos == ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)
-<a href=#1050 id=1050 data-nosnippet>1050</a>        ));
-<a href=#1051 id=1051 data-nosnippet>1051</a>    }
-<a href=#1052 id=1052 data-nosnippet>1052</a>}
+<a href=#895 id=895 data-nosnippet>895</a>        <span class="macro">assert_eq!</span>(
+<a href=#896 id=896 data-nosnippet>896</a>            zx.measurement_outcome_position(<span class="string">"m"</span>),
+<a href=#897 id=897 data-nosnippet>897</a>            <span class="prelude-val">Some</span>(glam::vec3(<span class="number">1.5</span>, <span class="number">1.</span>, <span class="number">0.</span>))
+<a href=#898 id=898 data-nosnippet>898</a>        );
+<a href=#899 id=899 data-nosnippet>899</a>    }
+<a href=#900 id=900 data-nosnippet>900</a>
+<a href=#901 id=901 data-nosnippet>901</a>    <span class="attr">#[test]
+<a href=#902 id=902 data-nosnippet>902</a>    </span><span class="kw">fn </span>to_zx_graph_preserves_action_dag_metadata() {
+<a href=#903 id=903 data-nosnippet>903</a>        <span class="kw">let </span>graph = <span class="kw">crate</span>::GalleryItem::T
+<a href=#904 id=904 data-nosnippet>904</a>            .build()
+<a href=#905 id=905 data-nosnippet>905</a>            .materialize_root_graph()
+<a href=#906 id=906 data-nosnippet>906</a>            .expect(<span class="string">"gallery flat projection"</span>);
+<a href=#907 id=907 data-nosnippet>907</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
+<a href=#908 id=908 data-nosnippet>908</a>
+<a href=#909 id=909 data-nosnippet>909</a>        <span class="kw">let </span>block_measurements = graph
+<a href=#910 id=910 data-nosnippet>910</a>            .action_graph()
+<a href=#911 id=911 data-nosnippet>911</a>            .ordered_nodes()
+<a href=#912 id=912 data-nosnippet>912</a>            .map(|node| node.measurement)
+<a href=#913 id=913 data-nosnippet>913</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+<a href=#914 id=914 data-nosnippet>914</a>        <span class="kw">let </span>zx_measurements = zx
+<a href=#915 id=915 data-nosnippet>915</a>            .action_graph()
+<a href=#916 id=916 data-nosnippet>916</a>            .ordered_nodes()
+<a href=#917 id=917 data-nosnippet>917</a>            .map(|node| node.measurement)
+<a href=#918 id=918 data-nosnippet>918</a>            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+<a href=#919 id=919 data-nosnippet>919</a>
+<a href=#920 id=920 data-nosnippet>920</a>        <span class="macro">assert_eq!</span>(zx_measurements, block_measurements);
+<a href=#921 id=921 data-nosnippet>921</a>    }
+<a href=#922 id=922 data-nosnippet>922</a>
+<a href=#923 id=923 data-nosnippet>923</a>    <span class="attr">#[test]
+<a href=#924 id=924 data-nosnippet>924</a>    </span><span class="kw">fn </span>block_graph_roundtrip_preserves_non_measure_actions() {
+<a href=#925 id=925 data-nosnippet>925</a>        <span class="kw">use </span>glam::ivec3;
+<a href=#926 id=926 data-nosnippet>926</a>
+<a href=#927 id=927 data-nosnippet>927</a>        <span class="kw">let </span><span class="kw-2">mut </span>graph = BlockGraph::new();
+<a href=#928 id=928 data-nosnippet>928</a>        graph.add_block(Block::new(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), BlockKind::Cube(CubeKind::ZXZ)));
+<a href=#929 id=929 data-nosnippet>929</a>        graph
+<a href=#930 id=930 data-nosnippet>930</a>            .set_actions(<span class="macro">vec!</span>[
+<a href=#931 id=931 data-nosnippet>931</a>                Action::Measure {
+<a href=#932 id=932 data-nosnippet>932</a>                    target: MeasureTarget::Node(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)),
+<a href=#933 id=933 data-nosnippet>933</a>                    name: <span class="string">"m0"</span>.into(),
+<a href=#934 id=934 data-nosnippet>934</a>                },
+<a href=#935 id=935 data-nosnippet>935</a>                Action::Let {
+<a href=#936 id=936 data-nosnippet>936</a>                    name: <span class="string">"alias"</span>.into(),
+<a href=#937 id=937 data-nosnippet>937</a>                    expr: Expr::Var(<span class="string">"m0"</span>.into()),
+<a href=#938 id=938 data-nosnippet>938</a>                },
+<a href=#939 id=939 data-nosnippet>939</a>                Action::DiscardIf(Expr::Var(<span class="string">"alias"</span>.into())),
+<a href=#940 id=940 data-nosnippet>940</a>            ])
+<a href=#941 id=941 data-nosnippet>941</a>            .unwrap();
+<a href=#942 id=942 data-nosnippet>942</a>
+<a href=#943 id=943 data-nosnippet>943</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
+<a href=#944 id=944 data-nosnippet>944</a>        <span class="macro">assert_eq!</span>(zx.actions(), graph.actions());
+<a href=#945 id=945 data-nosnippet>945</a>
+<a href=#946 id=946 data-nosnippet>946</a>        <span class="kw">let </span>rebuilt = BlockGraph::try_from(<span class="kw-2">&amp;</span>zx).unwrap();
+<a href=#947 id=947 data-nosnippet>947</a>        <span class="macro">assert_eq!</span>(rebuilt.actions(), graph.actions());
+<a href=#948 id=948 data-nosnippet>948</a>    }
+<a href=#949 id=949 data-nosnippet>949</a>
+<a href=#950 id=950 data-nosnippet>950</a>    <span class="attr">#[test]
+<a href=#951 id=951 data-nosnippet>951</a>    </span><span class="kw">fn </span>walking_block_converts_to_single_zx_node_from_boundary_kind() {
+<a href=#952 id=952 data-nosnippet>952</a>        <span class="kw">let </span><span class="kw-2">mut </span>graph = BlockGraph::new();
+<a href=#953 id=953 data-nosnippet>953</a>        graph.add_block(Block::new(
+<a href=#954 id=954 data-nosnippet>954</a>            ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>),
+<a href=#955 id=955 data-nosnippet>955</a>            BlockKind::Walking(
+<a href=#956 id=956 data-nosnippet>956</a>                WalkingKind::new(WalkingBoundaryKind::XZZ, glam::IVec2::new(<span class="number">1</span>, <span class="number">1</span>)).unwrap(),
+<a href=#957 id=957 data-nosnippet>957</a>            ),
+<a href=#958 id=958 data-nosnippet>958</a>        ));
+<a href=#959 id=959 data-nosnippet>959</a>
+<a href=#960 id=960 data-nosnippet>960</a>        <span class="kw">let </span>zx = graph.to_zx_graph().unwrap();
+<a href=#961 id=961 data-nosnippet>961</a>
+<a href=#962 id=962 data-nosnippet>962</a>        <span class="macro">assert_eq!</span>(zx.nodes().len(), <span class="number">1</span>);
+<a href=#963 id=963 data-nosnippet>963</a>        <span class="macro">assert_eq!</span>(zx.nodes()[<span class="number">0</span>].kind, NodeKind::X);
+<a href=#964 id=964 data-nosnippet>964</a>        <span class="macro">assert_eq!</span>(zx.nodes()[<span class="number">0</span>].pos, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>));
+<a href=#965 id=965 data-nosnippet>965</a>    }
+<a href=#966 id=966 data-nosnippet>966</a>
+<a href=#967 id=967 data-nosnippet>967</a>    <span class="attr">#[test]
+<a href=#968 id=968 data-nosnippet>968</a>    </span><span class="kw">fn </span>test_zx_to_block_graph_roundtrip_for_all_galleries() {
+<a href=#969 id=969 data-nosnippet>969</a>        <span class="kw">for </span>gallery <span class="kw">in </span>[
+<a href=#970 id=970 data-nosnippet>970</a>            GalleryItem::CNOT,
+<a href=#971 id=971 data-nosnippet>971</a>            GalleryItem::CZSpatialH,
+<a href=#972 id=972 data-nosnippet>972</a>            GalleryItem::CZTemporalH,
+<a href=#973 id=973 data-nosnippet>973</a>            GalleryItem::S,
+<a href=#974 id=974 data-nosnippet>974</a>            GalleryItem::TWithPreparedY,
+<a href=#975 id=975 data-nosnippet>975</a>            GalleryItem::CCZFactoryWithTels,
+<a href=#976 id=976 data-nosnippet>976</a>            GalleryItem::THTH,
+<a href=#977 id=977 data-nosnippet>977</a>        ] {
+<a href=#978 id=978 data-nosnippet>978</a>            <span class="kw">let </span>graph = gallery
+<a href=#979 id=979 data-nosnippet>979</a>                .build()
+<a href=#980 id=980 data-nosnippet>980</a>                .materialize_root_graph()
+<a href=#981 id=981 data-nosnippet>981</a>                .expect(<span class="string">"gallery flat projection"</span>);
+<a href=#982 id=982 data-nosnippet>982</a>            assert_roundtrip_matches(<span class="kw-2">&amp;</span>graph);
+<a href=#983 id=983 data-nosnippet>983</a>        }
+<a href=#984 id=984 data-nosnippet>984</a>    }
+<a href=#985 id=985 data-nosnippet>985</a>
+<a href=#986 id=986 data-nosnippet>986</a>    <span class="attr">#[test]
+<a href=#987 id=987 data-nosnippet>987</a>    </span><span class="kw">fn </span>test_selective_boundary_nodes_must_be_timelike() {
+<a href=#988 id=988 data-nosnippet>988</a>        <span class="kw">let </span>zx = ZXGraph {
+<a href=#989 id=989 data-nosnippet>989</a>            nodes: <span class="macro">vec!</span>[
+<a href=#990 id=990 data-nosnippet>990</a>                ZXNode::new(<span class="number">0</span>, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::Selective(SelectiveKind::XZ)),
+<a href=#991 id=991 data-nosnippet>991</a>                ZXNode::new(<span class="number">1</span>, ivec3(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::X),
+<a href=#992 id=992 data-nosnippet>992</a>            ],
+<a href=#993 id=993 data-nosnippet>993</a>            edges: <span class="macro">vec!</span>[
+<a href=#994 id=994 data-nosnippet>994</a>                ZXEdge {
+<a href=#995 id=995 data-nosnippet>995</a>                    n1: <span class="number">0</span>,
+<a href=#996 id=996 data-nosnippet>996</a>                    n2: <span class="number">1</span>,
+<a href=#997 id=997 data-nosnippet>997</a>                    id: <span class="number">2</span>,
+<a href=#998 id=998 data-nosnippet>998</a>                    hadamard: <span class="bool-val">false</span>,
+<a href=#999 id=999 data-nosnippet>999</a>                },
+<a href=#1000 id=1000 data-nosnippet>1000</a>                ZXEdge {
+<a href=#1001 id=1001 data-nosnippet>1001</a>                    n1: <span class="number">1</span>,
+<a href=#1002 id=1002 data-nosnippet>1002</a>                    n2: <span class="number">0</span>,
+<a href=#1003 id=1003 data-nosnippet>1003</a>                    id: <span class="number">3</span>,
+<a href=#1004 id=1004 data-nosnippet>1004</a>                    hadamard: <span class="bool-val">false</span>,
+<a href=#1005 id=1005 data-nosnippet>1005</a>                },
+<a href=#1006 id=1006 data-nosnippet>1006</a>            ],
+<a href=#1007 id=1007 data-nosnippet>1007</a>            adjacency: CsrAdjacency::from_edges(<span class="number">2</span>, <span class="kw-2">&amp;</span>[(<span class="number">0</span>, <span class="number">1</span>, <span class="number">2</span>), (<span class="number">1</span>, <span class="number">0</span>, <span class="number">3</span>)]),
+<a href=#1008 id=1008 data-nosnippet>1008</a>            pos_to_node: FxHashMap::from_iter([(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>), (ivec3(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">1</span>)]),
+<a href=#1009 id=1009 data-nosnippet>1009</a>            action_graph: <span class="kw">crate</span>::ActionDag::default(),
+<a href=#1010 id=1010 data-nosnippet>1010</a>            total_ids: <span class="number">4</span>,
+<a href=#1011 id=1011 data-nosnippet>1011</a>            cross_incident: Default::default(),
+<a href=#1012 id=1012 data-nosnippet>1012</a>            stabilizer_phase_basis: Default::default(),
+<a href=#1013 id=1013 data-nosnippet>1013</a>        };
+<a href=#1014 id=1014 data-nosnippet>1014</a>
+<a href=#1015 id=1015 data-nosnippet>1015</a>        <span class="kw">let </span>err = zx
+<a href=#1016 id=1016 data-nosnippet>1016</a>            .to_block_graph()
+<a href=#1017 id=1017 data-nosnippet>1017</a>            .expect_err(<span class="string">"spacelike selective should be rejected"</span>);
+<a href=#1018 id=1018 data-nosnippet>1018</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#1019 id=1019 data-nosnippet>1019</a>            err,
+<a href=#1020 id=1020 data-nosnippet>1020</a>            ZXError::SpecialNodeNotTimeLike {
+<a href=#1021 id=1021 data-nosnippet>1021</a>                pos,
+<a href=#1022 id=1022 data-nosnippet>1022</a>                kind: NodeKind::Selective(<span class="kw">_</span>)
+<a href=#1023 id=1023 data-nosnippet>1023</a>            } <span class="kw">if </span>pos == ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)
+<a href=#1024 id=1024 data-nosnippet>1024</a>        ));
+<a href=#1025 id=1025 data-nosnippet>1025</a>    }
+<a href=#1026 id=1026 data-nosnippet>1026</a>
+<a href=#1027 id=1027 data-nosnippet>1027</a>    <span class="attr">#[test]
+<a href=#1028 id=1028 data-nosnippet>1028</a>    </span><span class="kw">fn </span>validate_for_program_rejects_non_selective_resolve_targets() {
+<a href=#1029 id=1029 data-nosnippet>1029</a>        <span class="kw">let </span>zx = ZXGraph {
+<a href=#1030 id=1030 data-nosnippet>1030</a>            nodes: <span class="macro">vec!</span>[ZXNode::new(<span class="number">0</span>, ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), NodeKind::X)],
+<a href=#1031 id=1031 data-nosnippet>1031</a>            edges: <span class="macro">vec!</span>[],
+<a href=#1032 id=1032 data-nosnippet>1032</a>            adjacency: CsrAdjacency::from_edges(<span class="number">1</span>, <span class="kw-2">&amp;</span>[]),
+<a href=#1033 id=1033 data-nosnippet>1033</a>            pos_to_node: FxHashMap::from_iter([(ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>), <span class="number">0</span>)]),
+<a href=#1034 id=1034 data-nosnippet>1034</a>            action_graph: ActionDag::from_actions(<span class="kw-2">&amp;</span>[Action::Resolve {
+<a href=#1035 id=1035 data-nosnippet>1035</a>                target: ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>),
+<a href=#1036 id=1036 data-nosnippet>1036</a>                condition: Expr::Var(<span class="string">"m0"</span>.into()),
+<a href=#1037 id=1037 data-nosnippet>1037</a>            }]),
+<a href=#1038 id=1038 data-nosnippet>1038</a>            total_ids: <span class="number">1</span>,
+<a href=#1039 id=1039 data-nosnippet>1039</a>            cross_incident: Default::default(),
+<a href=#1040 id=1040 data-nosnippet>1040</a>            stabilizer_phase_basis: Default::default(),
+<a href=#1041 id=1041 data-nosnippet>1041</a>        };
+<a href=#1042 id=1042 data-nosnippet>1042</a>
+<a href=#1043 id=1043 data-nosnippet>1043</a>        <span class="kw">let </span>err = zx
+<a href=#1044 id=1044 data-nosnippet>1044</a>            .validate_for_program()
+<a href=#1045 id=1045 data-nosnippet>1045</a>            .expect_err(<span class="string">"non-selective resolve target should be rejected"</span>);
+<a href=#1046 id=1046 data-nosnippet>1046</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#1047 id=1047 data-nosnippet>1047</a>            err,
+<a href=#1048 id=1048 data-nosnippet>1048</a>            ZXError::InvalidResolveTarget { pos } <span class="kw">if </span>pos == ivec3(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>)
+<a href=#1049 id=1049 data-nosnippet>1049</a>        ));
+<a href=#1050 id=1050 data-nosnippet>1050</a>    }
+<a href=#1051 id=1051 data-nosnippet>1051</a>}
 </code></pre></div></section></main></body></html>

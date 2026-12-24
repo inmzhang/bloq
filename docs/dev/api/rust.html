@@ -2334,6 +2334,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#interactive-simulation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Interactive simulation</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#matching-stim-errors" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2575,6 +2585,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#interactive-simulation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Interactive simulation</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#matching-stim-errors" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2643,21 +2663,73 @@ create a wrapper around <code class="docutils literal notranslate"><span class="
 <td><p>Physical operations, coordinates, noise models, and Clifford flows</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bloq::stim</span></code></p></td>
-<td><p>Static emission, segments, and Stim/clifft text dialects</p></td>
+<td><p>Static emission, segments, Stim/clifft text dialects, and pure-Rust circuit remapping</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bloq::utils</span></code></p></td>
 <td><p>Pauli algebra, geometry vocabulary, and shared supporting types</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bloq::viz</span></code></p></td>
+<td><p>Graph geometry, module views and action DAG SVG export with feature <code class="docutils literal notranslate"><span class="pre">viz</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bloq::sim</span></code></p></td>
+<td><p>Interactive near-Clifford simulation with feature <code class="docutils literal notranslate"><span class="pre">sim</span></code> or <code class="docutils literal notranslate"><span class="pre">vm</span></code></p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bloq::vm</span></code></p></td>
-<td><p>Dynamic physical execution and verification; requires <code class="docutils literal notranslate"><span class="pre">vm</span></code></p></td>
+<td><p>Dynamic physical execution and verification with feature <code class="docutils literal notranslate"><span class="pre">vm</span></code></p></td>
 </tr>
 </tbody>
 </table>
 <p>The <a class="reference internal" href="../guide.html#cargo-feature-flags"><span class="std std-ref">feature reference</span></a> lists the optional
 capabilities. Ordinary graph authoring, compilation, IR access, and Stim text
 emission require no features.</p>
+<h2 id="interactive-simulation">Interactive simulation<a class="headerlink" href="#interactive-simulation" title="Link to this heading">¶</a></h2>
+<p>Enable <code class="docutils literal notranslate"><span class="pre">sim</span></code> to drive a register one operation at a time. This example prepares
+two independent T states, checks an X expectation without disturbing the state,
+then selects the +1 outcome. The second qubit remains active.</p>
+<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">bloq</span><span class="p">::</span><span class="n">sim</span><span class="p">::{</span><span class="n">Pauli</span><span class="p">,</span><span class="w"> </span><span class="n">PauliString</span><span class="p">,</span><span class="w"> </span><span class="n">TableauSimulator</span><span class="p">};</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">bloq</span><span class="p">::</span><span class="nb">Result</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">sim</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TableauSimulator</span><span class="p">::</span><span class="n">with_seed</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">7</span><span class="p">);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">q</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="mi">2</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">sim</span><span class="p">.</span><span class="n">h</span><span class="p">(</span><span class="n">q</span><span class="p">);</span>
+<span class="w">        </span><span class="n">sim</span><span class="p">.</span><span class="n">t</span><span class="p">(</span><span class="n">q</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">sim</span><span class="p">.</span><span class="n">rank</span><span class="p">(),</span><span class="w"> </span><span class="mi">2</span><span class="p">);</span>
+<span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">sim</span><span class="p">.</span><span class="n">effective_rank</span><span class="p">(),</span><span class="w"> </span><span class="mi">4</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PauliString</span><span class="p">::</span><span class="n">single</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">Pauli</span><span class="p">::</span><span class="n">X</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">expected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="mf">1.0</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">sim</span><span class="p">.</span><span class="n">peek_observable_expectation</span><span class="p">(</span><span class="o">&amp;</span><span class="n">x</span><span class="p">)</span><span class="o">?</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">2.0</span><span class="p">;</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">selected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sim</span><span class="p">.</span><span class="n">postselect_observable</span><span class="p">(</span><span class="o">&amp;</span><span class="n">x</span><span class="p">,</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="fm">assert!</span><span class="p">((</span><span class="n">selected</span><span class="p">.</span><span class="n">probability</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">expected</span><span class="p">).</span><span class="n">abs</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">1e-12</span><span class="p">);</span>
+<span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">sim</span><span class="p">.</span><span class="n">active_qubits</span><span class="p">(),</span><span class="w"> </span><span class="mi">1</span><span class="p">);</span>
+<span class="w">    </span><span class="nb">Ok</span><span class="p">(())</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<p>The <code class="docutils literal notranslate"><span class="pre">sim</span></code> feature uses the standalone
+<a href="rust/bloq_sim/index.html">bloq_sim crate</a> with its default
+features. The <code class="docutils literal notranslate"><span class="pre">vm</span></code> feature also enables
+<code class="docutils literal notranslate"><span class="pre">bloq_sim/runtime-simd</span></code>, which selects AVX2 or AVX-512 kernels for large
+dense components on supported x86-64 CPUs. AArch64 uses the target’s native
+NEON instructions with either feature.</p>
+<p>VM callbacks use <code class="docutils literal notranslate"><span class="pre">Simulator</span></code> as an alias for <code class="docutils literal notranslate"><span class="pre">TableauSimulator</span></code>. The VM also
+exports <code class="docutils literal notranslate"><span class="pre">EnginePauli</span></code>, <code class="docutils literal notranslate"><span class="pre">EnginePauliString</span></code>, and <code class="docutils literal notranslate"><span class="pre">SimError</span></code>. Import the full
+simulator API from <code class="docutils literal notranslate"><span class="pre">bloq::sim</span></code>, or from <code class="docutils literal notranslate"><span class="pre">bloq_vm::sim</span></code> when using the VM crate
+directly. Include a catch-all arm when matching the non-exhaustive <code class="docutils literal notranslate"><span class="pre">SimError</span></code>.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">PauliString::set()</span></code> to replace a factor while retaining its coefficient.
+Inspect packed operands with <code class="docutils literal notranslate"><span class="pre">num_qubits()</span></code>, <code class="docutils literal notranslate"><span class="pre">x_words()</span></code>, and <code class="docutils literal notranslate"><span class="pre">z_words()</span></code>.
+Pass a slice of <code class="docutils literal notranslate"><span class="pre">sim::Instruction</span></code> values to <code class="docutils literal notranslate"><span class="pre">apply_batch()</span></code>, or reuse a
+<code class="docutils literal notranslate"><span class="pre">sim::BatchOutcome</span></code> with <code class="docutils literal notranslate"><span class="pre">apply_batch_into()</span></code>. Both methods roll back the
+register and random stream if any instruction fails. Use <code class="docutils literal notranslate"><span class="pre">rng_state()</span></code> and
+<code class="docutils literal notranslate"><span class="pre">set_rng_state()</span></code> to transfer a sampling stream between simulators.</p>
+<p>The simulator stores independent groups of active qubits as separate components.
+<code class="docutils literal notranslate"><span class="pre">active_qubits()</span></code>, <code class="docutils literal notranslate"><span class="pre">component_count()</span></code>, and <code class="docutils literal notranslate"><span class="pre">max_component_qubits()</span></code> report the
+total number of active qubits, the number of components, and the width of the
+largest component. <code class="docutils literal notranslate"><span class="pre">rank()</span></code> returns the largest number of nonzero amplitudes
+in one component, with a minimum of one. <code class="docutils literal notranslate"><span class="pre">effective_rank()</span></code> multiplies those
+amplitude counts, saturating at <code class="docutils literal notranslate"><span class="pre">usize::MAX</span></code>.</p>
 <h2 id="matching-stim-errors">Matching Stim errors<a class="headerlink" href="#matching-stim-errors" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">StimEmissionError</span></code>, <code class="docutils literal notranslate"><span class="pre">StimNoiseError</span></code>, and <code class="docutils literal notranslate"><span class="pre">StimVerifyError</span></code> are non-exhaustive.
+<p><code class="docutils literal notranslate"><span class="pre">StimEmissionError</span></code>, <code class="docutils literal notranslate"><span class="pre">StimNoiseError</span></code>, <code class="docutils literal notranslate"><span class="pre">StimRemapError</span></code>, and <code class="docutils literal notranslate"><span class="pre">StimVerifyError</span></code>
+are non-exhaustive.
 If your code lists every variant in a <code class="docutils literal notranslate"><span class="pre">match</span></code>, add a catch-all arm so it can
 handle future diagnostics. For example, use <code class="docutils literal notranslate"><span class="pre">other</span> <span class="pre">=&gt;</span> <span class="pre">return</span> <span class="pre">Err(other)</span></code> to
 propagate unhandled errors when the enclosing function returns the same error type.</p>

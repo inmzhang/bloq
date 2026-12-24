@@ -2848,7 +2848,7 @@ jobs require <code class="docutils literal notranslate"><span class="pre">RELEAS
 a release or publishing manually. This variable does not gate local CLI uploads.</p>
 </div>
 <p>CI checks platform wheels and source installations for relevant PRs. The
-<a class="reference external" href="https://github.com/inmzhang/bloq/blob/c7a0bd88fcc2837061eaeb791eba3bbc6b0dcf07/.github/workflows/pypi.yml">PyPI workflow</a> uses the same checks for tag and
+<a class="reference external" href="https://github.com/inmzhang/bloq/blob/165357100cb0cdc0be843237b951151771434ac2/.github/workflows/pypi.yml">PyPI workflow</a> uses the same checks for tag and
 manual builds. See <a class="reference internal" href="site-maintenance.html"><span class="std std-doc">website maintenance</span></a> for site previews
 and publication.
 Binary release builds use the checked-in Cargo lockfile. Security audits cover
@@ -2864,8 +2864,14 @@ dependency PRs, dependency changes on <code class="docutils literal notranslate"
 <tr class="row-even"><td><p>Rust library</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bloq</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Rust CLI package / executable</p></td>
+<tr class="row-odd"><td><p>Standalone Rust simulator</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bloq_sim</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Rust CLI package / executable</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bloq-cli</span></code> / <code class="docutils literal notranslate"><span class="pre">bloq</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Headless editor library and web worker</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bloq_editor_worker</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>Desktop editor package / executable</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bloq_editor</span></code></p></td>
@@ -2914,7 +2920,7 @@ before then does not protect manual edits. It also does not stop a run already
 in progress or a local release-plz command. Do not curate until both are idle.</p>
 <p>The configuration follows <a class="reference external" href="https://github.com/orhun/git-cliff/blob/v2.14.2/examples/scoped.toml">git-cliff’s scoped template</a>:
 Conventional Commit scopes group entries into Python API (<code class="docutils literal notranslate"><span class="pre">python</span></code> or <code class="docutils literal notranslate"><span class="pre">py</span></code>),
-Rust API and compiler (<code class="docutils literal notranslate"><span class="pre">rust</span></code>, <code class="docutils literal notranslate"><span class="pre">graph</span></code>, <code class="docutils literal notranslate"><span class="pre">compile</span></code>, <code class="docutils literal notranslate"><span class="pre">ir</span></code>, <code class="docutils literal notranslate"><span class="pre">stim</span></code>, <code class="docutils literal notranslate"><span class="pre">vm</span></code>), editor,
+Rust API and compiler (<code class="docutils literal notranslate"><span class="pre">rust</span></code>, <code class="docutils literal notranslate"><span class="pre">graph</span></code>, <code class="docutils literal notranslate"><span class="pre">compile</span></code>, <code class="docutils literal notranslate"><span class="pre">ir</span></code>, <code class="docutils literal notranslate"><span class="pre">stim</span></code>, <code class="docutils literal notranslate"><span class="pre">sim</span></code>, <code class="docutils literal notranslate"><span class="pre">vm</span></code>), editor,
 CLI, workflows and packaging (<code class="docutils literal notranslate"><span class="pre">ci</span></code>, <code class="docutils literal notranslate"><span class="pre">build</span></code>, <code class="docutils literal notranslate"><span class="pre">workflows</span></code>, <code class="docutils literal notranslate"><span class="pre">release</span></code>), documentation
 (<code class="docutils literal notranslate"><span class="pre">docs</span></code>), and dependencies (<code class="docutils literal notranslate"><span class="pre">deps</span></code>). Each area has Added, Fixed, Changed, or
 Performance subsections. Unscoped <code class="docutils literal notranslate"><span class="pre">docs</span></code> and <code class="docutils literal notranslate"><span class="pre">ci</span></code> commits use their corresponding
@@ -2980,7 +2986,7 @@ binaries can use <code class="docutils literal notranslate"><span class="pre">/r
 <code class="docutils literal notranslate"><span class="pre">bloq.__version__</span></code> retain that spelling; Python package metadata normalizes it to
 <code class="docutils literal notranslate"><span class="pre">0.1.2.dev0</span></code>. The suffix stays unchanged throughout the development cycle.</p>
 <p>After Rust, Python, and binary publication succeeds, the
-<a class="reference external" href="https://github.com/inmzhang/bloq/blob/c7a0bd88fcc2837061eaeb791eba3bbc6b0dcf07/.github/workflows/post-release.yml">post-release workflow</a> opens a PR for the
+<a class="reference external" href="https://github.com/inmzhang/bloq/blob/165357100cb0cdc0be843237b951151771434ac2/.github/workflows/post-release.yml">post-release workflow</a> opens a PR for the
 next development version. Review its checks and merge it. The PR updates the
 shared version, exact internal requirements, and both Cargo lockfiles.
 Release-plz prepares the next stable version in a separate release PR.</p>
@@ -3033,17 +3039,20 @@ crates.io. Then publish that crate with
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_utils<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_circuit<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_graph<span class="w"> </span>--locked
+cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_viz<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_ir<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_compile<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_stim<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq-cli<span class="w"> </span>--locked
+cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_editor_worker<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_editor<span class="w"> </span>--locked
+cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_sim<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq_vm<span class="w"> </span>--locked
 cargo<span class="w"> </span>publish<span class="w"> </span>-p<span class="w"> </span>bloq<span class="w"> </span>--locked
 </code></pre></div>
 </div>
 <p>Wait for registry indexing between dependent uploads. Do not publish <code class="docutils literal notranslate"><span class="pre">bloq_py</span></code>,
-<code class="docutils literal notranslate"><span class="pre">bloq_test</span></code>, or <code class="docutils literal notranslate"><span class="pre">xtask</span></code>. After all ten crates and the Python uploads below are
+<code class="docutils literal notranslate"><span class="pre">bloq_test</span></code>, or <code class="docutils literal notranslate"><span class="pre">xtask</span></code>. After all publishable crates and the Python uploads below are
 verified, create and push only the <code class="docutils literal notranslate"><span class="pre">v0.1.1</span></code> tag, then create the stable GitHub
 release. Prepare reviewed notes in a local file and pass them with <code class="docutils literal notranslate"><span class="pre">--notes-file</span></code>:</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>target
@@ -3154,12 +3163,15 @@ uv<span class="w"> </span>run<span class="w"> </span>--no-project<span class="w"
 </code></pre></div>
 </div>
 <p>After changing dependencies, run the script without <code class="docutils literal notranslate"><span class="pre">--check</span></code> and review both
-generated copies. It collects license files from the locked Cargo sources,
+generated inventories. The root notice covers the entire workspace, including
+optional verification and test dependencies. The wheel notice covers normal
+and build dependencies of <code class="docutils literal notranslate"><span class="pre">bloq_py</span></code> across Cargo targets. The script collects
+license files from the locked Cargo sources,
 including vendored native libraries and fonts. Crates that omit those files use
 version-specific upstream notices and declared license texts recorded in
 <code class="docutils literal notranslate"><span class="pre">tools/third_party_licenses.json</span></code>; review that file when updating those crates.</p>
 <h2 id="verify-uploads-and-install-the-release">Verify uploads and install the release<a class="headerlink" href="#verify-uploads-and-install-the-release" title="Link to this heading">¶</a></h2>
-<p>Confirm all ten Rust packages list <code class="docutils literal notranslate"><span class="pre">0.1.1</span></code> under the expected owners,
+<p>Confirm all publishable Rust packages list <code class="docutils literal notranslate"><span class="pre">0.1.1</span></code> under the expected owners,
 PyPI lists <code class="docutils literal notranslate"><span class="pre">bloq-py==0.1.1</span></code> with all supported wheels and the source archive,
 and the GitHub release contains CLI/editor archives and checksums. Verify
 installation in a fresh environment, outside the source checkout:</p>

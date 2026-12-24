@@ -2580,10 +2580,10 @@
 
 
 <h1 id="vm-verification">VM Verification<a class="headerlink" href="#vm-verification" title="Link to this heading">¶</a></h1>
-<p>The Bloq VM is a simple tool for verifying compiled physical IR. It simulates
-non-Clifford gates, classical choices, resource retries, and causal timing
-with <code class="docutils literal notranslate"><span class="pre">ticit</span></code>. Its decoder and timing models are for testing, not practical
-execution. Compile and lower once, then reuse the simulation across shots.</p>
+<p>The Bloq VM verifies compiled physical IR using the <code class="docutils literal notranslate"><span class="pre">bloq_sim</span></code> tableau
+simulator. It handles non-Clifford gates, classical choices, resource retries,
+and causal timing. Its decoder and timing models are for testing only.
+Compile and lower once, then reuse the program across shots.</p>
 <p>The <a class="reference internal" href="thth.html"><span class="std std-doc">T–H–T–H example</span></a> combines these features in one small computation.</p>
 <h2 id="check-a-physical-output-state-without-timing">Check a physical output state without timing<a class="headerlink" href="#check-a-physical-output-state-without-timing" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">bloq.run_noiseless</span></code> executes compiled physical circuits, adaptive controls, and
@@ -2598,19 +2598,19 @@ expectations, preserving correlations that single-qubit marginals cannot show.</
 <span class="k">assert</span> <span class="n">report</span><span class="p">[</span><span class="s2">"all_detectors_constant"</span><span class="p">]</span>
 </code></pre></div>
 </div>
-<p>This mode captures an output on a private simulator qubit before its physical
-patch is reused. Input injection and output capture are ideal boundaries;
-the supplied physical circuits execute as compiled. For ordinary gate and
+<p>Before a patch is reused, the VM saves its output on a private simulator
+qubit. Input injection and output capture are ideal operations. The physical
+circuits execute as compiled. For ordinary gate and
 algorithm checks, compile with <code class="docutils literal notranslate"><span class="pre">prepare_t_with_mpps=True</span></code> to prepare ideal
 logical T sources without cultivation. Output order matches
 <code class="docutils literal notranslate"><span class="pre">program.logical_outputs()</span></code>. A discarded shot has no sample.</p>
-<p>Detector reports cover applicable physical checks. Checks spanning an ideal
-input replacement are omitted: their earlier syndrome records describe the
-replaced state. Checks within the physical segments remain active.</p>
+<p>Detector reports omit checks spanning an ideal input replacement because the
+earlier syndrome records describe the replaced state. Checks within each
+physical segment remain active.</p>
 <p>This executor adds no noise and has no hardware clock or decoder-latency model.
 Any explicit noise already present in the supplied IR still executes. Use the
-dynamic API below to study simulated timing and waits. Dynamic lowering does
-not yet support reused output cuts.</p>
+dynamic API below to study simulated timing and waits. Programs that reuse
+output patches require noiseless execution.</p>
 <h2 id="lower-once-run-many-shots">Lower once, run many shots<a class="headerlink" href="#lower-once-run-many-shots" title="Link to this heading">¶</a></h2>
 <p>Python’s <code class="docutils literal notranslate"><span class="pre">bloq</span></code> package includes the VM. Rust applications enable it with
 <code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">add</span> <span class="pre">bloq&#64;=0.1.1</span> <span class="pre">--features</span> <span class="pre">vm</span></code>.</p>
@@ -2776,19 +2776,31 @@ Earlier factory measurements do not shorten the completion-based GAP hold.</p>
 </tr>
 </tbody>
 </table>
-<p>Keep trace metadata with timing measurements. The JSON inspection layouts may
-change with the software version; use the <a class="reference internal" href="ir.html#bloq-ir-format"><span class="std std-ref">IR codecs</span></a>
-for program exchange. A completed trace describes one run, rather than a
-schedule that can be replayed for every future measurement outcome.</p>
+<p><code class="docutils literal notranslate"><span class="pre">metadata.backend</span></code> identifies the simulator as <code class="docutils literal notranslate"><span class="pre">bloq_sim</span></code>. The trace’s
+<code class="docutils literal notranslate"><span class="pre">peak_rank</span></code> and the Rust verifier’s <code class="docutils literal notranslate"><span class="pre">max_rank</span></code> track the largest number of
+nonzero amplitudes in any one component during execution. A Clifford-only
+shot has rank one. Independent T states each occupy a separate component
+with two amplitudes, so preparing them gives a peak of two. See the
+<a class="reference internal" href="../api/rust.html#interactive-simulation"><span class="std std-ref">simulator diagnostics</span></a> for details.</p>
+<p>Each task and retry attempt has its own random stream, including during noisy
+waits. Task zero at epoch zero uses the shot seed directly. The VM derives
+other streams from the task and epoch identifiers. The mock decoder uses a
+separate stream for each solve. To reproduce a shot, keep the same program,
+configuration, seed, and software version.</p>
+<p>Keep trace metadata with timing measurements. Each trace describes one run.
+JSON layouts can change between versions. Use the
+<a class="reference internal" href="ir.html#bloq-ir-format"><span class="std std-ref">IR codecs</span></a> for program exchange.</p>
 <h2 id="separate-modeling-from-verification">Separate modeling from verification<a class="headerlink" href="#separate-modeling-from-verification" title="Link to this heading">¶</a></h2>
 <p>Physical verification uses ideal decoder decisions, supplied logical inputs,
 and exact expectations. It executes explicit noise in the supplied circuit
-but adds none itself. Source
-verification with QuiZX is a separate logical check and does not execute IR.</p>
+but adds none itself. QuiZX checks the logical source graph independently.</p>
 <p>Dynamic execution has work and attempt limits. Attempt exhaustion discards
 the shot with its history; other execution failures return errors. Retry
 regions require an isolated source; nested retries and reused output cuts are
-unsupported. Guarded-stage lowering also has a quantum-variant cap.</p>
+unsupported. Guarded-stage lowering limits each interacting group to 4,096
+reachable choices by default. Independent members with a common clock can
+use separate choice tables in one stage. Members that share qubits, selectors,
+or parity updates may need a joint table.</p>
 <p>See the <a class="reference internal" href="../api/python.html"><span class="std std-doc">Python API</span></a> or
 <a class="reference internal" href="../api/rust.html"><span class="std std-doc">Rust API</span></a> for configuration options.</p>
 

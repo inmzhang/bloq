@@ -2640,7 +2640,7 @@
                   
 
 
-<h1 id="t-1ccz-distillation-factory">8T-1CCZ Distillation Factory<a class="headerlink" href="#t-1ccz-distillation-factory" title="Link to this heading">¶</a></h1>
+<h1 id="t-1ccz-distillation-factory"><span id="8t-1ccz-distillation-factory"></span>8T-1CCZ Distillation Factory<a class="headerlink" href="#t-1ccz-distillation-factory" title="Link to this heading">¶</a></h1>
 <p>This tutorial compiles two 8T-1CCZ factory layouts and compares their simulated
 outputs. Each factory consumes eight T states to prepare a three-qubit CCZ state.</p>
 <h2 id="load-and-compile-the-layouts">Load and compile the layouts<a class="headerlink" href="#load-and-compile-the-layouts" title="Link to this heading">¶</a></h2>
@@ -2744,10 +2744,8 @@ The <span class="math notranslate nohighlight">\(\binom{8}{2}=28\)</span> pairs 
 <p>The ideal model accepts even numbers of faulty inputs. Its acceptance <span class="math notranslate nohighlight">\(g_s(q)\)</span>
 and accepted-output infidelity <span class="math notranslate nohighlight">\(S(q)\)</span> are</p>
 <div class="math notranslate nohighlight">
-\[
-g_s(q)=\frac{1+(1-2q)^8}{2},\qquad
-S(q)=\frac{28q^2(1-q)^6+56q^4(1-q)^4+28q^6(1-q)^2}{g_s(q)}.
-\]</div>
+\[g_s(q)=\frac{1+(1-2q)^8}{2},\qquad
+S(q)=\frac{28q^2(1-q)^6+56q^4(1-q)^4+28q^6(1-q)^2}{g_s(q)}.\]</div>
 <p>Compare the mixed results with <span class="math notranslate nohighlight">\(C(d)+S(q)\)</span>. This approximation can miss
 interactions between source and circuit errors.</p>
 <h2 id="simulation">Simulation<a class="headerlink" href="#simulation" title="Link to this heading">¶</a></h2>

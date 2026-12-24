@@ -2358,6 +2358,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#render-a-graph" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Render a graph</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#select-the-verification-layer" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2575,6 +2585,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#render-a-graph" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Render a graph</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#select-the-verification-layer" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2625,8 +2645,8 @@ API; enabling one does not make compilation run extra verification automatically
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gltf</span></code></p></td>
-<td><p>Export source geometry as glTF or an HTML viewer through <code class="docutils literal notranslate"><span class="pre">bloq::graph</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">viz</span></code></p></td>
+<td><p>Export glTF scenes, HTML viewers and action DAG SVGs through <code class="docutils literal notranslate"><span class="pre">bloq::viz</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graph-verify</span></code></p></td>
 <td><p>Verify source logical maps using QuiZX, without native Stim bindings</p></td>
@@ -2634,21 +2654,40 @@ API; enabling one does not make compilation run extra verification automatically
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">verify</span></code></p></td>
 <td><p>Verify physical Clifford flows through <code class="docutils literal notranslate"><span class="pre">bloq::stim</span></code>; adds the native Stim dependency</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vm</span></code></p></td>
-<td><p>Lower and execute physical IR through <code class="docutils literal notranslate"><span class="pre">bloq::vm</span></code>, including adaptive control and non-Clifford verification</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sim</span></code></p></td>
+<td><p>Apply gates, measure, and inspect Pauli expectations interactively through <a class="reference internal" href="api/rust.html#interactive-simulation"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">bloq::sim</span></code></span></a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vm</span></code></p></td>
+<td><p>Lower and execute physical IR through <code class="docutils literal notranslate"><span class="pre">bloq::vm</span></code>, including adaptive control and non-Clifford verification. Enables <code class="docutils literal notranslate"><span class="pre">sim</span></code></p></td>
 </tr>
 </tbody>
 </table>
-<p>For example, add the physical verification simulator to a Cargo project:</p>
-<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>add<span class="w"> </span>bloq@<span class="o">=</span><span class="m">0</span>.1.1<span class="w"> </span>--features<span class="w"> </span>vm
+<p>To export the three-bit adder’s action DAG as SVG, run the example from the
+root of a Bloq checkout.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>-p<span class="w"> </span>bloq<span class="w"> </span>--features<span class="w"> </span>viz<span class="w"> </span>--example<span class="w"> </span>action_dag
 </code></pre></div>
 </div>
-<p>Combine features with a comma-separated list, such as <code class="docutils literal notranslate"><span class="pre">--features</span> <span class="pre">gltf,vm</span></code>.
+<p>To enable both rendering and VM execution, use <code class="docutils literal notranslate"><span class="pre">--features</span> <span class="pre">viz,vm</span></code>.
 Features are additive: enabling <code class="docutils literal notranslate"><span class="pre">vm</span></code> does not select it as a default backend,
 and <code class="docutils literal notranslate"><span class="pre">verify</span></code> is not required to emit Stim text. Use <code class="docutils literal notranslate"><span class="pre">bloq::prelude::*</span></code> for common
 graph and compilation types, and explicit modules such as <code class="docutils literal notranslate"><span class="pre">bloq::vm</span></code> for
 specialized workflows. The <a class="reference internal" href="api/rust.html"><span class="std std-doc">Rust API</span></a> describes the entry points
 and links to generated item documentation.</p>
+<h2 id="render-a-graph">Render a graph<a class="headerlink" href="#render-a-graph" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">viz</span></code>, <code class="docutils literal notranslate"><span class="pre">bloq::prelude::*</span></code> imports <code class="docutils literal notranslate"><span class="pre">BlockGraphVizExt</span></code> and <code class="docutils literal notranslate"><span class="pre">ActionDagVizExt</span></code>.
+For a standalone renderer, depend on <code class="docutils literal notranslate"><span class="pre">bloq_graph</span></code> and <code class="docutils literal notranslate"><span class="pre">bloq_viz</span></code> and import
+<code class="docutils literal notranslate"><span class="pre">bloq_viz::prelude::*</span></code>. Free functions such as <code class="docutils literal notranslate"><span class="pre">bloq_viz::to_svg(&amp;dag)</span></code> accept
+the same graph types. Rendering errors have type <code class="docutils literal notranslate"><span class="pre">VizError</span></code>.</p>
+<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">bloq</span><span class="p">::</span><span class="n">prelude</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">T</span><span class="p">.</span><span class="n">build</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">dag</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">source</span><span class="p">.</span><span class="n">analyze_action_graph</span><span class="p">()</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="fm">println!</span><span class="p">(</span><span class="s">"{}"</span><span class="p">,</span><span class="w"> </span><span class="n">dag</span><span class="p">.</span><span class="n">to_svg</span><span class="p">()</span><span class="o">?</span><span class="p">);</span>
+<span class="w">    </span><span class="nb">Ok</span><span class="p">(())</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
 <h2 id="select-the-verification-layer">Select the verification layer<a class="headerlink" href="#select-the-verification-layer" title="Link to this heading">¶</a></h2>
 <p>Choose <code class="docutils literal notranslate"><span class="pre">graph-verify</span></code> when comparing an authored graph with an expected logical
 map, given as a QuiZX graph to <code class="docutils literal notranslate"><span class="pre">LogicalVerifier</span></code> or <code class="docutils literal notranslate"><span class="pre">verify_logical</span></code>, before

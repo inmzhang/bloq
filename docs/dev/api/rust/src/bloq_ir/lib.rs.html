@@ -86,75 +86,79 @@
 <a href=#86 id=86 data-nosnippet>86</a>    InstanceProvenance, LogicalInput, LogicalOutput, MetadataValue, NodeDetector,
 <a href=#87 id=87 data-nosnippet>87</a>    NodeDetectorAddress, NodeDetectorParity, NodeDetectorView, NodeDetectors, NodeProvenance,
 <a href=#88 id=88 data-nosnippet>88</a>    ObservableOutput, PathScratch, PipePadding, PipeSeam, QuantumEdge, QuantumGuard, QuantumNode,
-<a href=#89 id=89 data-nosnippet>89</a>    QuantumTimeline, RegionNode, SourceBlockRef, SpatialPortPart, SubGraph, TemplateDetector,
-<a href=#90 id=90 data-nosnippet>90</a>    TemplateId, TemporalPipeRef, ValueInput, ValueRef, ValueRole,
-<a href=#91 id=91 data-nosnippet>91</a>};
-<a href=#92 id=92 data-nosnippet>92</a><span class="kw">pub use </span>key::NodeKey;
-<a href=#93 id=93 data-nosnippet>93</a><span class="kw">pub use </span>pin::MembershipPinError;
-<a href=#94 id=94 data-nosnippet>94</a><span class="kw">pub use </span>query::{RegionKind, RegionRef, StructureError};
-<a href=#95 id=95 data-nosnippet>95</a><span class="kw">pub use </span>resolve::{ClassicalAssignment, ClassicalResolution, ResolveError};
-<a href=#96 id=96 data-nosnippet>96</a><span class="kw">pub use </span>stats::{BloqStats, BloqStatsError};
-<a href=#97 id=97 data-nosnippet>97</a><span class="kw">pub use </span>text::{BLOQ_TEXT_EXTENSION, BLOQ_TEXT_VERSION, TextParseError};
-<a href=#98 id=98 data-nosnippet>98</a><span class="kw">pub use </span>traverse::{LevelPath, LevelSegment, NodeCx, WalkControl};
-<a href=#99 id=99 data-nosnippet>99</a><span class="kw">pub use </span>validation::{BloqValidationError, ValidatedPlans};
-<a href=#100 id=100 data-nosnippet>100</a>
-<a href=#101 id=101 data-nosnippet>101</a><span class="comment">// Template instantiation and per-instance machinery is compiler/backend
-<a href=#102 id=102 data-nosnippet>102</a>// lowering surface, public only through `lowering` (below). These crate-visible
-<a href=#103 id=103 data-nosnippet>103</a>// aliases keep it reachable as `crate::Foo` so the lowering-pipeline modules
-<a href=#104 id=104 data-nosnippet>104</a>// need not spell out `lowering::`.
-<a href=#105 id=105 data-nosnippet>105</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>instantiation::NodeTemplateInstanceMergeError;
-<a href=#106 id=106 data-nosnippet>106</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>ir::{
-<a href=#107 id=107 data-nosnippet>107</a>    BloqTemplate, BloqTemplatePool, InstanceBoundaryOperator, InstanceMeasurement, NodeRestart,
-<a href=#108 id=108 data-nosnippet>108</a>    TemplateDetectorParity, TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
-<a href=#109 id=109 data-nosnippet>109</a>    TemplateRepeatState, TemplateRestart,
-<a href=#110 id=110 data-nosnippet>110</a>};
-<a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a><span class="doccomment">/// Graph visualization shared with the editor.
-<a href=#113 id=113 data-nosnippet>113</a></span><span class="kw">pub mod </span>visualization;
-<a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a><span class="doccomment">/// Compiler and backend lowering surface.
-<a href=#116 id=116 data-nosnippet>116</a>///
-<a href=#117 id=117 data-nosnippet>117</a>/// This contains template instantiation and per-instance machinery a backend
-<a href=#118 id=118 data-nosnippet>118</a>/// consumes when emitting a [`Bloq`]. Kept
-<a href=#119 id=119 data-nosnippet>119</a>/// separate from the stable program-graph API at the crate root; arms-length
-<a href=#120 id=120 data-nosnippet>120</a>/// graph consumers should not need these.
-<a href=#121 id=121 data-nosnippet>121</a></span><span class="kw">pub mod </span>lowering {
-<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">pub use </span><span class="kw">crate</span>::edit::{PaddingInstance, drain_composed_chains};
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">pub use </span><span class="kw">crate</span>::instantiation::{
-<a href=#124 id=124 data-nosnippet>124</a>        InstantiationOptions, NodeEmissionPlan, NodeTemplateInstanceMergeError,
-<a href=#125 id=125 data-nosnippet>125</a>        validate_template_circuit,
-<a href=#126 id=126 data-nosnippet>126</a>    };
-<a href=#127 id=127 data-nosnippet>127</a>    <span class="kw">pub use </span><span class="kw">crate</span>::ir::{
-<a href=#128 id=128 data-nosnippet>128</a>        BloqTemplate, BloqTemplatePool, InstanceBoundaryOperator, InstanceMeasurement, NodeRestart,
-<a href=#129 id=129 data-nosnippet>129</a>        TemplateDetectorParity, TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
-<a href=#130 id=130 data-nosnippet>130</a>        TemplateRepeatState, TemplateRestart,
-<a href=#131 id=131 data-nosnippet>131</a>    };
-<a href=#132 id=132 data-nosnippet>132</a>    <span class="kw">pub use </span><span class="kw">crate</span>::membership::PredicateAnalysis;
-<a href=#133 id=133 data-nosnippet>133</a>}
-<a href=#134 id=134 data-nosnippet>134</a>
-<a href=#135 id=135 data-nosnippet>135</a><span class="doccomment">/// Circuit vocabulary embedded by Bloq IR templates and annotations.
-<a href=#136 id=136 data-nosnippet>136</a>///
-<a href=#137 id=137 data-nosnippet>137</a>/// Execution backends depend on `bloq_ir` alone and use this module instead of
-<a href=#138 id=138 data-nosnippet>138</a>/// reaching through the IR to its `bloq_circuit` implementation dependency. The
-<a href=#139 id=139 data-nosnippet>139</a>/// glob is deliberate: the whole vocabulary travels together, and enumerating it
-<a href=#140 id=140 data-nosnippet>140</a>/// here would only add a second list to keep in step with `bloq_circuit`.
-<a href=#141 id=141 data-nosnippet>141</a>///
-<a href=#142 id=142 data-nosnippet>142</a>/// The few circuit types that appear in `bloq_ir`'s own signatures
-<a href=#143 id=143 data-nosnippet>143</a>/// ([`Basis`], [`CoordinateOverflowError`], [`FlattenLimits`]) are *also* at the
-<a href=#144 id=144 data-nosnippet>144</a>/// crate root, so those have two paths on purpose — the root one so a signature
-<a href=#145 id=145 data-nosnippet>145</a>/// is nameable without this module, this one so a backend can take the lot.
-<a href=#146 id=146 data-nosnippet>146</a></span><span class="kw">pub mod </span>circuit {
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="kw">pub use </span>bloq_circuit::<span class="kw-2">*</span>;
-<a href=#148 id=148 data-nosnippet>148</a>}
-<a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>FxMap&lt;K, V&gt; = rustc_hash::FxHashMap&lt;K, V&gt;;
-<a href=#151 id=151 data-nosnippet>151</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>FxSet&lt;T&gt; = rustc_hash::FxHashSet&lt;T&gt;;
-<a href=#152 id=152 data-nosnippet>152</a>
-<a href=#153 id=153 data-nosnippet>153</a><span class="doccomment">/// The most commonly used items, for `use bloq_ir::prelude::*`.
-<a href=#154 id=154 data-nosnippet>154</a>///
-<a href=#155 id=155 data-nosnippet>155</a>/// Also available as `bloq::ir::prelude` through the facade crate.
-<a href=#156 id=156 data-nosnippet>156</a></span><span class="kw">pub mod </span>prelude {
-<a href=#157 id=157 data-nosnippet>157</a>    <span class="attr">#[doc(no_inline)]
-<a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">pub use crate</span>::{Bloq, BloqNode, BloqNodeId, BloqNodeKind, SubGraph};
-<a href=#159 id=159 data-nosnippet>159</a>}
+<a href=#89 id=89 data-nosnippet>89</a>    QuantumTimeline, ReadoutRecipe, RecipeId, RecipePool, RegionNode, SourceBlockRef,
+<a href=#90 id=90 data-nosnippet>90</a>    SpatialPortPart, SubGraph, TemplateDetector, TemplateId, TemporalPipeRef, ValueInput, ValueRef,
+<a href=#91 id=91 data-nosnippet>91</a>    ValueRole,
+<a href=#92 id=92 data-nosnippet>92</a>};
+<a href=#93 id=93 data-nosnippet>93</a><span class="kw">pub use </span>key::NodeKey;
+<a href=#94 id=94 data-nosnippet>94</a><span class="kw">pub use </span>pin::MembershipPinError;
+<a href=#95 id=95 data-nosnippet>95</a><span class="kw">pub use </span>query::{RegionKind, RegionRef, StructureError};
+<a href=#96 id=96 data-nosnippet>96</a><span class="kw">pub use </span>resolve::{ClassicalAssignment, ClassicalResolution, ResolveError};
+<a href=#97 id=97 data-nosnippet>97</a><span class="kw">pub use </span>stats::{BloqStats, BloqStatsError};
+<a href=#98 id=98 data-nosnippet>98</a><span class="kw">pub use </span>text::{BLOQ_TEXT_EXTENSION, BLOQ_TEXT_VERSION, TextParseError};
+<a href=#99 id=99 data-nosnippet>99</a><span class="kw">pub use </span>traverse::{LevelPath, LevelSegment, NodeCx, WalkControl};
+<a href=#100 id=100 data-nosnippet>100</a><span class="kw">pub use </span>validation::{BloqValidationError, ValidatedPlans};
+<a href=#101 id=101 data-nosnippet>101</a>
+<a href=#102 id=102 data-nosnippet>102</a><span class="comment">// Template instantiation and per-instance machinery is compiler/backend
+<a href=#103 id=103 data-nosnippet>103</a>// lowering surface, public only through `lowering` (below). These crate-visible
+<a href=#104 id=104 data-nosnippet>104</a>// aliases keep it reachable as `crate::Foo` so the lowering-pipeline modules
+<a href=#105 id=105 data-nosnippet>105</a>// need not spell out `lowering::`.
+<a href=#106 id=106 data-nosnippet>106</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>instantiation::NodeTemplateInstanceMergeError;
+<a href=#107 id=107 data-nosnippet>107</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>ir::{
+<a href=#108 id=108 data-nosnippet>108</a>    BloqTemplate, BloqTemplatePool, InstanceBoundaryOperator, InstanceMeasurement, NodeRestart,
+<a href=#109 id=109 data-nosnippet>109</a>    TemplateDetectorParity, TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
+<a href=#110 id=110 data-nosnippet>110</a>    TemplateRepeatState, TemplateRestart,
+<a href=#111 id=111 data-nosnippet>111</a>};
+<a href=#112 id=112 data-nosnippet>112</a>
+<a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// Graph visualization shared with the editor.
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub mod </span>visualization;
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a><span class="doccomment">/// Compiler and backend lowering surface.
+<a href=#117 id=117 data-nosnippet>117</a>///
+<a href=#118 id=118 data-nosnippet>118</a>/// This contains template instantiation and per-instance machinery a backend
+<a href=#119 id=119 data-nosnippet>119</a>/// consumes when emitting a [`Bloq`]. Kept
+<a href=#120 id=120 data-nosnippet>120</a>/// separate from the stable program-graph API at the crate root; arms-length
+<a href=#121 id=121 data-nosnippet>121</a>/// graph consumers should not need these.
+<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">pub mod </span>lowering {
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">pub use </span><span class="kw">crate</span>::alignment::aligned_moment_kinds;
+<a href=#124 id=124 data-nosnippet>124</a>    <span class="kw">pub use </span><span class="kw">crate</span>::detslice::op_moment_kind;
+<a href=#125 id=125 data-nosnippet>125</a>    <span class="kw">pub use </span><span class="kw">crate</span>::edit::{PaddingInstance, drain_composed_chains};
+<a href=#126 id=126 data-nosnippet>126</a>    <span class="kw">pub use </span><span class="kw">crate</span>::instantiation::{
+<a href=#127 id=127 data-nosnippet>127</a>        InstantiationOptions, NodeEmissionPlan, NodeTemplateInstanceMergeError,
+<a href=#128 id=128 data-nosnippet>128</a>        validate_template_circuit,
+<a href=#129 id=129 data-nosnippet>129</a>    };
+<a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">pub use </span><span class="kw">crate</span>::ir::{
+<a href=#131 id=131 data-nosnippet>131</a>        BloqTemplate, BloqTemplatePool, InstanceBoundaryOperator, InstanceMeasurement, NodeRestart,
+<a href=#132 id=132 data-nosnippet>132</a>        TemplateDetectorParity, TemplateDetectorScope, TemplateInstance, TemplateInstanceId,
+<a href=#133 id=133 data-nosnippet>133</a>        TemplateRepeatState, TemplateRestart,
+<a href=#134 id=134 data-nosnippet>134</a>    };
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">pub use </span><span class="kw">crate</span>::membership::{PredicateAnalysis, QuantumGuardIndex};
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">pub use </span><span class="kw">crate</span>::optimize::{ReadoutInput, ReadoutWiring};
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="doccomment">/// Circuit vocabulary embedded by Bloq IR templates and annotations.
+<a href=#140 id=140 data-nosnippet>140</a>///
+<a href=#141 id=141 data-nosnippet>141</a>/// Execution backends depend on `bloq_ir` alone and use this module instead of
+<a href=#142 id=142 data-nosnippet>142</a>/// reaching through the IR to its `bloq_circuit` implementation dependency. The
+<a href=#143 id=143 data-nosnippet>143</a>/// glob is deliberate: the whole vocabulary travels together, and enumerating it
+<a href=#144 id=144 data-nosnippet>144</a>/// here would only add a second list to keep in step with `bloq_circuit`.
+<a href=#145 id=145 data-nosnippet>145</a>///
+<a href=#146 id=146 data-nosnippet>146</a>/// The few circuit types that appear in `bloq_ir`'s own signatures
+<a href=#147 id=147 data-nosnippet>147</a>/// ([`Basis`], [`CoordinateOverflowError`], [`FlattenLimits`]) are *also* at the
+<a href=#148 id=148 data-nosnippet>148</a>/// crate root, so those have two paths on purpose — the root one so a signature
+<a href=#149 id=149 data-nosnippet>149</a>/// is nameable without this module, this one so a backend can take the lot.
+<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">pub mod </span>circuit {
+<a href=#151 id=151 data-nosnippet>151</a>    <span class="kw">pub use </span>bloq_circuit::<span class="kw-2">*</span>;
+<a href=#152 id=152 data-nosnippet>152</a>}
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>FxMap&lt;K, V&gt; = rustc_hash::FxHashMap&lt;K, V&gt;;
+<a href=#155 id=155 data-nosnippet>155</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">type </span>FxSet&lt;T&gt; = rustc_hash::FxHashSet&lt;T&gt;;
+<a href=#156 id=156 data-nosnippet>156</a>
+<a href=#157 id=157 data-nosnippet>157</a><span class="doccomment">/// The most commonly used items, for `use bloq_ir::prelude::*`.
+<a href=#158 id=158 data-nosnippet>158</a>///
+<a href=#159 id=159 data-nosnippet>159</a>/// Also available as `bloq::ir::prelude` through the facade crate.
+<a href=#160 id=160 data-nosnippet>160</a></span><span class="kw">pub mod </span>prelude {
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="attr">#[doc(no_inline)]
+<a href=#162 id=162 data-nosnippet>162</a>    </span><span class="kw">pub use crate</span>::{Bloq, BloqNode, BloqNodeId, BloqNodeKind, SubGraph};
+<a href=#163 id=163 data-nosnippet>163</a>}
 </code></pre></div></section></main></body></html>

@@ -3140,9 +3140,7 @@ rows for a node with <span class="math notranslate nohighlight">\(k\)</span> inc
 </table>
 <p>For a Z spider with three legs, the rows are</p>
 <div class="math notranslate nohighlight">
-\[
-Z_1Z_2,\qquad Z_2Z_3,\qquad X_1X_2X_3,
-\]</div>
+\[Z_1Z_2,\qquad Z_2Z_3,\qquad X_1X_2X_3,\]</div>
 <p>These rows generate exactly the spider rule
 from Preliminaries: X support occupies all legs or none, and Z support occupies
 an even number of legs. A block has at most six incident pipes, so it
@@ -3155,9 +3153,7 @@ center, which is the memory observable.</p>
 on the pipe when both halves carry the same Pauli. This gives two linear
 constraints per pipe:</p>
 <div class="math notranslate nohighlight">
-\[
-x_{a\to b}\oplus x_{b\to a}=0,\qquad z_{a\to b}\oplus z_{b\to a}=0.
-\]</div>
+\[x_{a\to b}\oplus x_{b\to a}=0,\qquad z_{a\to b}\oplus z_{b\to a}=0.\]</div>
 <p>A Hadamard pipe pairs <span class="math notranslate nohighlight">\(x_{a\to b}\)</span> with <span class="math notranslate nohighlight">\(z_{b\to a}\)</span> and <span class="math notranslate nohighlight">\(z_{a\to b}\)</span> with
 <span class="math notranslate nohighlight">\(x_{b\to a}\)</span> instead.</p>
 <p>Bloq starts from all local rows and imposes the constraints one at a time:</p>
@@ -3186,16 +3182,12 @@ resources, and selective caps), and <span class="math notranslate nohighlight">\
 Every pipe end belongs to a node’s leg list,
 so the local rows number</p>
 <div class="math notranslate nohighlight">
-\[
-R_0 = 2P + L + I.
-\]</div>
+\[R_0 = 2P + L + I.\]</div>
 <p>Each of the <span class="math notranslate nohighlight">\(2P\)</span> constraints either finds a pivot and removes one row, or
 already holds. Let <span class="math notranslate nohighlight">\(\delta\)</span> count those that already hold. The final basis then
 has</p>
 <div class="math notranslate nohighlight">
-\[
-r = R_0 - (2P-\delta) = L + I + \delta
-\]</div>
+\[r = R_0 - (2P-\delta) = L + I + \delta\]</div>
 <p>rows. <span class="math notranslate nohighlight">\(L\)</span> of them describe how open legs relate. The other <span class="math notranslate nohighlight">\(I+\delta\)</span> are
 <strong>closed surfaces</strong>, which touch no open leg. Memory and stability observables,
 and merge parities whose surface closes on measurements, belong to this
@@ -3241,9 +3233,7 @@ group. Gallery graphs show both terms:</p>
 generators <span class="math notranslate nohighlight">\(g_1=X_1X_2X_3\)</span> and <span class="math notranslate nohighlight">\(g_2=Z_1Z_2\)</span>, both with eigenvalue <span class="math notranslate nohighlight">\(+1\)</span>.
 Their exact product is</p>
 <div class="math notranslate nohighlight">
-\[
-g_1g_2=(XZ)_1(XZ)_2X_3=-Y_1Y_2X_3.
-\]</div>
+\[g_1g_2=(XZ)_1(XZ)_2X_3=-Y_1Y_2X_3.\]</div>
 <p>The unsigned operator <span class="math notranslate nohighlight">\(Y_1Y_2X_3\)</span> therefore has eigenvalue <span class="math notranslate nohighlight">\(-1\)</span>. If those three
 operators are measured, their outcome bits obey <span class="math notranslate nohighlight">\(y_1\oplus y_2\oplus x_3=1\)</span>.
 A detector or readout built from the correct support but the wrong sign
@@ -3257,9 +3247,7 @@ The sign is part of the relation.</span><a class="headerlink" href="#id1" title=
 <p>A correlation surface carries Pauli support and a <strong>constant sign</strong>. For a
 fixed Clifford process <span class="math notranslate nohighlight">\(K\)</span> with outcomes <span class="math notranslate nohighlight">\(\mu\)</span>, its complete relation reads</p>
 <div class="math notranslate nohighlight">
-\[
-QK(\mu)P=(-1)^{h\cdot\mu\oplus\sigma}K(\mu),
-\]</div>
+\[QK(\mu)P=(-1)^{h\cdot\mu\oplus\sigma}K(\mu),\]</div>
 <p>where <span class="math notranslate nohighlight">\(P\)</span> acts on inputs and open resource legs, <span class="math notranslate nohighlight">\(Q\)</span> acts on outputs, <span class="math notranslate nohighlight">\(h\)</span>
 selects the measurement outcomes, and <span class="math notranslate nohighlight">\(\sigma\)</span> is the constant parity in the
 chosen operator and outcome convention. Each local minus toggles this bit.</p>
@@ -3394,20 +3382,16 @@ constraint receives the guard under which that pipe is a Hadamard.</p>
 <p>The number of independent surfaces can depend on the choice. Elimination with
 a guarded coefficient <span class="math notranslate nohighlight">\(b\)</span> can produce</p>
 <div class="math notranslate nohighlight">
-\[\begin{split}
-\begin{pmatrix}1&amp;b\\b&amp;1\end{pmatrix}
+\[\begin{split}\begin{pmatrix}1&amp;b\\b&amp;1\end{pmatrix}
 \longmapsto
-\begin{pmatrix}1&amp;b\\0&amp;1\oplus b\end{pmatrix},
-\end{split}\]</div>
+\begin{pmatrix}1&amp;b\\0&amp;1\oplus b\end{pmatrix},\end{split}\]</div>
 <p>which has rank two for <span class="math notranslate nohighlight">\(b=0\)</span> and rank one for <span class="math notranslate nohighlight">\(b=1\)</span>. The second row is active
 only on <span class="math notranslate nohighlight">\(b=0\)</span>, and the guarded basis retains it only there.</p>
 <h3 id="selective-caps">Selective caps<a class="headerlink" href="#selective-caps" title="Link to this heading">¶</a></h3>
 <p>A selective cap measures one of two bases. Its incident-leg Pauli must commute with
 the chosen basis <span class="math notranslate nohighlight">\(B\)</span>. For <span class="math notranslate nohighlight">\(B=(B_x,B_z)\)</span> this is the linear constraint</p>
 <div class="math notranslate nohighlight">
-\[
-B_z\,x_e\oplus B_x\,z_e=0,
-\]</div>
+\[B_z\,x_e\oplus B_x\,z_e=0,\]</div>
 <p>whose coefficients depend on the selector. An XY cap chooses <span class="math notranslate nohighlight">\(X\)</span> when its
 selector <span class="math notranslate nohighlight">\(b\)</span> is true and <span class="math notranslate nohighlight">\(Y\)</span> when it is false, so the constraint becomes
 <span class="math notranslate nohighlight">\((1\oplus b)\,x_e\oplus z_e=0\)</span>. It permits <span class="math notranslate nohighlight">\(\{I,Y\}\)</span> for <span class="math notranslate nohighlight">\(b=0\)</span> and
@@ -3492,13 +3476,11 @@ find a separately optimal schedule for every branch.</p>
 <h3 id="corrected-values">Corrected values<a class="headerlink" href="#corrected-values" title="Link to this heading">¶</a></h3>
 <p>An accepted surface becomes a recipe for the <strong>corrected</strong> named value:</p>
 <div class="math notranslate nohighlight">
-\[
-\operatorname{corrected}(m_i)
+\[\operatorname{corrected}(m_i)
 = \operatorname{parity}(w_i)
 \oplus \bigoplus_{j&lt;i} L_{ij}\operatorname{corrected}(m_j)
 \oplus \text{feedback}
-\oplus \widehat\delta_i .
-\]</div>
+\oplus \widehat\delta_i .\]</div>
 <p>The <span class="math notranslate nohighlight">\(L_{ij}\)</span> terms, called folds, are the named coordinates of earlier
 measurements in <span class="math notranslate nohighlight">\(w_i\)</span>, and <span class="math notranslate nohighlight">\(\widehat\delta_i\)</span> is the decoder’s flip estimate.
 Here <span class="math notranslate nohighlight">\(\operatorname{parity}(w_i)\)</span> uses the authored physical measurement
@@ -3511,12 +3493,10 @@ reads <span class="math notranslate nohighlight">\(m_1\)</span>, while a later p
 choice <span class="math notranslate nohighlight">\(b=m_1\)</span>. With decoder estimates <span class="math notranslate nohighlight">\(\widehat\delta_1\)</span> and
 <span class="math notranslate nohighlight">\(\widehat\delta_2\)</span>:</p>
 <div class="math notranslate nohighlight">
-\[\begin{split}
-\begin{aligned}
+\[\begin{split}\begin{aligned}
 m_1&amp;=r_1\oplus\widehat\delta_1,&amp; b&amp;=m_1,\\
 m_2&amp;=r_{2,b}\oplus m_1\oplus\widehat\delta_2.
-\end{aligned}
-\end{split}\]</div>
+\end{aligned}\end{split}\]</div>
 <p>If a record error turns an ideal <span class="math notranslate nohighlight">\(m_1=1\)</span> into <span class="math notranslate nohighlight">\(r_1=0\)</span>, the decoder estimate
 <span class="math notranslate nohighlight">\(\widehat\delta_1=1\)</span> still selects <span class="math notranslate nohighlight">\(b=1\)</span>. Selecting from the raw record would
 run a different continuation.</p>
@@ -3561,9 +3541,16 @@ output. Those bits become guarded references to the later frame value, and
 the emitted classical program performs the back-substitution. Expanding every
 earlier equation through every later pivot instead can make the Boolean
 coefficients grow exponentially.</p>
-<p>Each frame equation has its own decoder flip: the XOR of its corrected and raw
+<p>Each frame equation has its own decoder flip, the XOR of its corrected and raw
 observables. The raw terms are exactly the surface’s physical parity, so the
 frame reads the corrected observable directly.</p>
+<p>The raw indexed equations for an <code class="docutils literal notranslate"><span class="pre">OutputFrame</span></code> can change basis.
+For example, <code class="docutils literal notranslate"><span class="pre">shorten_output_rows</span></code> can replace <span class="math notranslate nohighlight">\(r_i\)</span> by
+<span class="math notranslate nohighlight">\(r_i \oplus g r_j\)</span> for <span class="math notranslate nohighlight">\(j&gt;i\)</span> when this makes the row sparser.
+This unit upper-triangular operation is invertible for either value of the
+guard <span class="math notranslate nohighlight">\(g\)</span>. Back-substitution applies the same combination to the feedback
+signs. The expanded corrections (<code class="docutils literal notranslate"><span class="pre">frame_x</span></code>, <code class="docutils literal notranslate"><span class="pre">frame_z</span></code>) and <code class="docutils literal notranslate"><span class="pre">logical_bloch</span></code>
+therefore stay invariant even when individual decoder parities change.</p>
 <h3 id="feedback">Feedback<a class="headerlink" href="#feedback" title="Link to this heading">¶</a></h3>
 <p>A Pauli feedback action contributes to every surface that anticommutes with
 it. For a feedback <span class="math notranslate nohighlight">\(F\)</span> on a wire, the coefficient on surface <span class="math notranslate nohighlight">\(w\)</span> is the
@@ -3621,6 +3608,12 @@ using the guarded and causal rules above. Classical bindings and feedback can
 create dependencies across modules. Named readouts are checked both within
 their definitions and after composition to ensure they still close before
 live outputs.</p>
+<p>When the named coordinates uniquely determine every zero-output surface
+after the selective fills, Bloq keeps the reduced equations between waves.
+Only newly available constraints release rows into the next solve. With full
+output and fill pivots, the planner can then clear the named coordinates of
+the output equations in reverse causal order. A private kernel or conditional
+rank calls for the general elimination and normalization described above.</p>
 
 
 

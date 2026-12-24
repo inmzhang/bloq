@@ -3,20 +3,20 @@
 <a href=#3 id=3 data-nosnippet>3</a>//! Layout: a 4-byte magic (`b"BLOQ"`), one version byte, then the whole
 <a href=#4 id=4 data-nosnippet>4</a>//! [`Bloq`] postcard-encoded (varint integers, length-prefixed sequences).
 <a href=#5 id=5 data-nosnippet>5</a>//! The payload is the IR's serde representation — self-contained (templates,
-<a href=#6 id=6 data-nosnippet>6</a>//! shared detector bundles, instance ids, side tables, `boundary_flows`), and it round-trips all
-<a href=#7 id=7 data-nosnippet>7</a>//! provenance channels, so a save/load loses nothing.
-<a href=#8 id=8 data-nosnippet>8</a>//!
-<a href=#9 id=9 data-nosnippet>9</a>//! Node ids are preserved exactly, holes included: [`SubGraph`] serializes live
-<a href=#10 id=10 data-nosnippet>10</a>//! node-id pairs and ordered live edges, then reconstructs vacant node slots.
-<a href=#11 id=11 data-nosnippet>11</a>//! Classical definitions are stored once per graph level and referenced by its
-<a href=#12 id=12 data-nosnippet>12</a>//! nodes; decoding restores sharing without changing invocation identity.
-<a href=#13 id=13 data-nosnippet>13</a>//! The deterministic schedule (keyed on node slot index) is identical after a
-<a href=#14 id=14 data-nosnippet>14</a>//! round trip; vacant edge slots are not preserved.
-<a href=#15 id=15 data-nosnippet>15</a>//!
-<a href=#16 id=16 data-nosnippet>16</a>//! The version stays at 1 during rapid development, even when the serialized
-<a href=#17 id=17 data-nosnippet>17</a>//! shape changes. A reader rejects other version bytes, but the shared version
-<a href=#18 id=18 data-nosnippet>18</a>//! does not promise compatibility with older pre-release payloads. Postcard is
-<a href=#19 id=19 data-nosnippet>19</a>//! not self-describing, so artifacts must match the current IR field layout.
+<a href=#6 id=6 data-nosnippet>6</a>//! shared detector bundles, readout recipes, instance ids, side tables,
+<a href=#7 id=7 data-nosnippet>7</a>//! `boundary_flows`), and it round-trips all
+<a href=#8 id=8 data-nosnippet>8</a>//! provenance channels, so a save/load loses nothing.
+<a href=#9 id=9 data-nosnippet>9</a>//!
+<a href=#10 id=10 data-nosnippet>10</a>//! Node ids are preserved exactly, holes included: [`SubGraph`] serializes live
+<a href=#11 id=11 data-nosnippet>11</a>//! node-id pairs and ordered live edges, then reconstructs vacant node slots.
+<a href=#12 id=12 data-nosnippet>12</a>//! Classical definitions are stored once per graph level and referenced by its
+<a href=#13 id=13 data-nosnippet>13</a>//! nodes; decoding restores sharing without changing invocation identity.
+<a href=#14 id=14 data-nosnippet>14</a>//! The deterministic schedule (keyed on node slot index) is identical after a
+<a href=#15 id=15 data-nosnippet>15</a>//! round trip; vacant edge slots are not preserved.
+<a href=#16 id=16 data-nosnippet>16</a>//!
+<a href=#17 id=17 data-nosnippet>17</a>//! This reader accepts only version 2. Postcard carries no field names, so
+<a href=#18 id=18 data-nosnippet>18</a>//! artifacts must match the current IR layout. Recompile older source programs
+<a href=#19 id=19 data-nosnippet>19</a>//! to produce new artifacts.
 <a href=#20 id=20 data-nosnippet>20</a>
 <a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">use </span><span class="kw">crate</span>::Bloq;
 <a href=#22 id=22 data-nosnippet>22</a>
@@ -110,8 +110,8 @@
 <a href=#110 id=110 data-nosnippet>110</a><span class="doccomment">/// File magic prefixing every binary `.bloq` artifact.
 <a href=#111 id=111 data-nosnippet>111</a></span><span class="kw">pub const </span>BLOQ_BINARY_MAGIC: [u8; <span class="number">4</span>] = <span class="kw-2">*</span><span class="string">b"BLOQ"</span>;
 <a href=#112 id=112 data-nosnippet>112</a>
-<a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// Pre-release binary format version; stays at 1 during rapid development.
-<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub const </span>BLOQ_BINARY_VERSION: u8 = <span class="number">1</span>;
+<a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// The only supported binary format version.
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub const </span>BLOQ_BINARY_VERSION: u8 = <span class="number">2</span>;
 <a href=#115 id=115 data-nosnippet>115</a>
 <a href=#116 id=116 data-nosnippet>116</a><span class="doccomment">/// The conventional file extension for the binary format.
 <a href=#117 id=117 data-nosnippet>117</a></span><span class="kw">pub const </span>BLOQ_BINARY_EXTENSION: <span class="kw-2">&amp;</span>str = <span class="string">"bloq"</span>;
@@ -232,7 +232,7 @@
 <a href=#232 id=232 data-nosnippet>232</a>        </span>postcard::from_bytes::&lt;RegionNode&gt;(<span class="kw-2">&amp;</span>[<span class="number">0</span>]).unwrap_err();
 <a href=#233 id=233 data-nosnippet>233</a>        serde_json::from_str::&lt;RegionNode&gt;(<span class="string">r#"{"Cond":{"condition":{"Const":false},"body":{}}}"#</span>)
 <a href=#234 id=234 data-nosnippet>234</a>            .unwrap_err();
-<a href=#235 id=235 data-nosnippet>235</a>        Bloq::from_text(<span class="string">"BLOQIR 1\ngraph {\n n0 cond 0 {\n body {\n }\n }\n}"</span>).unwrap_err();
+<a href=#235 id=235 data-nosnippet>235</a>        Bloq::from_text(<span class="string">"BLOQIR 2\ngraph {\n n0 cond 0 {\n body {\n }\n }\n}"</span>).unwrap_err();
 <a href=#236 id=236 data-nosnippet>236</a>    }
 <a href=#237 id=237 data-nosnippet>237</a>
 <a href=#238 id=238 data-nosnippet>238</a>    <span class="attr">#[test]
@@ -266,7 +266,7 @@
 <a href=#266 id=266 data-nosnippet>266</a>            <span class="macro">assert_eq!</span>(postcard::to_extend(<span class="kw-2">&amp;</span>restored, Vec::new()).unwrap(), bytes);
 <a href=#267 id=267 data-nosnippet>267</a>            <span class="macro">assert_eq!</span>(
 <a href=#268 id=268 data-nosnippet>268</a>                serde_json::to_value(<span class="kw-2">&amp;</span>node).unwrap(),
-<a href=#269 id=269 data-nosnippet>269</a>                <span class="macro">serde_json::json!</span>({<span class="string">"Observable"</span>: {<span class="string">"index"</span>: null, <span class="string">"measurements"</span>: measurements, <span class="string">"operators"</span>: []}})
+<a href=#269 id=269 data-nosnippet>269</a>                <span class="macro">serde_json::json!</span>({<span class="string">"Observable"</span>: {<span class="string">"index"</span>: null, <span class="string">"measurements"</span>: measurements, <span class="string">"operators"</span>: [], <span class="string">"recipes"</span>: []}})
 <a href=#270 id=270 data-nosnippet>270</a>            );
 <a href=#271 id=271 data-nosnippet>271</a>            <span class="macro">assert_eq!</span>(
 <a href=#272 id=272 data-nosnippet>272</a>                serde_json::from_value::&lt;ClassicalNode&gt;(serde_json::to_value(<span class="kw-2">&amp;</span>node).unwrap())
@@ -302,71 +302,133 @@
 <a href=#302 id=302 data-nosnippet>302</a>    }
 <a href=#303 id=303 data-nosnippet>303</a>
 <a href=#304 id=304 data-nosnippet>304</a>    <span class="attr">#[test]
-<a href=#305 id=305 data-nosnippet>305</a>    </span><span class="kw">fn </span>binary_round_trip_preserves_ids_edges_and_bytes() {
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">let </span>bloq = sample_bloq();
-<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">let </span>bytes = bloq.to_binary();
-<a href=#308 id=308 data-nosnippet>308</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">&amp;</span>bytes[..<span class="number">5</span>], <span class="string">b"BLOQ\x01"</span>);
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">let </span>restored = Bloq::from_binary(<span class="kw-2">&amp;</span>bytes).expect(<span class="string">"round trip decodes"</span>);
-<a href=#310 id=310 data-nosnippet>310</a>
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="comment">// Node ids survive exactly, hole included (the fixture removes n1).
-<a href=#312 id=312 data-nosnippet>312</a>        </span><span class="kw">let </span>original_ids: Vec&lt;BloqNodeId&gt; = bloq.node_ids().collect();
-<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">let </span>restored_ids: Vec&lt;BloqNodeId&gt; = restored.node_ids().collect();
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="macro">assert_eq!</span>(original_ids, restored_ids);
-<a href=#315 id=315 data-nosnippet>315</a>        <span class="macro">assert!</span>(!original_ids.contains(<span class="kw-2">&amp;</span>BloqNodeId(<span class="number">1</span>)));
-<a href=#316 id=316 data-nosnippet>316</a>
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="comment">// The deterministic schedule (SEM-ORD) is keyed on slot ids.
-<a href=#318 id=318 data-nosnippet>318</a>        </span><span class="macro">assert_eq!</span>(
-<a href=#319 id=319 data-nosnippet>319</a>            bloq.deterministic_emit_order().expect(<span class="string">"acyclic"</span>),
-<a href=#320 id=320 data-nosnippet>320</a>            restored.deterministic_emit_order().expect(<span class="string">"acyclic"</span>),
-<a href=#321 id=321 data-nosnippet>321</a>        );
-<a href=#322 id=322 data-nosnippet>322</a>
-<a href=#323 id=323 data-nosnippet>323</a>        <span class="macro">assert_eq!</span>(bloq.edge_count(), restored.edge_count());
-<a href=#324 id=324 data-nosnippet>324</a>        <span class="macro">assert_eq!</span>(bloq.templates().len(), restored.templates().len());
-<a href=#325 id=325 data-nosnippet>325</a>
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="comment">// Re-encoding the decoded program is byte-identical (stable encoding).
-<a href=#327 id=327 data-nosnippet>327</a>        </span><span class="macro">assert_eq!</span>(bytes, restored.to_binary());
-<a href=#328 id=328 data-nosnippet>328</a>
-<a href=#329 id=329 data-nosnippet>329</a>        <span class="comment">// Editing a boxed seam after cloning still detaches its graph level.
-<a href=#330 id=330 data-nosnippet>330</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>edited = restored.clone();
-<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">let </span><span class="kw-2">mut </span>seams = <span class="number">0</span>;
-<a href=#332 id=332 data-nosnippet>332</a>        edited.top_mut().for_each_edge_mut(|edge| {
-<a href=#333 id=333 data-nosnippet>333</a>            <span class="kw">if let </span><span class="kw">crate</span>::BloqEdge::Quantum(quantum) = edge {
-<a href=#334 id=334 data-nosnippet>334</a>                quantum.pipes.clear();
-<a href=#335 id=335 data-nosnippet>335</a>                seams += <span class="number">1</span>;
-<a href=#336 id=336 data-nosnippet>336</a>            }
-<a href=#337 id=337 data-nosnippet>337</a>        });
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="macro">assert!</span>(seams &gt; <span class="number">0</span>);
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="macro">assert_eq!</span>(bytes, restored.to_binary());
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="macro">assert_ne!</span>(bytes, edited.to_binary());
-<a href=#341 id=341 data-nosnippet>341</a>    }
-<a href=#342 id=342 data-nosnippet>342</a>
-<a href=#343 id=343 data-nosnippet>343</a>    <span class="attr">#[test]
-<a href=#344 id=344 data-nosnippet>344</a>    </span><span class="kw">fn </span>from_binary_rejects_bad_magic_and_version() {
-<a href=#345 id=345 data-nosnippet>345</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#346 id=346 data-nosnippet>346</a>            Bloq::from_binary(<span class="string">b"nope"</span>),
-<a href=#347 id=347 data-nosnippet>347</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::BadMagic)
-<a href=#348 id=348 data-nosnippet>348</a>        ));
-<a href=#349 id=349 data-nosnippet>349</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#350 id=350 data-nosnippet>350</a>            Bloq::from_binary(<span class="string">b"BLOQ"</span>),
-<a href=#351 id=351 data-nosnippet>351</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::Truncated)
-<a href=#352 id=352 data-nosnippet>352</a>        ));
-<a href=#353 id=353 data-nosnippet>353</a>        <span class="kw">let </span><span class="kw-2">mut </span>bytes = sample_bloq().to_binary();
-<a href=#354 id=354 data-nosnippet>354</a>        bytes[<span class="number">4</span>] = <span class="number">99</span>;
-<a href=#355 id=355 data-nosnippet>355</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#356 id=356 data-nosnippet>356</a>            Bloq::from_binary(<span class="kw-2">&amp;</span>bytes),
-<a href=#357 id=357 data-nosnippet>357</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::UnsupportedVersion { found: <span class="number">99 </span>})
-<a href=#358 id=358 data-nosnippet>358</a>        ));
-<a href=#359 id=359 data-nosnippet>359</a>    }
-<a href=#360 id=360 data-nosnippet>360</a>
-<a href=#361 id=361 data-nosnippet>361</a>    <span class="attr">#[test]
-<a href=#362 id=362 data-nosnippet>362</a>    </span><span class="kw">fn </span>from_binary_rejects_trailing_bytes() {
-<a href=#363 id=363 data-nosnippet>363</a>        <span class="comment">// A padded or concatenated buffer must not decode as its first program.
-<a href=#364 id=364 data-nosnippet>364</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>bytes = sample_bloq().to_binary();
-<a href=#365 id=365 data-nosnippet>365</a>        bytes.extend_from_slice(<span class="string">b"junk"</span>);
-<a href=#366 id=366 data-nosnippet>366</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#367 id=367 data-nosnippet>367</a>            Bloq::from_binary(<span class="kw-2">&amp;</span>bytes),
-<a href=#368 id=368 data-nosnippet>368</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::TrailingData { extra: <span class="number">4 </span>})
-<a href=#369 id=369 data-nosnippet>369</a>        ));
-<a href=#370 id=370 data-nosnippet>370</a>    }
-<a href=#371 id=371 data-nosnippet>371</a>}
+<a href=#305 id=305 data-nosnippet>305</a>    </span><span class="kw">fn </span>codecs_preserve_signed_compose_order_after_edge_slot_reuse() {
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">let </span><span class="kw-2">mut </span>bloq = Bloq::from_text(
+<a href=#307 id=307 data-nosnippet>307</a>            <span class="string">"BLOQIR 2
+<a href=#308 id=308 data-nosnippet>308</a>template t0 {
+<a href=#309 id=309 data-nosnippet>309</a> circuit {
+<a href=#310 id=310 data-nosnippet>310</a>  R (0,0)
+<a href=#311 id=311 data-nosnippet>311</a> }
+<a href=#312 id=312 data-nosnippet>312</a>}
+<a href=#313 id=313 data-nosnippet>313</a>graph {
+<a href=#314 id=314 data-nosnippet>314</a> n0 quantum {
+<a href=#315 id=315 data-nosnippet>315</a>  instance i0 t0 @ (0,0)
+<a href=#316 id=316 data-nosnippet>316</a> }
+<a href=#317 id=317 data-nosnippet>317</a> n1 observable fragment operators i0 output X(0,0)
+<a href=#318 id=318 data-nosnippet>318</a> n2 observable fragment operators i0 output Z(0,0)
+<a href=#319 id=319 data-nosnippet>319</a> n3 observable fragment operators i0 output X(0,0)
+<a href=#320 id=320 data-nosnippet>320</a> n4 observable 0
+<a href=#321 id=321 data-nosnippet>321</a> n5 compute 1
+<a href=#322 id=322 data-nosnippet>322</a> n0 -&gt; n1 order
+<a href=#323 id=323 data-nosnippet>323</a> n0 -&gt; n2 order
+<a href=#324 id=324 data-nosnippet>324</a> n0 -&gt; n3 order
+<a href=#325 id=325 data-nosnippet>325</a> n0 -&gt; n5 order
+<a href=#326 id=326 data-nosnippet>326</a> n1 -&gt; n4 compose 8
+<a href=#327 id=327 data-nosnippet>327</a> n2 -&gt; n4 compose 1
+<a href=#328 id=328 data-nosnippet>328</a>}"</span>,
+<a href=#329 id=329 data-nosnippet>329</a>        )
+<a href=#330 id=330 data-nosnippet>330</a>        .unwrap();
+<a href=#331 id=331 data-nosnippet>331</a>        bloq.remove_node(BloqNodeId(<span class="number">5</span>)).unwrap();
+<a href=#332 id=332 data-nosnippet>332</a>        bloq.add_edge(BloqNodeId(<span class="number">3</span>), BloqNodeId(<span class="number">4</span>), <span class="kw">crate</span>::BloqEdge::compose(<span class="number">2</span>));
+<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw">for </span>restored <span class="kw">in </span>[
+<a href=#334 id=334 data-nosnippet>334</a>            bloq.clone(),
+<a href=#335 id=335 data-nosnippet>335</a>            Bloq::from_binary(<span class="kw-2">&amp;</span>bloq.to_binary()).unwrap(),
+<a href=#336 id=336 data-nosnippet>336</a>            Bloq::from_text(<span class="kw-2">&amp;</span>bloq.to_text()).unwrap(),
+<a href=#337 id=337 data-nosnippet>337</a>        ] {
+<a href=#338 id=338 data-nosnippet>338</a>            restored.validate().unwrap();
+<a href=#339 id=339 data-nosnippet>339</a>            <span class="kw">let </span><span class="kw-2">mut </span>product = bloq_circuit::PauliMap::empty();
+<a href=#340 id=340 data-nosnippet>340</a>            <span class="kw">let </span><span class="kw-2">mut </span>phase = <span class="number">0</span>;
+<a href=#341 id=341 data-nosnippet>341</a>            <span class="kw">let </span><span class="kw-2">mut </span>slots = Vec::new();
+<a href=#342 id=342 data-nosnippet>342</a>            <span class="kw">for </span>input <span class="kw">in </span>restored.top().data_inputs(BloqNodeId(<span class="number">4</span>)) {
+<a href=#343 id=343 data-nosnippet>343</a>                slots.push(input.slot);
+<a href=#344 id=344 data-nosnippet>344</a>                <span class="kw">let </span>op = <span class="kw-2">&amp;</span>restored[input.producer]
+<a href=#345 id=345 data-nosnippet>345</a>                    .try_classical()
+<a href=#346 id=346 data-nosnippet>346</a>                    .unwrap()
+<a href=#347 id=347 data-nosnippet>347</a>                    .operators()[<span class="number">0</span>]
+<a href=#348 id=348 data-nosnippet>348</a>                    .operator;
+<a href=#349 id=349 data-nosnippet>349</a>                phase = (phase + product.product_phase(op)) % <span class="number">4</span>;
+<a href=#350 id=350 data-nosnippet>350</a>                product = <span class="kw-2">&amp;</span>product ^ op;
+<a href=#351 id=351 data-nosnippet>351</a>            }
+<a href=#352 id=352 data-nosnippet>352</a>            <span class="macro">assert_eq!</span>(slots, [<span class="number">1</span>, <span class="number">2</span>, <span class="number">8</span>]);
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="macro">assert_eq!</span>(phase, <span class="number">0</span>, <span class="string">"ZXX = +Z"</span>);
+<a href=#354 id=354 data-nosnippet>354</a>            <span class="macro">assert_eq!</span>(restored.to_binary(), bloq.to_binary());
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="macro">assert_eq!</span>(restored.to_text(), bloq.to_text());
+<a href=#356 id=356 data-nosnippet>356</a>        }
+<a href=#357 id=357 data-nosnippet>357</a>    }
+<a href=#358 id=358 data-nosnippet>358</a>
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="attr">#[test]
+<a href=#360 id=360 data-nosnippet>360</a>    </span><span class="kw">fn </span>binary_round_trip_preserves_ids_edges_and_bytes() {
+<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">let </span>bloq = sample_bloq();
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">let </span>bytes = bloq.to_binary();
+<a href=#363 id=363 data-nosnippet>363</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">&amp;</span>bytes[..<span class="number">5</span>], <span class="string">b"BLOQ\x02"</span>);
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">let </span>restored = Bloq::from_binary(<span class="kw-2">&amp;</span>bytes).expect(<span class="string">"round trip decodes"</span>);
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="comment">// Node ids survive exactly, hole included (the fixture removes n1).
+<a href=#367 id=367 data-nosnippet>367</a>        </span><span class="kw">let </span>original_ids: Vec&lt;BloqNodeId&gt; = bloq.node_ids().collect();
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">let </span>restored_ids: Vec&lt;BloqNodeId&gt; = restored.node_ids().collect();
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="macro">assert_eq!</span>(original_ids, restored_ids);
+<a href=#370 id=370 data-nosnippet>370</a>        <span class="macro">assert!</span>(!original_ids.contains(<span class="kw-2">&amp;</span>BloqNodeId(<span class="number">1</span>)));
+<a href=#371 id=371 data-nosnippet>371</a>
+<a href=#372 id=372 data-nosnippet>372</a>        <span class="comment">// The deterministic schedule (SEM-ORD) is keyed on slot ids.
+<a href=#373 id=373 data-nosnippet>373</a>        </span><span class="macro">assert_eq!</span>(
+<a href=#374 id=374 data-nosnippet>374</a>            bloq.deterministic_emit_order().expect(<span class="string">"acyclic"</span>),
+<a href=#375 id=375 data-nosnippet>375</a>            restored.deterministic_emit_order().expect(<span class="string">"acyclic"</span>),
+<a href=#376 id=376 data-nosnippet>376</a>        );
+<a href=#377 id=377 data-nosnippet>377</a>
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="macro">assert_eq!</span>(bloq.edge_count(), restored.edge_count());
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="macro">assert_eq!</span>(bloq.templates().len(), restored.templates().len());
+<a href=#380 id=380 data-nosnippet>380</a>
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="comment">// Re-encoding the decoded program is byte-identical (stable encoding).
+<a href=#382 id=382 data-nosnippet>382</a>        </span><span class="macro">assert_eq!</span>(bytes, restored.to_binary());
+<a href=#383 id=383 data-nosnippet>383</a>
+<a href=#384 id=384 data-nosnippet>384</a>        <span class="comment">// Editing a boxed seam after cloning still detaches its graph level.
+<a href=#385 id=385 data-nosnippet>385</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>edited = restored.clone();
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span><span class="kw-2">mut </span>seams = <span class="number">0</span>;
+<a href=#387 id=387 data-nosnippet>387</a>        edited.top_mut().for_each_edge_mut(|edge| {
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="kw">if let </span><span class="kw">crate</span>::BloqEdge::Quantum(quantum) = edge {
+<a href=#389 id=389 data-nosnippet>389</a>                quantum.pipes.clear();
+<a href=#390 id=390 data-nosnippet>390</a>                seams += <span class="number">1</span>;
+<a href=#391 id=391 data-nosnippet>391</a>            }
+<a href=#392 id=392 data-nosnippet>392</a>        });
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="macro">assert!</span>(seams &gt; <span class="number">0</span>);
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="macro">assert_eq!</span>(bytes, restored.to_binary());
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="macro">assert_ne!</span>(bytes, edited.to_binary());
+<a href=#396 id=396 data-nosnippet>396</a>    }
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="attr">#[test]
+<a href=#399 id=399 data-nosnippet>399</a>    </span><span class="kw">fn </span>from_binary_rejects_bad_magic_and_version() {
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#401 id=401 data-nosnippet>401</a>            Bloq::from_binary(<span class="string">b"nope"</span>),
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::BadMagic)
+<a href=#403 id=403 data-nosnippet>403</a>        ));
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#405 id=405 data-nosnippet>405</a>            Bloq::from_binary(<span class="string">b"BLOQ"</span>),
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::Truncated)
+<a href=#407 id=407 data-nosnippet>407</a>        ));
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw">let </span><span class="kw-2">mut </span>bytes = sample_bloq().to_binary();
+<a href=#409 id=409 data-nosnippet>409</a>        bytes[<span class="number">4</span>] = <span class="number">1</span>;
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>legacy = Bloq::from_binary(<span class="kw-2">&amp;</span>bytes).unwrap_err();
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#412 id=412 data-nosnippet>412</a>            legacy,
+<a href=#413 id=413 data-nosnippet>413</a>            BinaryDecodeError::UnsupportedVersion { found: <span class="number">1 </span>}
+<a href=#414 id=414 data-nosnippet>414</a>        ));
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="macro">assert!</span>(legacy.to_string().contains(<span class="string">"version 2"</span>));
+<a href=#416 id=416 data-nosnippet>416</a>        bytes[<span class="number">4</span>] = <span class="number">99</span>;
+<a href=#417 id=417 data-nosnippet>417</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#418 id=418 data-nosnippet>418</a>            Bloq::from_binary(<span class="kw-2">&amp;</span>bytes),
+<a href=#419 id=419 data-nosnippet>419</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::UnsupportedVersion { found: <span class="number">99 </span>})
+<a href=#420 id=420 data-nosnippet>420</a>        ));
+<a href=#421 id=421 data-nosnippet>421</a>    }
+<a href=#422 id=422 data-nosnippet>422</a>
+<a href=#423 id=423 data-nosnippet>423</a>    <span class="attr">#[test]
+<a href=#424 id=424 data-nosnippet>424</a>    </span><span class="kw">fn </span>from_binary_rejects_trailing_bytes() {
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// A padded or concatenated buffer must not decode as its first program.
+<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>bytes = sample_bloq().to_binary();
+<a href=#427 id=427 data-nosnippet>427</a>        bytes.extend_from_slice(<span class="string">b"junk"</span>);
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#429 id=429 data-nosnippet>429</a>            Bloq::from_binary(<span class="kw-2">&amp;</span>bytes),
+<a href=#430 id=430 data-nosnippet>430</a>            <span class="prelude-val">Err</span>(BinaryDecodeError::TrailingData { extra: <span class="number">4 </span>})
+<a href=#431 id=431 data-nosnippet>431</a>        ));
+<a href=#432 id=432 data-nosnippet>432</a>    }
+<a href=#433 id=433 data-nosnippet>433</a>}
 </code></pre></div></section></main></body></html>

@@ -3080,9 +3080,11 @@ tar<span class="w"> </span>-xzf<span class="w"> </span>bloq-editor.tar.gz<span c
 </div>
 </div><h2 id="source-and-development-setup">Source and development setup<a class="headerlink" href="#source-and-development-setup" title="Link to this heading">¶</a></h2>
 <h3 id="prerequisites">Prerequisites<a class="headerlink" href="#prerequisites" title="Link to this heading">¶</a></h3>
-<p>Depending on your platform, source builds may require a C/C++ toolchain and
-system libraries, including display/audio libraries for the desktop editor.
-The development workspace requires Rust 1.98.0 or newer.</p>
+<p>The development workspace requires Rust 1.98.0 or newer. Python wheels use
+the Rust Stim emitter and remapper. Building the extension does not compile
+Stim C++. The optional Rust <code class="docutils literal notranslate"><span class="pre">verify</span></code> feature and native Stim comparison tests
+require a C++ toolchain. Depending on the platform, the desktop editor may
+require additional system libraries.</p>
 <h3 id="checkout-and-development-tools">Checkout and development tools<a class="headerlink" href="#checkout-and-development-tools" title="Link to this heading">¶</a></h3>
 <p>Required development tools:</p>
 <table class="docutils data align-default">
@@ -3112,8 +3114,8 @@ The development workspace requires Rust 1.98.0 or newer.</p>
 </tr>
 </tbody>
 </table>
-<p>Web editor development additionally requires the Bevy CLI; its installation
-command appears below.</p>
+<p>Web editor development also requires the Bevy CLI and <code class="docutils literal notranslate"><span class="pre">wasm-bindgen-cli</span></code>.
+See <a class="reference internal" href="#web-editor-development">Web editor development</a> for installation commands.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/inmzhang/bloq.git
 <span class="nb">cd</span><span class="w"> </span>bloq
 rustup<span class="w"> </span>toolchain<span class="w"> </span>install
@@ -3158,15 +3160,18 @@ bloq_editor
 </code></pre></div>
 </div>
 <h3 id="web-editor-development">Web editor development<a class="headerlink" href="#web-editor-development" title="Link to this heading">¶</a></h3>
-<p>Install the WebAssembly target and the Bevy CLI used by the website build:</p>
+<p>Install the WebAssembly target, the Bevy CLI used by the website build and
+the <code class="docutils literal notranslate"><span class="pre">wasm-bindgen</span></code> CLI version selected by <code class="docutils literal notranslate"><span class="pre">Cargo.lock</span></code>.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>rustup<span class="w"> </span>target<span class="w"> </span>add<span class="w"> </span>wasm32-unknown-unknown
 cargo<span class="w"> </span>install<span class="w"> </span>--git<span class="w"> </span>https://github.com/TheBevyFlock/bevy_cli<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--tag<span class="w"> </span>cli-v0.1.0-alpha.2<span class="w"> </span>--locked<span class="w"> </span>bevy_cli
+cargo<span class="w"> </span>install<span class="w"> </span>--locked<span class="w"> </span>--version<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>just<span class="w"> </span>_wasm-bindgen-version<span class="k">)</span><span class="s2">"</span><span class="w"> </span>wasm-bindgen-cli
 just<span class="w"> </span>web
 </code></pre></div>
 </div>
-<p>This builds and opens the editor locally. Use a WebGPU-enabled browser as
-described above.</p>
+<p><code class="docutils literal notranslate"><span class="pre">just</span> <span class="pre">web</span></code> builds the headless worker before bundling and opening the editor
+locally. Use <code class="docutils literal notranslate"><span class="pre">just</span> <span class="pre">web-worker</span></code> to rebuild the worker alone. The browser needs
+WebGPU support as described above.</p>
 <h3 id="verification">Verification<a class="headerlink" href="#verification" title="Link to this heading">¶</a></h3>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>just<span class="w"> </span>fmt-check
 just<span class="w"> </span><span class="nb">test</span><span class="w"> </span>bloq<span class="w">           </span><span class="c1"># clippy, Rust tests, and doctests</span>

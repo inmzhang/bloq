@@ -674,30 +674,30 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#surface-code-and-lattice-surgery" class="md-nav__link">
+  <a href="#surface-code-patches-and-lattice-surgery" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Surface code and lattice surgery</span>
+      <span title="surface-code-patches-and-lattice-surgery (reference label)"><span>Surface code and lattice surgery</span></span>
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#pipe-diagrams" class="md-nav__link">
+  <a href="#pipe-diagrams-put-the-computation-in-spacetime" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Pipe diagrams</span>
+      <span title="pipe-diagrams-put-the-computation-in-spacetime (reference label)"><span>Pipe diagrams</span></span>
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#correlation-surfaces" class="md-nav__link">
+  <a href="#correlation-surfaces-and-zx-diagrams" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Correlation surfaces</span>
+      <span title="correlation-surfaces-and-zx-diagrams (reference label)"><span>Correlation surfaces</span></span>
     </span>
   </a>
   
@@ -2631,30 +2631,30 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#surface-code-and-lattice-surgery" class="md-nav__link">
+  <a href="#surface-code-patches-and-lattice-surgery" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Surface code and lattice surgery</span>
+      <span title="surface-code-patches-and-lattice-surgery (reference label)"><span>Surface code and lattice surgery</span></span>
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#pipe-diagrams" class="md-nav__link">
+  <a href="#pipe-diagrams-put-the-computation-in-spacetime" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Pipe diagrams</span>
+      <span title="pipe-diagrams-put-the-computation-in-spacetime (reference label)"><span>Pipe diagrams</span></span>
     </span>
   </a>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#correlation-surfaces" class="md-nav__link">
+  <a href="#correlation-surfaces-and-zx-diagrams" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Correlation surfaces</span>
+      <span title="correlation-surfaces-and-zx-diagrams (reference label)"><span>Correlation surfaces</span></span>
     </span>
   </a>
   
@@ -2747,10 +2747,8 @@ extract a syndrome and use a decoder to interpret it.</p>
 circuit fragment to one after it. Measurement records in <span class="math notranslate nohighlight">\(M\)</span> determine its
 sign. Consecutive flows compose when their intermediate operators agree:</p>
 <div class="math notranslate nohighlight">
-\[
-A\xrightarrow{M_1}B,\quad B\xrightarrow{M_2}C
-\quad\Longrightarrow\quad A\xrightarrow{M_1\triangle M_2}C.
-\]</div>
+\[A\xrightarrow{M_1}B,\quad B\xrightarrow{M_2}C
+\quad\Longrightarrow\quad A\xrightarrow{M_1\triangle M_2}C.\]</div>
 <p>Here <span class="math notranslate nohighlight">\(\triangle\)</span> is symmetric difference: a measurement appearing twice
 cancels in the XOR parity.<a class="footnote-reference brackets" href="#time-dynamics" id="id2" role="doc-noteref"><span class="fn-bracket">[</span>2<span class="fn-bracket">]</span></a><a class="footnote-reference brackets" href="#cultivation" id="id3" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a></p>
 <figure class="align-default" id="id20">
@@ -2765,9 +2763,7 @@ regions. This small example detects a bit flip.</span><a class="headerlink" href
 measurement parity has a known value in the noiseless circuit. Including that
 reference constant <span class="math notranslate nohighlight">\(c\)</span>, its detection-event bit is</p>
 <div class="math notranslate nohighlight">
-\[
-\delta=c\oplus\bigoplus_{j\in M}m_j.
-\]</div>
+\[\delta=c\oplus\bigoplus_{j\in M}m_j.\]</div>
 <p>For example, two consecutive measurements of a preserved stabilizer have
 <span class="math notranslate nohighlight">\(\delta=m_1\oplus m_2\)</span>. Both records can be one while the detector is zero.
 A <strong>logical observable</strong> instead tracks an encoded operator. Its flow can
@@ -2787,7 +2783,7 @@ without firing a detector. A single ancilla error can spread through several
 gates as a hook error and reduce this distance. The extraction schedule matters
 as much as the patch geometry.<a class="footnote-reference brackets" href="#tomita" id="id6" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a></p>
 </div>
-<h2 id="surface-code-and-lattice-surgery"><span id="surface-code-patches-and-lattice-surgery"></span>Surface code and lattice surgery<a class="headerlink" href="#surface-code-and-lattice-surgery" title="Link to this heading">¶</a></h2>
+<h2 id="surface-code-patches-and-lattice-surgery"><span id="surface-code-and-lattice-surgery"></span>Surface code and lattice surgery<a class="headerlink" href="#surface-code-patches-and-lattice-surgery" title="Link to this heading">¶</a></h2>
 <p>A rotated surface code patch encodes one logical qubit in <span class="math notranslate nohighlight">\(d^2\)</span> data qubits,
 with <span class="math notranslate nohighlight">\(d^2-1\)</span> independent local <span class="math notranslate nohighlight">\(X\)</span> and <span class="math notranslate nohighlight">\(Z\)</span> stabilizers. Ancillas measure these
 checks repeatedly. One ordinary extraction round consists of ancilla
@@ -2809,10 +2805,8 @@ paths.</p>
 patches and then splitting them. For <span class="math notranslate nohighlight">\(P=X\)</span> or <span class="math notranslate nohighlight">\(Z\)</span>, the ideal measurement has
 projectors</p>
 <div class="math notranslate nohighlight">
-\[
-\Pi_m^{PP}=\frac{I+(-1)^m\overline P_A\overline P_B}{2},
-\qquad m\in\{0,1\}.
-\]</div>
+\[\Pi_m^{PP}=\frac{I+(-1)^m\overline P_A\overline P_B}{2},
+\qquad m\in\{0,1\}.\]</div>
 <p>It learns the joint eigenvalue without resolving the two individual logical
 values. Stabilizers spanning the seam supply this parity. Repeating the merged
 checks, usually for <span class="math notranslate nohighlight">\(d\)</span> rounds, protects it against measurement errors.
@@ -2831,15 +2825,13 @@ computation. Resource states and gate teleportation implement non-Clifford gates
 in surface code computation, enabling universal quantum computation.<a class="footnote-reference brackets" href="#teleportation" id="id11" role="doc-noteref"><span class="fn-bracket">[</span>10<span class="fn-bracket">]</span></a> For
 example, the T resource state is</p>
 <div class="math notranslate nohighlight">
-\[
-|T\rangle=\frac{|0\rangle+e^{i\pi/4}|1\rangle}{\sqrt2}.
-\]</div>
+\[|T\rangle=\frac{|0\rangle+e^{i\pi/4}|1\rangle}{\sqrt2}.\]</div>
 <p>Clifford gates and measurements can consume this state to teleport a T gate,
 with a correction selected by the decoded measurement. <strong>Distillation</strong> combines
 noisy magic states into fewer states of higher fidelity.<a class="footnote-reference brackets" href="#distillation" id="id12" role="doc-noteref"><span class="fn-bracket">[</span>11<span class="fn-bracket">]</span></a> <strong>Cultivation</strong> tests
 and postselects a candidate while growing its protecting code.<a class="footnote-reference brackets" href="#cultivation" id="id13" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a> Bloq’s <code class="docutils literal notranslate"><span class="pre">T</span></code> block
 uses cultivation and a lattice-surgery escape into a rotated surface code patch.<a class="footnote-reference brackets" href="#lattice-cultivation" id="id14" role="doc-noteref"><span class="fn-bracket">[</span>12<span class="fn-bracket">]</span></a></p>
-<h2 id="pipe-diagrams"><span id="pipe-diagrams-put-the-computation-in-spacetime"></span>Pipe diagrams<a class="headerlink" href="#pipe-diagrams" title="Link to this heading">¶</a></h2>
+<h2 id="pipe-diagrams-put-the-computation-in-spacetime"><span id="pipe-diagrams"></span>Pipe diagrams<a class="headerlink" href="#pipe-diagrams-put-the-computation-in-spacetime" title="Link to this heading">¶</a></h2>
 <p>A <strong>pipe diagram</strong> represents the region swept out by patches in two spatial
 dimensions and one time dimension.<a class="footnote-reference brackets" href="#logical-blocks" id="id15" role="doc-noteref"><span class="fn-bracket">[</span>13<span class="fn-bracket">]</span></a> In Bloq, <span class="math notranslate nohighlight">\(x\)</span> and <span class="math notranslate nohighlight">\(y\)</span> are spatial and <span class="math notranslate nohighlight">\(z\)</span> is
 time. Time follows the positive Z axis, marked by the viewer’s XYZ helper.</p>
@@ -2884,7 +2876,7 @@ for logical Y-basis preparation and measurement, Hadamard pipes that exchange
 logical X and Z, and T blocks for resource-state preparation. The
 <a class="reference internal" href="../graphs/concepts.html"><span class="std std-doc">Blocks and Pipes</span></a> chapter introduces these elements and
 the source API.</p>
-<h2 id="correlation-surfaces"><span id="correlation-surfaces-and-zx-diagrams"></span>Correlation surfaces<a class="headerlink" href="#correlation-surfaces" title="Link to this heading">¶</a></h2>
+<h2 id="correlation-surfaces-and-zx-diagrams"><span id="correlation-surfaces"></span>Correlation surfaces<a class="headerlink" href="#correlation-surfaces-and-zx-diagrams" title="Link to this heading">¶</a></h2>
 <p>A <strong>correlation surface</strong> represents the stabilizer flow of a logical
 observable within a pipe diagram. It traces how logical operators evolve
 through the computation: its intersections with input and output ports specify

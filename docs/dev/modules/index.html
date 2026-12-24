@@ -2822,6 +2822,12 @@ instances, and connects those children into the larger graph. Its quantum ports
 define the computation’s external inputs and outputs, and its classical outputs
 expose named logical results. The other named definitions form its reusable
 component library.</p>
+<p>The module viewer groups instances by definition. With the Rust
+<a class="reference internal" href="../guide.html#render-a-graph"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">viz</span></code> feature</span></a> and <code class="docutils literal notranslate"><span class="pre">bloq::prelude::*</span></code>, call
+<code class="docutils literal notranslate"><span class="pre">graph.write_module_html_viewer(2.0,</span> <span class="pre">&quot;modules.html&quot;,</span> <span class="pre">&amp;[])?</span></code> for an interactive
+legend or <code class="docutils literal notranslate"><span class="pre">graph.write_module_gltf_file(2.0,</span> <span class="pre">&quot;modules.gltf&quot;,</span> <span class="pre">&amp;[])?</span></code> for a
+colored model. Python exposes the same views through <code class="docutils literal notranslate"><span class="pre">module_view=True</span></code> on
+<code class="docutils literal notranslate"><span class="pre">export_html_viewer</span></code> and <code class="docutils literal notranslate"><span class="pre">export_gltf</span></code>. Both leave the authored hierarchy intact.</p>
 <h2 id="module-structure">Module structure<a class="headerlink" href="#module-structure" title="Link to this heading">¶</a></h2>
 <table class="docutils data align-default">
 <thead>
@@ -2924,9 +2930,7 @@ connection.</p>
 origin, then translates it into the parent. For a local position <span class="math notranslate nohighlight">\(p\)</span>, the
 parent position is</p>
 <div class="math notranslate nohighlight">
-\[
-p_{\mathrm{parent}} = R p + t.
-\]</div>
+\[p_{\mathrm{parent}} = R p + t.\]</div>
 <p>The transform applies to blocks, pipes, action targets, and interface positions.
 Nested instances compose these transforms. The names <code class="docutils literal notranslate"><span class="pre">child0.q_in</span></code> and
 <code class="docutils literal notranslate"><span class="pre">child1.q_in</span></code> identify different uses of the same public port.</p>
@@ -2956,8 +2960,9 @@ orientation is checked across the complete nested definition.</p>
 </table>
 <p>Place the instances so the exposed boundaries are compatible. Directions,
 resource types, face bases, and geometry must agree after transformation.
-Connections add no automatic routing. An authored <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> connection supplies
-a Hadamard basis change, with the corresponding endpoint frames.</p>
+Connections add no automatic routing. On a direct child-to-child connection,
+an authored <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> composes with the Hadamards on both child Port pipes.
+Pairs cancel, so the seam changes basis only when the total count is odd.</p>
 <p>Child action targets follow the instance’s rotation and translation. Feedback
 on a consumed Port transfers to the retained wire in its endpoint Pauli frame;
 X and Z exchange when it crosses a Hadamard pipe. The compiler composes
@@ -3079,8 +3084,9 @@ incoming carry <span class="math notranslate nohighlight">\(c_k\)</span> and tar
 <span class="math notranslate nohighlight">\(c_{k+1}\)</span>. UMA uncomputes the temporary carry information and extracts the sum
 bit <code class="docutils literal notranslate"><span class="pre">out_k</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">main</span></code> places these definitions as <code class="docutils literal notranslate"><span class="pre">child0</span></code>, <code class="docutils literal notranslate"><span class="pre">child1</span></code>, and <code class="docutils literal notranslate"><span class="pre">child2</span></code>. The AND
-output feeds MAJ, and four MAJ outputs feed UMA. The two Hadamard seams match
-the components’ endpoint Pauli frames. AND and MAJ each receive one supplied
+output feeds MAJ, and four MAJ outputs feed UMA. UMA’s input Port pipes for
+<code class="docutils literal notranslate"><span class="pre">c_k</span></code> and <code class="docutils literal notranslate"><span class="pre">c_k_xor_t_k</span></code> supply the two Hadamards, so all four connections
+use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>. AND and MAJ each receive one supplied
 <span class="math notranslate nohighlight">\(|CCZ\rangle\)</span> state through three resource Ports.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:3">
 <input checked type="radio" id="__tabbed_2_1" name="__tabbed_2"><input type="radio" id="__tabbed_2_2" name="__tabbed_2"><input type="radio" id="__tabbed_2_3" name="__tabbed_2"><div class="tabbed-labels docutils">
@@ -3189,10 +3195,10 @@ BLOG</label></div>
   <span class="n">child2.out_k</span> <span class="o">-&gt;</span> <span class="m">12</span>
   <span class="n">child0.qi_k</span> <span class="o">-&gt;</span> <span class="m">5</span>
   <span class="m">5</span> <span class="o">-&gt;</span> <span class="n">child1.i_prime_k</span>
-  <span class="n">child1.c_k_out</span> <span class="o">-H&gt;</span> <span class="n">child2.c_k</span>
+  <span class="n">child1.c_k_out</span> <span class="o">-&gt;</span> <span class="n">child2.c_k</span>
   <span class="n">child1.c_k_plus_1_duplicate</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_plus_1</span>
   <span class="n">child1.c_k_xor_i_prime_k</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_xor_i_prime_k</span>
-  <span class="n">child1.c_k_xor_t_k</span> <span class="o">-H&gt;</span> <span class="n">child2.c_k_xor_t_k</span>
+  <span class="n">child1.c_k_xor_t_k</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_xor_t_k</span>
 <span class="p">}</span>
 </code></pre></div>
 </div>

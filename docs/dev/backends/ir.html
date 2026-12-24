@@ -3022,13 +3022,14 @@ structured.</p>
 <p>This chapter introduces the data structure, its text and binary formats, and
 the APIs for reading, querying, editing, and checking a program.</p>
 <h2 id="design-in-one-picture">Design in one picture<a class="headerlink" href="#design-in-one-picture" title="Link to this heading">¶</a></h2>
-<p>Bloq IR is a dependency graph over two shared pools:</p>
+<p>Bloq IR uses three shared pools for the physical data in its dependency graph.</p>
 <div class="mermaid-diagram docutils">
 <pre class="mermaid">
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span><code>flowchart LR
   pool["Template pool&lt;br/&gt;circuits + flows"] --&gt; q["Quantum nodes&lt;br/&gt;placed instances"]
   bundles["Detector bundle pool&lt;br/&gt;shared checks"] --&gt; q
   q --&gt;|Order| c["Classical nodes&lt;br/&gt;readouts + logic"]
+  recipes["Readout recipe pool&lt;br/&gt;records + operators"] --&gt; c
   c --&gt;|Value| c2["Classical nodes"]
   c2 --&gt;|Value guard| q2["Quantum nodes"]
   q --&gt;|Quantum| q2
@@ -3077,10 +3078,13 @@ optimize the body once and consume the loop structure directly.</p>
 <tr class="row-even"><td><p>Detector bundle pool</p></td>
 <td><p>Shared detector recipes, indexed by <code class="docutils literal notranslate"><span class="pre">DetectorBundleId</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Logical inputs and outputs</p></td>
+<tr class="row-odd"><td><p>Readout recipe pool</p></td>
+<td><p>Immutable measurement and operator lists, indexed by <code class="docutils literal notranslate"><span class="pre">RecipeId</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Logical inputs and outputs</p></td>
 <td><p>Boundary operators at their owning instances</p></td>
 </tr>
-<tr class="row-even"><td><p>Top-level graph</p></td>
+<tr class="row-odd"><td><p>Top-level graph</p></td>
 <td><p>Nodes, edges, and nested retry bodies</p></td>
 </tr>
 </tbody>
@@ -3343,6 +3347,16 @@ rounds without the source graph.</p>
 parent. It adds no separate decoder correction. Shared fragments keep their
 own activation and instance owners. The optimizer merges compatible leaves
 or inlines them into their parents.</p>
+<p>An observable or fragment can also refer to a shared <strong>readout recipe</strong>.
+Each use contributes the recipe’s physical records and Pauli factors under
+the consumer’s activation. A recipe has no execution node, guard, or decoder
+query of its own. Its instance IDs are concrete. Each consumer must follow
+the owning instances and may read them only when they are present.</p>
+<p>Process inline terms first, then recipes in the order listed, then
+<code class="docutils literal notranslate"><span class="pre">Compose</span></code> inputs in <strong>ascending slot order</strong> at each node. Repeated references
+count each time. Measurement bits combine by XOR, but Pauli factors multiply
+in order. For example, <span class="math notranslate nohighlight">\(XZX=-Z\)</span> while <span class="math notranslate nohighlight">\(ZXX=Z\)</span>. Changing the order of edge
+insertion, deletion, or storage leaves the product unchanged for fixed slots.</p>
 <div class="mermaid-diagram docutils">
 <pre class="mermaid">
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span><code>flowchart LR
@@ -3411,13 +3425,16 @@ Physical post-selection failures also trigger retries.</p>
 </tr>
 </tbody>
 </table>
+<p>Both readers accept version 2 only. A version 1 header produces a version
+mismatch. Recompile the source graph to migrate a program.</p>
 <h3 id="text-bloq-ir">Text Bloq IR<a class="headerlink" href="#text-bloq-ir" title="Link to this heading">¶</a></h3>
-<p>Text IR starts with <code class="docutils literal notranslate"><span class="pre">BLOQIR</span> <span class="pre">1</span></code> and lists the program’s parts in order. Lines
+<p>Text IR starts with <code class="docutils literal notranslate"><span class="pre">BLOQIR</span> <span class="pre">2</span></code> and lists the program’s parts in order. Lines
 starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> and blank lines are ignored. Parse errors report one-based
-line numbers. The excerpts below come from a compiled logical T gate.</p>
+line numbers. The excerpts and Python traversal below use the same
+<a class="reference download internal" download="" href="../_downloads/dcdce6577496fb8d956f314b44dffc3e/quickstart-t.bloqir"><code class="xref download docutils literal notranslate"><span class="pre">compiled</span> <span class="pre">logical</span> <span class="pre">T</span> <span class="pre">gate</span></code></a> at distance 3.</p>
 <p><strong>Header and boundaries.</strong> Metadata, then logical inputs and outputs with
 their owning instance and X/Z operators:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 1
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
@@ -3444,6 +3461,35 @@ states, and boundary flows. <code class="docutils literal notranslate"><span cla
 }
 </code></pre></div>
 </div>
+<p><strong>Readout recipes.</strong> Declare recipes in order from <code class="docutils literal notranslate"><span class="pre">r0</span></code> after the bundles
+and before the graph. The optional <code class="docutils literal notranslate"><span class="pre">measurements</span></code> and <code class="docutils literal notranslate"><span class="pre">operators</span></code> lines
+use the same syntax as inline observable terms. A recipe cannot refer to
+another recipe.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>recipe r0 {
+  operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4)
+}
+
+recipe r1 {
+  operators i2 input Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r2 {
+  operators i2 input X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r3 {
+  operators i7 output X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r5 {
+  measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51
+}
+</code></pre></div>
+</div>
 <p><strong>Graph.</strong> Quantum nodes list instances, bundle uses, and guards. The
 selective cap’s node enables instance <code class="docutils literal notranslate"><span class="pre">i5</span></code> on guard slot 0 and <code class="docutils literal notranslate"><span class="pre">i6</span></code> on slot 1:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>graph {
@@ -3464,7 +3510,7 @@ ORs the two observable <code class="docutils literal notranslate"><span class="p
     body {
       n1 quantum { ... restart i1:m11*i1:m13 ... }
       n2 observable 0 measurements i1:m15*... operators i1 input ..., i1 output ...
-      n3 observable 1 measurements i1:m16*... operators i1 input ..., i1 output ...
+      n3 observable 1 measurements i1:m0*... operators i1 input ..., i1 output ...
       n4 compute in0 | in1
       n2 -&gt; n4 value 0 flip
       n3 -&gt; n4 value 1 flip
@@ -3474,25 +3520,28 @@ ORs the two observable <code class="docutils literal notranslate"><span class="p
 </div>
 <p>Classical nodes name their records, operators, expressions, activation
 (<code class="docutils literal notranslate"><span class="pre">when</span> <span class="pre">v0</span></code>), and provenance:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>  n13 observable 2 measurements i1:m15*...*i4:m4 operators i1 input ... from action 0
-  n7 compute in0 from selector selective%20%5B1%2C0%2C2%5D
-  n15 observable fragment measurements i1:m15*...*i6:m7 operators i1 input ... when v0
-  n24 compute in0 from frame z (0,0,2)
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>  n7 compute in0 from selector selective%20%5B1%2C0%2C2%5D
+  n8 observable 2 measurements i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 recipes r0 r1 r5 from action 0
+  n9 observable fragment recipes r5 when v1
+  n10 observable fragment operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
+  n11 observable fragment operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
+  n12 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 from generator 3
+  n13 compute in0 from frame z (0,0,2)
 </code></pre></div>
 </div>
 <p>Edges come last. A quantum edge names its pipe and its padding templates:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>  n1 -&gt; n2 quantum (1,0,1)&gt;(1,0,2) padding offset (8,0) one t8 loop t9
-  n12 -&gt; n13 compose 2
-  n13 -&gt; n24 value 0
-  n13 -&gt; n25 value 0 flip
   n1 -&gt; n3 order
+  n12 -&gt; n13 value 0
+  n8 -&gt; n5 value 0
+  n9 -&gt; n12 compose 2
 }
 </code></pre></div>
 </div>
 <h3 id="binary-bloq-ir">Binary Bloq IR<a class="headerlink" href="#binary-bloq-ir" title="Link to this heading">¶</a></h3>
-<p>Binary IR stores the same program compactly. The version byte remains 1.
-Pre-release layouts can differ, so use the same revision that wrote a binary
-file to convert it to text.</p>
+<p>Binary IR stores the same program compactly. Its first five bytes are
+ASCII <code class="docutils literal notranslate"><span class="pre">BLOQ</span></code> followed by the version byte <code class="docutils literal notranslate"><span class="pre">0x02</span></code>. The recipe pool is stored
+once and uses retain their ordered IDs.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>emit<span class="w"> </span>program.bloq<span class="w"> </span>--backend<span class="w"> </span>ir-text<span class="w"> </span>-o<span class="w"> </span>program.bloqir
 </code></pre></div>
 </div>
@@ -3554,35 +3603,51 @@ signatures.</p>
 <tr class="row-even"><td><p>Templates and bundles</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">template(id)</span></code>, <code class="docutils literal notranslate"><span class="pre">detector_bundle(id)</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Physical layout</p></td>
+<tr class="row-odd"><td><p>Shared readout data</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">recipe_count</span></code>, <code class="docutils literal notranslate"><span class="pre">recipe(id)</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Physical layout</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">node_qubits(id)</span></code>, <code class="docutils literal notranslate"><span class="pre">sorted_layout_coords()</span></code>, <code class="docutils literal notranslate"><span class="pre">node_measurement_count(id)</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>A schedule that respects every edge</p></td>
+<tr class="row-odd"><td><p>A schedule that respects every edge</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">deterministic_emit_order()</span></code></p></td>
 </tr>
 </tbody>
 </table>
+<p>For a Python <code class="docutils literal notranslate"><span class="pre">ClassicalNode.Observable</span></code>, <code class="docutils literal notranslate"><span class="pre">measurements</span></code> and <code class="docutils literal notranslate"><span class="pre">operators</span></code> are
+the inline terms. For example, node <code class="docutils literal notranslate"><span class="pre">n8</span></code> stores eight records inline and
+gets five more from <code class="docutils literal notranslate"><span class="pre">r5</span></code>. Look up each ID in <code class="docutils literal notranslate"><span class="pre">recipes</span></code> with <code class="docutils literal notranslate"><span class="pre">program.recipe(id)</span></code> to
+read the shared terms. Rust’s <code class="docutils literal notranslate"><span class="pre">readout_measurements</span></code> and <code class="docutils literal notranslate"><span class="pre">readout_operators</span></code>
+iterate both sets of local terms using <code class="docutils literal notranslate"><span class="pre">program.recipes()</span></code>.</p>
 <p>Node ids are local to one graph level. <code class="docutils literal notranslate"><span class="pre">walk()</span></code> reports each node with its
 <code class="docutils literal notranslate"><span class="pre">path</span></code>, the chain of <code class="docutils literal notranslate"><span class="pre">(region</span> <span class="pre">node,</span> <span class="pre">body)</span></code> hops from the top level:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">program</span><span class="o">.</span><span class="n">walk</span><span class="p">():</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">bloq</span>
+
+<span class="n">program</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">bloq</span><span class="o">.</span><span class="n">GalleryItem</span><span class="o">.</span><span class="n">T_GATE</span><span class="o">.</span><span class="n">load</span><span class="p">(),</span> <span class="n">distance</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">program</span><span class="o">.</span><span class="n">walk</span><span class="p">():</span>
     <span class="n">kind</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">kind</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">ir</span><span class="o">.</span><span class="n">BloqNodeKind</span><span class="o">.</span><span class="n">Classical</span><span class="p">):</span>
         <span class="nb">print</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">entry</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">kind</span><span class="o">.</span><span class="n">node</span><span class="p">)</span>
 </code></pre></div>
 </div>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>[(4, 'body')] 2 ClassicalNode.Observable(index=0, measurements=5, operators=2)
-[(4, 'body')] 3 ClassicalNode.Observable(index=1, measurements=4, operators=2)
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>[(4, 'body')] 2 ClassicalNode.Observable(index=0, measurements=5, operators=2, recipes=[])
+[(4, 'body')] 3 ClassicalNode.Observable(index=1, measurements=4, operators=2, recipes=[])
 [(4, 'body')] 4 ClassicalNode.Compute(expr=or(in(0), in(1)))
 [] 5 ClassicalNode.Compute(expr=in(0))
 [] 6 ClassicalNode.Compute(expr=parity(true, in(0)))
 [] 7 ClassicalNode.Compute(expr=in(0))
-[] 13 ClassicalNode.Observable(index=2, measurements=13, operators=2)
-[] 15 ClassicalNode.Observable(index=None, measurements=10, operators=1)
-[] 17 ClassicalNode.Observable(index=None, measurements=3, operators=1)
-[] 23 ClassicalNode.Observable(index=3, measurements=5, operators=2)
-[] 24 ClassicalNode.Compute(expr=in(0))
-[] 26 ClassicalNode.Observable(index=4, measurements=0, operators=2)
-[] 27 ClassicalNode.Compute(expr=in(0))
+[] 8 ClassicalNode.Observable(index=2, measurements=8, operators=0, recipes=[0, 1, 5])
+[] 9 ClassicalNode.Observable(index=None, measurements=0, operators=0, recipes=[5])
+[] 10 ClassicalNode.Observable(index=None, measurements=0, operators=1, recipes=[])
+[] 11 ClassicalNode.Observable(index=None, measurements=0, operators=1, recipes=[])
+[] 12 ClassicalNode.Observable(index=3, measurements=5, operators=0, recipes=[])
+[] 13 ClassicalNode.Compute(expr=in(0))
+[] 14 ClassicalNode.Observable(index=4, measurements=0, operators=0, recipes=[1, 4])
+[] 15 ClassicalNode.Compute(expr=in(0))
+[] 16 ClassicalNode.Observable(index=None, measurements=3, operators=0, recipes=[])
+[] 17 ClassicalNode.Observable(index=None, measurements=5, operators=0, recipes=[])
+[] 18 ClassicalNode.Observable(index=None, measurements=0, operators=0, recipes=[2])
+[] 19 ClassicalNode.Observable(index=None, measurements=0, operators=0, recipes=[3])
 </code></pre></div>
 </div>
 <p>Templates are reached through instances:</p>
@@ -3767,19 +3832,22 @@ CLI</label></div>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Corrected</span></code> and <code class="docutils literal notranslate"><span class="pre">Flip</span></code></p></td>
 <td><p>Corrected logical parity versus the decoder correction alone</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Compose</span></code></p></td>
-<td><p>Includes recipe parity and bindings without adding the child’s decoder flip</p></td>
+<tr class="row-odd"><td><p>Readout recipes</p></td>
+<td><p>Expand each use after inline terms, in listed order, with the consumer’s activation</p></td>
 </tr>
-<tr class="row-even"><td><p>Fragment activation</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Compose</span></code></p></td>
+<td><p>Include child parity and bindings in ascending slot order without adding the child’s decoder flip</p></td>
+</tr>
+<tr class="row-odd"><td><p>Fragment activation</p></td>
 <td><p>Inactive contributions produce no record reads or boundary bindings</p></td>
 </tr>
-<tr class="row-odd"><td><p>Expression operands</p></td>
+<tr class="row-even"><td><p>Expression operands</p></td>
 <td><p>Every declared operand must be available, including unselected <code class="docutils literal notranslate"><span class="pre">Select</span></code> arms</p></td>
 </tr>
-<tr class="row-even"><td><p>Retry records</p></td>
+<tr class="row-odd"><td><p>Retry records</p></td>
 <td><p>Records and accepted exports belong to their attempt</p></td>
 </tr>
-<tr class="row-odd"><td><p>Logical output</p></td>
+<tr class="row-even"><td><p>Logical output</p></td>
 <td><p>Keep its owning instance, X/Z operators, and frame pair</p></td>
 </tr>
 </tbody>
@@ -3860,6 +3928,8 @@ and <a class="reference internal" href="../api/rust.html"><span class="std std-d
     
       
         <script src="../_static/sphinx_immaterial_theme.ce3f826234c1e494c.min.js?v=6917d573"></script>
+        <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+        <script id="MathJax-script" src="../_static/mathjax/tex-mml-chtml.js"></script>
         <script src="../_static/versions.js?v=2f43aabb"></script>
         <script src="../_static/graph-viewer.js?v=b2321b27"></script>
     

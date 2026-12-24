@@ -1152,10 +1152,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#transversal-x-or-z-measurement" class="md-nav__link">
+  <a href="#fixed-xz-measurement" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Transversal X or Z Measurement</span>
+      <span title="fixed-xz-measurement (reference label)"><span>Transversal X or Z Measurement</span></span>
     </span>
   </a>
   
@@ -3065,10 +3065,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#transversal-x-or-z-measurement" class="md-nav__link">
+  <a href="#fixed-xz-measurement" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Transversal X or Z Measurement</span>
+      <span title="fixed-xz-measurement (reference label)"><span>Transversal X or Z Measurement</span></span>
     </span>
   </a>
   
@@ -3481,7 +3481,7 @@ Z correlation</label></div>
 physical records selected by the correlation surfaces. The isolated patch
 checks a stabilizer parity without storing a logical qubit.</p>
 <p><img alt="Spatial cube patches and logical measurement contributions" src="_images/spatial-cube-patches-physical.svg" /></p>
-<h3 id="id1">Examples<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h3>
+<h3 id="id1"><span id="examples-1"></span>Examples<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h3>
 <div class="tabbed-set tabbed-alternate" data-tabs="4:4">
 <input checked type="radio" id="__tabbed_4_1" name="__tabbed_4"><input type="radio" id="__tabbed_4_2" name="__tabbed_4"><input type="radio" id="__tabbed_4_3" name="__tabbed_4"><input type="radio" id="__tabbed_4_4" name="__tabbed_4"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_4_1">
@@ -3534,7 +3534,7 @@ It then measures the patch stabilizers as for a spatial input.</p>
 <p>The corrected split has <span class="math notranslate nohighlight">\(Z_L Z_{out}=+1\)</span>. The incoming X operator becomes
 <span class="math notranslate nohighlight">\(X_L X_{out}\)</span>, so its information remains shared between the continuing patch
 and the retained output. Both interfaces keep the authored Port coordinate.</p>
-<h2 id="transversal-x-or-z-measurement"><span id="fixed-xz-measurement"></span>Transversal X or Z Measurement<a class="headerlink" href="#transversal-x-or-z-measurement" title="Link to this heading">¶</a></h2>
+<h2 id="fixed-xz-measurement"><span id="transversal-x-or-z-measurement"></span>Transversal X or Z Measurement<a class="headerlink" href="#fixed-xz-measurement" title="Link to this heading">¶</a></h2>
 <p>This block runs one closing syndrome round. Its final moment measures ancillas
 in their stabilizer bases alongside all data qubits in X or Z. The round
 separates readout from a preceding spatial split and checks both stabilizer
@@ -3649,7 +3649,7 @@ certifies the following distances under uniform depolarizing noise at <span clas
 <p>The full detector error model includes faults that trigger more than two
 detectors. At <span class="math notranslate nohighlight">\(d = 9\)</span>, replaying seven faults in Stim flips the logical Y
 parity without triggering a detector.</p>
-<h3 id="id2">Examples<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
+<h3 id="id2"><span id="examples-2"></span>Examples<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
 <div class="tabbed-set tabbed-alternate" data-tabs="5:4">
 <input checked type="radio" id="__tabbed_5_1" name="__tabbed_5"><input type="radio" id="__tabbed_5_2" name="__tabbed_5"><input type="radio" id="__tabbed_5_3" name="__tabbed_5"><input type="radio" id="__tabbed_5_4" name="__tabbed_5"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_5_1">
@@ -3803,9 +3803,7 @@ choice uses the corner and transition-ancilla parity described above.</p>
 <h2 id="t-block">T Block<a class="headerlink" href="#t-block" title="Link to this heading">¶</a></h2>
 <p>A <code class="docutils literal notranslate"><span class="pre">T</span></code> block prepares a logical magic state on its future temporal face:</p>
 <div class="math notranslate nohighlight">
-\[
-|T\rangle=(|0\rangle+e^{i\pi/4}|1\rangle)/\sqrt2.
-\]</div>
+\[|T\rangle=(|0\rangle+e^{i\pi/4}|1\rangle)/\sqrt2.\]</div>
 <p>A physical T seed enters a distance-three color code. Cultivation checks it
 with Hadamard tests of <span class="math notranslate nohighlight">\(H_{XY}=(X+Y)/\sqrt2\)</span> and rejects failed attempts.
 Accepted states escape by lattice surgery into a rotated surface code patch,
@@ -3823,7 +3821,7 @@ escape-merge rounds have distinct circuits. The adjoining cube fixes the pipe’
 spatial face bases; its later memory rounds are outside the displayed attempt. See
 <a class="reference internal" href="tutorials/t-cultivation.html"><span class="std std-doc">T State Cultivation</span></a> for the experiment and
 <a class="reference internal" href="tutorials/t-gate.html"><span class="std std-doc">Logical T Gate</span></a> for use on a data qubit.</p>
-<h3 id="id3">Examples<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h3>
+<h3 id="id3"><span id="examples-3"></span>Examples<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h3>
 <div class="tabbed-set tabbed-alternate" data-tabs="6:2">
 <input checked type="radio" id="__tabbed_6_1" name="__tabbed_6"><input type="radio" id="__tabbed_6_2" name="__tabbed_6"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_6_1">
@@ -4008,7 +4006,7 @@ the middle line at the final position.</p>
 <p>Temporal pipes attach at the start and end. An exposed endpoint provides
 preparation or readout. The examples display one elementary round of the
 complete motion.</p>
-<h3 id="id4">Examples<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h3>
+<h3 id="id4"><span id="examples-4"></span>Examples<a class="headerlink" href="#id4" title="Link to this heading">¶</a></h3>
 <div class="tabbed-set tabbed-alternate" data-tabs="10:4">
 <input checked type="radio" id="__tabbed_10_1" name="__tabbed_10"><input type="radio" id="__tabbed_10_2" name="__tabbed_10"><input type="radio" id="__tabbed_10_3" name="__tabbed_10"><input type="radio" id="__tabbed_10_4" name="__tabbed_10"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_10_1">
@@ -4034,7 +4032,7 @@ data and ancilla readout.</p>
 <span class="math notranslate nohighlight">\(X\mapsto Z\)</span>, <span class="math notranslate nohighlight">\(Z\mapsto X\)</span>, and <span class="math notranslate nohighlight">\(Y\mapsto-Y\)</span>. Each logical X/Z parity includes
 at most one boundary ancilla outcome, depending on the patch orientation and
 distance. The other ancilla outcomes form stabilizer detectors.</p>
-<h3 id="id5">Examples<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h3>
+<h3 id="id5"><span id="examples-5"></span>Examples<a class="headerlink" href="#id5" title="Link to this heading">¶</a></h3>
 <div class="tabbed-set tabbed-alternate" data-tabs="11:2">
 <input checked type="radio" id="__tabbed_11_1" name="__tabbed_11"><input type="radio" id="__tabbed_11_2" name="__tabbed_11"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_11_1">
@@ -4263,7 +4261,7 @@ excludes smaller logical faults in each full detector error model, including
 faults that trigger more than two detectors. The tests replay a set of <span class="math notranslate nohighlight">\(d\)</span>
 faults in Stim and check that it flips a logical observable without firing
 any detectors. Other layouts and noise models need their own checks.</p>
-<h3 id="id6">Examples<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h3>
+<h3 id="id6"><span id="examples-6"></span>Examples<a class="headerlink" href="#id6" title="Link to this heading">¶</a></h3>
 <p>Each diagram shows the first round, one repeated bulk round and the final
 round. Gray Pauli labels with a <code class="docutils literal notranslate"><span class="pre">rec</span></code> superscript mark classical corrections
 on live data. For measured qubits, the corresponding link records appear in

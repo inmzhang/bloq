@@ -1123,6 +1123,22 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Stim">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remap-an-existing-stim-circuit" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Remap an existing Stim circuit</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2594,6 +2610,22 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Stim">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remap-an-existing-stim-circuit" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Remap an existing Stim circuit</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2741,6 +2773,39 @@ measurement record. Sample the assembled circuit.</p>
 <p>Aligned emission (<code class="docutils literal notranslate"><span class="pre">align_moments=True</span></code>) merges compatible moments in whole-program
 emission.</p>
 </div>
+<h3 id="remap-an-existing-stim-circuit">Remap an existing Stim circuit<a class="headerlink" href="#remap-an-existing-stim-circuit" title="Link to this heading">¶</a></h3>
+<p>Python’s <code class="docutils literal notranslate"><span class="pre">bloq.remap_stim_circuit</span></code> and Rust’s <code class="docutils literal notranslate"><span class="pre">bloq::stim::remap_stim_circuit</span></code>
+use the same Rust parser. They expand repeats, apply coordinate shifts and
+merge compatible neighboring instructions before filtering. Pass canonical
+uppercase names in <code class="docutils literal notranslate"><span class="pre">skip</span></code>. A skipped measurement still advances the source
+record number. Each <code class="docutils literal notranslate"><span class="pre">MPAD</span></code> bit contributes one measurement and keeps its
+literal value regardless of the qubit map. Record references must point
+to the past, so <code class="docutils literal notranslate"><span class="pre">rec[-0]</span></code> is invalid.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">bloq</span>
+
+<span class="n">text</span><span class="p">,</span> <span class="n">updates</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">remap_stim_circuit</span><span class="p">(</span>
+    <span class="s2">"M 0</span><span class="se">\n</span><span class="s2">MX 1</span><span class="se">\n</span><span class="s2">DETECTOR rec[-1]"</span><span class="p">,</span>
+    <span class="p">{</span><span class="mi">1</span><span class="p">:</span> <span class="mi">4</span><span class="p">},</span>
+    <span class="n">skip</span><span class="o">=</span><span class="p">{</span><span class="s2">"M"</span><span class="p">},</span>
+    <span class="n">measurement_map</span><span class="o">=</span><span class="p">{},</span>
+    <span class="n">source_measurement_start</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+    <span class="n">destination_measurement_start</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">text</span> <span class="o">==</span> <span class="s2">"MX 4</span><span class="se">\n</span><span class="s2">DETECTOR rec[-1]"</span>
+<span class="k">assert</span> <span class="n">updates</span> <span class="o">==</span> <span class="p">{</span><span class="mi">11</span><span class="p">:</span> <span class="mi">20</span><span class="p">}</span>
+</code></pre></div>
+</div>
+<p>Omitting <code class="docutils literal notranslate"><span class="pre">measurement_map</span></code> keeps relative lookbacks unchanged. Passing a map
+enables absolute record tracking and returns only newly emitted records.
+An <code class="docutils literal notranslate"><span class="pre">observable_map</span></code> can send one observable to several indices or drop it
+by omitting its index. With <code class="docutils literal notranslate"><span class="pre">honest_t=True</span></code>, both S gates and their adjoints
+receive the <code class="docutils literal notranslate"><span class="pre">HONEST_T</span></code> tag.</p>
+<p>The parser accepts up to 64 nested repeats. It counts instructions, numeric
+arguments, targets and tag bytes after expansion, including observable fanout.
+The default limit is 2^26 items. Rust callers can set
+<code class="docutils literal notranslate"><span class="pre">StimRemapOptions::max_expanded_items</span></code>. Bloq also accepts a zero repeat
+count for a well-formed body and normalizes <code class="docutils literal notranslate"><span class="pre">MEASURE</span></code> and the underscored
+<code class="docutils literal notranslate"><span class="pre">M_X</span></code>, <code class="docutils literal notranslate"><span class="pre">M_Y</span></code>, <code class="docutils literal notranslate"><span class="pre">M_Z</span></code>, <code class="docutils literal notranslate"><span class="pre">MR_X</span></code>, <code class="docutils literal notranslate"><span class="pre">MR_Y</span></code> and <code class="docutils literal notranslate"><span class="pre">MR_Z</span></code> spellings.</p>
 <h2 id="bloq-vm">Bloq VM<a class="headerlink" href="#bloq-vm" title="Link to this heading">¶</a></h2>
 <p>Bloq VM simulates the execution of compiled Clifford and non-Clifford programs
 for verification, without physical noise by default. It models adaptive

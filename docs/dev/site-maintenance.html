@@ -2705,7 +2705,11 @@ just<span class="w"> </span>site-preview<span class="w">   </span><span class="c
 just<span class="w"> </span>site-check
 </code></pre></div>
 </div>
-<p>A local editor bundle can be reused when it matches the checked-out source:</p>
+<p>The site build compiles <code class="docutils literal notranslate"><span class="pre">bloq_editor_worker</span></code> separately, runs the matching
+<code class="docutils literal notranslate"><span class="pre">wasm-bindgen</span></code> CLI and uses <code class="docutils literal notranslate"><span class="pre">wasm-opt</span></code> for the worker when available. Bevy
+bundles the UI and worker loaders with their respective WebAssembly modules.
+A reusable editor bundle must contain both modules, the compilation and recovery
+scripts and the recovery storage helper from the checked-out source.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>just<span class="w"> </span>site<span class="w"> </span>--editor-bundle<span class="w"> </span>target/bevy_web/web-release/bloq_editor
 </code></pre></div>
 </div>

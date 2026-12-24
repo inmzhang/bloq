@@ -1191,7 +1191,7 @@ module main {
   0 -> bit0_maj.i_prime_k
   bit0_maj.c_k_plus_1_duplicate -> bit0_uma.c_k_plus_1
   bit0_maj.c_k_xor_i_prime_k -> bit0_uma.i_prime_k
-  bit0_maj.c_k_xor_t_k -H> bit0_uma.t_k
+  bit0_maj.c_k_xor_t_k -> bit0_uma.t_k
   67 -> bit0_and.q
   26 -> bit0_and.i_k
   40 -> bit0_maj.t_k
@@ -1206,8 +1206,8 @@ module main {
   68 -> bit1_maj.i_prime_k
   bit1_maj.c_k_plus_1_duplicate -> bit1_uma.c_k_plus_1
   bit1_maj.c_k_xor_i_prime_k -> bit1_uma.c_k_xor_i_prime_k
-  bit1_maj.c_k_xor_t_k -H> bit1_uma.c_k_xor_t_k
-  bit1_maj.c_k_out -H> bit1_uma.c_k
+  bit1_maj.c_k_xor_t_k -> bit1_uma.c_k_xor_t_k
+  bit1_maj.c_k_out -> bit1_uma.c_k
   132 -> bit1_and.q
   94 -> bit1_and.i_k
   108 -> bit1_maj.t_k

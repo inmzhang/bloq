@@ -90,43 +90,49 @@
 <a href=#90 id=90 data-nosnippet>90</a>    write_output(std::io::stdout().lock(), bytes)
 <a href=#91 id=91 data-nosnippet>91</a>}
 <a href=#92 id=92 data-nosnippet>92</a>
-<a href=#93 id=93 data-nosnippet>93</a><span class="kw">fn </span>write_output(<span class="kw-2">mut </span>output: <span class="kw">impl </span>std::io::Write, bytes: <span class="kw-2">&amp;</span>[u8]) -&gt; std::io::Result&lt;()&gt; {
-<a href=#94 id=94 data-nosnippet>94</a>    output.write_all(bytes)<span class="question-mark">?</span>;
-<a href=#95 id=95 data-nosnippet>95</a>    output.flush()
-<a href=#96 id=96 data-nosnippet>96</a>}
-<a href=#97 id=97 data-nosnippet>97</a>
-<a href=#98 id=98 data-nosnippet>98</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_broken_pipe(error: <span class="kw-2">&amp;</span>Report) -&gt; bool {
-<a href=#99 id=99 data-nosnippet>99</a>    error.chain().any(|cause| {
-<a href=#100 id=100 data-nosnippet>100</a>        cause
-<a href=#101 id=101 data-nosnippet>101</a>            .downcast_ref::&lt;std::io::Error&gt;()
-<a href=#102 id=102 data-nosnippet>102</a>            .is_some_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe)
-<a href=#103 id=103 data-nosnippet>103</a>    })
-<a href=#104 id=104 data-nosnippet>104</a>}
-<a href=#105 id=105 data-nosnippet>105</a>
-<a href=#106 id=106 data-nosnippet>106</a><span class="attr">#[cfg(test)]
-<a href=#107 id=107 data-nosnippet>107</a></span><span class="kw">mod </span>tests {
-<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#109 id=109 data-nosnippet>109</a>
-<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">struct </span>BrokenPipe;
+<a href=#93 id=93 data-nosnippet>93</a><span class="doccomment">/// Apply terminal color policy only to styled user-facing text. Artifact
+<a href=#94 id=94 data-nosnippet>94</a>/// bytes must always go through the raw stdout path.
+<a href=#95 id=95 data-nosnippet>95</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>write_styled_stdout(text: <span class="kw-2">&amp;</span>str) -&gt; std::io::Result&lt;()&gt; {
+<a href=#96 id=96 data-nosnippet>96</a>    write_output(anstream::stdout().lock(), text.as_bytes())
+<a href=#97 id=97 data-nosnippet>97</a>}
+<a href=#98 id=98 data-nosnippet>98</a>
+<a href=#99 id=99 data-nosnippet>99</a><span class="kw">fn </span>write_output(<span class="kw-2">mut </span>output: <span class="kw">impl </span>std::io::Write, bytes: <span class="kw-2">&amp;</span>[u8]) -&gt; std::io::Result&lt;()&gt; {
+<a href=#100 id=100 data-nosnippet>100</a>    output.write_all(bytes)<span class="question-mark">?</span>;
+<a href=#101 id=101 data-nosnippet>101</a>    output.flush()
+<a href=#102 id=102 data-nosnippet>102</a>}
+<a href=#103 id=103 data-nosnippet>103</a>
+<a href=#104 id=104 data-nosnippet>104</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_broken_pipe(error: <span class="kw-2">&amp;</span>Report) -&gt; bool {
+<a href=#105 id=105 data-nosnippet>105</a>    error.chain().any(|cause| {
+<a href=#106 id=106 data-nosnippet>106</a>        cause
+<a href=#107 id=107 data-nosnippet>107</a>            .downcast_ref::&lt;std::io::Error&gt;()
+<a href=#108 id=108 data-nosnippet>108</a>            .is_some_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe)
+<a href=#109 id=109 data-nosnippet>109</a>    })
+<a href=#110 id=110 data-nosnippet>110</a>}
 <a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="kw">impl </span>std::io::Write <span class="kw">for </span>BrokenPipe {
-<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">fn </span>write(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _buf: <span class="kw-2">&amp;</span>[u8]) -&gt; std::io::Result&lt;usize&gt; {
-<a href=#114 id=114 data-nosnippet>114</a>            <span class="prelude-val">Err</span>(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
-<a href=#115 id=115 data-nosnippet>115</a>        }
-<a href=#116 id=116 data-nosnippet>116</a>
-<a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">fn </span>flush(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; std::io::Result&lt;()&gt; {
-<a href=#118 id=118 data-nosnippet>118</a>            <span class="prelude-val">Ok</span>(())
-<a href=#119 id=119 data-nosnippet>119</a>        }
-<a href=#120 id=120 data-nosnippet>120</a>    }
-<a href=#121 id=121 data-nosnippet>121</a>
-<a href=#122 id=122 data-nosnippet>122</a>    <span class="attr">#[test]
-<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="kw">fn </span>broken_pipe_is_recognized_through_wrapping() {
-<a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">use </span>color_eyre::eyre::WrapErr <span class="kw">as _</span>;
-<a href=#125 id=125 data-nosnippet>125</a>
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">let </span>error = write_output(BrokenPipe, <span class="string">b"output"</span>)
-<a href=#127 id=127 data-nosnippet>127</a>            .wrap_err(<span class="string">"write command output"</span>)
-<a href=#128 id=128 data-nosnippet>128</a>            .expect_err(<span class="string">"broken pipe is propagated"</span>);
-<a href=#129 id=129 data-nosnippet>129</a>        <span class="macro">assert!</span>(is_broken_pipe(<span class="kw-2">&amp;</span>error));
-<a href=#130 id=130 data-nosnippet>130</a>    }
-<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#112 id=112 data-nosnippet>112</a><span class="attr">#[cfg(test)]
+<a href=#113 id=113 data-nosnippet>113</a></span><span class="kw">mod </span>tests {
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="kw">struct </span>BrokenPipe;
+<a href=#117 id=117 data-nosnippet>117</a>
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="kw">impl </span>std::io::Write <span class="kw">for </span>BrokenPipe {
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="kw">fn </span>write(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _buf: <span class="kw-2">&amp;</span>[u8]) -&gt; std::io::Result&lt;usize&gt; {
+<a href=#120 id=120 data-nosnippet>120</a>            <span class="prelude-val">Err</span>(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+<a href=#121 id=121 data-nosnippet>121</a>        }
+<a href=#122 id=122 data-nosnippet>122</a>
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">fn </span>flush(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; std::io::Result&lt;()&gt; {
+<a href=#124 id=124 data-nosnippet>124</a>            <span class="prelude-val">Ok</span>(())
+<a href=#125 id=125 data-nosnippet>125</a>        }
+<a href=#126 id=126 data-nosnippet>126</a>    }
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="attr">#[test]
+<a href=#129 id=129 data-nosnippet>129</a>    </span><span class="kw">fn </span>broken_pipe_is_recognized_through_wrapping() {
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="kw">use </span>color_eyre::eyre::WrapErr <span class="kw">as _</span>;
+<a href=#131 id=131 data-nosnippet>131</a>
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>error = write_output(BrokenPipe, <span class="string">b"output"</span>)
+<a href=#133 id=133 data-nosnippet>133</a>            .wrap_err(<span class="string">"write command output"</span>)
+<a href=#134 id=134 data-nosnippet>134</a>            .expect_err(<span class="string">"broken pipe is propagated"</span>);
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="macro">assert!</span>(is_broken_pipe(<span class="kw-2">&amp;</span>error));
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>}
 </code></pre></div></section></main></body></html>

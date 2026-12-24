@@ -2652,10 +2652,8 @@ Clifft samples the physical T circuit, while its Clifford companion supplies PyM
 model. Ideal terminal stabilizer measurements close the decoding problem.</p>
 <p>We compute the corrected logical expectations for the accepted-state infidelity:</p>
 <div class="math notranslate nohighlight">
-\[
-q = \frac12\left(1-
-\frac{\langle\overline X\rangle+\langle\overline Y\rangle}{\sqrt2}\right).
-\]</div>
+\[q = \frac12\left(1-
+\frac{\langle\overline X\rangle+\langle\overline Y\rangle}{\sqrt2}\right).\]</div>
 <p>Use Python 3.12 or newer and install Clifft and the GAP-enabled PyMatching build:</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"bloq-py==0.1.1"</span><span class="w"> </span><span class="s2">"clifft==0.14.0"</span><span class="w"> </span><span class="s2">"pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"</span>
 </code></pre></div>

@@ -63,10 +63,10 @@
 <a href=#63 id=63 data-nosnippet>63</a>    </span><span class="kw">pub </span>detectors: Vec&lt;DetectorReport&gt;,
 <a href=#64 id=64 data-nosnippet>64</a>    <span class="doccomment">/// One entry per input observable, in order.
 <a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub </span>observables: Vec&lt;ObservableReport&gt;,
-<a href=#66 id=66 data-nosnippet>66</a>    <span class="doccomment">/// The largest stabilizer rank reached in any shot, sampled once per
-<a href=#67 id=67 data-nosnippet>67</a>    /// replayed instruction, so an `Op` carrying
-<a href=#68 id=68 data-nosnippet>68</a>    /// several `T` targets does not hide the intermediate ranks it passed
-<a href=#69 id=69 data-nosnippet>69</a>    /// through.
+<a href=#66 id=66 data-nosnippet>66</a>    <span class="doccomment">/// Largest [`Simulator::rank`](crate::Simulator::rank) over the shots,
+<a href=#67 id=67 data-nosnippet>67</a>    /// including intermediate instructions within a batch. Independent
+<a href=#68 id=68 data-nosnippet>68</a>    /// components contribute their largest rank, with one for a Clifford
+<a href=#69 id=69 data-nosnippet>69</a>    /// state and zero when there were no shots.
 <a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">pub </span>max_rank: usize,
 <a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// Terminal Pauli-frame signs per output — the correction channel for raw
 <a href=#72 id=72 data-nosnippet>72</a>    /// observables.

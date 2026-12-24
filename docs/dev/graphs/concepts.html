@@ -2912,7 +2912,11 @@ Rust</label></div>
 <p>glTF exports logical blocks, pipes, colors, and supported surface overlays for visualization.
 The HTML viewer embeds the model and loads its renderer from a CDN, so displaying it requires network access.
 These files do not encode executable control dependencies or a physical quantum program.
-Exporting through the Rust graph API requires <code class="docutils literal notranslate"><span class="pre">gltf</span></code>; the CLI includes it.</p>
+For Rust exports, enable the <a class="reference internal" href="../guide.html#render-a-graph"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">viz</span></code> feature</span></a> and import
+<code class="docutils literal notranslate"><span class="pre">bloq::prelude::*</span></code>. On a flat graph, call
+<code class="docutils literal notranslate"><span class="pre">graph.write_to_gltf_file(2.0,</span> <span class="pre">&quot;graph.gltf&quot;,</span> <span class="pre">None,</span> <span class="pre">&amp;[])?</span></code> or
+<code class="docutils literal notranslate"><span class="pre">graph.write_to_gltf_html_viewer(2.0,</span> <span class="pre">&quot;graph.html&quot;,</span> <span class="pre">None,</span> <span class="pre">&amp;[])?</span></code>.
+The CLI and Python package include both exporters.</p>
 <p>Next, <a class="reference internal" href="actions.html"><span class="std std-doc">Actions</span></a> introduces logical measurements and classical
 control to extend a block graph beyond its geometry.</p>
 <hr class="footnotes docutils" />

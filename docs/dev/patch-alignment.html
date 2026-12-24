@@ -1040,10 +1040,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#coordinates-and-spacing" class="md-nav__link">
+  <a href="#one-global-checkerboard" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Coordinates and spacing</span>
+      <span title="one-global-checkerboard (reference label)"><span>Coordinates and spacing</span></span>
     </span>
   </a>
   
@@ -2591,10 +2591,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#coordinates-and-spacing" class="md-nav__link">
+  <a href="#one-global-checkerboard" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Coordinates and spacing</span>
+      <span title="one-global-checkerboard (reference label)"><span>Coordinates and spacing</span></span>
     </span>
   </a>
   
@@ -2694,7 +2694,7 @@ is the current choice because its circuit constructions are more mature and
 easier to implement. We expect to extend Bloq with selectable alignment
 conventions and circuit realizations in future versions.</p>
 </div>
-<h2 id="coordinates-and-spacing"><span id="one-global-checkerboard"></span>Coordinates and spacing<a class="headerlink" href="#coordinates-and-spacing" title="Link to this heading">¶</a></h2>
+<h2 id="one-global-checkerboard"><span id="coordinates-and-spacing"></span>Coordinates and spacing<a class="headerlink" href="#one-global-checkerboard" title="Link to this heading">¶</a></h2>
 <p>Bloq places patches compactly, leaving one row or column of data qubit sites
 between neighboring patches. Physical coordinates use a doubled square lattice,
 with <span class="math notranslate nohighlight">\(y\)</span> increasing upward. For a standard distance-<span class="math notranslate nohighlight">\(d\)</span> patch:</p>
@@ -2740,13 +2740,11 @@ join.</p>
 <p>The same coordinates define one global checkerboard. For an ancilla at
 global position <span class="math notranslate nohighlight">\((x,y)\)</span>, the bulk basis is</p>
 <div class="math notranslate nohighlight">
-\[\begin{split}
-P(x,y)=
+\[\begin{split}P(x,y)=
 \begin{cases}
 X &amp; (x+y)/2\text{ is even},\\
 Z &amp; (x+y)/2\text{ is odd}.
-\end{cases}
-\end{split}\]</div>
+\end{cases}\end{split}\]</div>
 <p>Both ancilla coordinates are even, so <span class="math notranslate nohighlight">\((x+y)/2\)</span> is an integer. At Bloq’s
 supported odd distances, translating by one block-cell offset <span class="math notranslate nohighlight">\(2d+2\)</span> changes
 this integer by <span class="math notranslate nohighlight">\(d+1\)</span>, which is even. Neighboring block cells therefore retain

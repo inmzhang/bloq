@@ -2652,10 +2652,8 @@ corrections, and an explicit resource interface. Start with
 <h2 id="goal-and-interfaces">Goal and interfaces<a class="headerlink" href="#goal-and-interfaces" title="Link to this heading">¶</a></h2>
 <p>For little-endian three-bit registers <span class="math notranslate nohighlight">\(i\)</span> and <span class="math notranslate nohighlight">\(t\)</span>, the corrected logical map is</p>
 <div class="math notranslate nohighlight">
-\[
-|q\rangle|i\rangle|t\rangle
-\longmapsto |q\rangle|i\rangle|t+qi\pmod 8\rangle.
-\]</div>
+\[|q\rangle|i\rangle|t\rangle
+\longmapsto |q\rangle|i\rangle|t+qi\pmod 8\rangle.\]</div>
 <p>For example, <span class="math notranslate nohighlight">\(q=1\)</span>, <span class="math notranslate nohighlight">\(i=3\)</span>, and <span class="math notranslate nohighlight">\(t=2\)</span> give sum <span class="math notranslate nohighlight">\(5\)</span>. With <span class="math notranslate nohighlight">\(q=0\)</span>, the target
 register stays <span class="math notranslate nohighlight">\(2\)</span>. The operation preserves the control and addend, including
 their coherent superpositions. It is not a classical integer calculator.</p>
@@ -2755,11 +2753,11 @@ instances:</p>
 </div>
 </pre></div>
 <p>This diagram shows logical dependencies. The BLOG file also authors the physical
-routing cubes, ports, and Hadamard seams. Those are part of the construction.</p>
+routing cubes and ports that connect the stages.</p>
 <p>For example, the first stage connects majority outputs to its uncompute stage:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>bit0_maj.c_k_plus_1_duplicate -&gt; bit0_uma.c_k_plus_1
 bit0_maj.c_k_xor_i_prime_k -&gt; bit0_uma.i_prime_k
-bit0_maj.c_k_xor_t_k -H&gt; bit0_uma.t_k
+bit0_maj.c_k_xor_t_k -&gt; bit0_uma.t_k
 </code></pre></div>
 </div>
 <p>The final corrections are structural CZ choices controlled by the erase

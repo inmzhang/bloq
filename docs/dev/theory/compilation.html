@@ -2867,7 +2867,7 @@ CLI</label></div>
 </table>
 <p>Stages 1 to 3 read only the block graph and do not depend on code distance.
 Stages 4 to 7 build physical circuits whose size grows with distance.</p>
-<h2 id="validation">1. Validation<a class="headerlink" href="#validation" title="Link to this heading">¶</a></h2>
+<h2 id="validation"><span id="1-validation"></span>1. Validation<a class="headerlink" href="#validation" title="Link to this heading">¶</a></h2>
 <p>Bloq first checks that the source describes a valid computation:</p>
 <ul class="simple">
 <li><p>Pipes join compatible faces, and Ports, T resources, and caps have their
@@ -2881,19 +2881,19 @@ occupied cells.</p></li>
 <p>The size check counts the expanded graph from the module hierarchy before any
 expansion. A small definition graph can expand exponentially, so Bloq refuses
 an oversized source before spending memory on it.</p>
-<h2 id="certification">2. Certification<a class="headerlink" href="#certification" title="Link to this heading">¶</a></h2>
-<p>Bloq computes a canonical key from the source’s resolved BLOG text. If the
-compile cache already holds a finished artifact for that key and
-configuration, compilation reuses it.</p>
+<h2 id="certification"><span id="2-certification"></span>2. Certification<a class="headerlink" href="#certification" title="Link to this heading">¶</a></h2>
+<p>A reusable compile context can look up a finished hierarchical artifact by
+configuration and resolved BLOG text. The one-shot <code class="docutils literal notranslate"><span class="pre">compile</span></code> path skips that
+lookup and returns the freshly assembled IR directly.</p>
 <p>On a cache miss, a hierarchical graph is prepared definition by definition:</p>
 <ol class="arabic simple">
-<li><p><strong>Reuse.</strong> Logical definition relations are shared independently of physical
-configuration; their keys include transitive definitions and certification
-limits. Physical definition variants are shared within their configuration
-and orientation. Both can be reused across different root programs.</p></li>
-<li><p><strong>Link.</strong> Each prepared definition retains its linked graph and qualified
-instance names. Certification, DAG inspection, and physical preparation reuse
-that graph. Each instance still owns its outcome names and physical records.</p></li>
+<li><p><strong>Reuse logical relations.</strong> Bloq visits children before parents. The local
+declaration and ordered child fingerprints locate a cache candidate.
+Reuse requires the same certification limits, the same local declaration
+and the same prepared children, so a fingerprint collision is harmless.</p></li>
+<li><p><strong>Link.</strong> A parent places each prepared child and qualifies its names.
+Empty identity wrappers contribute only a path prefix. Each instance owns
+its outcome names and physical records.</p></li>
 <li><p><strong>Certify.</strong> Each child definition’s public interface is checked: every
 named readout must close before its live outputs. The root is checked again
 after composition, because a new connection can make a locally valid
@@ -2902,7 +2902,7 @@ readout unsafe.</p></li>
 <p>A local graph without modules skips the first two steps. The composition
 algorithm is still evolving. <a class="reference internal" href="../modules/index.html"><span class="std std-doc">Modules</span></a> describes the
 authoring model it implements.</p>
-<h2 id="correlations">3. Correlations<a class="headerlink" href="#correlations" title="Link to this heading">¶</a></h2>
+<h2 id="correlations"><span id="3-correlations"></span>3. Correlations<a class="headerlink" href="#correlations" title="Link to this heading">¶</a></h2>
 <p>This stage computes the logical side of the program. It first builds the
 <strong>guarded topology</strong>: shared Boolean functions describing reachability, and
 the locally reachable neighborhood variants of each block.
@@ -2937,7 +2937,7 @@ then selects named readouts in causal waves and derives terminal frame equations
 <p>Planning finishes before any physical work starts. Later stages consume this
 plan and never revisit the correlation space. <a class="reference internal" href="correlation-surfaces.html"><span class="std std-doc">Correlation
 Surfaces</span></a> explains the algorithm.</p>
-<h2 id="placement">4. Placement<a class="headerlink" href="#placement" title="Link to this heading">¶</a></h2>
+<h2 id="placement"><span id="4-placement"></span>4. Placement<a class="headerlink" href="#placement" title="Link to this heading">¶</a></h2>
 <p>Placement decides how each patch is realized physically:</p>
 <ul class="simple">
 <li><p><strong>Schedules.</strong> Patches joined by spatial pipes need compatible syndrome
@@ -2966,7 +2966,7 @@ the IR records which instances implement ideal boundaries.</p></li>
 <p>Bloq places each distinct local case once. Joint assignments of independent
 choices are not expanded, so placement work follows the number of distinct
 local shapes rather than <span class="math notranslate nohighlight">\(2^s\)</span> for <span class="math notranslate nohighlight">\(s\)</span> selectors.</p>
-<h2 id="templates">5. Templates<a class="headerlink" href="#templates" title="Link to this heading">¶</a></h2>
+<h2 id="templates"><span id="5-templates"></span>5. Templates<a class="headerlink" href="#templates" title="Link to this heading">¶</a></h2>
 <p>This stage builds and places the physical circuits.</p>
 <p><strong>Build templates once.</strong> A block’s <strong>signature</strong> includes its kind, round
 count, connectivity, boundary bases, schedule and T-surgery side. For ordinary
@@ -2980,12 +2980,12 @@ template’s measurement records.</p></li>
 </ul>
 <p>A selective cap has one template per basis. A T block has cultivation and
 escape templates, or the configured ideal preparation.</p>
-<p>Hierarchies without continuing branches retain an inventory of independent
-templates per definition, keyed by local position and signature. A selective
-cap includes both arms. Linking derives the signature and temporal Hadamard
-flags from the connected graph. Each instance binds its selector and receives
-its own measurement records. Continuing branches keep their local guarded
-physical contexts.</p>
+<p>Bloq derives signatures from the linked geometry, including Hadamards at
+module seams and any wire folding that crosses those seams. Native workers
+compile the distinct signatures required by the local guarded cases.
+Concurrent requests for the same signature share one build. Each program
+assigns template IDs in lowering order, so worker completion order leaves the
+IR unchanged.</p>
 <p><strong>Bind spatial Hadamards after linking.</strong> A parent can extend a wall or
 turn an end into a shared corner. Bloq computes the clock on the connected
 geometry after linking. A guarded projection uses neighboring checks for
@@ -3011,7 +3011,7 @@ recomposed per instance.</p>
 <p>The number of reusable templates depends on the distinct signatures and
 clocks. Placement-specific link corrections can produce additional variants.
 A patch has <span class="math notranslate nohighlight">\(O(d^2)\)</span> qubits and an ordinary cube runs <span class="math notranslate nohighlight">\(d\)</span> rounds.</p>
-<h2 id="readouts">6. Readouts<a class="headerlink" href="#readouts" title="Link to this heading">¶</a></h2>
+<h2 id="readouts"><span id="6-readouts"></span>6. Readouts<a class="headerlink" href="#readouts" title="Link to this heading">¶</a></h2>
 <p>This stage binds each planned recipe to physical records. For every block
 that a planned surface touches, Bloq reconstructs the surface’s local Pauli
 pattern and asks that instance’s gateway for the records that realize it. The
@@ -3064,11 +3064,14 @@ oracles.</p>
 </tr>
 </tbody>
 </table>
+<p>A shared record parity can appear once in an unindexed observable fragment.
+Ordered <code class="docutils literal notranslate"><span class="pre">Compose</span></code> edges refer to that fragment at each use. Record sharing
+keeps the order of boundary Pauli products, including repeated operands.</p>
 <p>A record in an alternative that was not taken is unavailable, and only an
 accepted retry attempt exports its records and resource patch. The
 compiler additionally checks that the emitted dependency graph is
 acyclic before accepting its result.</p>
-<h2 id="finalization">7. Finalization<a class="headerlink" href="#finalization" title="Link to this heading">¶</a></h2>
+<h2 id="finalization"><span id="7-finalization"></span>7. Finalization<a class="headerlink" href="#finalization" title="Link to this heading">¶</a></h2>
 <p>Finalization turns the assembled pieces into one program:</p>
 <ol class="arabic simple">
 <li><p><strong>Bind the logical interface.</strong> Record which instances own each input and
@@ -3102,8 +3105,8 @@ and causal readout planning, and reports computed and reused seam equations:</p>
 relations or <code class="docutils literal notranslate"><span class="pre">--samples</span> <span class="pre">3</span></code> to repeat planning. Definition preparation is timed
 separately; the reference excludes certification and is not a cold-compiler
 baseline.</p>
-<p>The selective inventory benchmark compares cold compilation, warm block
-templates, and reused definitions under changed parent bindings:</p>
+<p>The selective cap benchmark compares cold compilation, warm block
+templates, and reused definitions under changed parent bindings.</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>bench<span class="w"> </span>--locked<span class="w"> </span>-p<span class="w"> </span>bloq_compile<span class="w"> </span>--bench<span class="w"> </span>bench<span class="w"> </span>--<span class="w"> </span>selective-definition-inventory
 </code></pre></div>
 </div>
