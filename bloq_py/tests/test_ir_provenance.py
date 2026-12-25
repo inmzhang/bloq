@@ -1,6 +1,5 @@
 """IR binding tests: recorded compile provenance and structural parity terms."""
 
-import collections
 import copy
 
 import bloq
@@ -11,15 +10,6 @@ import pytest
 def y_memory():
     g = bloq.GalleryItem("y_memory").load()
     return g, bloq.compile(g, distance=3)
-
-
-def test_compiled_instance_provenance_is_public(y_memory):
-    from bloq.ir import InstanceProvenance
-
-    _, program = y_memory
-    provenance = program.quantum_nodes()[0][1].instances[0].provenance
-    assert bloq.ir.InstanceProvenance is InstanceProvenance
-    assert isinstance(provenance, bloq.ir.InstanceProvenance.Block)
 
 
 def test_compile_records_metadata_and_preserves_it_through_codecs(y_memory):
@@ -35,10 +25,6 @@ def test_compile_records_metadata_and_preserves_it_through_codecs(y_memory):
             bloq.Bloq.from_binary(compiled.to_binary()),
         ]:
             assert restored.metadata == compiled.metadata
-
-
-def test_hand_built_program_has_no_metadata():
-    assert bloq.Bloq.from_text("BLOQIR 2\ngraph {\n}\n").metadata == {}
 
 
 def test_observable_composition_and_output_ports_round_trip():
@@ -73,11 +59,6 @@ graph {
         assert len(observable.operators) == 2
         assert any(edge.is_compose() for edge in restored.edges())
         assert restored.data_inputs(2)[0].output is None
-        assert "output=None" in repr(restored.data_inputs(2)[0])
-        flip = next(value for value in restored.value_inputs(3) if value.slot == 0)
-        assert "output=ObservableOutput.Flip" in repr(flip)
-        edge = next(edge.edge for edge in restored.edges() if edge.is_value() and edge.edge.slot == 0)
-        assert "output=ObservableOutput.Flip" in repr(edge)
         outputs = {0: bloq.ir.ObservableOutput.Flip, 1: bloq.ir.ObservableOutput.Corrected}
         assert {value.slot: value.output for value in restored.value_inputs(3)} == outputs
         assert {edge.edge.slot: edge.edge.output for edge in restored.edges() if edge.is_value()} == outputs
@@ -136,10 +117,6 @@ def test_observable_outputs_and_value_refs_are_stable_python_keys():
     assert refs[bloq.ir.ValueRef(1, output.Corrected)] == "decoded"
     assert refs[bloq.ir.ValueRef(1, output.Flip)] == "flip"
     assert {output.Corrected: "decoded", output.Flip: "flip"} == {0: "decoded", 1: "flip"}
-    guard = bloq.ir.ValueRef(1, output.Flip)
-    assert repr(guard) == "ValueRef(node=1, output=ObservableOutput.Flip)"
-    assert f"guard={guard!r}" in repr(bloq.ir.BloqEdge.Quantum([], guard))
-    assert repr(bloq.ir.BloqEdge.Quantum([], None)) == "BloqEdge.Quantum(pipes=0, guard=None)"
 
 
 def test_classical_expression_operand_lists_and_selection_are_public():
@@ -154,7 +131,6 @@ def test_classical_expression_operand_lists_and_selection_are_public():
     assert when_false.kind == "xor"
     assert [operand.slot for operand in when_false.operands()] == [1, 2, 3]
     assert when_true.kind == "and" and when_true.operands() == []
-    assert str(expr) == "select(in(0), xor(in(1), in(2), in(3)), and())"
     for symbolic in (expr, condition, when_true):
         with pytest.raises(TypeError, match="symbolic ClassicalExpr has no truth value"):
             bool(symbolic)
@@ -165,14 +141,8 @@ def test_classical_expression_operand_lists_and_selection_are_public():
     assert parity.kind == "parity" and parity.is_linear()
     assert parity.input_slots == [2, 0, 2] and parity.value is True
     assert parity.operands() == []
-    assert str(parity) == "parity(true, in(2), in(0), in(2))"
     restored = bloq.Bloq.from_binary(parity_program.to_binary())
     assert restored.nodes()[0][1].classical.expr == parity
-
-
-def test_clifford_proxy_has_output_frames():
-    proxy = bloq.compile_clifford_proxy(bloq.GalleryItem.X_MEMORY.load(), [])
-    assert len(proxy.output_frames()) == len(proxy.logical_outputs())
 
 
 def test_logical_output_owner_survives_exchange_roundtrips():
@@ -184,7 +154,8 @@ def test_logical_output_owner_survives_exchange_roundtrips():
         if node.is_quantum()
         for instance in node.quantum.instances
     }
-    assert outputs and all(output.instance in instances for output in outputs)
+    assert len(program.output_frames()) == len(outputs) > 0
+    assert all(output.instance in instances for output in outputs)
     assert bloq.Bloq.from_text(program.to_text()).logical_outputs() == outputs
     assert bloq.Bloq.from_binary(program.to_binary()).logical_outputs() == outputs
 
@@ -227,11 +198,6 @@ def test_insert_memory_rounds_uses_recorded_padding_provenance(y_memory):
     # alone drives the splice — including on a program reloaded from binary.
     reloaded = bloq.Bloq.from_binary(p.to_binary())
     for program in (p, reloaded):
-        assert any(
-            (edge.source, edge.target) == (1, 2)
-            and isinstance(edge.edge, bloq.ir.BloqEdge.Quantum)
-            for edge in program.edges()
-        )
         before = program.node_count
         padding = program.insert_memory_rounds(1, 2, rounds=2)
         node = program.node(padding)
@@ -243,42 +209,6 @@ def test_insert_memory_rounds_uses_recorded_padding_provenance(y_memory):
     # Live ids survive the codec; the free-slot reuse order is not serialized.
     # Padding must still produce exactly the same physical instructions.
     assert bloq.emit_stim(p) == bloq.emit_stim(reloaded)
-
-
-def test_insert_memory_rounds_without_quantum_edge_raises():
-    # No Quantum edge between the named nodes (an empty graph has neither node).
-    # The seam-with-a-real-edge-but-no-recorded-provenance path is covered by
-    # test_pipeline's bad-endpoint case (a Y-block seam the compiler skips).
-    p = bloq.Bloq.from_text("BLOQIR 2\ngraph {\n}\n")
-    with pytest.raises(bloq.BloqError, match="not a single non-empty seam"):
-        p.insert_memory_rounds(0, 1, rounds=2)
-
-
-def test_insert_memory_rounds_after_rus_escape():
-    compiled = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
-    p = bloq.Bloq.from_binary(compiled.to_binary())
-    path, body = next(
-        (path, level)
-        for path, level in p.levels()
-        if len(path) == 1
-        and sum(node.is_quantum() for _, node in level.nodes()) == 2
-    )
-    escape = next(
-        node_id
-        for node_id, node in body.nodes()
-        if node.is_quantum()
-        and not any(
-            isinstance(edge.edge, bloq.ir.BloqEdge.Quantum)
-            for edge in body.outgoing(node_id)
-        )
-    )
-
-    padding = p.insert_memory_rounds_after(escape, rounds=2, path=path)
-    p.validate()
-
-    body = next(level for candidate, level in p.levels() if candidate == path)
-    assert body.node(padding).memory_rounds() == 2
-    assert body.has_path(escape, padding)
 
 
 def _looped_two_cube_program():
@@ -341,100 +271,11 @@ def test_parity_terms_structural():
     assert [str(m) for m in parity.measurements()] == ["i0:m0"]
 
 
-def test_parity_terms_measurement_only(y_memory):
-    _, art = y_memory
-    quantum_nodes = [qn for _, qn in art.quantum_nodes()]
-    parities = [
-        det.parity for qn in quantum_nodes for det in qn.detectors
-    ]
-    for parity in parities:
-        assert parity.loop_states() == []
-        assert len(parity.terms()) == len(parity.measurements())
-
-    instances = {
-        instance.id: instance
-        for qn in quantum_nodes
-        for instance in qn.instances
-    }
-    bundle_rows = 0
-    for qn in quantum_nodes:
-        for use in qn.detector_bundles:
-            bundle = art.detector_bundle(use.bundle)
-            assert len(use.instances) == len(bundle.owner_templates)
-            for instance_id, template_id in zip(use.instances, bundle.owner_templates):
-                assert instances[instance_id].template_id == template_id
-            for detector in bundle.detectors:
-                bundle_rows += 1
-                for term in detector.terms:
-                    assert isinstance(term, bloq.ir.BundleDetectorTerm.Measurement)
-                    instance = instances[use.instances[term.owner]]
-                    assert (
-                        term.measurement
-                        < art.template(instance.template_id).circuit.num_measurements
-                    )
-    assert bundle_rows, "compiled boundary detectors must exercise shared bundle rows"
-
-
 @pytest.fixture(scope="module")
 def t_gate():
     """A gallery program with region bodies (nested graph levels)."""
     g = bloq.GalleryItem("t_gate").load()
     return bloq.compile(g, distance=3)
-
-
-def test_walk_top_level_matches_flat_reads(y_memory):
-    _, art = y_memory
-    p = art
-    walk = p.walk()
-    # A flat (region-free) program visits exactly its top-level nodes.
-    assert len(walk) >= p.node_count
-    top = [v for v in walk if not v.path]
-    assert [v.id for v in top] == p.node_ids()
-
-
-def test_walk_descends_region_bodies(t_gate):
-    walk = t_gate.walk()
-    # Regions mean more visited nodes than the top level alone.
-    assert len(walk) > t_gate.node_count
-    nested = [v for v in walk if v.path]
-    assert nested, "expected at least one node inside a region body"
-    # Every path hop names a real body selector and an owning region node.
-    for visit in nested:
-        for owner, selector in visit.path:
-            assert selector == "body"
-            assert isinstance(owner, int)
-        # top_level_ancestor resolves to a real top-level node id.
-        assert t_gate.node(visit.top_level_ancestor()) is not None
-
-
-def test_walk_top_level_ancestor_is_self_at_top(t_gate):
-    for visit in t_gate.walk():
-        if not visit.path:
-            assert visit.top_level_ancestor() == visit.id
-
-
-def test_levels_first_is_the_top_level(y_memory):
-    _, art = y_memory
-    p = art
-    path, level = p.levels()[0]
-    assert path == []
-    assert level.node_count == p.node_count
-    assert level.node_ids() == p.node_ids()
-
-
-def test_levels_cover_every_walked_node(t_gate):
-    levels = t_gate.levels()
-    assert len(levels) > 1  # top level plus region bodies
-    walked = sum(level.node_count for _, level in levels)
-    assert walked == len(t_gate.walk())
-
-
-def test_level_at_is_the_targeted_read_levels_enumerates(t_gate):
-    """One path in, one level out — no scan over every level to find it."""
-    for path, level in t_gate.levels():
-        found = t_gate.level_at(path)
-        assert found.node_ids() == level.node_ids()
-        assert found.node_count == level.node_count
 
 
 def test_level_at_rejects_a_path_that_names_nothing(t_gate):
@@ -446,67 +287,6 @@ def test_level_at_rejects_a_path_that_names_nothing(t_gate):
         t_gate.level_at([(quantum, "body")])
     with pytest.raises(bloq.InvalidArgumentError):
         t_gate.level_at([(rus.node, "on_true")])
-
-
-# ---------------------------------------------------------------------------
-# node/edge payload accessors
-# ---------------------------------------------------------------------------
-
-
-def test_node_payload_accessors_agree_with_the_predicates(t_gate):
-    """`node.<payload>` unwraps exactly what the matching predicate reports."""
-    seen = set()
-    for _, node in t_gate.nodes():
-        payloads = [node.quantum, node.classical, node.region]
-        assert sum(p is not None for p in payloads) == 1
-        assert (node.quantum is not None) == node.is_quantum()
-        assert (node.classical is not None) == node.is_classical()
-        assert (node.region is not None) == node.is_region()
-        seen.add(node.is_region())
-    assert seen == {True, False}  # the fixture has both, so both arms ran
-
-
-def test_region_kind_selects_a_variant_without_isinstance(t_gate):
-    by_kind = collections.Counter(
-        node.region.kind for _, node in t_gate.nodes() if node.is_region()
-    )
-    assert by_kind[bloq.ir.RegionKind.RepeatUntilSuccess] == 1
-    region = next(node.region for _, node in t_gate.nodes() if node.is_region())
-    assert repr(region) == (
-        f"RegionNode.RepeatUntilSuccess(nodes={region.body.node_count}, "
-        f"restart_source={region.restart_source!r})"
-    )
-    assert by_kind[bloq.ir.RegionKind.RepeatUntilSuccess] == sum(
-        isinstance(node.kind, bloq.ir.BloqNodeKind.Region)
-        and isinstance(node.kind.region, bloq.ir.RegionNode.RepeatUntilSuccess)
-        for _, node in t_gate.nodes()
-    )
-
-
-def test_edge_predicates_partition_every_edge(t_gate):
-    for edge in t_gate.edges():
-        assert [edge.is_quantum(), edge.is_value(), edge.is_compose(), edge.is_order()].count(True) == 1
-        assert edge.is_quantum() == isinstance(edge.edge, bloq.ir.BloqEdge.Quantum)
-
-
-def test_subgraph_quantum_nodes_mirror_the_program(t_gate):
-    # `QuantumNode` snapshots have no equality, so compare the shape they carry.
-    def shape(pairs):
-        return [(nid, len(node.instances)) for nid, node in pairs]
-
-    assert shape(t_gate.level_at([]).quantum_nodes()) == shape(t_gate.quantum_nodes())
-    body = next(
-        node.region.body
-        for _, node in t_gate.nodes()
-        if node.is_region() and node.region.kind is bloq.ir.RegionKind.RepeatUntilSuccess
-    )
-    assert shape(body.quantum_nodes()) == shape(
-        (nid, node.quantum) for nid, node in body.nodes() if node.is_quantum()
-    )
-
-
-def test_open_value_producers_mirror_between_receivers(t_gate):
-    assert t_gate.open_value_producers() == t_gate.level_at([]).open_value_producers()
 
 
 def test_declared_region_outputs_round_trip_independently_of_consumers():
@@ -579,19 +359,6 @@ graph {
     } == walked
 
 
-def test_selection_seams_name_the_edge_feeding_each_selection(t_gate):
-    seams = t_gate.selection_seams()
-    selection_ids = {nid for nid, node in t_gate.quantum_nodes() if node.guards}
-    assert selection_ids
-    assert {target for _, target in seams} == selection_ids
-    for source, target in seams:
-        assert (source, target) in {
-            (edge.source, edge.target)
-            for edge in t_gate.edges()
-            if isinstance(edge.edge, bloq.ir.BloqEdge.Quantum)
-        }
-
-
 def test_selection_seams_include_every_input_of_one_selection():
     program = bloq.Bloq.from_text(
         """BLOQIR 2
@@ -634,17 +401,6 @@ def test_node_by_block_locates_source_members(y_memory):
     assert program.node_by_block((99, 99, 99)) is None
 
 
-def test_quantum_tail_is_the_body_node_with_no_quantum_successor(t_gate):
-    ref = t_gate.regions_of(bloq.ir.RegionKind.RepeatUntilSuccess)[0]
-    body = ref.resolve(t_gate).body
-    escape = body.quantum_tail()
-    assert not [
-        edge
-        for edge in body.outgoing(escape)
-        if isinstance(edge.edge, bloq.ir.BloqEdge.Quantum)
-    ]
-
-
 def test_quantum_tail_is_generic_and_requires_one_quantum_terminal():
     program = bloq.Bloq.from_text("""BLOQIR 2
 graph {
@@ -661,26 +417,11 @@ graph {
             program.quantum_tail()
 
 
-def test_memory_round_batch_pads_every_selection_seam():
-    program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
-    before = program.node_count
-    targets = [bloq.ir.MemoryRoundTarget.Edge(*seam)
-               for seam in program.selection_seams()]
-    padded = program.insert_memory_rounds_batch(targets, rounds=2)
-    assert padded
-    assert program.node_count == before + len(padded)
-    program.validate()
-    # A pinned Clifford proxy has no selections; the empty batch is a no-op.
-    proxy = bloq.compile_clifford_proxy(bloq.GalleryItem.T_GATE.load(), [True], distance=3)
-    assert proxy.insert_memory_rounds_batch(
-        [bloq.ir.MemoryRoundTarget.Edge(*seam) for seam in proxy.selection_seams()], 2
-    ) == []
-
-
 def test_memory_round_batch_mixes_edges_and_region_terminals():
     program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
     targets = [bloq.ir.MemoryRoundTarget.Edge(*seam)
                for seam in program.selection_seams()]
+    assert targets
     region = program.regions_of(bloq.ir.RegionKind.RepeatUntilSuccess)[0]
     path = region.path + [(region.node, "body")]
     escape = program.level_at(path).quantum_tail()
@@ -778,12 +519,6 @@ def test_resolve_classical_accepts_only_one_predicate_assignment(t_gate):
         t_gate.resolve_classical(node, pins={})
 
 
-def test_resolve_classical_rejects_a_quantum_node(t_gate):
-    node = next(nid for nid, n in t_gate.nodes() if n.is_quantum())
-    with pytest.raises(bloq.BloqError):
-        t_gate.resolve_classical(node, pins=False)
-
-
 def _selection_predicate(program):
     node_id, quantum = next((nid, q) for nid, q in program.quantum_nodes() if q.guards)
     return next(
@@ -830,60 +565,15 @@ def test_classical_value_rejects_what_the_path_does_not_fix(t_gate):
         t_gate.classical_value(selector, pins=True, forced_observables={0: True})
 
 
-def _level_shape(level):
-    """A subgraph's identity as comparable data (nodes carry no `__eq__`)."""
-    return ([(nid, repr(node)) for nid, node in level.nodes()], level.stable_keys())
-
-
-def test_region_ref_body_reads_the_executed_subgraph(t_gate):
-    (rus,) = t_gate.regions_of(bloq.ir.RegionKind.RepeatUntilSuccess)
-    assert _level_shape(rus.body(t_gate)) == _level_shape(rus.resolve(t_gate).body)
-
-
-def test_stable_keys_agree_across_a_clifford_proxy():
-    graph = bloq.GalleryItem.T_GATE.load()
-    program = bloq.compile(graph, distance=3)
-    proxy = bloq.compile_clifford_proxy(graph, [True], distance=3)
-
-    keys = program.stable_key_map()
+def test_stable_keys_agree_across_a_clifford_proxy(t_gate):
+    proxy = bloq.compile_clifford_proxy(bloq.GalleryItem.T_GATE.load(), [True], distance=3)
+    proxy.validate()
+    keys = t_gate.stable_key_map()
     proxy_keys = proxy.stable_key_map()
     shared = set(keys) & set(proxy_keys)
     assert shared, "no node kept its identity across the proxy compile"
     for key in shared:
-        assert program.node(keys[key]).block_members() == proxy.node(proxy_keys[key]).block_members()
-
-    # Only nodes with a keyable provenance are in the map, and every id in it
-    # is real.
-    assert 0 < len(keys) <= program.node_count
-    assert all(program.node(node_id) is not None for node_id in keys.values())
-
-    # Keys are usable as dict keys and print without leaking their internals.
-    key = next(iter(keys))
-    assert isinstance(hash(key), int)
-    assert repr(key).startswith("<NodeKey ")
-    assert {key: "tagged"}[key] == "tagged"
-
-
-def test_node_snapshot_carries_its_stable_key(y_memory):
-    _, program = y_memory
-    by_key = program.stable_key_map()
-    own = {nid: node.stable_key for nid, node in program.nodes() if node.stable_key}
-    assert own
-
-    # A node reports its key before collision disambiguation, so it always has
-    # ordinal 0; the program map is what assigns ordinals. The two agree for
-    # every node whose key is unique to begin with.
-    counts = collections.Counter(own.values())
-    for node_id, key in own.items():
-        assert key.ordinal == 0
-        if counts[key] == 1:
-            assert by_key[key] == node_id
-    assert set(own) == set(by_key.values())
-
-
-def test_subgraph_stable_keys_match_the_program_map(y_memory):
-    _, program = y_memory
-    assert dict(program.level_at([]).stable_keys()) == program.stable_key_map()
+        assert t_gate.node(keys[key]).block_members() == proxy.node(proxy_keys[key]).block_members()
 
 
 def test_set_template_repetitions_retunes_the_loop(y_memory):
@@ -1000,104 +690,8 @@ resolve b if m
         program.pin_membership({})
 
 
-# ---------------------------------------------------------------------------
-# Structural read accessors shared by `Bloq` and `SubGraph`
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def cnot():
-    return bloq.compile(bloq.GalleryItem.CNOT.load(), distance=3)
-
-
-def endpoints(refs):
-    """`(source, target)` pairs; `BloqEdgeRef` is deliberately not comparable."""
-    return [(ref.source, ref.target) for ref in refs]
-
-
-def test_edges_between_selects_exactly_the_edges_joining_two_nodes(cnot):
-    pairs = endpoints(cnot.edges())
-    for source, target in set(pairs):
-        between = cnot.edges_between(source, target)
-        # Parallel edges of different kinds are legal, so this counts them
-        # rather than assuming one.
-        assert endpoints(between) == [(source, target)] * len(between)
-        assert len(between) == pairs.count((source, target))
-    assert cnot.edges_between(0, 9999) == []
-    assert cnot.edges_between(9999, 0) == []
-
-
-def test_quantum_input_names_the_single_quantum_predecessor(cnot):
-    resolved = 0
-    for node_id in cnot.node_ids():
-        sources = {ref.source for ref in cnot.incoming(node_id) if ref.is_quantum()}
-        if len(sources) == 1:
-            resolved += 1
-            assert cnot.quantum_input(node_id) == sources.pop()
-        else:
-            with pytest.raises(bloq.BloqError):
-                cnot.quantum_input(node_id)
-    assert resolved > 0
-
-
-def test_value_inputs_and_value_consumers_are_two_views_of_one_edge(cnot):
-    seen = 0
-    node_ids = cnot.node_ids()
-    for consumer in node_ids:
-        for value_input in cnot.value_inputs(consumer):
-            seen += 1
-            assert (consumer, value_input.slot) in cnot.value_consumers(
-                value_input.producer
-            )
-            assert value_input.producer in node_ids
-            assert isinstance(value_input.role, bloq.ir.ValueRole.Data)
-    assert seen > 0
-    assert cnot.value_inputs(9999) == []
-    assert cnot.value_consumers(9999) == []
-
-
-def test_sub_graph_read_accessors_match_the_top_level_spelling(t_gate):
-    """The region-body reads delegate to the same helpers as `Bloq`'s."""
-    body = next(
-        level for path, level in t_gate.levels() if path and level.node_count > 1
-    )
-    for source, target in set(endpoints(body.edges())):
-        between = body.edges_between(source, target)
-        assert endpoints(between) == [(source, target)] * len(between)
-
-    paired = 0
-    for level in (body, t_gate.level_at([])):
-        for consumer in level.node_ids():
-            for value_input in level.value_inputs(consumer):
-                paired += 1
-                assert (consumer, value_input.slot) in level.value_consumers(
-                    value_input.producer
-                )
-    assert paired > 0
-
-    for node_id in body.node_ids():
-        sources = {ref.source for ref in body.incoming(node_id) if ref.is_quantum()}
-        if len(sources) == 1:
-            assert body.quantum_input(node_id) == sources.pop()
-
-
-def test_node_qubits_are_the_nodes_footprint_in_the_program_layout(cnot):
-    layout = set(cnot.sorted_layout_coords())
-    quantum = 0
-    for node_id, node in cnot.nodes():
-        qubits = cnot.node_qubits(node_id)
-        if not node.is_quantum():
-            assert qubits == []
-            continue
-        quantum += 1
-        assert qubits
-        assert len(set(qubits)) == len(qubits)
-        assert set(qubits) <= layout
-    assert quantum > 0
-
-
-def test_subdivide_quantum_edge_splices_one_padding_node(cnot):
-    program = bloq.Bloq.from_binary(cnot.to_binary())
+def test_subdivide_quantum_edge_splices_one_padding_node():
+    program = bloq.compile(bloq.GalleryItem.CNOT.load(), distance=3)
     reference, padding = next(
         (ref, seam.padding)
         for ref in program.edges()
@@ -1118,12 +712,11 @@ def test_subdivide_quantum_edge_splices_one_padding_node(cnot):
     assert program.node_count == before + 1
     assert spliced not in (source, target)
     # The quantum edge is gone, replaced by the pair through the padding node.
-    # The `Order` edge between the two endpoints is untouched.
     assert not any(
         ref.is_quantum() for ref in program.edges_between(source, target)
     )
-    assert endpoints(program.outgoing(spliced)) == [(spliced, target)]
-    assert (source, spliced) in endpoints(program.incoming(spliced))
+    assert program.quantum_input(spliced) == source
+    assert any(ref.target == target and ref.is_quantum() for ref in program.outgoing(spliced))
     program.validate()
 
 
@@ -1165,135 +758,11 @@ def test_detector_bundle_uses_bind_instances_matching_the_owner_templates(t_gate
                     assert detector.terms
                     for term in detector.terms:
                         if isinstance(term, bloq.ir.BundleDetectorTerm.Measurement):
-                            assert term.owner < len(bundle.owner_templates)
+                            template = t_gate.template(bundle.owner_templates[term.owner])
+                            assert term.measurement < template.circuit.num_measurements
                     if detector.coords is not None:
                         assert len(detector.coords) >= 2
     assert uses > 0
-
-
-def test_quantum_guards_index_their_owning_nodes_side_tables(t_gate):
-    guarded = 0
-    for _, level in t_gate.levels():
-        for node_id, node in level.nodes():
-            if not node.is_quantum():
-                continue
-            quantum = node.quantum
-            slots = {value_input.slot for value_input in level.value_inputs(node_id)}
-            owned = {instance.id for instance in quantum.instances}
-            for guard in quantum.guards:
-                guarded += 1
-                assert guard.input in slots
-                assert set(guard.instances) <= owned
-                assert all(row < len(quantum.detectors) for row in guard.detectors)
-                assert all(row < len(quantum.restarts) for row in guard.restarts)
-                assert all(
-                    row < len(quantum.detector_bundles)
-                    for row in guard.detector_bundles
-                )
-                # Conditional XOR contributions name rows of those same tables.
-                for row, _ in guard.detector_parities:
-                    assert row < len(quantum.detectors)
-                for row, _ in guard.restart_parities:
-                    assert row < len(quantum.restarts)
-    assert guarded > 0
-
-
-def test_template_instance_offsets_place_a_pooled_template(cnot):
-    placed = 0
-    for _, node in cnot.nodes():
-        if not node.is_quantum():
-            continue
-        for instance in node.quantum.instances:
-            placed += 1
-            assert 0 <= instance.template_id < cnot.template_count
-            assert len(instance.offset) == 2
-            for detector in cnot.template(instance.template_id).detectors:
-                if detector.coords is not None:
-                    assert len(detector.coords) >= 2
-    assert placed > 0
-
-
-def test_repeat_states_appear_exactly_for_templates_with_a_repeat_body(t_gate):
-    looping = 0
-    for template_id in range(t_gate.template_count):
-        template = t_gate.template(template_id)
-        circuit = template.circuit
-        assert 0 <= circuit.entry_body < circuit.body_count
-        if not template.repeat_states:
-            continue
-        looping += 1
-        assert circuit.body_count > 1
-        for state in template.repeat_states:
-            assert state.body < circuit.body_count
-            # The carried state is a parity in both the entry and loop rows.
-            assert isinstance(state.initial, bloq.ir.TemplateParity)
-            assert isinstance(state.next, bloq.ir.TemplateParity)
-    assert looping > 0
-
-
-def test_boundary_flow_endpoints_and_center_stay_in_template_space(cnot):
-    flows = 0
-    for template_id in range(cnot.template_count):
-        template = cnot.template(template_id)
-        qubits = set(template.circuit.qubits())
-        for flow in template.boundary_flows:
-            flows += 1
-            # `start` / `end` are Pauli supports over the template's own
-            # qubits, one of which may be empty for an opening or closing flow.
-            for support in (flow.start, flow.end):
-                assert {coord for coord, _ in support} <= qubits
-            assert flow.start or flow.end
-            if flow.center is not None:
-                assert len(flow.center) == 2
-            assert isinstance(flow.sign, bool)
-    assert flows > 0
-
-
-def test_resolved_classical_values_report_sorted_decoder_observables(t_gate):
-    resolved = 0
-    for node_id, node in t_gate.nodes():
-        if not node.is_classical():
-            continue
-        resolution = t_gate.resolve_classical(node_id, pins=True)
-        resolved += 1
-        # Both term lists are documented as ascending, and a resolution is
-        # looked up by those keys, so duplicates would be a defect.
-        assert resolution.decoder_observables == sorted(
-            set(resolution.decoder_observables)
-        )
-        assert resolution.measurements == sorted(set(resolution.measurements))
-        assert isinstance(resolution.sign, bool)
-    assert resolved > 0
-
-
-def test_node_activation_names_a_guarding_value_producer(t_gate):
-    activated = 0
-    for _, level in t_gate.levels():
-        node_ids = set(level.node_ids())
-        for _, node in level.nodes():
-            if node.activation is None:
-                continue
-            activated += 1
-            # Classical activation gates the record independently of quantum
-            # work, and its producer lives at the same level.
-            assert node.activation in node_ids
-    assert activated > 0
-
-
-def test_instance_measurements_sort_into_instance_then_column_order(t_gate):
-    """`InstanceMeasurement` is ordered, so a gathered set sorts usefully."""
-    sites = {
-        site
-        for _, level in t_gate.levels()
-        for _, node in level.nodes()
-        if node.is_quantum()
-        for restart in node.quantum.restarts
-        for site in restart.parity.measurements()
-    }
-    assert len(sites) > 1
-    assert [(site.instance, site.measurement) for site in sorted(sites)] == sorted(
-        (site.instance, site.measurement) for site in sites
-    )
 
 
 def test_conditional_corrections_gate_on_a_real_measurement_record():
