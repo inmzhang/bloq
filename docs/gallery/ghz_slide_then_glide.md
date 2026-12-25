@@ -1,6 +1,6 @@
 # GHZ with slides and glides
 
-After preparing a four-qubit GHZ state, walking blocks move the patches through a slide and then a glide. Start and end coordinates record each movement explicitly.
+Cardinal slides and diagonal glides (`walk` blocks) translate all four patches. The output is a GHZ state with a Hadamard applied to each qubit.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ After preparing a four-qubit GHZ state, walking blocks move the patches through 
 ```{gallery-blog} ghz_slide_then_glide
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

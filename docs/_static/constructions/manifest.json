@@ -1,9 +1,1897 @@
 {
   "distance": 5,
   "stim_version": "1.16.0",
-  "bloq_version": "0.1.0-alpha.1",
+  "bloq_version": "0.2.1-dev",
   "description": "Diagrams show selected moments of complete noiseless compiled circuits; all undisplayed rounds remain in detector propagation.",
   "examples": [
+    {
+      "name": "regular-zxz",
+      "family": "regular",
+      "source": "regular-zxz.blog",
+      "stim": "regular-zxz.stim",
+      "svg": "regular-zxz.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "7ee907c0c7fd327578f6f066447ebb856aee1286b3110cde7a284f65b8c7ce30",
+      "ticks": 30,
+      "measurements": 145,
+      "detectors": 120,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxz-isolated-input",
+      "family": "regular",
+      "source": "regular-zxz-isolated-input.blog",
+      "stim": "regular-zxz-isolated-input.stim",
+      "svg": "regular-zxz-isolated-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ef083b8fb3cc50315cc83d8dc860f8838b9a1c6a73d839b0c5c712231ec5250c",
+      "ticks": 31,
+      "measurements": 169,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxz-isolated-output",
+      "family": "regular",
+      "source": "regular-zxz-isolated-output.blog",
+      "stim": "regular-zxz-isolated-output.stim",
+      "svg": "regular-zxz-isolated-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "c282c1d975e4d4fc8c5603c3bf63c67aaad8e6334b5c4b920e8085e85c551758",
+      "ticks": 31,
+      "measurements": 144,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxz-isolated-through",
+      "family": "regular",
+      "source": "regular-zxz-isolated-through.blog",
+      "stim": "regular-zxz-isolated-through.stim",
+      "svg": "regular-zxz-isolated-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "97a042c7b856d2fff42a57cf659cb434857e562ffa7dfdffc8dea822bde49d47",
+      "ticks": 32,
+      "measurements": 168,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxz-one-arm-closed",
+      "family": "regular",
+      "source": "regular-zxz-one-arm-closed.blog",
+      "stim": "regular-zxz-one-arm-closed.stim",
+      "svg": "regular-zxz-one-arm-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "2bfa94e87f92c9bab21acf1b89fe2029b8395e19e75304f6d135d21bf7824537",
+      "ticks": 30,
+      "measurements": 325,
+      "detectors": 264,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-one-arm-input",
+      "family": "regular",
+      "source": "regular-zxz-one-arm-input.blog",
+      "stim": "regular-zxz-one-arm-input.stim",
+      "svg": "regular-zxz-one-arm-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  1: ZXZ [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "4931a2bc1727b0fca7342165f07a6bf1b42b9fd3b779aa3c425f3e61146aa85f",
+      "ticks": 31,
+      "measurements": 349,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-one-arm-output",
+      "family": "regular",
+      "source": "regular-zxz-one-arm-output.blog",
+      "stim": "regular-zxz-one-arm-output.stim",
+      "svg": "regular-zxz-one-arm-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "c2808769401c58e857315973079611794d266d1f2643194e45061ec20de7a1de",
+      "ticks": 31,
+      "measurements": 324,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-one-arm-through",
+      "family": "regular",
+      "source": "regular-zxz-one-arm-through.blog",
+      "stim": "regular-zxz-one-arm-through.stim",
+      "svg": "regular-zxz-one-arm-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  1: ZXZ [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "816b8993c2d1b395149060ea7db3a26b117724f3777f418768dfe7e9895aa741",
+      "ticks": 32,
+      "measurements": 348,
+      "detectors": 288,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-opposite-arms-closed",
+      "family": "regular",
+      "source": "regular-zxz-opposite-arms-closed.blog",
+      "stim": "regular-zxz-opposite-arms-closed.stim",
+      "svg": "regular-zxz-opposite-arms-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,0]\n  1: ZXZ [0,0,0]\n  0 -> 1\n  2: ZXZ [2,0,0]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "fe0a28404967a93d28f474aad4cb3f8f45955753584c6ea9e0fecdc4cc9e8624",
+      "ticks": 30,
+      "measurements": 505,
+      "detectors": 408,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-opposite-arms-input",
+      "family": "regular",
+      "source": "regular-zxz-opposite-arms-input.blog",
+      "stim": "regular-zxz-opposite-arms-input.stim",
+      "svg": "regular-zxz-opposite-arms-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,1]\n  1: ZXZ [0,0,1]\n  0 -> 1\n  2: ZXZ [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "26693702a1d04ccd9efa246c37f5fe71f2bdfd1d240ed17b6f087c81211a45ea",
+      "ticks": 31,
+      "measurements": 529,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-opposite-arms-output",
+      "family": "regular",
+      "source": "regular-zxz-opposite-arms-output.blog",
+      "stim": "regular-zxz-opposite-arms-output.stim",
+      "svg": "regular-zxz-opposite-arms-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,0]\n  1: ZXZ [0,0,0]\n  0 -> 1\n  2: ZXZ [2,0,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [1,0,1]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "145641a1fb9846678c10e8e87e9a0e3f268813dc45cb21c3431d95822fbf2eaa",
+      "ticks": 31,
+      "measurements": 504,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxz-opposite-arms-through",
+      "family": "regular",
+      "source": "regular-zxz-opposite-arms-through.blog",
+      "stim": "regular-zxz-opposite-arms-through.stim",
+      "svg": "regular-zxz-opposite-arms-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,1]\n  1: ZXZ [0,0,1]\n  0 -> 1\n  2: ZXZ [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [1,0,2]\n  0 -> 4\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "0898d6e97b938f7bd731405efa6c74590e60c1228496e5f747003c505b44f86c",
+      "ticks": 32,
+      "measurements": 528,
+      "detectors": 432,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx",
+      "family": "regular",
+      "source": "regular-xzx.blog",
+      "stim": "regular-xzx.stim",
+      "svg": "regular-xzx.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "76190379eca68a6d43f7f14cdb7f5078ba56de193308fab3c2ab855078e11210",
+      "ticks": 30,
+      "measurements": 145,
+      "detectors": 120,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzx-isolated-input",
+      "family": "regular",
+      "source": "regular-xzx-isolated-input.blog",
+      "stim": "regular-xzx-isolated-input.stim",
+      "svg": "regular-xzx-isolated-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "87198713f2fe2936cf3a7190630176e5dbc9996bbec4608835b49985102816d8",
+      "ticks": 31,
+      "measurements": 169,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzx-isolated-output",
+      "family": "regular",
+      "source": "regular-xzx-isolated-output.blog",
+      "stim": "regular-xzx-isolated-output.stim",
+      "svg": "regular-xzx-isolated-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ce959cbe0cf9548f2a0fc9554dc2337b7128d5f03bafe10a75f1180d19120165",
+      "ticks": 31,
+      "measurements": 144,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzx-isolated-through",
+      "family": "regular",
+      "source": "regular-xzx-isolated-through.blog",
+      "stim": "regular-xzx-isolated-through.stim",
+      "svg": "regular-xzx-isolated-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "4231e1253b171ec6b0360ab4f5fb1f7604408a9f92e37975a166767d0778651b",
+      "ticks": 32,
+      "measurements": 168,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzx-one-arm-closed",
+      "family": "regular",
+      "source": "regular-xzx-one-arm-closed.blog",
+      "stim": "regular-xzx-one-arm-closed.stim",
+      "svg": "regular-xzx-one-arm-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "73dd5b5819f2b5a80f77c9c30556d817c4a8981c7007c913cd643865f270a641",
+      "ticks": 30,
+      "measurements": 325,
+      "detectors": 264,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-one-arm-input",
+      "family": "regular",
+      "source": "regular-xzx-one-arm-input.blog",
+      "stim": "regular-xzx-one-arm-input.stim",
+      "svg": "regular-xzx-one-arm-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  1: XZX [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ec25374e823b710292490b627b475180b594cde0eb0fdda27ca309b4e2804b8f",
+      "ticks": 31,
+      "measurements": 349,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-one-arm-output",
+      "family": "regular",
+      "source": "regular-xzx-one-arm-output.blog",
+      "stim": "regular-xzx-one-arm-output.stim",
+      "svg": "regular-xzx-one-arm-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "acb6759f92c1e4281b6a2ee28879fc3d35bc6aaa878d3c6d538dab6ba75840ff",
+      "ticks": 31,
+      "measurements": 324,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-one-arm-through",
+      "family": "regular",
+      "source": "regular-xzx-one-arm-through.blog",
+      "stim": "regular-xzx-one-arm-through.stim",
+      "svg": "regular-xzx-one-arm-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  1: XZX [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "311a3b99e9e643103c0e9a5d134195d811c8e2889ba9e5fe9d672b8e1e01ba75",
+      "ticks": 32,
+      "measurements": 348,
+      "detectors": 288,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-opposite-arms-closed",
+      "family": "regular",
+      "source": "regular-xzx-opposite-arms-closed.blog",
+      "stim": "regular-xzx-opposite-arms-closed.stim",
+      "svg": "regular-xzx-opposite-arms-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,0]\n  1: XZX [0,0,0]\n  0 -> 1\n  2: XZX [2,0,0]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "11f005535755bb76531d86060f18b9878873c4a067577bb28f60b09bd6740fd2",
+      "ticks": 30,
+      "measurements": 505,
+      "detectors": 408,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-opposite-arms-input",
+      "family": "regular",
+      "source": "regular-xzx-opposite-arms-input.blog",
+      "stim": "regular-xzx-opposite-arms-input.stim",
+      "svg": "regular-xzx-opposite-arms-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,1]\n  1: XZX [0,0,1]\n  0 -> 1\n  2: XZX [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "c4fd0225b10f0ce3c8042718110bc24df3a90773c05da83c21012dfea076e5ce",
+      "ticks": 31,
+      "measurements": 529,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-opposite-arms-output",
+      "family": "regular",
+      "source": "regular-xzx-opposite-arms-output.blog",
+      "stim": "regular-xzx-opposite-arms-output.stim",
+      "svg": "regular-xzx-opposite-arms-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,0]\n  1: XZX [0,0,0]\n  0 -> 1\n  2: XZX [2,0,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [1,0,1]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "d43915139de826e53b5bc5334a962deede1e59de73f04089f73eba544a36077f",
+      "ticks": 31,
+      "measurements": 504,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzx-opposite-arms-through",
+      "family": "regular",
+      "source": "regular-xzx-opposite-arms-through.blog",
+      "stim": "regular-xzx-opposite-arms-through.stim",
+      "svg": "regular-xzx-opposite-arms-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,1]\n  1: XZX [0,0,1]\n  0 -> 1\n  2: XZX [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [1,0,2]\n  0 -> 4\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "54b4506bd5271a6bbf48b432feacced0d4a0fcdb9d42464bb3b85df80e1ffffc",
+      "ticks": 32,
+      "measurements": 528,
+      "detectors": 432,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz",
+      "family": "regular",
+      "source": "regular-xzz.blog",
+      "stim": "regular-xzz.stim",
+      "svg": "regular-xzz.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "9bdce95f59b3e2ad85839f5dbc5b9d939489f359bd6c3052a433271224395123",
+      "ticks": 30,
+      "measurements": 145,
+      "detectors": 120,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzz-isolated-input",
+      "family": "regular",
+      "source": "regular-xzz-isolated-input.blog",
+      "stim": "regular-xzz-isolated-input.stim",
+      "svg": "regular-xzz-isolated-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ba7a5faa8304b8df43a187461ed1ad8f1a049b6e7a3aeaf17e01fe8c6e3e4871",
+      "ticks": 31,
+      "measurements": 169,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzz-isolated-output",
+      "family": "regular",
+      "source": "regular-xzz-isolated-output.blog",
+      "stim": "regular-xzz-isolated-output.stim",
+      "svg": "regular-xzz-isolated-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "6a5dd9691ce77d346726032eaac641b4b0443366e04dcdef22ee17e14dad6fa5",
+      "ticks": 31,
+      "measurements": 144,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzz-isolated-through",
+      "family": "regular",
+      "source": "regular-xzz-isolated-through.blog",
+      "stim": "regular-xzz-isolated-through.stim",
+      "svg": "regular-xzz-isolated-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "4231e1253b171ec6b0360ab4f5fb1f7604408a9f92e37975a166767d0778651b",
+      "ticks": 32,
+      "measurements": 168,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-xzz-one-arm-closed",
+      "family": "regular",
+      "source": "regular-xzz-one-arm-closed.blog",
+      "stim": "regular-xzz-one-arm-closed.stim",
+      "svg": "regular-xzz-one-arm-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  1: XZZ [0,1,0]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "5c11ca3d7fa88e44699faf85dd9c74511280d37f4033a650c96bf69c9e999bf9",
+      "ticks": 30,
+      "measurements": 325,
+      "detectors": 264,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-one-arm-input",
+      "family": "regular",
+      "source": "regular-xzz-one-arm-input.blog",
+      "stim": "regular-xzz-one-arm-input.stim",
+      "svg": "regular-xzz-one-arm-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  1: XZZ [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "97f46b405ed2d56c3e21a5cc53144ddffd98eebfe930b4f732ec6e8026b27624",
+      "ticks": 31,
+      "measurements": 349,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-one-arm-output",
+      "family": "regular",
+      "source": "regular-xzz-one-arm-output.blog",
+      "stim": "regular-xzz-one-arm-output.stim",
+      "svg": "regular-xzz-one-arm-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  1: XZZ [0,1,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "bfd24176aeaf961cd64792de58f23b2d04b1db53c92960747b793e07ee23de26",
+      "ticks": 31,
+      "measurements": 324,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-one-arm-through",
+      "family": "regular",
+      "source": "regular-xzz-one-arm-through.blog",
+      "stim": "regular-xzz-one-arm-through.stim",
+      "svg": "regular-xzz-one-arm-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  1: XZZ [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "c14f90f9919172a6343e2d2f23afb43e5bfa8466bef77e4546ba5ab7e242c54b",
+      "ticks": 32,
+      "measurements": 348,
+      "detectors": 288,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-opposite-arms-closed",
+      "family": "regular",
+      "source": "regular-xzz-opposite-arms-closed.blog",
+      "stim": "regular-xzz-opposite-arms-closed.stim",
+      "svg": "regular-xzz-opposite-arms-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,0]\n  1: XZZ [0,0,0]\n  0 -> 1\n  2: XZZ [0,2,0]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "697ad4d287969d0357bb0f5d41c07da7a17f5b651557163c04d85e6e9de9f0ba",
+      "ticks": 30,
+      "measurements": 505,
+      "detectors": 408,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-opposite-arms-input",
+      "family": "regular",
+      "source": "regular-xzz-opposite-arms-input.blog",
+      "stim": "regular-xzz-opposite-arms-input.stim",
+      "svg": "regular-xzz-opposite-arms-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,1]\n  1: XZZ [0,0,1]\n  0 -> 1\n  2: XZZ [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "5f21b269bc12c4ebe0c8d9d818dcfbdabdaac572902cf4381ce14cbc355675ec",
+      "ticks": 31,
+      "measurements": 529,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-opposite-arms-output",
+      "family": "regular",
+      "source": "regular-xzz-opposite-arms-output.blog",
+      "stim": "regular-xzz-opposite-arms-output.stim",
+      "svg": "regular-xzz-opposite-arms-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,0]\n  1: XZZ [0,0,0]\n  0 -> 1\n  2: XZZ [0,2,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [0,1,1]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "4fbb45d3641f993649715b65e4404cd291f641e37a36ebb5c26068bb0b4f6fe6",
+      "ticks": 31,
+      "measurements": 504,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-xzz-opposite-arms-through",
+      "family": "regular",
+      "source": "regular-xzz-opposite-arms-through.blog",
+      "stim": "regular-xzz-opposite-arms-through.stim",
+      "svg": "regular-xzz-opposite-arms-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,1]\n  1: XZZ [0,0,1]\n  0 -> 1\n  2: XZZ [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [0,1,2]\n  0 -> 4\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ecf2b114fa2ca5b6a7952d73bc0e990671dd6309c98df6bd8eabac2f84e3106e",
+      "ticks": 32,
+      "measurements": 528,
+      "detectors": 432,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx",
+      "family": "regular",
+      "source": "regular-zxx.blog",
+      "stim": "regular-zxx.stim",
+      "svg": "regular-zxx.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "3ff5b5d8e4585c661e3243d7021d97de1c9ae23743f81d00e3f77c837d403fb3",
+      "ticks": 30,
+      "measurements": 145,
+      "detectors": 120,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxx-isolated-input",
+      "family": "regular",
+      "source": "regular-zxx-isolated-input.blog",
+      "stim": "regular-zxx-isolated-input.stim",
+      "svg": "regular-zxx-isolated-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "30688be483c7bbc1a9923354353f6d8f55f2d219d867065ad80279cd0b1d3ac2",
+      "ticks": 31,
+      "measurements": 169,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxx-isolated-output",
+      "family": "regular",
+      "source": "regular-zxx-isolated-output.blog",
+      "stim": "regular-zxx-isolated-output.stim",
+      "svg": "regular-zxx-isolated-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "b10e89c28a7fb3be9c1871b0d16d40a49c9d28e00b4073a8cd2a9212cb597037",
+      "ticks": 31,
+      "measurements": 144,
+      "detectors": 132,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxx-isolated-through",
+      "family": "regular",
+      "source": "regular-zxx-isolated-through.blog",
+      "stim": "regular-zxx-isolated-through.stim",
+      "svg": "regular-zxx-isolated-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "97a042c7b856d2fff42a57cf659cb434857e562ffa7dfdffc8dea822bde49d47",
+      "ticks": 32,
+      "measurements": 168,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "regular-zxx-one-arm-closed",
+      "family": "regular",
+      "source": "regular-zxx-one-arm-closed.blog",
+      "stim": "regular-zxx-one-arm-closed.stim",
+      "svg": "regular-zxx-one-arm-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  1: ZXX [0,1,0]\n  0 -> 1\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "932caf76de36f355d7e9fe2565ad291208fbf92cc4e810cee04bb02d3767a55c",
+      "ticks": 30,
+      "measurements": 325,
+      "detectors": 264,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-one-arm-input",
+      "family": "regular",
+      "source": "regular-zxx-one-arm-input.blog",
+      "stim": "regular-zxx-one-arm-input.stim",
+      "svg": "regular-zxx-one-arm-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  1: ZXX [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "d725752d80d9a141c070b3a8cc2da38226a16c58eaa59c537e0717c79f37692e",
+      "ticks": 31,
+      "measurements": 349,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-one-arm-output",
+      "family": "regular",
+      "source": "regular-zxx-one-arm-output.blog",
+      "stim": "regular-zxx-one-arm-output.stim",
+      "svg": "regular-zxx-one-arm-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  1: ZXX [0,1,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "ad46b82714775035e8ceea1d7aec4cfbaa5b61f3752c2333d4c742fe358c7841",
+      "ticks": 31,
+      "measurements": 324,
+      "detectors": 276,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-one-arm-through",
+      "family": "regular",
+      "source": "regular-zxx-one-arm-through.blog",
+      "stim": "regular-zxx-one-arm-through.stim",
+      "svg": "regular-zxx-one-arm-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  1: ZXX [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "5235537540f6f2c3b303577d5a9aee47fbc4c4a351dd1bef3d435a9c7500ccb6",
+      "ticks": 32,
+      "measurements": 348,
+      "detectors": 288,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-opposite-arms-closed",
+      "family": "regular",
+      "source": "regular-zxx-opposite-arms-closed.blog",
+      "stim": "regular-zxx-opposite-arms-closed.stim",
+      "svg": "regular-zxx-opposite-arms-closed.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,0]\n  1: ZXX [0,0,0]\n  0 -> 1\n  2: ZXX [0,2,0]\n  0 -> 2\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "57c6e1c9dd4bc74fc2a3bf9d20b362e79f167a35c9b695502022232afe9a853f",
+      "ticks": 30,
+      "measurements": 505,
+      "detectors": 408,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-opposite-arms-input",
+      "family": "regular",
+      "source": "regular-zxx-opposite-arms-input.blog",
+      "stim": "regular-zxx-opposite-arms-input.stim",
+      "svg": "regular-zxx-opposite-arms-input.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,1]\n  1: ZXX [0,0,1]\n  0 -> 1\n  2: ZXX [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "72ee9ce02d670aa0b57659a073929aa15922bac3af85b8a4ebf144d891141489",
+      "ticks": 31,
+      "measurements": 529,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-opposite-arms-output",
+      "family": "regular",
+      "source": "regular-zxx-opposite-arms-output.blog",
+      "stim": "regular-zxx-opposite-arms-output.stim",
+      "svg": "regular-zxx-opposite-arms-output.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,0]\n  1: ZXX [0,0,0]\n  0 -> 1\n  2: ZXX [0,2,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [0,1,1]\n  0 -> 3\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "116ef523dcf54b2a6289bd5a47c2e761dbcf911fc834f3315168f0915c1c8228",
+      "ticks": 31,
+      "measurements": 504,
+      "detectors": 420,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 0,
+          "tick_stop": 6,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 6,
+          "tick_stop": 12,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 24,
+          "tick_stop": 30,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
+    {
+      "name": "regular-zxx-opposite-arms-through",
+      "family": "regular",
+      "source": "regular-zxx-opposite-arms-through.blog",
+      "stim": "regular-zxx-opposite-arms-through.stim",
+      "svg": "regular-zxx-opposite-arms-through.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,1]\n  1: ZXX [0,0,1]\n  0 -> 1\n  2: ZXX [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [0,1,2]\n  0 -> 4\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "bcb3b5fdc7338f506122fb67523603959f5a5c14220f1ba4872aac6cd27ce81e",
+      "ticks": 32,
+      "measurements": 528,
+      "detectors": 432,
+      "stages": [
+        {
+          "label": "First syndrome round",
+          "tick_start": 1,
+          "tick_stop": 7,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Bulk round (d \u2212 2)",
+          "tick_start": 7,
+          "tick_stop": 13,
+          "repetitions": 3,
+          "repeat_meaning": "d - 2 identical syndrome rounds"
+        },
+        {
+          "label": "Last syndrome round",
+          "tick_start": 25,
+          "tick_stop": 31,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [
+        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
+      ]
+    },
     {
       "name": "spatial-zzx-isolated",
       "family": "spatial",
@@ -53,8 +1941,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "9a28a7d2a62109b5aa8c60534316aba2075471bcef768b61d24797acd69be503",
-      "ticks": 36,
+      "circuit_sha256": "26f883e55ce13ddec4ff5b0a105ac2f18660dadcc3ed5e525a420b848883b934",
+      "ticks": 35,
       "measurements": 324,
       "detectors": 260,
       "stages": [
@@ -74,8 +1962,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -93,8 +1981,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  2: XZX [-1,0,0]\n  0 -> 2\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "a12a9a540d3dd36ca006272c5f9d581cd73d3ffcbfde9c35dbb63fa30273a892",
-      "ticks": 31,
+      "circuit_sha256": "c62007285bf07a02bb5c0565667aa428c4055a99e987ff99755631fedf2c2f97",
+      "ticks": 30,
       "measurements": 505,
       "detectors": 408,
       "stages": [
@@ -114,8 +2002,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 25,
-          "tick_stop": 31,
+          "tick_start": 24,
+          "tick_stop": 30,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -134,8 +2022,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  2: ZXX [0,-1,0]\n  0 -> 2\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "24db71e9043d62de5f725bb0c68862fb48ba4196bbcaa96ba247961873f9104f",
-      "ticks": 36,
+      "circuit_sha256": "97cd79894eafea04597e550235adcec13c9d305f605802db8a91411b270a8d1c",
+      "ticks": 35,
       "measurements": 499,
       "detectors": 404,
       "stages": [
@@ -155,8 +2043,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -174,8 +2062,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  2: XZX [-1,0,0]\n  0 -> 2\n  3: ZXX [0,-1,0]\n  0 -> 3\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "072bac5b2ad44992b832ada7de9a3343f3c171538aaf1350db4539e228b439f4",
-      "ticks": 36,
+      "circuit_sha256": "41c4cd1fef2ad7fb3df91bb636ee37f65d8171414ca80358ddabfe3443b32aa9",
+      "ticks": 35,
       "measurements": 680,
       "detectors": 552,
       "stages": [
@@ -195,8 +2083,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -214,8 +2102,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  2: XZX [-1,0,0]\n  0 -> 2\n  3: ZXX [0,1,0]\n  0 -> 3\n  4: ZXX [0,-1,0]\n  0 -> 4\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "7c481ef784e3284793c4a97300a36840ccf81e79e776861dcabf865cb44d6ae8",
-      "ticks": 36,
+      "circuit_sha256": "6ead20fd85069f2677798b9c2f0a827366fbe5a4cfda3d89ac831e31ec43d5a3",
+      "ticks": 35,
       "measurements": 855,
       "detectors": 696,
       "stages": [
@@ -235,8 +2123,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -294,8 +2182,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "036a58e41c1c3f92891b17fc1e3ab3a44623e872a178f517f4b5608795d56be6",
-      "ticks": 36,
+      "circuit_sha256": "7209740a970ffbbba34b946a929f4467b7060fc9e144f43ab0a1e2dd0b277cd5",
+      "ticks": 35,
       "measurements": 324,
       "detectors": 260,
       "stages": [
@@ -315,8 +2203,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -334,8 +2222,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  2: ZXZ [-1,0,0]\n  0 -> 2\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "9735795bf0e19d1f2f036f4dd392d458acbda3af08dd1ee2a48fa5132cbec13e",
-      "ticks": 31,
+      "circuit_sha256": "109534ea0f28b94f265c0706588160db83ff09bb3f95026004305b4e32b6fa7d",
+      "ticks": 30,
       "measurements": 505,
       "detectors": 408,
       "stages": [
@@ -355,8 +2243,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 25,
-          "tick_stop": 31,
+          "tick_start": 24,
+          "tick_stop": 30,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -375,8 +2263,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  2: XZZ [0,-1,0]\n  0 -> 2\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "b00157115085021588370e52ba19a678fd6eb9f3d54d8d12a0afdced4b3066de",
-      "ticks": 36,
+      "circuit_sha256": "21860a8c1284b1bcfd65408700c85375725d911a4c4f0640ba53f83df638a998",
+      "ticks": 35,
       "measurements": 505,
       "detectors": 408,
       "stages": [
@@ -396,8 +2284,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -415,8 +2303,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  2: ZXZ [-1,0,0]\n  0 -> 2\n  3: XZZ [0,-1,0]\n  0 -> 3\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "7800c480311ad85115eca06013b69934687b42052faf93d8cac7c81a113bdbba",
-      "ticks": 36,
+      "circuit_sha256": "52e6a43c36cb765b264e448528039c9cc0c59f84aa0f8485386c79b068f3a303",
+      "ticks": 35,
       "measurements": 680,
       "detectors": 552,
       "stages": [
@@ -436,8 +2324,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -455,8 +2343,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  2: ZXZ [-1,0,0]\n  0 -> 2\n  3: XZZ [0,1,0]\n  0 -> 3\n  4: XZZ [0,-1,0]\n  0 -> 4\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "dd98ddba893b3b4a3f3a979fcda53ddb582bd729f1df41478a31fe49bfc68313",
-      "ticks": 36,
+      "circuit_sha256": "5b2e20ad3851b5a82fa8ba1bdb363604537f14e6088d39aad9de09da8b9ac260",
+      "ticks": 35,
       "measurements": 855,
       "detectors": 696,
       "stages": [
@@ -476,8 +2364,8 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 29,
-          "tick_stop": 36,
+          "tick_start": 28,
+          "tick_stop": 35,
           "repetitions": 1,
           "repeat_meaning": ""
         }
@@ -485,6 +2373,54 @@
       "limitations": [
         "The complete minimal connected component is shown, including regular endpoint patches required by the arms."
       ]
+    },
+    {
+      "name": "measurement-x-zxz",
+      "family": "measurement",
+      "source": "measurement-x-zxz.blog",
+      "stim": "measurement-x-zxz.stim",
+      "svg": "measurement-x-zxz.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: X [0,0,1]\n  0 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "8f4f0e78d6321c1b77b4511da3404e9aa3e32423dd9ff45b4085802ccebe0e5f",
+      "ticks": 36,
+      "measurements": 169,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "Closing syndrome round with transversal data readout",
+          "tick_start": 30,
+          "tick_stop": 36,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "measurement-z-zxz",
+      "family": "measurement",
+      "source": "measurement-z-zxz.blog",
+      "stim": "measurement-z-zxz.stim",
+      "svg": "measurement-z-zxz.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: Z [0,0,1]\n  0 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "3ec1576a6ff9e2e1bfa80e6cc0e9cac27747d28aef364c4a95a850330b8c98ac",
+      "ticks": 36,
+      "measurements": 169,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "Closing syndrome round with transversal data readout",
+          "tick_start": 30,
+          "tick_stop": 36,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
     },
     {
       "name": "port-zxz",
@@ -834,6 +2770,54 @@
       "limitations": [
         "The full motion uses 2(d+1) translated elementary rounds. They are not identical fixed-support repetitions; only the first elementary step is displayed."
       ]
+    },
+    {
+      "name": "measurement-x-xzx",
+      "family": "measurement",
+      "source": "measurement-x-xzx.blog",
+      "stim": "measurement-x-xzx.stim",
+      "svg": "measurement-x-xzx.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: X [0,0,1]\n  0 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "73d31397fb2747a83a3b67019d5e3f634825360f3299a070149f3816a1b203d2",
+      "ticks": 36,
+      "measurements": 169,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "Closing syndrome round with transversal data readout",
+          "tick_start": 30,
+          "tick_stop": 36,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "measurement-z-xzx",
+      "family": "measurement",
+      "source": "measurement-z-xzx.blog",
+      "stim": "measurement-z-xzx.stim",
+      "svg": "measurement-z-xzx.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: Z [0,0,1]\n  0 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "1daef7087dde0c3309a5e680b1908dec340014c3f7ad54671202fd2f91a0fcd6",
+      "ticks": 36,
+      "measurements": 169,
+      "detectors": 144,
+      "stages": [
+        {
+          "label": "Closing syndrome round with transversal data readout",
+          "tick_start": 30,
+          "tick_stop": 36,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
     },
     {
       "name": "port-xzx",
@@ -1657,6 +3641,54 @@
       "limitations": []
     },
     {
+      "name": "planar-rotation",
+      "family": "planar-rotation",
+      "source": "planar-rotation.blog",
+      "stim": "planar-rotation.stim",
+      "svg": "planar-rotation.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [-1,0,1] role=input\n  1: rotate Z [0,0,1] -> [1,1,1]\n  2: Port [1,2,1] role=output\n  0 -> +X\n  [1,1,1] -> +Y\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "828e39e62afd3e810c2aa90dbb3f9f9b95f9c62d7731ede310540bf5bd1e1581",
+      "ticks": 32,
+      "measurements": 1099,
+      "detectors": 894,
+      "stages": [
+        {
+          "label": "Round 3, from ancilla reset to readout",
+          "tick_start": 13,
+          "tick_stop": 19,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "name": "planar-rotation-temporal-ports",
+      "family": "planar-rotation",
+      "source": "planar-rotation-temporal-ports.blog",
+      "stim": "planar-rotation-temporal-ports.stim",
+      "svg": "planar-rotation-temporal-ports.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 4\n  0: Port [1,2,0] role=input\n  1: XZZ [1,2,1]\n  2: rotate Z [1,1,1] -> [0,0,1]\n  3: XZX [-1,0,1]\n  4: Port [-1,0,2] role=output\n  0 -> +Z\n  1 -> [1,1,1]\n  [0,0,1] -> 3\n  3 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "f87da254eb92aa6065e45240958f13b249d0e55d1020354e12acb633e25b202c",
+      "ticks": 32,
+      "measurements": 1099,
+      "detectors": 894,
+      "stages": [
+        {
+          "label": "Round 3, from ancilla reset to readout",
+          "tick_start": 13,
+          "tick_stop": 19,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": []
+    },
+    {
       "name": "temporal-hadamard-zxz",
       "family": "temporal-h",
       "source": "temporal-hadamard-zxz.blog",
@@ -1753,2190 +3785,6 @@
       "limitations": []
     },
     {
-      "name": "regular-zxz",
-      "family": "regular",
-      "source": "regular-zxz.blog",
-      "stim": "regular-zxz.stim",
-      "svg": "regular-zxz.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "7ee907c0c7fd327578f6f066447ebb856aee1286b3110cde7a284f65b8c7ce30",
-      "ticks": 30,
-      "measurements": 145,
-      "detectors": 120,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxz-isolated-input",
-      "family": "regular",
-      "source": "regular-zxz-isolated-input.blog",
-      "stim": "regular-zxz-isolated-input.stim",
-      "svg": "regular-zxz-isolated-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "ef083b8fb3cc50315cc83d8dc860f8838b9a1c6a73d839b0c5c712231ec5250c",
-      "ticks": 31,
-      "measurements": 169,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxz-isolated-output",
-      "family": "regular",
-      "source": "regular-zxz-isolated-output.blog",
-      "stim": "regular-zxz-isolated-output.stim",
-      "svg": "regular-zxz-isolated-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "c282c1d975e4d4fc8c5603c3bf63c67aaad8e6334b5c4b920e8085e85c551758",
-      "ticks": 31,
-      "measurements": 144,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxz-isolated-through",
-      "family": "regular",
-      "source": "regular-zxz-isolated-through.blog",
-      "stim": "regular-zxz-isolated-through.stim",
-      "svg": "regular-zxz-isolated-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "97a042c7b856d2fff42a57cf659cb434857e562ffa7dfdffc8dea822bde49d47",
-      "ticks": 32,
-      "measurements": 168,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxz-one-arm-closed",
-      "family": "regular",
-      "source": "regular-zxz-one-arm-closed.blog",
-      "stim": "regular-zxz-one-arm-closed.stim",
-      "svg": "regular-zxz-one-arm-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "5cb903aa93e3805a1f3cac6955fc90c7e210b9cbf3f6556ccd8ffcf118fefcf9",
-      "ticks": 31,
-      "measurements": 325,
-      "detectors": 264,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-one-arm-input",
-      "family": "regular",
-      "source": "regular-zxz-one-arm-input.blog",
-      "stim": "regular-zxz-one-arm-input.stim",
-      "svg": "regular-zxz-one-arm-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  1: ZXZ [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "48f897af1b21a619b46b05d4c501d5cb3cf55c496906f3422fcc0cc885fabfbe",
-      "ticks": 32,
-      "measurements": 349,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-one-arm-output",
-      "family": "regular",
-      "source": "regular-zxz-one-arm-output.blog",
-      "stim": "regular-zxz-one-arm-output.stim",
-      "svg": "regular-zxz-one-arm-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: ZXZ [1,0,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "7e08db99f949a4fddb2bcd3e781b1ddbb5d25c31c72adf1ebfb5f13ec937166d",
-      "ticks": 32,
-      "measurements": 324,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-one-arm-through",
-      "family": "regular",
-      "source": "regular-zxz-one-arm-through.blog",
-      "stim": "regular-zxz-one-arm-through.stim",
-      "svg": "regular-zxz-one-arm-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,1]\n  1: ZXZ [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "5cc626bcf9affe6ad650d90405ba27a158712ed49762a23a85ac5d45f8384c34",
-      "ticks": 33,
-      "measurements": 348,
-      "detectors": 288,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-opposite-arms-closed",
-      "family": "regular",
-      "source": "regular-zxz-opposite-arms-closed.blog",
-      "stim": "regular-zxz-opposite-arms-closed.stim",
-      "svg": "regular-zxz-opposite-arms-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,0]\n  1: ZXZ [0,0,0]\n  0 -> 1\n  2: ZXZ [2,0,0]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "5f48a3d6fc644c4647704ba61a8b4ae26fbdd6d23b32b07035cc5ef581f44284",
-      "ticks": 31,
-      "measurements": 505,
-      "detectors": 408,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-opposite-arms-input",
-      "family": "regular",
-      "source": "regular-zxz-opposite-arms-input.blog",
-      "stim": "regular-zxz-opposite-arms-input.stim",
-      "svg": "regular-zxz-opposite-arms-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,1]\n  1: ZXZ [0,0,1]\n  0 -> 1\n  2: ZXZ [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "afa333603dc4f4223f6f9b8004319ea8c458980bf7a4cc5b49bfa3f176bc6888",
-      "ticks": 32,
-      "measurements": 529,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-opposite-arms-output",
-      "family": "regular",
-      "source": "regular-zxz-opposite-arms-output.blog",
-      "stim": "regular-zxz-opposite-arms-output.stim",
-      "svg": "regular-zxz-opposite-arms-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,0]\n  1: ZXZ [0,0,0]\n  0 -> 1\n  2: ZXZ [2,0,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [1,0,1]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "626c350714d15e0768c6a0f9ac2d5af62c43c23a60b85ceaa0284ea55e17252e",
-      "ticks": 32,
-      "measurements": 504,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxz-opposite-arms-through",
-      "family": "regular",
-      "source": "regular-zxz-opposite-arms-through.blog",
-      "stim": "regular-zxz-opposite-arms-through.stim",
-      "svg": "regular-zxz-opposite-arms-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1,0,1]\n  1: ZXZ [0,0,1]\n  0 -> 1\n  2: ZXZ [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [1,0,2]\n  0 -> 4\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "98703ba8e82c05cfb6c63e13634b411296327c22b52545074e1ee5d44eba5f30",
-      "ticks": 33,
-      "measurements": 528,
-      "detectors": 432,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx",
-      "family": "regular",
-      "source": "regular-xzx.blog",
-      "stim": "regular-xzx.stim",
-      "svg": "regular-xzx.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "76190379eca68a6d43f7f14cdb7f5078ba56de193308fab3c2ab855078e11210",
-      "ticks": 30,
-      "measurements": 145,
-      "detectors": 120,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzx-isolated-input",
-      "family": "regular",
-      "source": "regular-xzx-isolated-input.blog",
-      "stim": "regular-xzx-isolated-input.stim",
-      "svg": "regular-xzx-isolated-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "87198713f2fe2936cf3a7190630176e5dbc9996bbec4608835b49985102816d8",
-      "ticks": 31,
-      "measurements": 169,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzx-isolated-output",
-      "family": "regular",
-      "source": "regular-xzx-isolated-output.blog",
-      "stim": "regular-xzx-isolated-output.stim",
-      "svg": "regular-xzx-isolated-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "ce959cbe0cf9548f2a0fc9554dc2337b7128d5f03bafe10a75f1180d19120165",
-      "ticks": 31,
-      "measurements": 144,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzx-isolated-through",
-      "family": "regular",
-      "source": "regular-xzx-isolated-through.blog",
-      "stim": "regular-xzx-isolated-through.stim",
-      "svg": "regular-xzx-isolated-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "4231e1253b171ec6b0360ab4f5fb1f7604408a9f92e37975a166767d0778651b",
-      "ticks": 32,
-      "measurements": 168,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzx-one-arm-closed",
-      "family": "regular",
-      "source": "regular-xzx-one-arm-closed.blog",
-      "stim": "regular-xzx-one-arm-closed.stim",
-      "svg": "regular-xzx-one-arm-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "48549d34443336e0f634ae14b48a7b2b3c5c38aa6a01f5eb329908009bde9230",
-      "ticks": 31,
-      "measurements": 325,
-      "detectors": 264,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-one-arm-input",
-      "family": "regular",
-      "source": "regular-xzx-one-arm-input.blog",
-      "stim": "regular-xzx-one-arm-input.stim",
-      "svg": "regular-xzx-one-arm-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  1: XZX [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "2fc0bbdfc8b7667ed51c751b405ef588b0e4d7d69d2676640bb5ca8b468222ab",
-      "ticks": 32,
-      "measurements": 349,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-one-arm-output",
-      "family": "regular",
-      "source": "regular-xzx-one-arm-output.blog",
-      "stim": "regular-xzx-one-arm-output.stim",
-      "svg": "regular-xzx-one-arm-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: XZX [1,0,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "73c4f4bc7ac0f58b56a2a1b4ea33db57a16c8f1a78df927ed1cef28f1988737f",
-      "ticks": 32,
-      "measurements": 324,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-one-arm-through",
-      "family": "regular",
-      "source": "regular-xzx-one-arm-through.blog",
-      "stim": "regular-xzx-one-arm-through.stim",
-      "svg": "regular-xzx-one-arm-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,1]\n  1: XZX [1,0,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "8c9265466f1bbd456a86a8559ca906e0cc44309691fef96b72821fcda148346b",
-      "ticks": 33,
-      "measurements": 348,
-      "detectors": 288,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-opposite-arms-closed",
-      "family": "regular",
-      "source": "regular-xzx-opposite-arms-closed.blog",
-      "stim": "regular-xzx-opposite-arms-closed.stim",
-      "svg": "regular-xzx-opposite-arms-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,0]\n  1: XZX [0,0,0]\n  0 -> 1\n  2: XZX [2,0,0]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "e04f00512d902cdb70429ac1dd2cc177cfad101f82e9e92e4aa5ef8a1749c1df",
-      "ticks": 31,
-      "measurements": 505,
-      "detectors": 408,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-opposite-arms-input",
-      "family": "regular",
-      "source": "regular-xzx-opposite-arms-input.blog",
-      "stim": "regular-xzx-opposite-arms-input.stim",
-      "svg": "regular-xzx-opposite-arms-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,1]\n  1: XZX [0,0,1]\n  0 -> 1\n  2: XZX [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "625129d5145a9e7dc7ef1696825d5b93bc461dd6310527528a919dc27175ed43",
-      "ticks": 32,
-      "measurements": 529,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-opposite-arms-output",
-      "family": "regular",
-      "source": "regular-xzx-opposite-arms-output.blog",
-      "stim": "regular-xzx-opposite-arms-output.stim",
-      "svg": "regular-xzx-opposite-arms-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,0]\n  1: XZX [0,0,0]\n  0 -> 1\n  2: XZX [2,0,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [1,0,1]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "40db85c97f69140072b5bb0df6df755aacf4847ea53a7440f8cc697f5c1f6323",
-      "ticks": 32,
-      "measurements": 504,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzx-opposite-arms-through",
-      "family": "regular",
-      "source": "regular-xzx-opposite-arms-through.blog",
-      "stim": "regular-xzx-opposite-arms-through.stim",
-      "svg": "regular-xzx-opposite-arms-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [1,0,1]\n  1: XZX [0,0,1]\n  0 -> 1\n  2: XZX [2,0,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [1,0,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [1,0,2]\n  0 -> 4\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "69af1ac8e44915e31150ffb5d2d1066283e4e6ca83c8c80d8a509a71c7c0b9f1",
-      "ticks": 33,
-      "measurements": 528,
-      "detectors": 432,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz",
-      "family": "regular",
-      "source": "regular-xzz.blog",
-      "stim": "regular-xzz.stim",
-      "svg": "regular-xzz.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "9bdce95f59b3e2ad85839f5dbc5b9d939489f359bd6c3052a433271224395123",
-      "ticks": 30,
-      "measurements": 145,
-      "detectors": 120,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzz-isolated-input",
-      "family": "regular",
-      "source": "regular-xzz-isolated-input.blog",
-      "stim": "regular-xzz-isolated-input.stim",
-      "svg": "regular-xzz-isolated-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "ba7a5faa8304b8df43a187461ed1ad8f1a049b6e7a3aeaf17e01fe8c6e3e4871",
-      "ticks": 31,
-      "measurements": 169,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzz-isolated-output",
-      "family": "regular",
-      "source": "regular-xzz-isolated-output.blog",
-      "stim": "regular-xzz-isolated-output.stim",
-      "svg": "regular-xzz-isolated-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "6a5dd9691ce77d346726032eaac641b4b0443366e04dcdef22ee17e14dad6fa5",
-      "ticks": 31,
-      "measurements": 144,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzz-isolated-through",
-      "family": "regular",
-      "source": "regular-xzz-isolated-through.blog",
-      "stim": "regular-xzz-isolated-through.stim",
-      "svg": "regular-xzz-isolated-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "4231e1253b171ec6b0360ab4f5fb1f7604408a9f92e37975a166767d0778651b",
-      "ticks": 32,
-      "measurements": 168,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-xzz-one-arm-closed",
-      "family": "regular",
-      "source": "regular-xzz-one-arm-closed.blog",
-      "stim": "regular-xzz-one-arm-closed.stim",
-      "svg": "regular-xzz-one-arm-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  1: XZZ [0,1,0]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "67421c206a8e68bfcf65b98626d1513b330c4c36a6431b24604ff8ce2f674d96",
-      "ticks": 31,
-      "measurements": 325,
-      "detectors": 264,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-one-arm-input",
-      "family": "regular",
-      "source": "regular-xzz-one-arm-input.blog",
-      "stim": "regular-xzz-one-arm-input.stim",
-      "svg": "regular-xzz-one-arm-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  1: XZZ [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "bd610f7cfdb8a34777b19ce4c224243387ea01fcc5bead52057b6b009bfa2163",
-      "ticks": 32,
-      "measurements": 349,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-one-arm-output",
-      "family": "regular",
-      "source": "regular-xzz-one-arm-output.blog",
-      "stim": "regular-xzz-one-arm-output.stim",
-      "svg": "regular-xzz-one-arm-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,0]\n  1: XZZ [0,1,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "a6fa546d2b822a9f190d948414366fb6a870d7349525a4a7fad5a5c951d4b0de",
-      "ticks": 32,
-      "measurements": 324,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-one-arm-through",
-      "family": "regular",
-      "source": "regular-xzz-one-arm-through.blog",
-      "stim": "regular-xzz-one-arm-through.stim",
-      "svg": "regular-xzz-one-arm-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,0,1]\n  1: XZZ [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "1df14e4cd89e0d15e82ea948306b5e606cc5d65277310aaa9f86ec90756a0869",
-      "ticks": 33,
-      "measurements": 348,
-      "detectors": 288,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-opposite-arms-closed",
-      "family": "regular",
-      "source": "regular-xzz-opposite-arms-closed.blog",
-      "stim": "regular-xzz-opposite-arms-closed.stim",
-      "svg": "regular-xzz-opposite-arms-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,0]\n  1: XZZ [0,0,0]\n  0 -> 1\n  2: XZZ [0,2,0]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "c54b432a94d0e0224ea782b59a641cac490ba35bd16e01a23a8ce2ce9d7b2f9c",
-      "ticks": 31,
-      "measurements": 505,
-      "detectors": 408,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-opposite-arms-input",
-      "family": "regular",
-      "source": "regular-xzz-opposite-arms-input.blog",
-      "stim": "regular-xzz-opposite-arms-input.stim",
-      "svg": "regular-xzz-opposite-arms-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,1]\n  1: XZZ [0,0,1]\n  0 -> 1\n  2: XZZ [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "689b02f06ce0adec3deb8d87070d8726a145937bd348c8dfdd982d3ee1d4587b",
-      "ticks": 32,
-      "measurements": 529,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-opposite-arms-output",
-      "family": "regular",
-      "source": "regular-xzz-opposite-arms-output.blog",
-      "stim": "regular-xzz-opposite-arms-output.stim",
-      "svg": "regular-xzz-opposite-arms-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,0]\n  1: XZZ [0,0,0]\n  0 -> 1\n  2: XZZ [0,2,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [0,1,1]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "ec94e24358f2c6cf7d20f5b794bf012e5ce9d8ab515aed2b99f24bed622160ba",
-      "ticks": 32,
-      "measurements": 504,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-xzz-opposite-arms-through",
-      "family": "regular",
-      "source": "regular-xzz-opposite-arms-through.blog",
-      "stim": "regular-xzz-opposite-arms-through.stim",
-      "svg": "regular-xzz-opposite-arms-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZZ [0,1,1]\n  1: XZZ [0,0,1]\n  0 -> 1\n  2: XZZ [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [0,1,2]\n  0 -> 4\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "498cc59d10c86118d7b5a3c12f52daff81e8a6769b85ba9144a8db5372246c9c",
-      "ticks": 33,
-      "measurements": 528,
-      "detectors": 432,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx",
-      "family": "regular",
-      "source": "regular-zxx.blog",
-      "stim": "regular-zxx.stim",
-      "svg": "regular-zxx.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "3ff5b5d8e4585c661e3243d7021d97de1c9ae23743f81d00e3f77c837d403fb3",
-      "ticks": 30,
-      "measurements": 145,
-      "detectors": 120,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxx-isolated-input",
-      "family": "regular",
-      "source": "regular-zxx-isolated-input.blog",
-      "stim": "regular-zxx-isolated-input.stim",
-      "svg": "regular-zxx-isolated-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "30688be483c7bbc1a9923354353f6d8f55f2d219d867065ad80279cd0b1d3ac2",
-      "ticks": 31,
-      "measurements": 169,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxx-isolated-output",
-      "family": "regular",
-      "source": "regular-zxx-isolated-output.blog",
-      "stim": "regular-zxx-isolated-output.stim",
-      "svg": "regular-zxx-isolated-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  out q_out: data = 1\n  1: Port [0,0,1]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "b10e89c28a7fb3be9c1871b0d16d40a49c9d28e00b4073a8cd2a9212cb597037",
-      "ticks": 31,
-      "measurements": 144,
-      "detectors": 132,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 24,
-          "tick_stop": 30,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxx-isolated-through",
-      "family": "regular",
-      "source": "regular-zxx-isolated-through.blog",
-      "stim": "regular-zxx-isolated-through.stim",
-      "svg": "regular-zxx-isolated-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  in q_in: data = 1\n  1: Port [0,0,0]\n  1 -> 0\n  out q_out: data = 2\n  2: Port [0,0,2]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "97a042c7b856d2fff42a57cf659cb434857e562ffa7dfdffc8dea822bde49d47",
-      "ticks": 32,
-      "measurements": 168,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "regular-zxx-one-arm-closed",
-      "family": "regular",
-      "source": "regular-zxx-one-arm-closed.blog",
-      "stim": "regular-zxx-one-arm-closed.stim",
-      "svg": "regular-zxx-one-arm-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  1: ZXX [0,1,0]\n  0 -> 1\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "cf4bb4cdc2bf06b23665867fa2d8c1f9742103518e1367b993de9a879ff4a2a2",
-      "ticks": 31,
-      "measurements": 325,
-      "detectors": 264,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-one-arm-input",
-      "family": "regular",
-      "source": "regular-zxx-one-arm-input.blog",
-      "stim": "regular-zxx-one-arm-input.stim",
-      "svg": "regular-zxx-one-arm-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  1: ZXX [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "8c992c8951e37ffb9f6d08fa4051256c993057cfa0d9207383499a08823c0210",
-      "ticks": 32,
-      "measurements": 349,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-one-arm-output",
-      "family": "regular",
-      "source": "regular-zxx-one-arm-output.blog",
-      "stim": "regular-zxx-one-arm-output.stim",
-      "svg": "regular-zxx-one-arm-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,0]\n  1: ZXX [0,1,0]\n  0 -> 1\n  out q_out: data = 2\n  2: Port [0,0,1]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "304dd7f9131554c18dade5c800ea1ea665a2e5bb23c0cba280308b5ec83aad12",
-      "ticks": 32,
-      "measurements": 324,
-      "detectors": 276,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-one-arm-through",
-      "family": "regular",
-      "source": "regular-zxx-one-arm-through.blog",
-      "stim": "regular-zxx-one-arm-through.stim",
-      "svg": "regular-zxx-one-arm-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,0,1]\n  1: ZXX [0,1,1]\n  0 -> 1\n  in q_in: data = 2\n  2: Port [0,0,0]\n  2 -> 0\n  out q_out: data = 3\n  3: Port [0,0,2]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "86847a7e7ed2d984b4a5b553297e783d41a6bb6331416ca18508923079786ae9",
-      "ticks": 33,
-      "measurements": 348,
-      "detectors": 288,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-opposite-arms-closed",
-      "family": "regular",
-      "source": "regular-zxx-opposite-arms-closed.blog",
-      "stim": "regular-zxx-opposite-arms-closed.stim",
-      "svg": "regular-zxx-opposite-arms-closed.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,0]\n  1: ZXX [0,0,0]\n  0 -> 1\n  2: ZXX [0,2,0]\n  0 -> 2\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "9a17cbdf7b6be7bfe7855f724d8d432d649165f17793491579180a4f0f2ab75a",
-      "ticks": 31,
-      "measurements": 505,
-      "detectors": 408,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-opposite-arms-input",
-      "family": "regular",
-      "source": "regular-zxx-opposite-arms-input.blog",
-      "stim": "regular-zxx-opposite-arms-input.stim",
-      "svg": "regular-zxx-opposite-arms-input.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,1]\n  1: ZXX [0,0,1]\n  0 -> 1\n  2: ZXX [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "049f8839c242ab4c63b031f49e3bbe5000e256bbf5924eb296e0d7d7b2fe0753",
-      "ticks": 32,
-      "measurements": 529,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-opposite-arms-output",
-      "family": "regular",
-      "source": "regular-zxx-opposite-arms-output.blog",
-      "stim": "regular-zxx-opposite-arms-output.stim",
-      "svg": "regular-zxx-opposite-arms-output.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,0]\n  1: ZXX [0,0,0]\n  0 -> 1\n  2: ZXX [0,2,0]\n  0 -> 2\n  out q_out: data = 3\n  3: Port [0,1,1]\n  0 -> 3\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "9ecc39385732be0d44a1e7fb5d7042ff4eb664e00ba579101234563f8bf07218",
-      "ticks": 32,
-      "measurements": 504,
-      "detectors": 420,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 0,
-          "tick_stop": 6,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 6,
-          "tick_stop": 12,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 25,
-          "tick_stop": 31,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "regular-zxx-opposite-arms-through",
-      "family": "regular",
-      "source": "regular-zxx-opposite-arms-through.blog",
-      "stim": "regular-zxx-opposite-arms-through.stim",
-      "svg": "regular-zxx-opposite-arms-through.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXX [0,1,1]\n  1: ZXX [0,0,1]\n  0 -> 1\n  2: ZXX [0,2,1]\n  0 -> 2\n  in q_in: data = 3\n  3: Port [0,1,0]\n  3 -> 0\n  out q_out: data = 4\n  4: Port [0,1,2]\n  0 -> 4\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "58db7713b5a55b6ddaee6810f7283ee9540e7433b51eb4cde494f54d4e950ee7",
-      "ticks": 33,
-      "measurements": 528,
-      "detectors": 432,
-      "stages": [
-        {
-          "label": "First syndrome round",
-          "tick_start": 1,
-          "tick_stop": 7,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Bulk round (d \u2212 2)",
-          "tick_start": 7,
-          "tick_stop": 13,
-          "repetitions": 3,
-          "repeat_meaning": "d - 2 identical syndrome rounds"
-        },
-        {
-          "label": "Last syndrome round",
-          "tick_start": 26,
-          "tick_stop": 32,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [
-        "The full spatially connected component is shown; temporal Ports close only the selected central patch with ideal simulator boundaries."
-      ]
-    },
-    {
-      "name": "t-cultivation-and-escape",
-      "family": "t",
-      "source": "t-cultivation-and-escape.blog",
-      "stim": "t-cultivation-and-escape.stim",
-      "svg": "t-cultivation-and-escape.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  out q_out: data = 2\n  0: T [0,0,0]\n  1: XZX [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 11,
-      "circuit_sha256": "d4e6f5124a24f3903ed08df31d83327673d565e5b399c07f5ad550a3a3edd2e6",
-      "ticks": 83,
-      "measurements": 592,
-      "detectors": 517,
-      "stages": [
-        {
-          "label": "Injection (Clifford proxy)",
-          "tick_start": 0,
-          "tick_stop": 13,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Steane syndrome extraction",
-          "tick_start": 13,
-          "tick_stop": 23,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Certification (Clifford proxy)",
-          "tick_start": 23,
-          "tick_stop": 37,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 1 (d = 5)",
-          "tick_start": 37,
-          "tick_stop": 44,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 2 (d = 5)",
-          "tick_start": 44,
-          "tick_stop": 51,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 3 (d = 5)",
-          "tick_start": 51,
-          "tick_stop": 58,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Growth (d = 5 \u2192 11)",
-          "tick_start": 58,
-          "tick_stop": 64,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Stabilization (d = 11)",
-          "tick_start": 64,
-          "tick_stop": 70,
-          "repetitions": 3,
-          "repeat_meaning": "Three unchanged surface code rounds"
-        }
-      ],
-      "limitations": [
-        "Detector propagation uses the S/Clifford companion of one cultivation attempt; it does not propagate Pauli detectors through honest T gates or model repeat-until-success retries."
-      ]
-    },
-    {
-      "name": "t-cultivation-and-escape-swapped",
-      "family": "t",
-      "source": "t-cultivation-and-escape-swapped.blog",
-      "stim": "t-cultivation-and-escape-swapped.stim",
-      "svg": "t-cultivation-and-escape-swapped.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  out q_out: data = 2\n  0: T [0,0,0]\n  1: ZXZ [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 11,
-      "circuit_sha256": "4c0bc037aadcc53f17bc5b9d73127ef927e43a6ad3c5a3f891c113dc70aefd2b",
-      "ticks": 83,
-      "measurements": 592,
-      "detectors": 517,
-      "stages": [
-        {
-          "label": "Injection (Clifford proxy)",
-          "tick_start": 0,
-          "tick_stop": 13,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Steane syndrome extraction",
-          "tick_start": 13,
-          "tick_stop": 23,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Certification (Clifford proxy)",
-          "tick_start": 23,
-          "tick_stop": 37,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 1 (d = 5)",
-          "tick_start": 37,
-          "tick_stop": 44,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 2 (d = 5)",
-          "tick_start": 44,
-          "tick_stop": 51,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Escape merge round 3 (d = 5)",
-          "tick_start": 51,
-          "tick_stop": 58,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Growth (d = 5 \u2192 11)",
-          "tick_start": 58,
-          "tick_stop": 64,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        },
-        {
-          "label": "Stabilization (d = 11)",
-          "tick_start": 64,
-          "tick_stop": 70,
-          "repetitions": 3,
-          "repeat_meaning": "Three unchanged surface code rounds"
-        }
-      ],
-      "limitations": [
-        "Detector propagation uses the S/Clifford companion of one cultivation attempt; it does not propagate Pauli detectors through honest T gates or model repeat-until-success retries."
-      ]
-    },
-    {
-      "name": "measurement-x-zxz",
-      "family": "measurement",
-      "source": "measurement-x-zxz.blog",
-      "stim": "measurement-x-zxz.stim",
-      "svg": "measurement-x-zxz.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: X [0,0,1]\n  0 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "8f4f0e78d6321c1b77b4511da3404e9aa3e32423dd9ff45b4085802ccebe0e5f",
-      "ticks": 36,
-      "measurements": 169,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "Closing syndrome round with transversal data readout",
-          "tick_start": 30,
-          "tick_stop": 36,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "measurement-z-zxz",
-      "family": "measurement",
-      "source": "measurement-z-zxz.blog",
-      "stim": "measurement-z-zxz.stim",
-      "svg": "measurement-z-zxz.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: ZXZ [0,0,0]\n  1: Z [0,0,1]\n  0 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "3ec1576a6ff9e2e1bfa80e6cc0e9cac27747d28aef364c4a95a850330b8c98ac",
-      "ticks": 36,
-      "measurements": 169,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "Closing syndrome round with transversal data readout",
-          "tick_start": 30,
-          "tick_stop": 36,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "measurement-x-xzx",
-      "family": "measurement",
-      "source": "measurement-x-xzx.blog",
-      "stim": "measurement-x-xzx.stim",
-      "svg": "measurement-x-xzx.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: X [0,0,1]\n  0 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "73d31397fb2747a83a3b67019d5e3f634825360f3299a070149f3816a1b203d2",
-      "ticks": 36,
-      "measurements": 169,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "Closing syndrome round with transversal data readout",
-          "tick_start": 30,
-          "tick_stop": 36,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "measurement-z-xzx",
-      "family": "measurement",
-      "source": "measurement-z-xzx.blog",
-      "stim": "measurement-z-xzx.stim",
-      "svg": "measurement-z-xzx.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  0: XZX [0,0,0]\n  1: Z [0,0,1]\n  0 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "1daef7087dde0c3309a5e680b1908dec340014c3f7ad54671202fd2f91a0fcd6",
-      "ticks": 36,
-      "measurements": 169,
-      "detectors": 144,
-      "stages": [
-        {
-          "label": "Closing syndrome round with transversal data readout",
-          "tick_start": 30,
-          "tick_stop": 36,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": []
-    },
-    {
-      "name": "planar-rotation",
-      "family": "planar-rotation",
-      "source": "planar-rotation.blog",
-      "stim": "planar-rotation.stim",
-      "svg": "planar-rotation.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [-1,0,1] role=input\n  1: rotate Z [0,0,1] -> [1,1,1]\n  2: Port [1,2,1] role=output\n  0 -> +X\n  [1,1,1] -> +Y\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "f31bb38921a86f50fd1af7cf5db42de5baab477ba3375679df8e2fc51cdb8a4c",
-      "ticks": 32,
-      "measurements": 1099,
-      "detectors": 894,
-      "stages": [
-        {
-          "label": "Round 3, from ancilla reset to readout",
-          "tick_start": 13,
-          "tick_stop": 19,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
-    },
-    {
-      "name": "planar-rotation-temporal-ports",
-      "family": "planar-rotation",
-      "source": "planar-rotation-temporal-ports.blog",
-      "stim": "planar-rotation-temporal-ports.stim",
-      "svg": "planar-rotation-temporal-ports.svg",
-      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 4\n  0: Port [1,2,0] role=input\n  1: XZZ [1,2,1]\n  2: rotate Z [1,1,1] -> [0,0,1]\n  3: XZX [-1,0,1]\n  4: Port [-1,0,2] role=output\n  0 -> +Z\n  1 -> [1,1,1]\n  [0,0,1] -> 3\n  3 -> +Z\n}\n",
-      "ir_edits": {},
-      "distance": 5,
-      "circuit_sha256": "f3ca04a7b762865851cb48e2aa86c16d39b77c9077d76e999b1c887083a759d9",
-      "ticks": 32,
-      "measurements": 1099,
-      "detectors": 894,
-      "stages": [
-        {
-          "label": "Round 3, from ancilla reset to readout",
-          "tick_start": 13,
-          "tick_stop": 19,
-          "repetitions": 1,
-          "repeat_meaning": ""
-        }
-      ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
-    },
-    {
       "name": "spatial-hadamard-x-zxz",
       "family": "spatial-h",
       "source": "spatial-hadamard-x-zxz.blog",
@@ -3945,8 +3793,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 3\n  0: Port [0,0,0]\n  1: ZXZ [0,0,1]\n  2: XZX [1,0,1]\n  3: Port [1,0,2]\n  0 -> +Z\n  1 -H> 2\n  2 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "d5e08a64ca09c052c38bbd7f7eefd1187da21e7e53a7e0a7a96e75b986e260e6",
-      "ticks": 38,
+      "circuit_sha256": "d4e43dfe2dfd6ff0b1b7857dcea8c39a8b53fa52150753c4eba5cbc051a596eb",
+      "ticks": 37,
       "measurements": 368,
       "detectors": 284,
       "stages": [
@@ -3966,14 +3814,13 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
     },
     {
       "name": "spatial-hadamard-y-zxz",
@@ -3984,8 +3831,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 3\n  0: Port [0,0,0]\n  1: ZXZ [0,0,1]\n  2: XZX [0,1,1]\n  3: Port [0,1,2]\n  0 -> +Z\n  1 -H> 2\n  2 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "fd9ae9e315fa53a924e811d23affb18ed542132cb4ac3fc5204415796e2d5c5d",
-      "ticks": 38,
+      "circuit_sha256": "4a7539f9d7b13a82a4fe2f3461b1b5c2910bddd36697d8e6c3019077a8a63fdb",
+      "ticks": 37,
       "measurements": 368,
       "detectors": 284,
       "stages": [
@@ -4005,14 +3852,13 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
     },
     {
       "name": "spatial-hadamard-x-xzx",
@@ -4023,8 +3869,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 3\n  0: Port [0,0,0]\n  1: XZX [0,0,1]\n  2: ZXZ [1,0,1]\n  3: Port [1,0,2]\n  0 -> +Z\n  1 -H> 2\n  2 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "6b292a489590aec30b610cd59ff4c2b66ebc20a16d7e8342ac1f6f2f3a118e87",
-      "ticks": 38,
+      "circuit_sha256": "533ccf42a3908d60e2c3ec319ad27bdba66399754ac55b1a9309001a9101c959",
+      "ticks": 37,
       "measurements": 368,
       "detectors": 284,
       "stages": [
@@ -4044,14 +3890,13 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
     },
     {
       "name": "spatial-hadamard-y-xzx",
@@ -4062,8 +3907,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 3\n  0: Port [0,0,0]\n  1: XZX [0,0,1]\n  2: ZXZ [0,1,1]\n  3: Port [0,1,2]\n  0 -> +Z\n  1 -H> 2\n  2 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "b32103ca9c4baf3cbe821c802284ab96b651c31564ae3601c0b76c4ef6c8c64f",
-      "ticks": 38,
+      "circuit_sha256": "105796876ae6e73daa514429dec6fcc63ce3c91843047d393d510bc0c1693aa3",
+      "ticks": 37,
       "measurements": 368,
       "detectors": 284,
       "stages": [
@@ -4083,14 +3928,13 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
     },
     {
       "name": "spatial-hadamard-elbow-zzx",
@@ -4101,8 +3945,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 4\n  0: Port [1,0,0]\n  1: ZXZ [1,0,1]\n  2: ZZX [0,0,1]\n  3: XZZ [0,1,1]\n  4: Port [0,1,2]\n  0 -> +Z\n  2 -H> 1\n  2 -H> 3\n  3 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "f6be0afcaeef55c6625f3545cdb9b5ce56a9061d7d1c833c08c1e6bc5ee08032",
-      "ticks": 38,
+      "circuit_sha256": "1aac2b9ccd9201d9096a97119dacb305ea1ed626d4e6d68bc26a9695175c09e0",
+      "ticks": 37,
       "measurements": 568,
       "detectors": 424,
       "stages": [
@@ -4122,14 +3966,13 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
     },
     {
       "name": "spatial-hadamard-elbow-xxz",
@@ -4140,8 +3983,8 @@
       "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 4\n  0: Port [1,0,0]\n  1: XZX [1,0,1]\n  2: XXZ [0,0,1]\n  3: ZXX [0,1,1]\n  4: Port [0,1,2]\n  0 -> +Z\n  2 -H> 1\n  2 -H> 3\n  3 -> +Z\n}\n",
       "ir_edits": {},
       "distance": 5,
-      "circuit_sha256": "38c0d804e43035313711d326eefd32274fdade0b216d79d17467896966966aeb",
-      "ticks": 38,
+      "circuit_sha256": "11b8f537a6e4c40825340b58d12c2d0eca96f6c0132117d8068db7f31debbb41",
+      "ticks": 37,
       "measurements": 562,
       "detectors": 420,
       "stages": [
@@ -4161,14 +4004,163 @@
         },
         {
           "label": "Final measurement round",
-          "tick_start": 30,
-          "tick_stop": 37,
+          "tick_start": 29,
+          "tick_stop": 36,
           "repetitions": 1,
           "repeat_meaning": ""
         }
       ],
-      "limitations": [],
-      "bloq_version": "0.2.1-dev"
+      "limitations": []
+    },
+    {
+      "name": "t-cultivation-and-escape",
+      "family": "t",
+      "source": "t-cultivation-and-escape.blog",
+      "stim": "t-cultivation-and-escape.stim",
+      "svg": "t-cultivation-and-escape.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  out q_out: data = 2\n  0: T [0,0,0]\n  1: XZX [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 11,
+      "circuit_sha256": "c6235c8036c8535efb459dcf693f7930c8ae77b8e130a4f42bcabe0fbb233aff",
+      "ticks": 81,
+      "measurements": 592,
+      "detectors": 517,
+      "stages": [
+        {
+          "label": "Injection (Clifford proxy)",
+          "tick_start": 0,
+          "tick_stop": 11,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Steane syndrome extraction",
+          "tick_start": 11,
+          "tick_stop": 21,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Certification (Clifford proxy)",
+          "tick_start": 21,
+          "tick_stop": 35,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 1 (d = 5)",
+          "tick_start": 35,
+          "tick_stop": 42,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 2 (d = 5)",
+          "tick_start": 42,
+          "tick_stop": 49,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 3 (d = 5)",
+          "tick_start": 49,
+          "tick_stop": 56,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Growth (d = 5 \u2192 11)",
+          "tick_start": 56,
+          "tick_stop": 62,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Stabilization (d = 11)",
+          "tick_start": 62,
+          "tick_stop": 68,
+          "repetitions": 3,
+          "repeat_meaning": "Three unchanged surface code rounds"
+        }
+      ],
+      "limitations": [
+        "Detector propagation uses the S/Clifford companion of one cultivation attempt; it does not propagate Pauli detectors through honest T gates or model repeat-until-success retries."
+      ]
+    },
+    {
+      "name": "t-cultivation-and-escape-swapped",
+      "family": "t",
+      "source": "t-cultivation-and-escape-swapped.blog",
+      "stim": "t-cultivation-and-escape-swapped.stim",
+      "svg": "t-cultivation-and-escape-swapped.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  out q_out: data = 2\n  0: T [0,0,0]\n  1: ZXZ [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 11,
+      "circuit_sha256": "bc8e87bed6c999d22e8931389a978b9f69011a67a07a9aca4cebd2c8d2ae6bee",
+      "ticks": 81,
+      "measurements": 592,
+      "detectors": 517,
+      "stages": [
+        {
+          "label": "Injection (Clifford proxy)",
+          "tick_start": 0,
+          "tick_stop": 11,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Steane syndrome extraction",
+          "tick_start": 11,
+          "tick_stop": 21,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Certification (Clifford proxy)",
+          "tick_start": 21,
+          "tick_stop": 35,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 1 (d = 5)",
+          "tick_start": 35,
+          "tick_stop": 42,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 2 (d = 5)",
+          "tick_start": 42,
+          "tick_stop": 49,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Escape merge round 3 (d = 5)",
+          "tick_start": 49,
+          "tick_stop": 56,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Growth (d = 5 \u2192 11)",
+          "tick_start": 56,
+          "tick_stop": 62,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        },
+        {
+          "label": "Stabilization (d = 11)",
+          "tick_start": 62,
+          "tick_stop": 68,
+          "repetitions": 3,
+          "repeat_meaning": "Three unchanged surface code rounds"
+        }
+      ],
+      "limitations": [
+        "Detector propagation uses the S/Clifford companion of one cultivation attempt; it does not propagate Pauli detectors through honest T gates or model repeat-until-success retries."
+      ]
     }
   ],
   "errors": []

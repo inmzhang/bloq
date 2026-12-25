@@ -1,71 +1,63 @@
 # Runnable documentation examples
 
-These maintained examples accompany the [homepage](../index.md), [Quick Start](../getting-started/quickstart.md), [IR](../backends/ir.md),
-[Logical CNOT](../tutorials/cnot.md), and [THTH](../backends/thth.md) tutorials,
-including runtime checks. Run examples in an empty working
-directory because they write the artifacts described below.
+This directory contains executable Python, Rust, and CLI examples included
+verbatim across the [homepage](../index.md),
+[Quick Start](../getting-started/quickstart.md), [Bloq IR](../backends/ir.md),
+[VM Verification](../backends/vm.md), [Emulate Hardware Synchronization](../backends/thth.md),
+and the [Tutorials](../user-guide.md#tutorials). Execute scripts from an empty
+working directory so generated output files do not collide with checked-in
+sources.
 
-## Python
+## Version alignment
 
-Install the released packages:
+The checked-in scripts and `BLOQIR 2` captures on `main` target the current
+workspace checkout (`0.2.1-dev`). Run them against the editable development
+environment (`just py-develop`) or the local Cargo manifest below. When using
+the latest published release (`bloq-py==0.2.0` / `bloq@=0.2.0`), consult the
+matching [stable documentation](https://bloqec.com/docs/stable/).
+
+## Python examples
+
+From an empty temporary directory inside a Bloq checkout (`just py-develop`):
 
 ```sh
-pip install "bloq-py==0.1.1"
+cp /path/to/bloq/docs/examples/t-gate.blog .
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/quickstart.py
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/ir_roundtrip.py
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/stim_memory.py
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/vm_intro.py
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/thth.py
+uv run --project /path/to/bloq/bloq_py --no-sync python /path/to/bloq/docs/examples/t_gate.py
 ```
 
-Run the downloaded scripts:
+- `quickstart.py`: Compiles `cnot` and `t_gate` at $d = 3$, validates `.bloqir`
+  round-trips, emits `cnot.stim`, and verifies static-versus-dynamic Stim
+  rejection.
+- `t_gate.py` / `t_gate.sh`: Compiles `t-gate.blog` at $d = 11$, prints
+  `program.stats()` (captured in `t_gate_stats.txt`), and validates `.bloqir`
+  persistence.
+- `ir_roundtrip.py`: Validates text (`.bloqir`) and binary (`.bloq`) v2 codecs.
+- `stim_memory.py`: Emits a closed memory circuit, checks 32 noiseless detector
+  shots, and builds a noisy DEM.
+- `vm_intro.py`: Executes three seeded timed CNOT shots and writes diagnostic
+  `cnot.instructions.json` and `cnot.trace.json` files.
+- `thth.py`: Executes a timed `THTH` shot, verifies frame-corrected Bloch
+  expectations $(1/\sqrt{2}, 1/2, 1/2)$, and exports `thth.instructions.json`,
+  `thth.trace.json`, `thth.timeline.csv` (an event inventory where memory
+  intervals can enclose physical moments), and an illustrative controller
+  envelope (neither is a hardware pulse schedule).
+- `tutorial_t_cultivation.py`, `tutorial_t_gate_simulation.py`, and
+  `tutorial_ccz_simulation.py`: Noisy Monte Carlo characterization scripts using
+  `clifft` and `pymatching` (see [T State Cultivation](../tutorials/t-cultivation.md),
+  [Logical T Gate](../tutorials/t-gate.md), and
+  [8T-1CCZ Distillation Factory](../tutorials/ccz-factory.md) for required circuit
+  bundles and `--shots` flags).
 
-```sh
-python quickstart.py
-python ir_roundtrip.py
-python stim_memory.py
-python vm_intro.py
-python thth.py
-python t_gate.py
-```
+## Rust examples
 
-`quickstart.py` loads the gallery CNOT and T gate at distance 3, saves their
-Bloq IR, emits the static CNOT to Stim, and checks exchange round-trips and
-the static/dynamic distinction. The full captured outputs (`quickstart-*`)
-appear in scrollable panels in Quick Start. Its graph images are rendered with
-Bloq Editor, using azimuth 45 for CNOT, 315 for T, and elevation 35.264,
-with ports visible.
-
-Save the homepage's BLOG definition as `t-gate.blog` alongside these examples.
-`t_gate.py` loads that graph, compiles at distance 11, writes `t-gate.bloqir`,
-prints a structural summary, and checks that the summary survives an IR round-trip.
-The matching CLI example is `sh t_gate.sh`. Its output and the Python/Rust
-output are recorded in `t_gate_stats.txt` and displayed on the homepage.
-
-`ir_roundtrip.py` writes `memory.bloqir` and `memory.bloq`, performs explicit IR
-validation, and checks both codec round-trips. `stim_memory.py` writes
-`memory.stim`, checks 32 noiseless detector shots, and builds a noisy detector
-error model. `vm_intro.py` runs three CNOT shots and saves instructions and the
-last trace. `thth.py` checks the exact corrected output and writes instruction
-JSON, trace JSON, a timeline CSV, and an illustrative controller envelope.
-
-`tutorial_t_cultivation.py` calibrates a distance-11 T source with Clifft and
-GAP-enabled PyMatching. Follow the [installation instructions](../tutorials/t-cultivation.md#cultivated-state-calibration),
-then run `uv run python tutorial_t_cultivation.py --shots 64` for a small check.
-The default run uses 10,000 attempts and reports each GAP threshold separately.
-
-`tutorial_t_gate_simulation.py` performs offline decoding and path-based
-postselection on the retained distance-9 T gate circuits. Download its ZIP
-bundle and install the dependencies from the [Logical T Gate tutorial](../tutorials/t-gate.md#simulation).
-Use `--shots 16` for a small check of all six inputs and the Choi case.
-
-The CSV is an event inventory: memory intervals can enclose physical-moment
-intervals. The controller envelope is an integration example, not a device
-driver. Neither should be interpreted as a ready-to-run hardware schedule.
-
-## Rust
-
-For a new application, use `cargo add bloq@=0.1.1`; add `--features vm`
-for both VM examples.
-Copy the selected `rust/*.rs` file to `src/main.rs` and run `cargo run`.
-
-To check the maintained source-distribution examples against their matching
-checkout, use:
+`docs/examples/Cargo.toml` defines a standalone Cargo workspace linking the
+checkout's `bloq` facade (`features = ["vm"]`) with a locked
+`docs/examples/Cargo.lock`:
 
 ```sh
 cargo run --locked --manifest-path docs/examples/Cargo.toml --bin quickstart
@@ -76,7 +68,6 @@ cargo run --locked --release --manifest-path docs/examples/Cargo.toml --bin vm-i
 cargo run --locked --release --manifest-path docs/examples/Cargo.toml --bin thth
 ```
 
-The example package uses the checkout's facade through a relative dependency.
-The lockfile fixes its resolved dependencies. Rust IR and THTH examples check
-the same invariants as Python. The Rust Stim example emits circuit files;
-sampling them is demonstrated with the public Python Stim API in the tutorial.
+(Run `t-gate` from a working directory containing `t-gate.blog`.) For standalone
+external projects targeting the latest published release, use
+`cargo add bloq@=0.2.0` (adding `--features vm` for VM binaries).

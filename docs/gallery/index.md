@@ -4,7 +4,7 @@ hide-toc: true
 
 # Examples
 
-Here we show the construction of some compilable surface code computations.
+Catalog of 35 built-in surface-code block graphs spanning Clifford primitives, magic-state cultivation and distillation factories, and modular arithmetic.
 
 ```{raw} html
 <div class="bloq-gallery-filters" role="group" aria-label="Gallery category" hidden>

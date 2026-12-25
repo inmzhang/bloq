@@ -134,6 +134,32 @@ def test_core_doctests():
     _run_doctests(bloq._core)
 
 
+def test_homepage_t_gate_stats_capture_is_current():
+    examples = API_RST.parent.parent / "examples"
+    with pytest.warns(bloq.CompileWarning):
+        program = bloq.compile(bloq.BlockGraph.load(examples / "t-gate.blog"), distance=11)
+    expected = (examples / "t_gate_stats.txt").read_text(encoding="utf-8").strip()
+    assert str(program.stats()).strip() == expected
+
+
+def test_markdown_tables_escape_math_pipe_delimiters():
+    root = API_RST.parents[2]
+    doc_files = [
+        root / "README.md",
+        root / "CONTRIBUTING.md",
+        *sorted((root / "docs").rglob("*.md")),
+    ]
+    offenders = []
+    for path in doc_files:
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("|") and "$" in stripped:
+                for match in re.finditer(r"\$([^$]+)\$", stripped):
+                    if re.search(r"(?<!\\)\|", match.group(1)):
+                        offenders.append(f"{path.relative_to(root)}:{lineno}: {match.group(0)}")
+    assert not offenders, f"unescaped '|' inside Markdown table inline math: {offenders}"
+
+
 @pytest.mark.parametrize("module", [bloq, bloq.ir])
 def test_all_lists_exactly_the_public_names(module):
     # `__all__` is hand-written so that linters and type checkers can see the

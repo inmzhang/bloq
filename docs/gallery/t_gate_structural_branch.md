@@ -1,6 +1,6 @@
 # T gate with a structural branch
 
-The ZZ parity measurement selects the geometry after T injection. The true arm adds a Y cap and applies Z feedback to the output.
+Logical T gate variant in which the decoded ZZ merge parity resolves a structural `branch` selecting an explicit Y-cap and Z-feedback S correction.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The ZZ parity measurement selects the geometry after T injection. The true arm a
 ```{gallery-blog} t_gate_structural_branch
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

@@ -1,165 +1,157 @@
 # VM Verification
 
-The Bloq VM verifies compiled physical IR using the `bloq_sim` tableau
-simulator. It handles non-Clifford gates, classical choices, resource retries,
-and causal timing. Its decoder and timing models are for testing only.
-Compile and lower once, then reuse the program across shots.
+**Bloq VM** (`bloq_vm`, backed by the factored inverse-tableau engine
+`bloq_sim`) executes compiled [Bloq IR](ir.md) programs containing non-Clifford
+gates, runtime basis and branch selection, `RepeatUntilSuccess` cultivation
+loops, and `Discard` postselection. It exposes two complementary execution
+modes:
 
-The [T–H–T–H example](thth.md) combines these features in one small computation.
+1. **Untimed noiseless physical verification** (`bloq.run_noiseless` /
+   `bloq::vm::run_bloq*`), checking compiled physical circuits and adaptive
+   Pauli frames under ideal decoder decisions.
+2. **Timed causal simulation** (`bloq.lower_vm` / `bloq::vm::lower` + `run`),
+   modeling source release epochs, decoder latency, factory retry delays, QEC
+   memory waits, and optional circuit/idle noise trajectories under a stochastic
+   mock decoder.
 
-## Check a physical output state without timing
+## Untimed noiseless physical verification
 
-`bloq.run_noiseless` executes compiled physical circuits, adaptive controls, and
-native resource retries with ideal decoding. It accepts uniform logical
-`"zero"` or `"plus"` inputs and returns corrected X/Y/Z expectations per output.
-For up to six outputs, `include_signature=True` also returns all joint Pauli
-expectations, preserving correlations that single-qubit marginals cannot show.
+`bloq.run_noiseless` executes the compiled physical gates, conditional domain-wall
+Paulis, guarded alternatives, and native retry loops while injecting ideal
+logical `"zero"` ($|0\rangle^{\otimes k}$) or `"plus"` ($|+\rangle^{\otimes k}$)
+inputs and capturing output patches onto private simulator qubits prior to any
+physical patch reuse.
 
 ```python
+import bloq
+
+graph = bloq.GalleryItem.T_GATE.load()
+program = bloq.compile(graph, distance=3, prepare_t_with_mpps=True)
 report = bloq.run_noiseless(
-    program, shots=3, seed=17, input_state="zero", include_signature=True,
+    program, shots=3, seed=17, input_state="plus", include_signature=True,
 )
 assert report["discarded"] == 0
 assert report["all_detectors_constant"]
 ```
 
-Before a patch is reused, the VM saves its output on a private simulator
-qubit. Input injection and output capture are ideal operations. The physical
-circuits execute as compiled. For ordinary gate and
-algorithm checks, compile with `prepare_t_with_mpps=True` to prepare ideal
-logical T sources without cultivation. Output order matches
-`program.logical_outputs()`. A discarded shot has no sample.
+- **Compact `T` preparation.** For routine logical channel checks, pass
+  `prepare_t_with_mpps=True` (`CompileConfig::with_prepare_t_with_mpps(true)`
+  in Rust). Each `T` block uses product-state resets, one physical `T` gate,
+  and a noiseless stabilizer `MPP`. This skips cultivation retries. If no other
+  dynamic control remains, `bloq stats` reports `Static: Yes`, but Stim emission
+  still rejects the physical `T`. The example above retains an adaptive cap.
+  For static Clifford distance analysis, `--clifford-proxy` substitutes ideal
+  Clifford ports and pins a reachable selective path. Omit both options to
+  test cultivation and escape.
+- **Output expectations and joint signatures:** Accepted shots report
+  frame-corrected $(\langle\overline{X}\rangle, \langle\overline{Y}\rangle, \langle\overline{Z}\rangle)$
+  marginals in `program.logical_outputs()` order. For $k \le 6$ logical outputs,
+  `include_signature=True` evaluates all $4^k - 1$ nontrivial joint Pauli
+  expectations (excluding $I^{\otimes k}$; for example, 15 values for $k = 2$)
+  to expose multi-qubit entanglement or phase errors invisible to single-qubit
+  marginals (raising an error if $k > 6$).
+- **Detector constancy:** `all_detectors_constant` verifies that every active
+  detector evaluates deterministically across accepted shots (vacuously `True`
+  when no accepted shots or no active detectors exist; detectors spanning an
+  ideal input replacement on reused qubits are omitted while intra-segment
+  detectors remain checked). Programs reusing output patches require this
+  untimed executor.
 
-Detector reports omit checks spanning an ideal input replacement because the
-earlier syndrome records describe the replaced state. Checks within each
-physical segment remain active.
+## Timed causal lowering and execution
 
-This executor adds no noise and has no hardware clock or decoder-latency model.
-Any explicit noise already present in the supplied IR still executes. Use the
-dynamic API below to study simulated timing and waits. Programs that reuse
-output patches require noiseless execution.
+Python's `bloq` distribution includes the VM by default; Rust callers enable
+`bloq` feature `vm` (which also enables `bloq_sim/runtime-simd` on x86-64).
+Lowering compiles Bloq IR once into a dense task and register ISA (`VmProgram` /
+`bloq::vm::Program`), reusable across many seeded shots:
 
-## Lower once, run many shots
-
-Python's `bloq` package includes the VM. Rust applications enable it with
-`cargo add bloq@=0.1.1 --features vm`.
+| Bloq IR construct | Lowered VM task | Runtime semantics |
+| --- | --- | --- |
+| `QuantumNode` | `Quantum` | Executes the physical gate stream of the guard-selected instance set |
+| `MemoryPadding` node | `MemoryRounds` | Executes a fixed count of QEC extraction cycles |
+| Join or retry seam | `WaitFor` | Loops whole QEC rounds (plus sub-round physical idle) until upstream producers settle |
+| Unindexed `Observable` | Parity / binding tasks | Evaluates shared readout fragment without issuing a decoder solve |
+| Indexed `Observable` | `Observable` + `Decode` | Queries the mock streaming decoder once, publishing `Corrected` and `Flip` registers |
+| `Compute` | `Eval` | Evaluates Boolean bytecode strictly once all input registers are ready |
+| `Discard` | `Discard` | Marks the shot discarded and cancels unissued tasks |
+| `RepeatUntilSuccess` | `Rus` + `SignalReady` | Replays `body` on physical `restart` or `true` restart predicate; commits accepted exports |
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
-
 ```{literalinclude} ../examples/vm_intro.py
 :language: python
 ```
-
 :::
 :::{md-tab-item} Rust
-
 ```{literalinclude} ../examples/rust/vm_intro.rs
 :language: rust
 ```
-
 :::
 ::::
 
-Run the [Python example](../examples/vm_intro.py) with `python vm_intro.py`, or
-use `cargo run --locked --release --manifest-path docs/examples/Cargo.toml --bin vm-intro`
-in the source distribution. The three shots write the reusable instructions
-to `cnot.instructions.json` and the last shot's trace to `cnot.trace.json`.
-
-Each run starts a new shot. A discarded shot has no logical output. For an
-accepted shot, the X/Y/Z expectations include the output's Pauli frame correction.
-
-Reversed temporal Ports use [ideal Bell adapters](../circuit-constructions.md#temporal-port).
-A future-connected output retains a private qubit; a past-connected input
-arrives on a private qubit before its Bell measurement. Bell outcomes enter
-corrected readouts and output frames without discarding shots. Intentional
-postselection requires an explicit discard. These boundary operations remain
-ideal when circuit noise is enabled.
+Always check `result.discarded` (`result.artifact.discarded` in Rust) before
+querying `logical_bloch()`, as rejected shots commit no logical output. Reversed
+temporal `Port`s execute ideal Bell preparation/measurement adapters even when
+circuit noise is enabled.
 
 :::{important}
-The default decoder is a stochastic policy model, not a syndrome decoder.
-Its acceptance and residual-accuracy settings help test control behavior.
-They do not establish a calibrated logical error rate.
+**Mock decoder scope.** The timed runtime's default streaming decoder is a
+parametric stochastic policy model (configurable acceptance and residual-flip
+rates), not a minimum-weight perfect matching or belief-propagation syndrome
+decoder. Timed VM simulations verify causal control, waiting, and state
+evolution; calibrated logical error rates require real syndrome decoding (see
+[Verification and Limitations](verification.md)).
 :::
 
-## Set simulation timing and noise
+## Timing, noise, and causal readiness
 
-| Setting | Meaning | Default |
+| Configuration parameter | Meaning | Default |
 | --- | --- | --- |
-| `gate_duration` | Duration of one nonempty physical moment | `1.0` |
-| `decoder_latency_rounds` | Decoder latency in local memory rounds | `10` |
-| Source release epochs | Earliest eligibility of factories, inputs, and Clifford sources | `0.0` |
-| Uniform circuit noise | Noise applied after physical instances are merged | None |
+| `gate_duration` | Wall-clock duration per nonempty physical moment ($> 10^{-9}$) | `1.0` |
+| `decoder_latency_rounds` | Decoder solve latency measured in local memory-round durations | `10` |
+| Source release epochs | Earliest start times for `factory`, `input`, and `clifford` sources | `0.0` |
+| Circuit & idle noise | Uniform gate/reset/readout noise plus wait depolarization $\min(\Delta t \cdot r, 0.75)$ at rate $r = p_{\mathrm{idle}} / \text{gate\_duration}$ | Disabled |
 
-Use the same time unit for releases and durations. `gate_duration` must
-exceed the clock-comparison tolerance `1e-9`. This uniform-duration model does
-not independently calibrate reset, measurement, and two-qubit gates.
+In Python, `bloq.lower_vm` uses `source_release_time` for the external input
+when `input_release_time=None` (the default).
 
-Clifford sources, input arrivals, and factories can have separate release
-times. Releases determine earliest eligibility; dependencies or occupied
-qubits can delay execution.
+The runtime advances a single causal clock, settling all completions at epoch
+$t$ before issuing ready tasks at $t$ (with causal moment alignment across
+dependencies via `bloq_ir::lowering::align_causal_moment_lanes`):
 
-Uniform circuit noise also supplies an idle error rate to the runtime.
-Dynamic idle depolarization grows with wait duration, capped at probability
-0.75. The idle error rate is measured per time unit.
+- Disjoint-qubit tasks overlap freely, whereas multi-patch joins wait for all
+  participating patches, factory acceptances, and resolved classical selectors.
+- Live waiting patches execute integer QEC memory cycles and fill residual
+  sub-round gaps to known deadlines with physical idle intervals; output patches
+  remain QEC-protected until their terminal Pauli-frame bits resolve.
+- Failed `RepeatUntilSuccess` attempts cancel unissued body tasks without
+  rewinding physical time; accepted `T` factories complete the configured
+  `decoder_latency_rounds` (`factory_gap`) hold after cultivation and escape
+  finish.
 
-## Readiness determines execution time
+## Diagnostics, reproducibility, and resource bounds
 
-The VM advances one causal clock. Same-time completions settle before new
-work starts. Independent moments on disjoint qubits can overlap; a join waits
-for its participating patches, resources, and classical values.
+- **Instruction and trace artifacts:** Lowered programs and per-shot
+  `ExecutionArtifact` traces serialize to diagnostic JSON (recording
+  `metadata.backend = "bloq_sim"`, task intervals, decoder deadlines,
+  `memory_round` / `idle` waits, and `peak_rank`, the maximum nonzero amplitude
+  count in any single factored `bloq_sim` component). JSON schemas are
+  diagnostic and may evolve across releases; persist programs via `.bloqir` or
+  `.bloq` codecs.
+- **Deterministic PRNG streams:** Task 0 at epoch 0 consumes the shot seed
+  directly; all other tasks, noisy wait loops, retry epochs, and mock-decoder
+  solves derive independent keyed streams from `(seed, task_id, epoch)`.
+- **Numerical precision and resource caps:** `bloq_sim` evaluates double-precision
+  amplitudes, pruning magnitudes $\le 10^{-12}$ by default and enforcing up to
+  64 virtual qubits and $2^{20}$ (`1,048,576`) nonzero amplitudes per entangled
+  component (configurable in Rust via `runtime::run_with_rank_cap`). Lowering
+  caps cumulative `REPEAT` expansion (configurable in Rust via
+  `lower_with_flatten_limits`) and limits coupled guarded-choice tables to
+  `DEFAULT_MAX_QUANTUM_VARIANTS` (`4,096`) per interacting group. Exhausting the
+  retry-attempt limit (`DEFAULT_RUS_ATTEMPT_CAP` in untimed verification,
+  `RuntimeLimits::max_attempts` in timed runs; both default to `100`) records a
+  discarded shot; exceeding structural or amplitude limits returns a typed
+  error. Nested retry regions and reused output cuts in timed mode are
+  unsupported.
 
-| Behavior | Runtime consequence |
-| --- | --- |
-| Unavailable classical input | Dependent work waits, including expressions with an unselected arm |
-| Decoder solve in progress | Readout-dependent work waits for the result |
-| Live patch waiting | QEC continues in whole rounds; idle fills shorter residual gaps |
-| Output frame pending | The output remains protected until its frame is ready |
-| Failed resource attempt | Unissued work is canceled, then authored preparation is replayed |
-| Accepted cultivation | Physical completion is followed by the configured GAP memory rounds |
-
-Retries do not rewind physical time or add a redundant reset block. Failed
-attempts remain in the trace but do not publish accepted record aliases.
-Earlier factory measurements do not shorten the completion-based GAP hold.
-
-## Inspect instructions and traces
-
-| Artifact | Contains | Use |
-| --- | --- | --- |
-| Instruction JSON | Tasks, physical operations, dependencies, choices, releases, and logical boundaries | Inspect the lowered program |
-| Execution trace | Simulated intervals, measurements, detectors, retries, decoder deadlines, waits, and frames | Inspect one simulated shot |
-| Text or binary IR | The compiled program before VM lowering | Save and exchange programs |
-
-`metadata.backend` identifies the simulator as `bloq_sim`. The trace's
-`peak_rank` and the Rust verifier's `max_rank` track the largest number of
-nonzero amplitudes in any one component during execution. A Clifford-only
-shot has rank one. Independent T states each occupy a separate component
-with two amplitudes, so preparing them gives a peak of two. See the
-[simulator diagnostics](../api/rust.md#interactive-simulation) for details.
-
-Each task and retry attempt has its own random stream, including during noisy
-waits. Task zero at epoch zero uses the shot seed directly. The VM derives
-other streams from the task and epoch identifiers. The mock decoder uses a
-separate stream for each solve. To reproduce a shot, keep the same program,
-configuration, seed, and software version.
-
-Keep trace metadata with timing measurements. Each trace describes one run.
-JSON layouts can change between versions. Use the
-[IR codecs](ir.md#bloq-ir-format) for program exchange.
-
-## Separate modeling from verification
-
-Physical verification uses ideal decoder decisions, supplied logical inputs,
-and exact expectations. It executes explicit noise in the supplied circuit
-but adds none itself. QuiZX checks the logical source graph independently.
-
-Dynamic execution has work and attempt limits. Attempt exhaustion discards
-the shot with its history; other execution failures return errors. Retry
-regions require an isolated source; nested retries and reused output cuts are
-unsupported. Guarded-stage lowering limits each interacting group to 4,096
-reachable choices by default. Independent members with a common clock can
-use separate choice tables in one stage. Members that share qubits, selectors,
-or parity updates may need a joint table.
-
-See the [Python API](../api/python.rst) or
-[Rust API](../api/rust.md) for configuration options.
+For an end-to-end timed hardware-emulation walkthrough, see
+[Emulate Hardware Synchronization](thth.md).

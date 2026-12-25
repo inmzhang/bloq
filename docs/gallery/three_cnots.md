@@ -1,6 +1,6 @@
 # Compressed three CNOTs
 
-A compact graph combines three CNOT interactions on the a, b, and c wires. Spatial and temporal Ports expose the mixed-orientation interface of this compressed layout.
+Compact three-wire (`a, b, c`) network of three CNOT interactions exposing a mixed spatial and temporal `Port` boundary.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A compact graph combines three CNOT interactions on the a, b, and c wires. Spati
 ```{gallery-blog} three_cnots
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

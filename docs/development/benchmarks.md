@@ -1,67 +1,80 @@
 # Benchmarking
 
-Measure compilation or Stim emission with the shared workloads before adding a
-new benchmark. Workloads live in crate `benches/` and `examples/` directories
-and `bloq_test::benchmark`; measurements and profiles stay local.
+Evaluate compiler, planner, and emitter performance changes against the shared
+`bloq_test::benchmark` corpus before introducing new benchmark harnesses.
+Benchmark sources reside in crate `benches/` and `examples/` targets; profiling
+artifacts remain local under `target/benchmark/`.
 
-## Choose a workload
+## Criterion benchmark suites
 
-| Command | Measures |
+| Recipe | Measured workload |
 | --- | --- |
-| `just bench` | Combined compilation suite |
-| `just bench-stim-emit` | Combined Stim emission suite |
-| `just bench-cases cube_line` | One matching fixture in both stages |
-| `just bench-case-list` | Available fixture slugs |
-| `just bench-all` | All Criterion groups |
+| `just bench` | Combined compilation suite (`bloq_compile`) |
+| `just bench-stim-emit` | Combined static Stim emission suite (`bloq_stim`) |
+| `just bench-cases <fixture>` | Filter compile and Stim-emission groups by fixture name (for example, `cube_line`) |
+| `just bench-case-list` | List all compile-ready case slugs |
+| `just bench-all` | Complete combined and per-case Criterion suites |
 
 ```sh
 just bench-case-list
 just bench-cases cube_line
 ```
 
-:::{tip}
-Criterion output can contain old workloads. Use a fresh `CARGO_TARGET_DIR` for
-an isolated run.
-:::
-
-## Compare a change
-
-Keep the workload, code distance, feature flags, and resource settings fixed.
-Use separate Cargo target directories for different revisions so one build
-does not replace the other.
-
-| Record | Why it matters |
-| --- | --- |
-| Source revision and executable hash | Identifies the implementation actually timed |
-| OS, CPU, and memory | Makes the host conditions explicit |
-| Workload, width, distance, and limits | Defines the measured problem |
-| Cold or warm compilation | Distinguishes initial work from cache reuse |
-| Sample variation | Shows whether a difference exceeds measurement noise |
-
-A structural node count can confirm that a workload ran. It does not prove two
-physical programs implement the same instrument. Preserve semantic tests when
-optimizing compilation.
-
-## Profile a slow case
-
-```sh
-# Linux: requires perf and flamegraph
-just profile-case cube_line compile 11
-
-# Requires samply
-just profile-case-samply cube_line stim 11
-```
-
-Profiles are written under `target/benchmark/profiles/<stage>/<case>-d<distance>/`.
-Use function profiles to locate a cost: a compilation progress stage can contain
-several operations.
-
-## Sweep adder size and distance
+To sweep ripple-carry controlled-adder widths and code distances:
 
 ```sh
 env BLOQ_ADDER_BITS=3,10,32 BLOQ_ADDER_DISTANCES=3,5,9 \
-  cargo bench -p bloq_compile --bench adder_scaling
+  cargo bench --locked -p bloq_compile --bench adder_scaling
 ```
 
-Large cases may reach a compiler resource cap. Keep
-those refusals in the results instead of dropping difficult samples.
+Retain any `ModuleCertificationLimits` resource refusals encountered at large
+widths rather than dropping difficult configurations from reported tables.
+
+## Hierarchical planner and cache probes
+
+To isolate logical topology construction, compositional seam-relation reuse, and
+causal readout wave solving from physical template synthesis:
+
+```sh
+cargo run --release --locked -p bloq_graph --example profile_source_planner -- 32
+```
+
+Pass an integer adder width (`32`), `yoke:32` for yoked memory, or
+`file:program.blog` for an arbitrary hierarchy; append `--flat` to bypass module
+relation reuse or `--samples 3` for repeated timings. `planning_ms` sums
+topology construction, composition, and readout planning, excluding initial
+definition preparation. `cold_planning_ms` adds `preparation_ms` to that sum.
+
+To compare cold compilation, warm block-template caches, and reused module
+definitions under varying parent bindings:
+
+```sh
+cargo bench --locked -p bloq_compile --bench bench -- selective-definition-inventory
+```
+
+## CPU profiling (`perf` and `samply`)
+
+Both profiling commands take a case slug from `just bench-case-list`.
+
+```sh
+# Linux (perf + flamegraph):
+just profile-case cube-line-base compile 11
+
+# Cross-platform (samply):
+just profile-case-samply cube-line-base stim 11
+```
+
+Outputs are written to
+`target/benchmark/profiles/<stage>/<case>-d<distance>/`.
+
+## Experimental hygiene
+
+When comparing revisions, use distinct `CARGO_TARGET_DIR` paths so Criterion
+baselines and compiled artifacts do not overwrite each other, and record:
+
+1. Exact Git commit SHA, `rustc` version, OS, CPU model, and RAM;
+2. Case slug, register width, code distance $d$, feature flags, and resource
+   limits;
+3. Cold versus warm `CompileContext` / template-cache state and sample variance;
+4. Semantic equivalence verification (`just test` / `just fidelity`), since
+   structural node counts alone do not prove physical channel preservation.

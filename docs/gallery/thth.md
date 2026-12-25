@@ -1,6 +1,6 @@
 # T–H–T–H sequence
 
-Two T teleportations and two Hadamards form a single-qubit gate sequence. Its resource and adaptive-measurement stages also make it useful for examining execution dependencies and live-patch waiting.
+Single-qubit H·T·H·T sequence interleaving two cultivated T-gate teleportations and two Hadamards, exhibiting cross-gate causal readout coupling.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Two T teleportations and two Hadamards form a single-qubit gate sequence. Its re
 ```{gallery-blog} thth
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

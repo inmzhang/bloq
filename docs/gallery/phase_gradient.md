@@ -1,6 +1,6 @@
 # Phase-gradient sequence
 
-Reusable injection modules form a single-qubit chain of 22 signed π/4 rotations about X and Z, followed by a Hadamard. The source shows repeated definitions, rotated instances, and explicit quantum seams.
+Hierarchical single-qubit sequence of 22 signed π/4 X/Z rotations assembled from four reusable T-injection definitions and a closing Hadamard seam.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Reusable injection modules form a single-qubit chain of 22 signed π/4 rotations
 ```{gallery-blog} phase_gradient
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

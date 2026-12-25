@@ -84,9 +84,9 @@ from bloq._gallery import GalleryItem
 
 # Explicit re-export list, kept sorted and in step with the imports above by
 # `tests/test_docs.py`: it checks `__all__` against this module's public
-# globals, and `docs/api.rst` against `__all__`. Deriving it from `globals()`
-# would make the first check vacuous and hide every re-export from linters and
-# type checkers, which read only a literal list.
+# globals, and `docs/api/python.rst` against `__all__`. Deriving it from
+# `globals()` would make the first check vacuous and hide every re-export from
+# linters and type checkers, which read only a literal list.
 __all__ = [
     "Action",
     "ActionDag",

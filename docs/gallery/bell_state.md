@@ -1,6 +1,6 @@
 # Bell state
 
-A connected preparation layout creates a two-qubit Bell state. The open output Ports expose the prepared logical qubits to a caller or to later components.
+Two-qubit Bell-pair preparation via spatial lattice surgery exported through two open output `Port`s.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A connected preparation layout creates a two-qubit Bell state. The open output P
 ```{gallery-blog} bell_state
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

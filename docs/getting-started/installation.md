@@ -1,162 +1,139 @@
 # Installation
 
-## Python
+:::{important}
+**Matching documentation and package versions.** The latest published release is
+**`0.2.0`** ([GitHub Release `v0.2.0`](https://github.com/inmzhang/bloq/releases/tag/v0.2.0);
+select `Stable` or `v0.2.0` in the documentation header's version menu), which
+serializes Bloq IR version 1. The development documentation at `/docs/dev/`
+tracks `main` (`0.2.1-dev`), which introduces `BLOQIR 2`, `bloq::viz`, and
+`bloq::sim`. To run unreleased `dev` APIs or exchange `BLOQIR 2` artifacts,
+build from a [source checkout](#source-and-development-setup).
+:::
 
-Requires Python 3.10 or newer. The PyPI distribution is `bloq-py`; the Python
-import and command are `bloq`. These commands install the first public release.
-Do not install the unrelated PyPI distribution `bloq` in the same environment.
+## Published release (`0.2.0`)
+
+### Python package (`bloq-py`)
+
+Requires Python 3.10 or newer. The PyPI distribution is `bloq-py`, while both
+the imported module and CLI executable are named `bloq`. Do not install the
+unrelated `bloq` distribution from PyPI in the same environment.
 
 ::::{md-tab-set}
 :::{md-tab-item} uv
 ```sh
-uv add "bloq-py==0.1.1"
+uv add "bloq-py==0.2.0"
 ```
 :::
 :::{md-tab-item} pip
 ```sh
-pip install "bloq-py==0.1.1"
+pip install "bloq-py==0.2.0"
 ```
 :::
 ::::
 
-### Platform Support
+Prebuilt `abi3` wheels are published for Linux `x86_64` (`manylinux`), macOS
+`arm64` (Apple Silicon), and Windows `x86_64`. Other platforms build `0.2.0`
+from its source distribution and require Rust 1.98.0+ and a C++ toolchain (the
+C++ requirement is removed on `main` starting after `0.2.0`).
 
-CI builds prebuilt wheels for:
+### Rust library (`bloq`)
 
-| Platform | Architecture |
-| --- | --- |
-| Linux (manylinux) | x86_64 |
-| macOS | ARM64 (Apple Silicon) |
-| Windows | x86_64 |
-
-Otherwise, installation builds from source and requires Rust 1.95.0 or newer.
-
-## Rust
-
-Requires Rust 1.95.0 or newer. Add Bloq to your Cargo project:
+Requires Rust 1.98.0 or newer:
 
 ```sh
-cargo add bloq@=0.1.1
+cargo add bloq@=0.2.0
 ```
 
-See [Cargo feature flags](../guide.md#cargo-feature-flags) for optional features.
+See [Rust Feature Flags](../guide.md#cargo-feature-flags) for optional Cargo
+features on the development branch (`0.2.0` uses `gltf` prior to the `bloq_viz`
+and `bloq_sim` extractions).
 
-## CLI
+### Command-line interface (`bloq`)
+
+The `bloq` CLI is included in `bloq-py` and distributed separately as the native
+`bloq-cli` crate:
 
 ::::{md-tab-set}
 :::{md-tab-item} uv
 ```sh
-uv tool install "bloq-py==0.1.1"
+uv tool install "bloq-py==0.2.0"
 ```
 :::
 :::{md-tab-item} cargo-binstall
 ```sh
-cargo binstall bloq-cli --version 0.1.1
+cargo binstall bloq-cli --version 0.2.0
 ```
 :::
 :::{md-tab-item} Cargo
 ```sh
-cargo install bloq-cli --version 0.1.1 --locked
+cargo install bloq-cli --version 0.2.0 --locked
 ```
 :::
 ::::
 
-The executable is `bloq`. The Python package also includes the CLI.
+### Interactive editor
 
-## Editor Application
+#### Browser editor
 
-### Browser editor
+Open [bloqec.com/editor/](https://bloqec.com/editor/) in a WebGPU-capable
+browser:
 
-The WebAssembly target is `wasm32-unknown-unknown`.
-Open [bloqec.com/editor/](https://bloqec.com/editor/).
+- **Chromium / Chrome:** WebGPU is enabled by default on supported GPUs with
+  hardware acceleration active.
+- **Firefox:** Enable `dom.webgpu.enabled` in `about:config` and restart if
+  WebGPU is inactive.
+- **Safari:** WebGPU shader compatibility remains tracked in
+  [issue #44](https://github.com/inmzhang/bloq/issues/44).
 
-:::{important}
-The browser editor requires **WebGPU** and a compatible GPU/driver.
+#### Desktop application
 
-- **Chrome:** WebGPU is [enabled by default on supported devices](https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips). Keep graphics acceleration enabled.
-- **Firefox:** If WebGPU is disabled, open `about:config`, search for [`dom.webgpu.enabled`](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Experimental_features#webgpu_api), set it to `true`, and restart Firefox.
-:::
+Install via Cargo or download a prebuilt release archive from
+[GitHub Releases (`v0.2.0`)](https://github.com/inmzhang/bloq/releases/tag/v0.2.0):
 
-### Desktop app
-
-::::{md-tab-set}
-:::{md-tab-item} cargo-binstall
 ```sh
-cargo binstall bloq_editor --version 0.1.1
+cargo binstall bloq_editor --version 0.2.0
+# or compile from crates.io:
+cargo install bloq_editor --version 0.2.0 --locked
 ```
-:::
-:::{md-tab-item} Cargo
-```sh
-cargo install bloq_editor --version 0.1.1 --locked
-```
-:::
-::::
 
-Run `bloq_editor` to launch the application.
+| Platform | Desktop bundle (app / launcher) | Standalone binary archive |
+| --- | --- | --- |
+| macOS ARM64 | [bloq_editor-desktop-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-desktop-aarch64-apple-darwin.tar.gz) (`Bloq Editor.app`) | [bloq_editor-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-aarch64-apple-darwin.tar.gz) |
+| Linux x86_64 | [bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz) (launcher + `install.py`) | [bloq_editor-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-x86_64-unknown-linux-gnu.tar.gz) |
+| Windows x86_64 | — | [bloq_editor-x86_64-pc-windows-msvc.zip](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-x86_64-pc-windows-msvc.zip) |
 
-#### Prebuilt binaries
-
-The [GitHub release workflow](https://github.com/inmzhang/bloq/blob/main/.github/workflows/binaries.yml)
-publishes these editor archives. Download from [GitHub Releases](https://github.com/inmzhang/bloq/releases)
-or use curl:
-
-| Platform | Download |
-| --- | --- |
-| Linux x86_64 | [tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-x86_64-unknown-linux-gnu.tar.gz) |
-| macOS ARM64 | [tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-aarch64-apple-darwin.tar.gz) |
-| Windows x86_64 | [zip](https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-x86_64-pc-windows-msvc.zip) |
-
-::::{md-tab-set}
-:::{md-tab-item} Linux
-```sh
-curl -fL https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-x86_64-unknown-linux-gnu.tar.gz -o bloq-editor.tar.gz
-mkdir -p bloq-editor
-tar -xzf bloq-editor.tar.gz -C bloq-editor
-./bloq-editor/bloq_editor
-```
-:::
-:::{md-tab-item} macOS
-```sh
-curl -fL https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-aarch64-apple-darwin.tar.gz -o bloq-editor.tar.gz
-mkdir -p bloq-editor
-tar -xzf bloq-editor.tar.gz -C bloq-editor
-./bloq-editor/bloq_editor
-```
-:::
-:::{md-tab-item} Windows
-```powershell
-curl.exe -fL https://github.com/inmzhang/bloq/releases/download/v0.1.1/bloq_editor-x86_64-pc-windows-msvc.zip -o bloq-editor.zip
-Expand-Archive -Path bloq-editor.zip -DestinationPath bloq-editor
-.\bloq-editor\bloq_editor.exe
-```
-:::
-::::
+Extract `.tar.gz` archives with `tar -xzf <archive>` (or `Expand-Archive` on
+Windows PowerShell). Release binaries are unsigned.
 
 ## Source and development setup
 
-### Prerequisites
+### System and toolchain prerequisites
 
-The development workspace requires Rust 1.98.0 or newer. Python wheels use
-the Rust Stim emitter and remapper. Building the extension does not compile
-Stim C++. The optional Rust `verify` feature and native Stim comparison tests
-require a C++ toolchain. Depending on the platform, the desktop editor may
-require additional system libraries.
+Building from `main` requires Rust 1.98.0 or newer (`rust-toolchain.toml`
+automatically selects the pinned toolchain under `rustup`). Routine Python wheel
+builds and Stim emission use pure Rust; only the optional `verify` Cargo feature
+(native C++ Stim flow verification) and TropiDist certificate regeneration
+require a C/C++ compiler.
 
-### Checkout and development tools
+On Debian/Ubuntu Linux, building or running the native desktop editor (`bevy`)
+requires system audio, input, and X11/Wayland headers:
 
-Required development tools:
+```sh
+sudo apt-get update && sudo apt-get install --no-install-recommends \
+  libasound2-dev libudev-dev libxcb-render0-dev libxcb-shape0-dev \
+  libxcb-xfixes0-dev libwayland-dev libxkbcommon-dev
+```
 
-| Tool | Purpose |
+### Checkout and workspace tools
+
+| Tool | Role |
 | --- | --- |
-| Git | Repository checkout |
-| [rustup](https://rustup.rs/) | Pinned Rust toolchain, Cargo, rustfmt, and Clippy |
-| Python 3.10+ | Python bindings and tests; 3.11+ for documentation tooling |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python environments and dependencies |
-| [just](https://just.systems/man/en/) | Workspace command recipes |
+| [rustup](https://rustup.rs/) | Pinned Rust toolchain, `rustfmt`, and `clippy` |
+| Python 3.10+ (3.11+ for Sphinx/packaging scripts) | `bloq_py` bindings, tests, and site assembly |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Locked Python virtual environments |
+| [just](https://just.systems/man/en/) | Workspace build and test recipes |
+| [jq](https://jqlang.org/) | Extract the minimum supported Rust version from Cargo metadata for `just msrv` |
 | [cargo-nextest](https://github.com/nextest-rs/nextest) | Rust test runner |
-
-Web editor development also requires the Bevy CLI and `wasm-bindgen-cli`.
-See [Web editor development](#web-editor-development) for installation commands.
 
 ```sh
 git clone https://github.com/inmzhang/bloq.git
@@ -165,12 +142,10 @@ rustup toolchain install
 cargo install just cargo-nextest --locked
 ```
 
-Run the following commands from the repository root. Rustup selects the pinned
-toolchain and its `rustfmt` and `clippy` components from `rust-toolchain.toml`.
+### Python bindings (`bloq_py`)
 
-### Python development
-
-Create the editable installation and install the locked development dependencies:
+Build an editable extension into `bloq_py/.venv` with locked development
+dependencies:
 
 ```sh
 just py-develop
@@ -178,51 +153,30 @@ uv run --project bloq_py --no-sync python -c "import bloq; print(bloq.__version_
 uv run --project bloq_py --no-sync bloq --help
 ```
 
-The environment lives in `bloq_py/.venv`. To build distributable wheels or a
-source archive:
+Distributable wheels and source archives are built into `target/wheels/` via
+`just py-build` and `just py-sdist`. Regenerate `.pyi` stubs with `just py-stub`
+after modifying PyO3 annotations.
 
-```sh
-just py-build
-just py-sdist
-```
+### Rust crates and CLI
 
-Build outputs are written to `target/wheels/`.
-
-### Rust library and CLI
-
-This checkout's Rust APIs use glam 0.33 geometry types. Use a matching glam
-version when constructing vectors for those APIs.
+Public geometry types in `bloq_graph` expose `glam` `0.33` (`IVec3`), matching
+`bevy` `0.20`.
 
 ```sh
 cargo build -p bloq --locked
 cargo run -p bloq-cli --locked -- --help
-```
-
-To install the CLI from this checkout:
-
-```sh
 cargo install --path bloq_cli --locked
 ```
 
-### Desktop editor
+(web-editor-development)=
+### Desktop and WebAssembly editor
 
-After installing the system dependencies above, run the editor:
+Launch the native editor with `just editor` (or install via
+`cargo install --path bloq_editor --locked`).
 
-```sh
-just editor
-```
-
-Or install it from the checkout:
-
-```sh
-cargo install --path bloq_editor --locked
-bloq_editor
-```
-
-### Web editor development
-
-Install the WebAssembly target, the Bevy CLI used by the website build and
-the `wasm-bindgen` CLI version selected by `Cargo.lock`.
+Building the browser editor locally requires the `wasm32-unknown-unknown`
+target, the pinned Bevy CLI, and the `wasm-bindgen-cli` version matching
+`Cargo.lock`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -232,19 +186,18 @@ cargo install --locked --version "$(just _wasm-bindgen-version)" wasm-bindgen-cl
 just web
 ```
 
-`just web` builds the headless worker before bundling and opening the editor
-locally. Use `just web-worker` to rebuild the worker alone. The browser needs
-WebGPU support as described above.
+`just web` compiles the standalone headless worker (`just web-worker`) before
+bundling and serving the UI. See [Interactive Editor](editor.md) for usage.
 
-### Verification
+### Workspace verification
 
 ```sh
 just fmt-check
-just test bloq           # clippy, Rust tests, and doctests
-just py-test            # Python bindings
-just ci                 # complete CI gate
+just test bloq    # Clippy, nextest, and doctests for the facade
+just py-test      # Python pytest suite
+just ci           # All native CI suites (fast checks, Rust, MSRV, Python + Sphinx)
+just ci-site      # Sphinx documentation plus wasm32 checks for editor and worker
 ```
 
-After changing Python bindings, regenerate the stubs with `just py-stub`.
-Use `just --list` to see all workspace recipes and the
-[contributor guide](../development/contributing.md) for contribution policy.
+Consult `just --list` and [Contributing](../development/contributing.md) for the
+complete verification matrix.

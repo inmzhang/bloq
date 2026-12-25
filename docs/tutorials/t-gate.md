@@ -1,9 +1,18 @@
 # Logical T Gate
 
-This tutorial shows how to compile and simulate a logical T gate with Bloq.
-The gate uses a cultivated T state and measurement-dependent basis selection.
+Magic-state gate teleportation implements a logical $T$ gate by coupling a
+cultivated $\lvert T\rangle$ resource to a data patch and selecting an $X$- or
+$Y$-basis ancilla measurement from the decoded merge parity. Below we compile
+the adaptive Bloq IR, verify its noiseless logical state in Bloq VM, and compare
+noisy physical cultivation against a calibrated single-parameter $T$-source
+proxy.
 
-## Load and inspect the source
+## Teleportation layout and compiled IR
+
+The `t_gate` gallery graph couples an open data wire (`[0, 0, 0] -> [0, 0, 2]`)
+to a cultivated `T` resource (`[1, 0, 0]`) via a spatial
+$\overline{Z}\otimes\overline{Z}$ merge (`mzz`) whose decoded parity selects an
+`X` (`mzz == 0`) or `Y` (`mzz == 1`) readout cap at `[1, 0, 2]`:
 
 ```{literalinclude} ../examples/tutorial_t_gate.py
 :language: python
@@ -14,22 +23,19 @@ The gate uses a cultivated T state and measurement-dependent basis selection.
 ```{bloq-view} t_gate
 ```
 
-The data input and output are open Ports. The corrected joint measurement
-`mzz` selects the resource’s final X or Y measurement.
-
 ```{mermaid}
 flowchart LR
-  source["T resource: cultivate until accepted"] --> merge["Joint logical measurement"]
-  data["Data input"] --> merge
-  merge --> bit["Corrected mzz"] --> cap["Select X/Y measurement"]
-  merge --> output["Data output + Pauli frame"]
+  source["T block (RUS cultivation)"] --> merge["Spatial ZZ merge"]
+  data["Data input Port"] --> merge
+  merge --> bit["Decoded mzz"] --> cap["Guarded X / Y readout cap"]
+  merge --> output["Data output Port + Pauli frame"]
   cap --> output
 ```
 
-See [Actions](../graphs/actions.md) for the selection rule and
-[T State Cultivation](t-cultivation.md) for resource preparation.
-
-## Compile the dynamic IR
+Compiling produces dynamic Bloq IR containing the nested `RepeatUntilSuccess`
+cultivation region, mutually exclusive quantum guards on the `X`/`Y` cap
+templates, and conditional readout fragments composing into the output Pauli
+frame:
 
 ```{literalinclude} ../examples/tutorial_t_gate.py
 :language: python
@@ -37,75 +43,71 @@ See [Actions](../graphs/actions.md) for the selection rule and
 :end-before: "# [compile-end]"
 ```
 
-| Part of the IR | Behavior |
-| --- | --- |
-| `RepeatUntilSuccess` | Retry cultivation on physical postselection failure or either observable’s decoder `Flip` |
-| Selected measurement | Execute the chosen X/Y arm and publish only its records |
-| Corrected observables and output frame | Carry measurement results and Pauli corrections to the data output |
+Lowering the compiled IR to [Bloq VM](../backends/vm.md) verifies noiseless
+execution of $T|+\rangle$, yielding corrected Bloch expectations
+$(\langle\overline{X}\rangle, \langle\overline{Y}\rangle, \langle\overline{Z}\rangle) = (1/\sqrt{2}, 1/\sqrt{2}, 0)$:
 
-Only an accepted resource attempt exports results. Whole-program Stim emission
-cannot represent this adaptive protocol. A Clifford proxy replaces the T
-resource, so it does not simulate the T channel.
+```{literalinclude} ../examples/tutorial_t_gate.py
+:language: python
+:start-after: "# [execute-start]"
+:end-before: "# [execute-end]"
+```
 
-## T-source Proxy
+(t-source-proxy)=
+## Calibrated $T$-source proxy model
 
-To speed up noisy simulation, replace the physical cultivation circuit with an
-ideal logical $|T\rangle$ state, then apply a logical Z error with probability
-$q$. Calibrate $q$ from the infidelity of an accepted cultivated state, using
-the chosen distance, physical noise strength, and GAP thresholds from
-[T State Cultivation](t-cultivation.md#cultivated-state-calibration).
+Simulating full color-code cultivation inside large multi-$T$ circuits incurs
+substantial non-Clifford and retry overhead. A first-order **calibrated
+$T$-source proxy** replaces physical cultivation with an ideal $|T\rangle$
+preparation (`prepare_t_with_mpps=True`) followed by an independent logical $Z$
+phase flip of probability $q$ calibrated from
+[T State Cultivation](t-cultivation.md#cultivated-state-calibration) at matching
+$(d, p, \text{GAP})$, while retaining circuit-level noise $p$ on all subsequent
+lattice-surgery and readout operations (and tracking cultivation retry overhead
+separately).
 
-| Part | Model |
-| --- | --- |
-| Accepted T source | Ideal $\lvert T\rangle$ with a logical Z error of probability $q$ |
-| Remaining gate circuit | Physical circuit noise of strength $p$ |
-| Source acceptance | Account separately for the calibrated cultivation acceptance probability |
+Because a single scalar $q$ does not guarantee equality of full completely
+positive trace-preserving (CPTP) noise channels, proxy accuracy must be checked
+against physical-cultivation simulations across tomographically complete inputs.
 
-This proxy retains the non-Clifford T state. Compare it with physical-source
-simulations for the output metric of interest, as shown below. Matching
-accepted-state infidelity alone does not establish equality of the full noise
-channels.
+(offline-decoding-and-path-based-postselection)=
+## Why noisy characterization uses fixed-path offline decoding
 
-## Offline decoding and path-based postselection
+Bloq VM (`bloq_sim`) executes adaptive trajectories dynamically, but its timed
+runtime uses a **parametric mock decoder** rather than a real-time minimum-weight
+perfect-matching decoder (see [Verification and Limitations](../backends/verification.md)).
+To measure calibrated physical-noise logical error rates with `PyMatching` +
+`Clifft` without a live streaming syndrome decoder, we evaluate adaptive basis
+selection via **path-postselected offline decoding**:
 
-For these noisy experiments, we do not yet have a fast dynamic simulator or a
-real-time decoder. Instead, simulate each measurement path as a fixed circuit,
-then decode its records offline. Keep a shot when the corrected measurement
-results select the path that was simulated. This reproduces adaptive basis
-selection through postselection.
+1. **Equal-budget path sampling:** Specialize both selective arms (`X` and `Y`)
+   into fixed circuits (inserting 10 memory rounds before basis selection and 10
+   before terminal readout) and sample $N$ shots per arm in Clifft.
+2. **Offline GAP and syndrome decoding:** Decode detector records in PyMatching,
+   filtering cultivation checks and source GAP thresholds.
+3. **Causal path consistency filter:** Retain a shot on arm $b \in \{X, Y\}$ if
+   and only if the decoded `mzz` selector actually chooses arm $b$ (discarding
+   mismatched paths as an unbiased rejection-sampling filter rather than a
+   physical failure; for two equally sampled arms, effective attempts equal $N$).
+4. **Channel scoring:** Apply decoded output Pauli frames to compute input-state
+   infidelities across $\{|0\rangle, |1\rangle, |+\rangle, |-\rangle, |+i\rangle, |-i\rangle\}$
+   (equally weighted mean) alongside an independent Choi-state entanglement
+   infidelity.
 
-| Step | Action |
-| --- | --- |
-| Sample paths | Run both X/Y measurement choices with the same number of attempts |
-| Decode records | Use PyMatching to correct the branch selector and output Pauli frame |
-| Select shots | Keep matching paths whose cultivation checks and source GAP thresholds pass |
-| Score outputs | Apply the frame to the logical expectations and compute infidelity |
-| Combine paths | Normalize each path's accepted count and error sum by its attempted shots |
+## Reproducing the $d = 9$ characterization
 
-A path mismatch is a sampling filter, not a physical failure. For two equally
-sampled paths, effective attempts are half the total path shots. Average the six
-input-state infidelities equally, and report the Choi check separately.
-
-## Simulation
-
-The noisy simulation tests six inputs (`0`, `1`, `+`, `-`, `+i`, `-i`) and an
-independent Choi check. It uses offline decoding and postselection, with ten
-memory rounds before basis selection and ten before output.
-
-Download {download}`the script <../examples/tutorial_t_gate_simulation.py>` and
-{download}`the circuit bundle <../assets/experiments/t-gate-characterization-d9.zip>`
-into the same directory.
-
-Use Python 3.12 or newer with the GAP-enabled PyMatching build:
+Download {download}`tutorial_t_gate_simulation.py <../examples/tutorial_t_gate_simulation.py>`
+and {download}`t-gate-characterization-d9.zip <../assets/experiments/t-gate-characterization-d9.zip>`
+into one working directory and run with Python 3.12+:
 
 ```sh
-uv add "clifft==0.14.0" "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb" "stim>=1.16,<2"
+uv add "clifft==0.14.0" "stim>=1.16,<2" \
+  "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
 uv run python tutorial_t_gate_simulation.py
 ```
 
-The default uses 1,000 attempts per path to check the workflow. Increase
-`--shots` to resolve the quoted rare-error rates. The script uses Clifft to
-simulate the retained circuits.
+(Default `--shots 1000` verifies the pipeline; increase `--shots` to resolve
+$\sim 10^{-5}$ error rates.)
 
 ```{literalinclude} ../examples/tutorial_t_gate_simulation.py
 :language: python
@@ -114,6 +116,3 @@ simulate the retained circuits.
 ```{figure} ../assets/experiments/t-gate-characterization.svg
 :alt: Accepted output infidelity for six logical inputs, their mean, and an independent Choi check, comparing the physical cultivated source with its calibrated proxy at distance 9 and physical noise strength 0.001. Error bars are nominal 95% half-widths.
 ```
-
-Continue with [8T-1CCZ Distillation Factory](ccz-factory.md) for a larger adaptive
-resource protocol, or [Emulate Hardware Synchronization](../backends/thth.md) for a THTH example with explicit timing and protected waits.

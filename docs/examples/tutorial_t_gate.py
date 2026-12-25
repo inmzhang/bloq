@@ -1,11 +1,11 @@
 """Compile and execute a logical T gate with ideal decoder decisions."""
 
+# [source-start]
 import math
 from pathlib import Path
 
 import bloq
 
-# [source-start]
 graph = bloq.GalleryItem.T_GATE.load()
 graph.validate()
 graph.save("t-gate.blog")

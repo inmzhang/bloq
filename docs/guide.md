@@ -1,40 +1,24 @@
 # Rust Feature Flags
 
-The `bloq` facade has no default features. Graph authoring, compilation, IR
-inspection and editing, and ordinary Stim text emission are available in the
-base library. Enable a feature when your application needs the corresponding
-API; enabling one does not make compilation run extra verification automatically.
+The `bloq` facade crate defines **no default features**: `BlockGraph` authoring,
+hierarchical compilation, `Bloq` IR inspection/editing, and pure-Rust Stim text
+emission and circuit remapping compile with zero optional native dependencies.
+Features are strictly additive and never alter default compilation semantics.
 
-## Cargo feature flags
+(cargo-feature-flags)=
+## Cargo features on `bloq`
 
-| Feature | Capability and scope |
-| --- | --- |
-| `viz` | Export glTF scenes, HTML viewers and action DAG SVGs through `bloq::viz` |
-| `graph-verify` | Verify source logical maps using QuiZX, without native Stim bindings |
-| `verify` | Verify physical Clifford flows through `bloq::stim`; adds the native Stim dependency |
-| `sim` | Apply gates, measure, and inspect Pauli expectations interactively through [`bloq::sim`](api/rust.md#interactive-simulation) |
-| `vm` | Lower and execute physical IR through `bloq::vm`, including adaptive control and non-Clifford verification. Enables `sim` |
+| Feature | Enabled namespace / capability | External / native impact |
+| --- | --- | --- |
+| `viz` | `bloq::viz` + prelude extension traits (`BlockGraphVizExt`, `ActionDagVizExt`) for glTF 2.0, HTML viewers, and `ActionDag` SVGs | Pure Rust (`bloq_viz`, `gltf-json`) |
+| `graph-verify` | `bloq::graph::verify` (`LogicalVerifier`, `verify_logical`) for ZX tensor verification | Pure Rust (`quizx` 0.4) |
+| `verify` | `bloq::stim::StimFlowVerifier` for physical Clifford flow verification | Compiles native C++ `stim` bindings (requires C++ compiler) |
+| `sim` | [`bloq::sim`](api/rust.md#interactive-simulation) (`TableauSimulator`) for interactive near-Clifford simulation | Pure `#![forbid(unsafe_code)]` Rust (`bloq_sim`) |
+| `vm` | `bloq::vm` for untimed noiseless physical verification and timed causal IR execution | Enables `sim` + `bloq_sim/runtime-simd` |
 
-To export the three-bit adder's action DAG as SVG, run the example from the
-root of a Bloq checkout.
-
-```sh
-cargo run --locked -p bloq --features viz --example action_dag
-```
-
-To enable both rendering and VM execution, use `--features viz,vm`.
-Features are additive: enabling `vm` does not select it as a default backend,
-and `verify` is not required to emit Stim text. Use `bloq::prelude::*` for common
-graph and compilation types, and explicit modules such as `bloq::vm` for
-specialized workflows. The [Rust API](api/rust.md) describes the entry points
-and links to generated item documentation.
-
-## Render a graph
-
-With `viz`, `bloq::prelude::*` imports `BlockGraphVizExt` and `ActionDagVizExt`.
-For a standalone renderer, depend on `bloq_graph` and `bloq_viz` and import
-`bloq_viz::prelude::*`. Free functions such as `bloq_viz::to_svg(&dag)` accept
-the same graph types. Rendering errors have type `VizError`.
+(render-a-graph)=
+Combine multiple features via `--features viz,vm`. With `viz` enabled on `bloq`,
+`bloq::prelude::*` imports `BlockGraphVizExt` and `ActionDagVizExt`:
 
 ```rust
 use bloq::prelude::*;
@@ -47,29 +31,36 @@ fn main() -> Result {
 }
 ```
 
-## Select the verification layer
+In standalone renderers that do not need the compiler, depend directly on
+`bloq_graph` and `bloq_viz` and import `bloq_viz::prelude::*` (or call free
+functions such as `bloq_viz::to_svg(&dag)`).
 
-Choose `graph-verify` when comparing an authored graph with an expected logical
-map, given as a QuiZX graph to `LogicalVerifier` or `verify_logical`, before
-physical compilation. Choose `verify` when checking Clifford flows in
-physical circuits with native Stim. Choose `vm` when measurement-dependent
-execution, retries, or corrected non-Clifford output states are the question.
-These layers check different properties; none alone establishes noisy decoding
-performance.
+```sh
+cargo run --locked -p bloq --features viz --example action_dag
+```
 
-A full IR well-formedness audit through `Bloq::validate` is available without
-these features. It checks the compiled representation rather than an expected
-logical map or sampled execution. See
-[logical correlations](theory/correlation-surfaces.md) and
-[VM verification](backends/vm.md) for the verification models and assumptions.
+## Choosing a verification feature
 
-## CLI and editor
+Each verification feature targets a distinct abstraction boundary (formalized in
+[Verification and Limitations](backends/verification.md)):
 
-These feature names belong to the Rust facade. The separate `bloq-cli` package
-includes its compilation and viewing commands without additional
-feature flags. The editor's normal build provides graph viewing, compilation,
-and Stim text export. Its browser build uses WebGPU and does not include the
-native Stim verification bindings or VM engine.
+- **`graph-verify`** checks sampled branch/outcome assignments on the source
+  graph projectively against a target QuiZX diagram prior to physical synthesis.
+- **Base `Bloq::validate`** (always available, no feature required) audits IR
+  structural and dataflow invariants.
+- **`verify`** checks declared stabilizer flows on `Chunk` and `ChunkOrLoop`
+  circuit blocks against C++ Stim (`emit_bloq_stim` itself requires no
+  features).
+- **`vm`** simulates compiled physical trajectories—including non-Clifford `T`
+  gates, adaptive measurement selection, and `RepeatUntilSuccess` loops—on
+  `bloq_sim` so callers can compare output expectations and signatures.
 
-Use the [benchmarking guide](development/benchmarks.md) for reproducible
-measurements and profiling with perf or samply.
+## Distribution targets
+
+Cargo features apply to library consumers of `bloq`. The standalone `bloq-cli`
+binary bundles compilation, pure-Rust Stim emission, IR inspection/validation,
+and visualization (without C++ Stim or VM execution), while `bloq-py` Python
+wheels additionally bundle VM execution (`run_noiseless`, `lower_vm`). The
+WebGPU browser editor compiles to `wasm32-unknown-unknown` with `bloq_editor_worker`,
+providing live `BLOG` analysis, 3D rendering, compilation, and Stim text export
+without C++ Stim or `bloq_vm`.

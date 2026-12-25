@@ -1,6 +1,6 @@
 # S gate
 
-The data patch interacts with an ancilla that ends in a Y-basis measurement. The data input and output stay open, so this component can be placed between other gates.
+Open-port logical S gate coupling a continuing data patch to an X-initialized ancilla terminated in a temporal Y-basis measurement.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ The data patch interacts with an ancilla that ends in a Y-basis measurement. The
 ```{gallery-blog} s_gate
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

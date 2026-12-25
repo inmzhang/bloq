@@ -8,18 +8,18 @@ hide-navigation: true
 <img class="bloq-intro-logo" src="_static/bloq-logo-light.png" alt="bloq: interlocking coral b and blue q above the wordmark" width="220" height="220">
 ```
 
-<p class="bloq-intro-tagline">A compiler for fault-tolerant surface code computation.</p>
+<p class="bloq-intro-tagline">A compiler for fault-tolerant surface-code computation.</p>
 
 ---
 
-## What is bloq?
+## Overview
 
 ```{include} ../README.md
 :start-after: <!-- bloq-intro-start -->
 :end-before: <!-- bloq-intro-end -->
 ```
 
-## Key features
+## Core capabilities
 
 :::{container} grid cards
 ```{include} ../README.md
@@ -28,12 +28,11 @@ hide-navigation: true
 ```
 :::
 
-## Quick example
+## Representative compilation: adaptive logical $T$ gate
 
-Here we use bloq to compile a surface code logical T gate to Bloq IR.
-
-Define its blocks, connections, and adaptive measurement in BLOG, and save this
-source as `t-gate.blog`:
+The following `BLOG 1.0` specification defines a logical $T$ gate via magic-state
+cultivation (`T`), lattice-surgery $\overline{Z}\otimes\overline{Z}$ parity
+measurement (`mzz`), and decoded $Y/X$ basis selection (`resolve 5 if mzz`):
 
 ::::{container} bloq-example-layout
 ```{literalinclude} examples/t-gate.blog
@@ -47,7 +46,8 @@ source as `t-gate.blog`:
 :::
 ::::
 
-Compile that graph at code distance 11 and inspect the resulting IR:
+Compile `t-gate.blog` at code distance $d = 11$ to Bloq IR and inspect its
+structural summary:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -71,11 +71,15 @@ Compile that graph at code distance 11 and inspect the resulting IR:
 :::
 ::::
 
-We get the following output:
-
 ```{literalinclude} examples/t_gate_stats.txt
 :language: text
 ```
+
+At $d \ge 11$, compilation also emits an advisory `CompileWarning` noting that a
+single-round transversal closing cap adjacent to a spatial split can reduce
+effective circuit fault distance unless preceded by memory-round or
+decoder-latency padding; see
+[Readout padding and nearby observables](circuit-constructions.md#padding-and-nearby-observables).
 
 ```{toctree}
 :hidden:
@@ -92,6 +96,7 @@ Home <self>
 
 getting-started/installation
 getting-started/quickstart
+getting-started/editor
 ```
 
 ```{toctree}

@@ -1,6 +1,6 @@
 # Three-bit controlled adder
 
-A three-bit controlled addition is assembled from reusable carry and uncompute modules. Five externally supplied CCZ states drive the nonlinear operations; measurement-dependent final CZ branches supply the corrections.
+Hierarchical three-bit controlled ripple-carry adder (`|q⟩|i⟩|t⟩ ↦ |q⟩|i⟩|t + q·i mod 8⟩`) consuming five external CCZ triples with structural CZ cleanup.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A three-bit controlled addition is assembled from reusable carry and uncompute m
 ```{gallery-blog} three_bit_adder
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

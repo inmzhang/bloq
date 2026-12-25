@@ -1,93 +1,74 @@
 # Synchronization
 
-Bloq IR orders work by dependencies, not by clock times. A circuit simulator
-can run that order directly. Hardware cannot: patches finish at different
-times, decoders take time to answer, and resource factories succeed after a
-random number of attempts. Configure the backend's timing and waiting
-behavior to specify **how long** patches wait and **what they do** meanwhile.
-
-Long waits need QEC rounds to protect the logical patch. These physical
-circuits have their own measurements and detectors. Short gaps can instead
-use physical idle intervals. Use Bloq IR's memory-round edits to reserve QEC
-rounds, and set the backend's timing controls for moment durations and source
-release times.
-
-## Where waits come from
+[Bloq IR](ir.md) specifies partial-order causal and occupancy dependencies rather
+than fixed wall-clock timestamps. On physical quantum hardware, patches arrive
+asynchronously—magic-state cultivation succeeds after a stochastic number of
+attempts, and syndrome decoders require finite classical latency to return
+corrected bits. **Synchronization** determines how long live patches wait at
+joins or adaptive boundaries and how QEC protects them during those waits.
 
 ```{mermaid}
 flowchart LR
-  acc["Resource preparation<br/>accepted resource ready"]
-  inp["Input arrival"] --> data["Data patch ready"]
-  meas["Logical measurement"] --> dec["Corrected value ready"]
-  acc --> join["Join or selected operation"]
-  data --> join
-  dec --> join
-  data --> qec["QEC or short idle while waiting"]
+  acc["Accepted T factory"] --> join["Multi-patch join or selective cap"]
+  inp["Input patch ready"] --> qec["QEC memory rounds / sub-round idle"]
   qec --> join
+  meas["Upstream measurements"] --> dec["Decoded selector / frame ready"]
+  dec --> join
 ```
 
-| Cause | Example | What the waiting patch needs |
+## Static versus dynamic controller models
+
+| Hardware controller model | Synchronization strategy | Bloq mechanism |
 | --- | --- | --- |
-| Join | A partner patch arrives later, or a T-state factory retries until accepted | Protect the waiting patch until the partner or resource is ready |
-| Decoder latency | An adaptive cap or output Pauli frame needs a decoded value | Protect the patch until the decoder answers |
+| **Static schedule** (fixed instruction tape, no runtime wait loops) | Pre-allocate worst-case or calibrated fixed QEC round counts on waiting seams | Transactional Bloq IR memory-round insertion (`insert_memory_rounds*`) |
+| **Dynamic runtime** (readiness polling and conditional QEC loops) | Loop QEC rounds dynamically until partners/decoders settle; pad sub-round residuals with physical idle | `PipePadding` metadata consumed at runtime (emulated in [Bloq VM](vm.md) and [THTH](thth.md)) |
 
-How these waits are realized depends on what the hardware controller can do.
+## Seam padding templates and eligibility
 
-| Controller capability | Synchronization model | Bloq mechanism |
-| --- | --- | --- |
-| Fixed instruction schedule, no runtime waiting | **Static**: every wait is a fixed number of rounds chosen in advance | Insert memory rounds into the IR |
-| Runtime clock, readiness checks, and repeatable QEC loops | **Dynamic**: wait for actual readiness | Repeat QEC rounds and use physical idle for short gaps to known deadlines |
-
-Both models use the same IR support, described next.
-
-## IR support for waiting
-
-### Padding templates on every seam
-
-During compilation, each supported quantum edge records memory templates
-matching its patch's X/Z boundary orientations at the seam: one template for
-a single round and a looped template for several. The text IR shows them on
-the edge:
+During compilation, eligible temporal pipes inside a `QuantumEdge` record two
+boundary-matched memory templates (`PipePadding`): a single-round template
+(`one`) and a parameterized `REPEAT` template (`loop`):
 
 ```text
 n1 -> n2 quantum (1,0,1)>(1,0,2) padding offset (8,0) one t8 loop t9
 ```
 
-Waits can therefore be inserted into a compiled or loaded program without the
-source graph or the compiler.
+Padding metadata is optional per pipe, and inserting memory rounds on a
+multi-pipe `QuantumEdge` requires every constituent pipe on that seam to carry
+`PipePadding`. Because these templates and their boundary flows reside inside
+the IR's `BloqTemplatePool` (`BloqTemplate` in Rust, `Template` in Python),
+downstream tools (and moment-aligned Stim emission across temporal Hadamards)
+can splice arbitrary QEC wait rounds into a loaded `.bloqir` or `.bloq` artifact
+without recompiling the source `BlockGraph`.
 
-[Aligned Stim emission](emission.md#stim) uses these templates at temporal
-Hadamard layers. Live patches on ordinary temporal seams run a memory round
-alongside the Hadamard realignment.
+Inserting $r$ rounds splits the target seam with a new `QuantumNode` carrying
+`NodeProvenance::MemoryPadding { rounds: r }` and recomposes stabilizer
+detectors across both resulting seams (expanding concrete detector owners so
+syndrome chains remain complete). All edits are transactional: any invalid
+target leaves the `Bloq` program unmodified.
 
-### Memory padding nodes
-
-An insertion splits a quantum edge with a new quantum node that has
-`MemoryPadding` provenance and records its round count. Bloq recomposes the
-detectors across the new seams, so the edited program keeps a complete,
-deterministic set of checks. Every edit is transactional: on error the
-program is unchanged.
-
+(edit-apis)=
 ### Edit APIs
 
-| API | Inserts memory rounds |
-| --- | --- |
-| `insert_memory_rounds(from, to, rounds, path=...)` | On one quantum edge, at any graph level |
-| `insert_memory_rounds_after(node, rounds, path=...)` | After the terminal quantum node of a region body |
-| `insert_memory_rounds_batch(targets, rounds)` | At several `MemoryRoundTarget.Edge` or `.After` targets, atomically |
+Python provides direct methods for edge, post-tail, and atomic batch insertions;
+Rust unifies single and batch targets through `MemoryRoundTarget`:
 
-Use structural queries to choose targets. `selection_seams()` locates edges
-feeding guarded alternatives. `regions_of()` and `quantum_tail()` locate retry
-outputs. `node_by_block()` locates a node by its source block coordinates.
-If any batch insertion fails, none of the targets are changed.
+| Operation | Python (`bloq.Bloq`) | Rust (`bloq::ir::Bloq`) |
+| --- | --- | --- |
+| Pad one `Quantum` seam | `insert_memory_rounds(from_id, to_id, rounds, path=...)` | `insert_memory_rounds(MemoryRoundTarget::Edge { path, from, to }, rounds)` |
+| Pad after a region's terminal quantum node | `insert_memory_rounds_after(node_id, rounds, path=...)` | `insert_memory_rounds(MemoryRoundTarget::After { path, node }, rounds)` |
+| Pad multiple targets atomically | `insert_memory_rounds_batch(targets, rounds)` | `insert_memory_rounds_batch(&targets, rounds)` |
 
-The round count is always supplied by the caller. Bloq does not know a
-device's decoder latency or classical delay; choose it from the hardware's
-timing.
+Target discovery pairs naturally with IR structural queries: `selection_seams()`
+identifies seams preceding guarded caps/branches, `regions_of()` plus
+`quantum_tail()` locates `RepeatUntilSuccess` factory exits, and
+`node_by_block(pos)` locates source-block placements.
 
-## Example: fixed memory on one seam
+## Examples
 
-Insert four memory rounds between the first two nodes of a CNOT:
+### Fixed seam padding on a static CNOT
+
+Insert four memory rounds onto the first quantum seam of `CNOT`:
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -110,10 +91,13 @@ print(program.node(padding).provenance)  # NodeProvenance.MemoryPadding(rounds=4
 use bloq::ir::{BloqNodeId, LevelPath, MemoryRoundTarget};
 use bloq::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result {
     let mut program = compile(&GalleryItem::CNOT.build(), 3)?;
-    let (from, to) = (BloqNodeId(0), BloqNodeId(1));
-    let target = MemoryRoundTarget::Edge { path: LevelPath::default(), from, to };
+    let target = MemoryRoundTarget::Edge {
+        path: LevelPath::default(),
+        from: BloqNodeId(0),
+        to: BloqNodeId(1),
+    };
     let padding = program.insert_memory_rounds(target, 4)?;
     program.validate()?;
     println!("inserted {padding:?}");
@@ -123,22 +107,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 :::
 ::::
 
-## Example: wait for decoder before an adaptive choice
+### Reserving decoder-latency holds on an adaptive $T$ gate
 
-In the logical T gate, the corrected value of `mzz` selects the basis of the
-resource patch's final measurement. The decoder needs time to produce that
-value. A controller without runtime waiting must reserve that time in advance:
+On controllers without dynamic wait loops, an atomic batch edit can reserve
+10 memory rounds both before the `XY` selective cap (while `mzz` decodes) and
+at the exit of the `RepeatUntilSuccess` cultivation body (while GAP acceptance
+decodes):
 
 ```python
 import bloq
 from bloq.ir import MemoryRoundTarget, RegionKind
 
 ir = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
-padded = bloq.Bloq.from_binary(ir.to_binary())  # independent copy
-targets = [MemoryRoundTarget.Edge(source, target)
-           for source, target in padded.selection_seams()]
+padded = bloq.Bloq.from_binary(ir.to_binary())
+targets = [
+    MemoryRoundTarget.Edge(source, target)
+    for source, target in padded.selection_seams()
+]
 for region in padded.regions_of(RegionKind.RepeatUntilSuccess):
-    if region.path:  # only top-level factories
+    if region.path:
         continue
     path = region.path + [(region.node, "body")]
     tail = padded.level_at(path).quantum_tail()
@@ -147,9 +134,5 @@ padded.insert_memory_rounds_batch(targets, rounds=10)
 padded.validate()
 ```
 
-The edge target holds the resource patch before its adaptive cap. The `After`
-target holds the accepted T state at the factory output. One batch reserves
-ten rounds at both targets.
-
-See [Emulate Hardware Synchronization](thth.md) for a complete example of
-synchronization with explicit backend timing controls.
+See [Emulate Hardware Synchronization](thth.md) for dynamic causal waiting on a
+multi-stage $T$–$H$–$T$–$H$ sequence.

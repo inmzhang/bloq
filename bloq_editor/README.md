@@ -1,90 +1,91 @@
 # bloq_editor
 
-A desktop and browser editor for building block graphs and inspecting compiled
-Bloq programs.
-[Open the browser editor](https://bloqec.com/editor/), or run `just editor`
-for desktop and `just web` for the browser from the repository root.
-See the [installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
-for setup. The desktop task pool and the browser workers share
-`bloq_editor_worker` for compilation, BLOG analysis, ZX layout and recovery.
-`just web` builds that WebAssembly module separately from the Bevy UI.
+Interactive 3D desktop and WebGPU browser editor for authoring surface-code
+block graphs, editing live BLOG source, inspecting correlation surfaces and
+action DAGs, and compiling to Bloq IR or Stim.
+
+Open the hosted build at [bloqec.com/editor/](https://bloqec.com/editor/), or
+launch from a repository checkout with `just editor` (desktop) or `just web`
+(browser). See the
+[installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
+for platform prerequisites.
+
+## Architecture and worker boundary
+
+- **Tab ownership (`EditorTabs`).** `EditorTabs` is the sole resource owning
+  open `EditorTab` documents. Each tab receives a monotonic `EditorTabId` that
+  is never reused within a session (including across restored recovery tabs),
+  ensuring asynchronous compilation, BLOG analysis, and file I/O results route
+  strictly to their originating tab or drop cleanly if closed.
+- **Headless worker separation (`bloq_editor_worker`).** Both the desktop task
+  pool and browser Web Workers execute compilation, lenient/checked BLOG
+  analysis, `SourceSnapshot` construction, ZX simplification, and v1 session
+  recovery through `bloq_editor_worker`. `bloq_editor` depends on
+  `bloq_editor_worker` with `default-features = false` so WASM worker exports
+  (`*_in_worker`) never enter the Bevy UI bundle. `just web` (via
+  `tools/site.py worker`) compiles the standalone worker WASM module before
+  bundling the UI.
+- **Snapshot handoff.** Checked `SourceSnapshot` payloads transfer parsed and
+  module-materialized graphs from worker analysis to the UI thread without
+  repeating BLOG parsing or module geometry certification on the UI thread;
+  full compilation validation still runs when compiling, and comment-only text
+  edits transfer no replacement graph.
 
 ## Editing workflow
 
-- **Edit** places geometry. Choose a block in the dock and click an empty grid
-  cell; use **J/K** to change the placement layer. Choose **Pipe** (or press **P**)
-  and click a starting block, then a highlighted adjacent endpoint. **W/A/S/D**
-  and **Up/Down** extend pipes, or follow an existing connection without changing
-  it. The **Hadamard** checkbox lets trackpad users place Hadamard pipes without
-  holding a key; holding **H** is also supported.
-- **Planar rotation**, **Axial rotation**, and **Walking** can start on an
-  empty cell or a Port. Planar rotation accepts a spatial pipe. Axial rotation
-  and Walking accept a pipe from below. Only Walking accepts a Hadamard on
-  that incoming temporal pipe. Multiplex Ports keep their separate output
-  and cannot serve as anchors. Choose a highlighted endpoint to replace the
-  Port and keep its pipe, or press **Esc** to cancel. One undo restores the Port.
-- **Planar rotation** places a 2 × 2 footprint lasting $d$ rounds. Choose a
-  highlighted diagonal corner on the same layer. With the
-  **Pipe** tool, choose one outward spatial face at each corner. A pipe into an
-  empty cell creates an input Port at the start or an output Port at the end.
-  **Axial rotation** places the $2d$-round variant with a cardinal step on the
-  next layer and temporal pipes. Double-click a rotation to edit its basis.
-- **View** selects, inspects, and moves geometry. **Space**
-  switches between View and Edit. Shift-click toggles selection; drag on empty
-  space to box-select, or Shift-drag to add to the selection. Select one element
-  and click **Attributes** (or press **Enter**), or double-click it, to edit its
-  attributes, including changing a port's block type. V translates the
-  graph or selection down in View. Choosing a placement tool is different from
-  editing attributes: it creates new geometry.
-- **Delete/Backspace** remove the selection in View or Edit. Deleting a block
-  also removes its connecting pipes and orphan ports. Undo restores the edit.
-  Middle-click never deletes geometry; the middle button is reserved for camera
-  orbit.
-- **Actions** opens the action DAG for measurements, feedback, and other dynamic
-  behavior. It is available in the toolbar even while pipe placement owns the
-  **A** key.
-- **BLOG** edits the active graph live in both directions. After a short typing
-  pause (250 ms), background analysis applies valid text; visual edits refresh
-  the text. Incomplete or invalid text stays intact and pauses viewport editing.
-  **Keep graph** discards pending text after confirmation. If the graph changes meanwhile, **Use text** explicitly
-  applies the text instead. Visual edits regenerate formatting and comments;
-  **Text history** keeps up to 20 recent source versions within 8 MiB per tab,
-  including after restarting. Older versions (or a version exceeding the budget)
-  are dropped; the current text is never truncated. **Save draft** (desktop) or **Download draft** (browser) saves the
-  exact text, including comments and incomplete edits. Saving a BLOG file from
-  the File menu instead exports the last valid graph, not recovery history.
-  `BLOG …` means text is being checked; `BLOG !` needs attention.
+- **Edit mode (`Space` toggles View/Edit).** Select a block kind in the dock
+  and click an empty grid cell; `J`/`K` step the active `z` layer. Select
+  **Pipe** (`P`), click an origin block, and click a highlighted neighbor, or
+  extend paths with `W`/`A`/`S`/`D` and `Up`/`Down`. Hold `H` or enable the
+  **Hadamard** toggle for `-H>` pipes.
+- **Extended blocks.** **Planar rotation** (2 × 2 footprint, `d` rounds),
+  **Axial rotation** (`2d` rounds, cardinal step to `z + 1`), and **Walking**
+  (`2(d + 1)` rounds) can start on an empty cell or replace an eligible `Port`
+  (preserving its incident pipe; `Multiplex` ports are excluded). Planar
+  rotation accepts one outward spatial pipe at each diagonal corner; axial
+  rotation and walking attach temporal pipes (only walking accepts an incoming
+  temporal Hadamard).
+- **View mode and attributes.** Click, Shift-click, or box-drag on empty space
+  to select elements. Press `Enter`, click **Attributes**, or double-click a
+  single element to edit attributes (including `Port` block-kind conversion).
+  `V` translates the selection or graph downward. `Delete`/`Backspace` removes
+  selected blocks together with incident pipes and orphaned ports; middle-click
+  is reserved for camera orbit (`Alt + left drag` also orbits;
+  `Shift + Alt + left drag` or right-drag pans; wheel zooms).
+- **Actions and live BLOG.** **Actions** opens the `ActionDag` inspector.
+  **BLOG** provides a bidirectional live text view: valid edits apply after a
+  250 ms debounce (`BLOG …` indicates active analysis; `BLOG !` indicates a
+  diagnostic or conflict). Incomplete or invalid text pauses viewport mutation
+  without discarding text; **Keep graph** reverts to the last valid graph after
+  confirmation, while **Use text** resolves concurrent conflicts in favor of the
+  text buffer. Visual edits canonicalize BLOG formatting and strip comments,
+  whereas **Text history** retains up to 20 source versions within 8 MiB per tab
+  across restarts. **Save draft** / **Download draft** writes the exact raw text
+  buffer. To export the last synchronized `BlockGraph` as canonical `.blog`,
+  use **File → Save** on desktop or **Download** in the browser toolbar.
 
-Desktop sessions autosave locally in the platform application-data directory
-(on macOS: `~/Library/Application Support/bloq-editor/session-v1.json`), with a
-previous-save backup. Browser sessions use IndexedDB with transactional saves
-and a previous-save backup. Existing localStorage recovery is migrated once and
-left untouched; older editor versions still write their separate legacy save.
-The retained Undo/Redo stack (up to 20 snapshots), unfinished BLOG drafts and text
-history survive restart. History is never silently trimmed to fit a quota.
-Storage failures preserve the preceding save and are reported. Export important
-work independently: browser storage can be cleared, and closing a browser or
-terminating a process can interrupt a save that has not finished.
+## Session persistence and recovery
 
-Startup recovery runs in the background. If you start working before it finishes,
-saved tabs open beside your new work instead of replacing it. Native analysis
-and disk writes also run in the background. Browser live analysis, BLOG imports
-and recovery use independent workers; session serialization and IndexedDB writes
-stay off the UI thread. Checked snapshots transfer source graphs without
-repeating BLOG parsing or module geometry certification on the UI thread;
-normal validation and compilation checks still apply. Comment-only edits transfer
-no replacement graph. Structured copying, snapshot decoding/index construction
-and scene rendering still scale with document size. Very large BLOG text buffers
-can still slow text layout and painting. Failed browser saves back
-off for unchanged sessions; new changes retry normally.
-Live BLOG analysis reuses one idle worker to avoid repeated WebAssembly startup;
-canceling an in-flight analysis still terminates it. The idle worker retains its
-WebAssembly memory until the page closes.
+Desktop sessions autosave atomically with a previous-save backup in the
+platform application-data directory (macOS:
+`~/Library/Application Support/bloq-editor/session-v1.json`). Browser sessions
+use transactional IndexedDB storage with a previous-save backup and one-time
+migration from legacy `localStorage`. Up to 20 Undo/Redo snapshots, unfinished
+BLOG drafts, and per-tab text history persist across restarts without silent
+quota truncation. Startup recovery runs asynchronously and opens recovered tabs
+beside any newly started work. Always export important `.blog` files
+explicitly, as browser storage eviction or abrupt process termination can
+interrupt an in-flight save.
 
-Safari compatibility remains tracked in [issue #44](https://github.com/inmzhang/bloq/issues/44);
-the editor does not patch upstream Bevy shaders.
+Safari WebGPU compatibility remains tracked in
+[issue #44](https://github.com/inmzhang/bloq/issues/44) without upstream Bevy
+shader patches.
 
-Use **Help** for the full shortcut reference. On Mac, use Command in place of
-Ctrl for application shortcuts. Camera orbit is available with **Alt + left
-drag**, without a middle mouse button; **Shift + Alt + left drag** or right-drag
-pans, and the wheel zooms.
+## Verification
+
+```sh
+just test bloq_editor
+just test bloq_editor_worker
+just ci-site
+just web-worker
+```

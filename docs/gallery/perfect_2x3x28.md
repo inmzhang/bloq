@@ -1,6 +1,6 @@
 # Ten-to-two factory, 2×3
 
-Ten T states produce two T† states in a 2×3 layout over 28 surgery layers. Two selective caps supply the discard checks. [Latte source](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_2x3_28.lat)
+10T-to-2T† distillation factory in a narrow 2×3×28 footprint using six selective `YX` caps, two feeding `discard` postselection checks. ([Latte reference](https://github.com/Strilanc/magic-state-cultivation/blob/871e68ff6df2f75190b1bfd6351459d1b5a037e3/testdata/surgery_scripts/perfect_2x3_28.lat))
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Ten T states produce two T† states in a 2×3 layout over 28 surgery layers. Tw
 ```{gallery-blog} perfect_2x3x28
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

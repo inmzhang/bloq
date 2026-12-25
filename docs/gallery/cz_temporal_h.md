@@ -1,6 +1,6 @@
 # CZ with a temporal Hadamard
 
-This alternative CZ layout places the Hadamard on a temporal connection. Compare its pipe orientation with the spatial-Hadamard version to see two layouts for the same gate.
+Open-port logical CZ realized by sandwiching a standard CNOT geometry between temporal Hadamard transitions on the target wire.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ This alternative CZ layout places the Hadamard on a temporal connection. Compare
 ```{gallery-blog} cz_temporal_h
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

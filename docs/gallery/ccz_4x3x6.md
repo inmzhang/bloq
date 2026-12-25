@@ -1,6 +1,6 @@
 # CCZ factory without TELS
 
-This factory uses the related 4-by-3 construction without the TELS check. Its measured checks and discard action define which shots are retained as resource preparations.
+Baseline 8T-to-1CCZ distillation factory in a 4×3×6 layout with full d-round surgery merges and terminal X-parity `discard` postselection.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ This factory uses the related 4-by-3 construction without the TELS check. Its me
 ```{gallery-blog} ccz_4x3x6
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

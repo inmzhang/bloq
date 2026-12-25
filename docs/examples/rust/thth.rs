@@ -4,7 +4,6 @@ use bloq::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // [example-start]
     let ir = bloq::compile::compile(&GalleryItem::THTH.build(), 3)?;
     let options = LoweringConfig {
         gate_duration: 1.0,
@@ -32,6 +31,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("thth.trace.json", result.artifact.to_json_pretty()?)?;
     println!("logical Bloch vector: {actual:?}");
     println!("finished at: {}", result.artifact.finished_at);
-    // [example-end]
     Ok(())
 }

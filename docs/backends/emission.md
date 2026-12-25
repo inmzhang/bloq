@@ -1,35 +1,33 @@
 # Backend Emission
 
-Compilation produces Bloq IR. An **emitter** translates that program into what
-a particular backend executes. Bloq provides:
-
-- a **static** emitter that writes one Stim circuit for a program without
-  runtime control, and
-- the **Bloq VM**, a simple verification simulator for adaptive choices,
-  mock decoder queries, retries, and waiting.
+Compilation produces [Bloq IR](ir.md), decoupling logical/topological synthesis
+from target execution. Downstream consumers take one of three paths:
 
 ```{mermaid}
 flowchart LR
-  ir["Bloq IR"] --> stim["Stim emitter"] --> circuit["Stim circuit<br/>sampling, DEM"]
-  ir --> vm["VM lowering"] --> run["Verification simulator<br/>mock decoder + timing model"]
-  ir --> custom["Custom dynamic backend"] --> hw["Device controller + decoder"]
+  ir["Bloq IR (v2)"] --> stim["Stim Emitter (`bloq_stim`)"] --> circuit["Static Stim circuit"]
+  circuit --> dem["Stim sampling & DEM"]
+  ir --> vm["Bloq VM (`bloq_vm`)"] --> run["Noiseless or timed trajectory simulation"]
+  ir --> custom["Custom hardware backend"] --> hw["Device controller + real-time decoder"]
 ```
 
-The VM checks compiled programs. Practical execution requires a separate
-backend with device-specific instructions, a real decoder, and calibrated
-timing.
+| Execution path | Supported IR scope | Primary purpose |
+| --- | --- | --- |
+| [Stim emission](#stim) | Static Clifford IR (and pinned [Clifford proxies](../backends/verification.md)) | High-throughput stabilizer sampling, DEM derivation, and fault-distance certification |
+| [Bloq VM](vm.md) | Dynamic Clifford+$T$ IR with `RepeatUntilSuccess`, guards, and `Discard`. Only untimed execution supports nested retries and reused output cuts. | Noiseless physical trajectory verification and causal synchronization/wait modeling |
+| [Custom backend](#custom-backend) | Target-dependent subset of Bloq IR | Physical device pulse/instruction scheduling with a live syndrome decoder |
 
-## Stim
+(stim)=
+## Stim circuit emission
 
-Stim emits static Clifford block-graph compilations and selected Clifford
-proxies of non-Clifford graphs. It supports linear measurement parities and
-record-controlled Pauli corrections.
-
-Reversed temporal Ports use ideal Bell preparation or measurement with
-record-controlled Pauli corrections. Static Stim export rejects explicit
-`Discard` effects; use the [VM](vm.md) for intentional postselection.
-
-Compile and emit a gallery CNOT:
+The pure-Rust `bloq_stim` emitter lowers static Clifford Bloq IR into a
+self-contained `.stim` circuit with `QUBIT_COORDS`, physical operations,
+`DETECTOR` annotations, and `OBSERVABLE_INCLUDE` targets (from which Stim
+derives detector error models). Static emission rejects `RepeatUntilSuccess`
+regions, unpinned quantum membership guards, conditional classical `activation`,
+nonlinear `Compute` expressions, `Discard` nodes, and non-Clifford physical
+gates. Reversed temporal `Port`s lower to ideal Bell preparation/measurement
+with record-controlled Pauli gates.
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -45,9 +43,8 @@ noisy = bloq.emit_stim(program, noise=0.001)
 :::{md-tab-item} Rust
 ```rust
 use bloq::prelude::*;
-use bloq::stim::emit_bloq_stim;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result {
     let program = compile(&GalleryItem::CNOT.build(), 3)?;
     std::fs::write("cnot.stim", emit_bloq_stim(&program)?)?;
     Ok(())
@@ -62,63 +59,44 @@ bloq emit cnot.bloqir -o cnot.stim
 :::
 ::::
 
-The circuit contains qubit coordinates, physical gates and measurements,
-detectors, and logical observables. `noise=p` applies a uniform circuit noise
-model. The [Logical CNOT tutorial](../tutorials/cnot.md#sample-and-decode-with-noise)
-walks through sampling, detector error models, and decoding.
+### Five-stage lowering pipeline
 
-The emitter builds the circuit in five steps:
+1. **Node instantiation:** Merge placed `Template` circuits within each
+   `QuantumNode` at their lattice offsets (preserving trailing `REPEAT` `TICK`s
+   without inserting spurious empty separator moments) and attach inline and
+   bundle detectors.
+2. **Noise annotation:** When `noise=p` is supplied, inject uniform circuit-level
+   depolarizing gate, reset, measurement-flip, and per-tick idle errors—either
+   per merged node circuit or, under `align_moments=True`, across each aligned
+   global moment (applying idle noise only within each physical qubit's active
+   non-ideal placement span).
+3. **Topological scheduling:** Order nodes via `deterministic_emit_order()`.
+4. **Global record concatenation:** Concatenate node circuits (or emit a header
+   plus per-node `StimSegments` sharing one global measurement timeline) and
+   resolve all detector parities to relative `rec[-k]` lookbacks.
+5. **Observable binding:** Emit `OBSERVABLE_INCLUDE` instructions for every
+   indexed `Observable`, folding linear classical feedback terms into the raw
+   measurement parity.
 
-1. **Plan each node.** For every quantum node, instantiate its templates at
-   their offsets, merge them into one node-local circuit, and attach the node's
-   detectors and bundle uses.
-2. **Annotate noise.** When `noise=p` is requested, apply the noise model to
-   each merged node circuit before concatenation. With moment alignment, apply
-   the model to the aligned schedule instead. Each aligned tick adds idle noise
-   to qubits that are inactive in that slot and within the span of their first
-   and last nonideal node placements. Both paths include supported gate and
-   reset errors and measurement flips.
-3. **Order the nodes.** Visit nodes in `deterministic_emit_order()`, a
-   topological order of the dependency graph.
-4. **Concatenate.** Append each node's circuit in that order. Resolve every
-   detector and observable to Stim `rec[-k]` references in one global
-   measurement record.
-5. **Write observables.** Each complete `Observable` becomes an
-   `OBSERVABLE_INCLUDE` of its raw parity. Linear classical feedback folds
-   into these parities.
-
-:::{admonition} Segmented and aligned emission
-:class: important
-
-Node circuits are concatenated without aligning `TICK`s. This preserves
-simulation results when all noise is explicitly annotated in the Stim circuit
-before concatenation, as in Bloq's per-node noise model. `TICK` counts are not
-hardware timings, and external idle-noise models may over-count errors.
-
-When a node merges several templates, a `TICK` can separate a `REPEAT` block
-from the next round even if the loop body ends with a `TICK`. The resulting
-empty moment can receive idle noise. Calling `program.flatten()` before
-emission can remove that separator and change the noise channels. For
-example, the distance-five [spatial Hadamard](../circuit-constructions.md#spatial-hadamard)
-examples have 38 ticks by default and 37 after flattening. Use the same
-emission path and loop representation when comparing noisy circuits.
-
-Segmented emission stores a shared header and node chunks with one global
-measurement record. Sample the assembled circuit.
-
-Aligned emission (`align_moments=True`) merges compatible moments in whole-program
-emission.
+:::{important}
+**Unaligned versus moment-aligned `TICK`s.** By default, node circuits are
+concatenated sequentially without merging `TICK`s across independent nodes. This
+preserves exact detector error models when noise is annotated by Bloq prior to
+concatenation, whereas applying an external per-`TICK` idle-noise pass to an
+unaligned circuit over-counts idle intervals. Pass `align_moments=True`
+(`--align-moments`) when global moment alignment across concurrent nodes is
+required (alignment also inserts memory-round padding on live ordinary temporal
+seams parallel to temporal Hadamards); note that `program.flatten()` preserves
+authored isolation ticks and total moment counts on compiled templates.
 :::
 
-### Remap an existing Stim circuit
+### Pure-Rust Stim circuit remapping
 
-Python's `bloq.remap_stim_circuit` and Rust's `bloq::stim::remap_stim_circuit`
-use the same Rust parser. They expand repeats, apply coordinate shifts and
-merge compatible neighboring instructions before filtering. Pass canonical
-uppercase names in `skip`. A skipped measurement still advances the source
-record number. Each `MPAD` bit contributes one measurement and keeps its
-literal value regardless of the qubit map. Record references must point
-to the past, so `rec[-0]` is invalid.
+`bloq.remap_stim_circuit` (Python) and `bloq::stim::remap_stim_circuit` (Rust)
+parse, unroll (`REPEAT` depth up to 64; default expanded-item budget $2^{26}$,
+configurable via `StimRemapOptions::max_expanded_items`), shift qubit
+coordinates, coalesce adjacent compatible instructions, and filter operations
+entirely in Rust without compiling `stim-cxx`:
 
 ```python
 import bloq
@@ -135,102 +113,35 @@ assert text == "MX 4\nDETECTOR rec[-1]"
 assert updates == {11: 20}
 ```
 
-Omitting `measurement_map` keeps relative lookbacks unchanged. Passing a map
-enables absolute record tracking and returns only newly emitted records.
-An `observable_map` can send one observable to several indices or drop it
-by omitting its index. With `honest_t=True`, both S gates and their adjoints
-receive the `HONEST_T` tag.
+- Filtered instructions in `skip` (canonical uppercase names) still advance the
+  source measurement counter; `MPAD` bits advance the record independently of
+  the qubit map; and `rec[-0]` or future lookbacks are rejected.
+- Omitting `measurement_map` preserves relative `rec[-k]` offsets, whereas
+  supplying a dictionary enables absolute record remapping and returns newly
+  emitted `source -> destination` pairs.
+- `observable_map` supports arbitrary observable reindexing, fanout, or omission;
+  `honest_t=True` tags `S` and `S_DAG` instructions with `HONEST_T`; and legacy
+  aliases (`MEASURE`, `M_X`/`M_Y`/`M_Z`, `MR_X`/`MR_Y`/`MR_Z`, and zero-trip
+  well-formed `REPEAT 0` blocks) normalize automatically.
 
-The parser accepts up to 64 nested repeats. It counts instructions, numeric
-arguments, targets and tag bytes after expansion, including observable fanout.
-The default limit is 2^26 items. Rust callers can set
-`StimRemapOptions::max_expanded_items`. Bloq also accepts a zero repeat
-count for a well-formed body and normalizes `MEASURE` and the underscored
-`M_X`, `M_Y`, `M_Z`, `MR_X`, `MR_Y` and `MR_Z` spellings.
+## Dynamic verification in Bloq VM
 
-## Bloq VM
+Programs containing `RepeatUntilSuccess` cultivation regions, runtime basis or
+branch guards, or `Discard` postselection require a dynamic executor. Bloq
+provides the [Bloq VM](vm.md) for untimed noiseless channel verification
+(`bloq.run_noiseless` / `bloq::vm::run_bloq*`) and timed causal simulation
+(`bloq.lower_vm` / `bloq::vm::lower`). Timed lowering rejects nested
+`RepeatUntilSuccess` regions and reused output cuts. The untimed executor
+supports both.
 
-Bloq VM simulates the execution of compiled Clifford and non-Clifford programs
-for verification, without physical noise by default. It models adaptive
-measurements, resource retries, mock decoder queries, and QEC during waits to
-check control flow and physical states. Circuit and idle noise are optional.
+(custom-backend)=
+## Custom backend integration
 
-Lower the IR once, then run verification shots:
+Hardware execution requires a target-specific backend consuming [Bloq IR](ir.md)
+(do not treat Bloq VM's diagnostic JSON traces as a hardware ISA):
 
-::::{md-tab-set}
-:::{md-tab-item} Python
-```python
-import bloq
-
-ir = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
-program = bloq.lower_vm(ir, decoder_latency_rounds=3)
-result = program.run(seed=17, input_state="plus")
-if not result.discarded:
-    print(result.finished_at, result.logical_bloch())
-```
-:::
-:::{md-tab-item} Rust
-```rust
-use bloq::prelude::*;
-use bloq::vm::{LoweringConfig, lower};
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let ir = compile(&GalleryItem::T.build(), 3)?;
-    let options = LoweringConfig { decoder_latency_rounds: 3, ..Default::default() };
-    let program = lower(&ir, &options)?;
-    let result = program.run(options.runtime_config(17))?;
-    println!("discarded: {}", result.artifact.discarded);
-    Ok(())
-}
-```
-:::
-::::
-
-Rust applications enable the VM with `cargo add bloq@=0.1.1 --features vm`.
-
-Lowering runs once per program. It resolves the IR into the VM's internal
-instruction stream: dense task, bit, qubit, and record
-ids, physical gate streams, and structured control. Each task records its
-dependencies, earliest release time, physical qubits, and nominal duration.
-
-| Bloq IR | VM instruction | Runtime behavior |
-| --- | --- | --- |
-| Quantum node | `Quantum` | Runs the alternative selected by its guard values |
-| `MemoryPadding` node | `MemoryRounds` | Runs a fixed number of QEC rounds |
-| Join or retry output seam | `WaitFor` | Runs QEC rounds until its producers are ready |
-| Unindexed `Observable` | Parity and binding tasks | Shared recipe fragment; no decoder request |
-| Indexed `Observable` | `Observable` + `Decode` | One solve exposes `Corrected` parity and the `Flip` prediction |
-| `Compute` | `Eval` | Boolean bytecode over bit registers |
-| `Discard` | `Discard` | Rejects the shot |
-| `RepeatUntilSuccess` | `Rus`, `SignalReady` | Retries the body and publishes the accepted resource |
-
-The runtime then advances one causal clock. A task starts when its
-dependencies are complete, its classical inputs are available, and its qubits
-are free. Measurements go to the simulator, decoder queries go to a mock
-streaming decoder, and waiting patches keep running QEC rounds.
-[Synchronization](synchronization.md) explains these timing rules.
-
-:::{important}
-The default decoder is a stochastic policy model, not a syndrome decoder. VM
-runs test control behavior and timing. They do not estimate a calibrated
-logical error rate.
-:::
-
-## Custom Backend
-
-A custom backend consumes Bloq IR and implements its own device integration.
-The VM's instruction JSON and traces support inspection and verification.
-They are not hardware-controller instructions.
-
-| Requirement | A practical backend must provide |
+| Subsystem | Hardware backend obligation |
 | --- | --- |
-| Physical operations | Device-specific gates, measurements, and qubit mapping |
-| Decoder decisions | A real decoder connected to live measurement results |
-| Synchronization | Calibrated device timing, classical latency, and QEC during waits |
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
-VM Verification <vm>
-```
+| Physical lowering | Map relative template operations and `CPAULI` corrections onto calibrated native device gates and physical qubit indices |
+| Real-time decoding | Stream physical measurement records to a low-latency syndrome decoder supplying `Corrected` and `Flip` bits |
+| Causal synchronization | Execute QEC memory rounds (`PipePadding`) or calibrated idle waits while patches await factory readiness or decoder decisions (see [Synchronization](synchronization.md)) |

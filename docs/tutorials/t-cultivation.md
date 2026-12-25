@@ -1,12 +1,14 @@
 # T State Cultivation
 
-This tutorial shows how to compile an isolated T block and assess its prepared
-state. Use the state in a [Logical T Gate](t-gate.md) for gate teleportation.
+An isolated magic-state `T` block compiles into a repeat-until-success
+cultivation-and-escape circuit whose output quality trades acceptance rate
+against conditional logical infidelity as a function of complementary-gap (GAP)
+threshold and surface-code escape distance.
 
-## Build and compile
+## Source layout and dynamic IR
 
-The source needs one T block and one output port. Its pipe carries the prepared
-patch forward in time:
+A minimal magic-state source consists of one `T` block connected along `+Z` to
+an output `Port`:
 
 ```{literalinclude} ../examples/tutorial_t_cultivation.py
 :language: python
@@ -18,51 +20,54 @@ patch forward in time:
 :source: examples/viewers/t-source.blog
 ```
 
-The IR retains the output patch and a cultivation retry region. Physical
-postselection failures or either logical observable’s decoder `Flip` trigger a
-retry. Whole-program Stim emission cannot represent this non-Clifford protocol.
+Compilation wraps color-code cultivation, lattice-surgery escape, and distance-$d$
+growth inside a `RepeatUntilSuccess` region (repeating whenever physical
+cultivation checks fail or either logical observable's decoder `Flip` is
+nonzero). Because cultivation contains a physical non-Clifford $T$ seed and
+runtime retries, whole-program static Stim emission rejects this IR;
+`bloq.emit_isolated_t_attempts` exports single-attempt physical Clifft circuits
+together with their Clifford $S$-companion DEM circuits for syndrome calibration.
 
-## Cultivated state calibration
+(cultivated-state-calibration)=
+## GAP-threshold calibration methodology
 
-Add ten memory rounds after escape and growth to represent the decoding latency.
-Clifft samples the physical T circuit, while its Clifford companion supplies PyMatching's detector error
-model. Ideal terminal stabilizer measurements close the decoding problem.
+Appending 10 surface-code memory rounds after escape models finite decoder
+latency before consumption, followed by ideal terminal stabilizer readout.
+Clifft simulates the honest non-Clifford single-attempt circuit under uniform
+depolarizing noise $p$, while a GAP-enabled PyMatching build decodes syndromes
+against the Clifford companion DEM and rejects shots below a specified
+complementary-gap threshold (measured in decibels).
 
-We compute the corrected logical expectations for the accepted-state infidelity:
+For accepted shots, frame-corrected Bloch expectations
+$(\langle\overline{X}\rangle, \langle\overline{Y}\rangle)$ along the
+$(X + Y)/\sqrt{2}$ eigenaxis determine the conditional logical infidelity:
 
 $$
-q = \frac12\left(1-
-\frac{\langle\overline X\rangle+\langle\overline Y\rangle}{\sqrt2}\right).
+q = \frac{1}{2}\left(1 - \frac{\langle\overline{X}\rangle + \langle\overline{Y}\rangle}{\sqrt{2}}\right).
 $$
 
-Use Python 3.12 or newer and install Clifft and the GAP-enabled PyMatching build:
+Running the calibration script requires Python 3.12+, `clifft`, and the
+GAP-enabled `pymatching` fork:
 
 ```sh
-uv add "bloq-py==0.1.1" "clifft==0.14.0" "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
+uv add "bloq-py==0.2.0" "clifft==0.14.0" \
+  "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
 ```
 
-The full script samples in batches and reports acceptance and infidelity for
-each GAP threshold:
+Download {download}`tutorial_t_cultivation.py <../examples/tutorial_t_cultivation.py>`
+and run `uv run python tutorial_t_cultivation.py` (10,000 attempts by default;
+override with `--shots`):
 
 ```{literalinclude} ../examples/tutorial_t_cultivation.py
 :language: python
 ```
 
-Download {download}`the script <../examples/tutorial_t_cultivation.py>` and run:
+## Retained simulation results
 
-```sh
-uv run python tutorial_t_cultivation.py
-```
+At physical error rate $p = 10^{-3}$ ($2 \times 10^7$ attempts per point;
+uncertainties report nominal 95% confidence half-widths):
 
-The default is 10,000 attempts. Use `--shots` to change the sample size.
-
-## Simulation Results
-
-At physical error probability $p=0.001$, each point below used 20 million
-attempts. Infidelities are conditioned on acceptance. Uncertainties are nominal
-pointwise 95% half-widths, in units of $10^{-6}$.
-
-| Distance | GAP threshold | Acceptance | Accepted infidelity $(\times10^{-6})$ |
+| Escape distance $d$ | GAP threshold | Acceptance rate | Conditional infidelity $q$ ($\times 10^{-6}$) |
 | --- | ---: | ---: | ---: |
 | 5 | 12 | 31.319105% | $6.386 \pm 1.517$ |
 | 7 | 11 | 39.447890% | $7.985 \pm 1.561$ |
@@ -73,5 +78,7 @@ pointwise 95% half-widths, in units of $10^{-6}$.
 :alt: T-state acceptance versus accepted infidelity for five physical error rates and four distances.
 ```
 
-For a [Logical T Gate](t-gate.md) or [CCZ factory](ccz-factory.md), retain the
-source’s acceptance and full error model. Infidelity alone is insufficient.
+Downstream protocols such as [Logical T Gate](t-gate.md) and
+[8T-1CCZ Distillation Factory](ccz-factory.md) use $q$ to parameterize a
+first-order phase-flip proxy while accounting separately for cultivation
+acceptance overhead and residual non-Pauli/correlated error terms.

@@ -1,6 +1,6 @@
 # Steane encoding
 
-A compressed encoding network joins its logical wires through spatial merge and split geometry. The named Ports identify the input and output boundaries of the encoding component.
+Seven-qubit Steane `[[7, 1, 3]]` logical encoding network realized via compressed spatial merge-and-split surgery.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ A compressed encoding network joins its logical wires through spatial merge and 
 ```{gallery-blog} steane_encoding
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

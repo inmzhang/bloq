@@ -1,6 +1,6 @@
 # Stability experiment
 
-An isolated spatial cube forms a closed stability experiment with no open logical Ports. It provides a minimal layout for studying stabilizer extraction and detector consistency.
+Closed zero-logical-qubit spatial-cube stability experiment testing macroscopic stabilizer parity conservation across time.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ An isolated spatial cube forms a closed stability experiment with no open logica
 ```{gallery-blog} stability
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

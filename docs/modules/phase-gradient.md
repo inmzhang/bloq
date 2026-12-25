@@ -1,15 +1,16 @@
 # Phase-Gradient Rotations
 
-The `phase_gradient` gallery entry composes signed single-qubit rotations from
-T-resource injection stages. It shows how a small family of reusable modules
-can form a longer adaptive computation. Start with [modules](index.md) and
-[T Block](../circuit-constructions.md#t-block).
+The `phase_gradient` gallery circuit composes 22 single-qubit $\pm\pi/4$
+rotations from four reusable `T`-injection module definitions, followed by a
+terminal Hadamard seam. It demonstrates native `T` cultivation inside reusable
+modules, $180^\circ$ Z-axis instance rotations to pack transverse ancilla arms,
+and compositional causal readout planning across 21 module seams.
 
 :::{note}
-The gallery's `k=4` label names a fixed single-qubit rotation construction. It
-does not describe a four-qubit phase-gradient register or expose a general
-rotation-synthesis API. Its source contains 22 signed $\pi/4$ rotations,
-followed by a Hadamard.
+The internal asset name `phase_gradient_k4` denotes a fixed single-qubit
+Clifford+$T$ synthesis benchmark sequence (11 $(R_X, R_Z)$ pairs plus a final
+$H$), not a four-qubit phase-gradient register or a general Solovay–Kitaev /
+Ross–Selinger synthesizer.
 :::
 
 ::::{md-tab-set}
@@ -17,94 +18,62 @@ followed by a Hadamard.
 ```{bloq-view} phase_gradient
 ```
 :::
-:::{md-tab-item} Modules
+:::{md-tab-item} Module ownership
 ```{bloq-view} phase_gradient
 :modules:
 ```
 :::
 ::::
 
-## What the source implements
+## Implemented unitary sequence
 
-Let $R_P(\theta)=\exp(-i\theta P/2)$. In time order, each row below applies
-$R_X(a\pi/4)$ followed by $R_Z(b\pi/4)$:
+With $R_P(\theta) = \exp(-i \theta P / 2)$, the 22 instances `s00`…`s21` apply
+11 consecutive pairs $R_Z(b_k \pi/4)\,R_X(a_k \pi/4)$ ($k = 0,\dots,10$) in
+forward time, followed by a terminal Hadamard $H$. The gallery test checks
+projective agreement with the QuiZX reference across 32 sampled branch
+assignments.
 
-| Pair | $a$ | $b$ |
-| --- | --- | --- |
-| 0 | +1 | +1 |
-| 1 | +1 | +1 |
-| 2 | −1 | −1 |
-| 3 | −1 | −1 |
-| 4 | −1 | +1 |
-| 5 | −1 | −1 |
-| 6 | +1 | −1 |
-| 7 | −1 | +1 |
-| 8 | −1 | +1 |
-| 9 | +1 | −1 |
-| 10 | +1 | +1 |
+| Pair $k$ | $0$ | $1$ | $2$ | $3$ | $4$ | $5$ | $6$ | $7$ | $8$ | $9$ | $10$ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| $a_k$ ($R_X$) | $+1$ | $+1$ | $-1$ | $-1$ | $-1$ | $-1$ | $+1$ | $-1$ | $-1$ | $+1$ | $+1$ |
+| $b_k$ ($R_Z$) | $+1$ | $+1$ | $-1$ | $-1$ | $+1$ | $-1$ | $-1$ | $+1$ | $+1$ | $-1$ | $+1$ |
 
-A final $H$ completes the map. This is the exact gate sequence checked by
-Bloq's independent logical-map test, up to global phase. The example does not
-attach an approximation-error bound to a different target rotation.
+Four leaf definitions cover the two rotation axes and signs:
 
-Four reusable definitions cover the two axes and rotation signs:
+| Definition | Unitary | Local `T` arm | Selective cap |
+| --- | --- | --- | --- |
+| `RxPlusAtYPlus` | $R_X(+\pi/4)$ | $+Y$ | `ZY` |
+| `RxMinusAtYPlus` | $R_X(-\pi/4)$ | $+Y$ | `YZ` |
+| `RzPlusAtXPlus` | $R_Z(+\pi/4)$ | $+X$ | `XY` |
+| `RzMinusAtXPlus` | $R_Z(-\pi/4)$ | $+X$ | `YX` |
 
-| Definition | Logical role | Transverse resource arm |
-| --- | --- | --- |
-| `RxPlusAtYPlus` | $R_X(+\pi/4)$ | Local `+Y` |
-| `RxMinusAtYPlus` | $R_X(-\pi/4)$ | Local `+Y` |
-| `RzPlusAtXPlus` | $R_Z(+\pi/4)$ | Local `+X` |
-| `RzMinusAtXPlus` | $R_Z(-\pi/4)$ | Local `+X` |
-
-Each definition has temporal `q_in` / `q_out` data ports and one T source. Here
-is the positive X rotation:
+Each leaf module owns temporal `q_in` / `q_out` ports, one native `T` cultivation
+block, a named surgery merge `m`, and a selective cap controlled by `resolve`.
+Both $R_X$ definitions place a Hadamard pipe (`3 -H> +Z`) on the `T`-source
+arm and apply explicit Pauli `feedback`. The $R_Z$ definitions end with
+`resolve`, leaving residual Pauli-frame tracking to correlation planning.
 
 ```{literalinclude} ../../bloq_graph/assets/phase_gradient_k4.blog
-:language: text
+:language: blog
 :start-at: module RxPlusAtYPlus
 :end-before: module RxMinusAtYPlus
 ```
 
-`m` is a named merge readout. `resolve` chooses the ordered measurement basis,
-and `feedback` applies the declared correction. The positive and negative
-definitions differ in their selective cap and, for X rotations, their feedback
-condition. Substituting one for the other changes the signed operation.
+## Helical arm packing and compilation
 
-## Place the instances
-
-The root alternates resource arms around the data wire: `+Y`, `+X`, `−Y`, `−X`.
-A Z half-turn moves a definition's arm to the opposite side while keeping its
-time direction. This allows nearby instances without overlapping their arms.
+Alternating unrotated placements with `rotate Z 180` spirals the transverse `T`
+cultivation arms around the central data column (`+Y`, `+X`, `-Y`, `-X`),
+preventing spatial spill collisions between neighboring stages while preserving
+the $+Z$ time orientation required by `T` and selective blocks:
 
 ```{literalinclude} ../../bloq_graph/assets/phase_gradient_k4.blog
-:language: text
+:language: blog
 :start-at: s00: RxPlusAtYPlus
 :end-at: s07: RzMinusAtXPlus
 ```
 
-```{mermaid}
-flowchart LR
-  q["q_in"] --> rx0["s00: +Rx"] --> rz0["s01: +Rz"]
-  rz0 --> rx1["s02: +Rx, rotate Z 180"] --> rz1["s03: +Rz, rotate Z 180"]
-  rz1 --> rest["s04 … s21"] --> h["Hadamard seam"] --> output["q_out"]
-```
-
-All 22 stages connect explicitly. The last stage uses a Hadamard pipe into a
-parent-owned cube, followed by the output Port:
-
-```text
-s20.q_out -> s21.q_in
-s21.q_out -H> 1
-1 -> 2
-```
-
-The full hierarchy has five definitions, including `main`. It contains 21
-direct child-to-child seams. The final Hadamard is a connection; there is no
-extra `FinalHadamard` module.
-
-## Load and compile
-
-Compile at distance three with ordinary T cultivation, then save text Bloq IR:
+Stage `s21` connects into a parent-owned cube via `s21.q_out -H> 1` to realize
+the closing Hadamard without introducing a fifth module definition.
 
 ::::{md-tab-set}
 :::{md-tab-item} Python
@@ -116,8 +85,7 @@ example = bloq.GalleryItem.PHASE_GRADIENT
 Path("phase-gradient.blog").write_text(example.source(), encoding="utf-8")
 graph = example.load()
 flat = graph.flatten()
-assert flat.t_count == 22
-assert flat.selective_count == 22
+assert flat.t_count == 22 and flat.selective_count == 22
 program = bloq.compile(graph, distance=3)
 program.validate()
 program.save("phase-gradient.bloqir")
@@ -127,7 +95,7 @@ program.save("phase-gradient.bloqir")
 ```rust
 use bloq::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result {
     let source = GalleryItem::PhaseGradientK4.build();
     assert_eq!(source.modules().count(), 5);
     assert_eq!(source.instances.len(), 22);
@@ -139,38 +107,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 :::
-::::
-
-The named readouts remain output-safe after composition; the compiler derives terminal
-corrections from the same signed relation.
-
-CLI:
-
-```bash
+:::{md-tab-item} CLI
+```sh
 bloq compile --gallery phase_gradient -d 3 --backend ir-text -o phase-gradient.bloqir
 bloq validate phase-gradient.bloqir
 ```
+:::
+::::
 
-Download {download}`the full BLOG source
-<../../bloq_graph/assets/phase_gradient_k4.blog>` to modify placements or open it
-in the [editor](https://bloqec.com/editor/).
+Download {download}`phase_gradient_k4.blog <../../bloq_graph/assets/phase_gradient_k4.blog>`
+for inspection in the [browser editor](https://bloqec.com/editor/).
 
-## Verification and proxies
+## Execution versus static Clifford proxies
 
-The result retains T-source retries, selected measurements, and feed-forward.
-Use the [verification VM](../backends/vm.md) to simulate those dependencies.
-The T states here come from the compiled cultivation regions. They are not
-assumed to arrive through external prepared-state ports.
+Executing the 22-stage non-Clifford channel requires [Bloq VM](../backends/vm.md)
+(use `prepare_t_with_mpps=True` when checking the logical unitary rather than
+cultivation retries). To inspect static circuit fault distance along one jointly
+reachable selective-cap trajectory, compile a seeded Clifford proxy:
 
-For a Clifford distance-analysis circuit, the CLI supports a reproducible proxy:
-
-```bash
+```sh
 bloq compile --gallery phase_gradient -d 3 --clifford-proxy --proxy-seed 7 -o phase-gradient-proxy.stim
 ```
 
-:::{important}
-A [Clifford proxy](../backends/emission.md#stim) replaces T resources with ideal ports
-and jointly selects a reachable measurement path. It is a distance-analysis
-stand-in, not an execution of the rotation channel or a measurement of its
-logical error rate.
-:::
+As formalized in [Verification and Limitations](../backends/verification.md), a
+Clifford proxy replaces `T` regions with ideal stabilizer inputs and pins one
+selective path, emitting a static Clifford circuit on which downstream tools
+(Stim or TropiDist) can evaluate fault distance rather than simulating the
+$R_X$/$R_Z$ unitary channel.

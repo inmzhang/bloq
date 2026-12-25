@@ -1,6 +1,6 @@
 # T-state comparison
 
-Two T resources are compared through a joint parity readout and a selective X/Y measurement. A final discard action rejects the shot when its corrected comparison result is one.
+Consistency check comparing two cultivated T blocks via a joint parity merge, selective X/Y readout, and `discard` postselection on disagreement.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Two T resources are compared through a joint parity readout and a selective X/Y 
 ```{gallery-blog} t_comparison
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

@@ -1,6 +1,6 @@
 # T gate with a prepared Y state
 
-This variant supplies a prepared Y ancilla for the Clifford correction. Its explicit ancilla geometry makes the correction part of the teleportation layout.
+Logical T gate teleportation supplying a pre-initialized Y ancilla for the conditional Clifford S correction.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ This variant supplies a prepared Y ancilla for the Clifford correction. Its expl
 ```{gallery-blog} t_with_prepared_y
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).

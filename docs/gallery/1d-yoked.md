@@ -1,6 +1,6 @@
 # 1D yoked layout
 
-Six logical wires pass through a shared lattice-surgery layout with extended-duration cubes and patch rotations. The graph shows how the yoked arrangement joins patches while preserving its public input and output interface.
+Six-wire 1D yoked surface-code memory/routing layout combining variable-height cubes and patch rotations behind open temporal `Port`s.
 
 ## Block graph
 
@@ -12,5 +12,5 @@ Six logical wires pass through a shared lattice-surgery layout with extended-dur
 ```{gallery-blog} 1d-yoked
 ```
 
-See [BLOG Format](../graphs/blog.md) for the syntax or return to
+See [BLOG Format](../graphs/blog.md) for syntax details or return to
 [all examples](index.md).
