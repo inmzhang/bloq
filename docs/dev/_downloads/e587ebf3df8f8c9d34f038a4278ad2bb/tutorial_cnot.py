@@ -1,10 +1,10 @@
 """Build a CNOT, close a compatible experiment, and sample its Stim circuit."""
 
+# [build-start]
 from pathlib import Path
 
 import bloq
 
-# [build-start]
 graph = bloq.BlockGraph()
 blocks = [
     ((0, 0, 0), "Port"), ((0, 0, 1), "ZXX"),

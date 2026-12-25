@@ -358,47 +358,28 @@
 <a href=#358 id=358 data-nosnippet>358</a>    }
 <a href=#359 id=359 data-nosnippet>359</a>
 <a href=#360 id=360 data-nosnippet>360</a>    <span class="attr">#[test]
-<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">fn </span>emission_failure_preserves_each_error_layer() {
-<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">let </span>error = StimVerifyError::from(<span class="kw">crate</span>::StimEmissionError::from(CircuitError::from(
-<a href=#363 id=363 data-nosnippet>363</a>            bloq_circuit::MeasurementFrameError::MeasurementCountOutOfRange {
-<a href=#364 id=364 data-nosnippet>364</a>                measurements: usize::MAX,
-<a href=#365 id=365 data-nosnippet>365</a>            },
-<a href=#366 id=366 data-nosnippet>366</a>        )));
-<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">let </span>emission = error.source().unwrap();
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="macro">assert!</span>(emission.is::&lt;<span class="kw">crate</span>::StimEmissionError&gt;());
-<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">let </span>circuit = emission.source().unwrap();
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="macro">assert!</span>(circuit.is::&lt;CircuitError&gt;());
-<a href=#371 id=371 data-nosnippet>371</a>        <span class="macro">assert!</span>(
-<a href=#372 id=372 data-nosnippet>372</a>            circuit
-<a href=#373 id=373 data-nosnippet>373</a>                .source()
-<a href=#374 id=374 data-nosnippet>374</a>                .unwrap()
-<a href=#375 id=375 data-nosnippet>375</a>                .is::&lt;bloq_circuit::MeasurementFrameError&gt;()
-<a href=#376 id=376 data-nosnippet>376</a>        );
-<a href=#377 id=377 data-nosnippet>377</a>    }
-<a href=#378 id=378 data-nosnippet>378</a>
-<a href=#379 id=379 data-nosnippet>379</a>    <span class="attr">#[test]
-<a href=#380 id=380 data-nosnippet>380</a>    </span><span class="kw">fn </span>stim_flow_verification_checks_signs() {
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>qubit = IVec2::ZERO;
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw">let </span><span class="kw-2">mut </span>circuit = bloq_circuit::CoordCircuit::new();
-<a href=#383 id=383 data-nosnippet>383</a>        circuit.do_gate(GateType::RZ, [qubit]).unwrap();
-<a href=#384 id=384 data-nosnippet>384</a>        circuit.tick();
-<a href=#385 id=385 data-nosnippet>385</a>        circuit.do_gate(GateType::X, [qubit]).unwrap();
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span>boundary: PauliMap = [(qubit, Pauli::Z)].into_iter().collect();
-<a href=#387 id=387 data-nosnippet>387</a>
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="kw">let </span>signed = Chunk {
-<a href=#389 id=389 data-nosnippet>389</a>            circuit: circuit.clone(),
-<a href=#390 id=390 data-nosnippet>390</a>            flows: <span class="macro">vec!</span>[Flow::new(PauliMap::empty(), boundary.clone()).with_sign(<span class="bool-val">true</span>)],
-<a href=#391 id=391 data-nosnippet>391</a>        };
-<a href=#392 id=392 data-nosnippet>392</a>        signed.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#393 id=393 data-nosnippet>393</a>
-<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">let </span>unsigned = Chunk {
-<a href=#395 id=395 data-nosnippet>395</a>            circuit,
-<a href=#396 id=396 data-nosnippet>396</a>            flows: <span class="macro">vec!</span>[Flow::new(PauliMap::empty(), boundary)],
-<a href=#397 id=397 data-nosnippet>397</a>        };
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
-<a href=#399 id=399 data-nosnippet>399</a>            unsigned.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>),
-<a href=#400 id=400 data-nosnippet>400</a>            <span class="prelude-val">Err</span>(StimVerifyError::ChunkDoesNotHaveFlows { .. })
-<a href=#401 id=401 data-nosnippet>401</a>        ));
-<a href=#402 id=402 data-nosnippet>402</a>    }
-<a href=#403 id=403 data-nosnippet>403</a>}
+<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">fn </span>stim_flow_verification_checks_signs() {
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">let </span>qubit = IVec2::ZERO;
+<a href=#363 id=363 data-nosnippet>363</a>        <span class="kw">let </span><span class="kw-2">mut </span>circuit = bloq_circuit::CoordCircuit::new();
+<a href=#364 id=364 data-nosnippet>364</a>        circuit.do_gate(GateType::RZ, [qubit]).unwrap();
+<a href=#365 id=365 data-nosnippet>365</a>        circuit.tick();
+<a href=#366 id=366 data-nosnippet>366</a>        circuit.do_gate(GateType::X, [qubit]).unwrap();
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">let </span>boundary: PauliMap = [(qubit, Pauli::Z)].into_iter().collect();
+<a href=#368 id=368 data-nosnippet>368</a>
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">let </span>signed = Chunk {
+<a href=#370 id=370 data-nosnippet>370</a>            circuit: circuit.clone(),
+<a href=#371 id=371 data-nosnippet>371</a>            flows: <span class="macro">vec!</span>[Flow::new(PauliMap::empty(), boundary.clone()).with_sign(<span class="bool-val">true</span>)],
+<a href=#372 id=372 data-nosnippet>372</a>        };
+<a href=#373 id=373 data-nosnippet>373</a>        signed.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
+<a href=#374 id=374 data-nosnippet>374</a>
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">let </span>unsigned = Chunk {
+<a href=#376 id=376 data-nosnippet>376</a>            circuit,
+<a href=#377 id=377 data-nosnippet>377</a>            flows: <span class="macro">vec!</span>[Flow::new(PauliMap::empty(), boundary)],
+<a href=#378 id=378 data-nosnippet>378</a>        };
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(
+<a href=#380 id=380 data-nosnippet>380</a>            unsigned.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>),
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="prelude-val">Err</span>(StimVerifyError::ChunkDoesNotHaveFlows { .. })
+<a href=#382 id=382 data-nosnippet>382</a>        ));
+<a href=#383 id=383 data-nosnippet>383</a>    }
+<a href=#384 id=384 data-nosnippet>384</a>}
 </code></pre></div></section></main></body></html>

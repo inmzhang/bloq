@@ -577,20 +577,11 @@
 <a href=#577 id=577 data-nosnippet>577</a>    }
 <a href=#578 id=578 data-nosnippet>578</a>
 <a href=#579 id=579 data-nosnippet>579</a>    <span class="attr">#[test]
-<a href=#580 id=580 data-nosnippet>580</a>    </span><span class="kw">fn </span>snapshot_gallery_roundtrip() {
-<a href=#581 id=581 data-nosnippet>581</a>        <span class="kw">for </span>item <span class="kw">in </span><span class="kw">crate</span>::GalleryItem::iter() {
-<a href=#582 id=582 data-nosnippet>582</a>            <span class="kw">let </span>graph = item.build();
-<a href=#583 id=583 data-nosnippet>583</a>            <span class="kw">let </span>restored = BlockGraph::from_source_snapshot(graph.source_snapshot()).unwrap();
-<a href=#584 id=584 data-nosnippet>584</a>            <span class="macro">assert_eq!</span>(restored.to_blog_text(), graph.to_blog_text(), <span class="string">"{item:?}"</span>);
-<a href=#585 id=585 data-nosnippet>585</a>        }
-<a href=#586 id=586 data-nosnippet>586</a>    }
-<a href=#587 id=587 data-nosnippet>587</a>
-<a href=#588 id=588 data-nosnippet>588</a>    <span class="attr">#[test]
-<a href=#589 id=589 data-nosnippet>589</a>    </span><span class="kw">fn </span>snapshot_rejects_duplicate_geometry() {
-<a href=#590 id=590 data-nosnippet>590</a>        <span class="kw">let </span>graph = <span class="kw">crate</span>::GalleryItem::CNOT.build();
-<a href=#591 id=591 data-nosnippet>591</a>        <span class="kw">let </span><span class="kw-2">mut </span>bad = graph.source_snapshot();
-<a href=#592 id=592 data-nosnippet>592</a>        bad.root.blocks.push(bad.root.blocks[<span class="number">0</span>].clone());
-<a href=#593 id=593 data-nosnippet>593</a>        BlockGraph::from_source_snapshot(bad).unwrap_err();
-<a href=#594 id=594 data-nosnippet>594</a>    }
-<a href=#595 id=595 data-nosnippet>595</a>}
+<a href=#580 id=580 data-nosnippet>580</a>    </span><span class="kw">fn </span>snapshot_rejects_duplicate_geometry() {
+<a href=#581 id=581 data-nosnippet>581</a>        <span class="kw">let </span>graph = <span class="kw">crate</span>::GalleryItem::CNOT.build();
+<a href=#582 id=582 data-nosnippet>582</a>        <span class="kw">let </span><span class="kw-2">mut </span>bad = graph.source_snapshot();
+<a href=#583 id=583 data-nosnippet>583</a>        bad.root.blocks.push(bad.root.blocks[<span class="number">0</span>].clone());
+<a href=#584 id=584 data-nosnippet>584</a>        BlockGraph::from_source_snapshot(bad).unwrap_err();
+<a href=#585 id=585 data-nosnippet>585</a>    }
+<a href=#586 id=586 data-nosnippet>586</a>}
 </code></pre></div></section></main></body></html>

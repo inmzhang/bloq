@@ -1367,8 +1367,8 @@ DETECTOR(20, 32) rec[-27] rec[-4]
 DETECTOR(22, 32) rec[-37] rec[-3]
 DETECTOR(14, 34) rec[-26] rec[-2]
 DETECTOR(18, 34) rec[-25] rec[-1]
-TICK
 OBSERVABLE_INCLUDE(0) X279 X280 X281 X282 X283
 OBSERVABLE_INCLUDE(1) Z213 Z247 Z281 Z315 Z349
+TICK
 OBSERVABLE_INCLUDE(0) rec[-1062] rec[-1060] rec[-1059] rec[-1057] rec[-1055] rec[-1054] rec[-1052] rec[-1050] rec[-1049] rec[-986] rec[-985] rec[-984] rec[-983] rec[-982] rec[-980] rec[-979] rec[-978] rec[-977] rec[-975] rec[-974] rec[-973] rec[-972] rec[-971] rec[-969] rec[-968] rec[-967] rec[-966] rec[-964] rec[-963] rec[-962] rec[-961] rec[-960] rec[-958] rec[-957] rec[-956] rec[-955] rec[-953] rec[-952] rec[-951] rec[-950] rec[-949] rec[-947] rec[-946] rec[-945] rec[-944] rec[-942] rec[-941] rec[-940] rec[-939] rec[-938] rec[-175] rec[-170] rec[-165] rec[-160] rec[-155] rec[-150] rec[-145] rec[-140] rec[-135] rec[-130] rec[-125] rec[-120]
 OBSERVABLE_INCLUDE(1) rec[-1034] rec[-1033] rec[-1032] rec[-1031] rec[-1029] rec[-1028] rec[-1027] rec[-1026] rec[-1025] rec[-1023] rec[-1022] rec[-1021] rec[-1020] rec[-1018] rec[-1017] rec[-1016] rec[-1015] rec[-1014] rec[-1012] rec[-1011] rec[-1010] rec[-1009] rec[-1007] rec[-1006] rec[-1005] rec[-1004] rec[-1003] rec[-1001] rec[-1000] rec[-999] rec[-998] rec[-996] rec[-995] rec[-994] rec[-993] rec[-992] rec[-990] rec[-989] rec[-988] rec[-987] rec[-923] rec[-922] rec[-921] rec[-920] rec[-919] rec[-918] rec[-917] rec[-916] rec[-915] rec[-320] rec[-319] rec[-318] rec[-317] rec[-316] rec[-315] rec[-105] rec[-104] rec[-103] rec[-97] rec[-91] rec[-85] rec[-79] rec[-73] rec[-67] rec[-61] rec[-55]

@@ -2,13 +2,14 @@
 
 import csv
 import json
+
+# [example-start]
 import math
 from collections import Counter
 from pathlib import Path
 
 import bloq
 
-# [example-start]
 ir = bloq.compile(bloq.GalleryItem.THTH.load(), distance=3)
 program = bloq.lower_vm(
     ir,

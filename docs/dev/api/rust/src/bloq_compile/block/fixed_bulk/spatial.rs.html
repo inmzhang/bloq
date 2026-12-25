@@ -370,79 +370,56 @@
 <a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">use </span><span class="kw">crate</span>::block::fixed_bulk::utils::make_surface_code_chunk;
 <a href=#371 id=371 data-nosnippet>371</a>
 <a href=#372 id=372 data-nosnippet>372</a>    <span class="attr">#[rstest]
-<a href=#373 id=373 data-nosnippet>373</a>    </span><span class="kw">fn </span>test_spatial_bulk_verify_flows(
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="attr">#[values(CubeKind::ZZX, CubeKind::XXZ)] </span>kind: CubeKind,
-<a href=#375 id=375 data-nosnippet>375</a>        <span class="attr">#[values(<span class="number">3</span>, <span class="number">5</span>)] </span>d: u32,
-<a href=#376 id=376 data-nosnippet>376</a>    ) {
-<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">let </span>(patch, <span class="kw">_</span>, <span class="kw">_</span>) =
-<a href=#378 id=378 data-nosnippet>378</a>            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let </span>chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#380 id=380 data-nosnippet>380</a>        chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#381 id=381 data-nosnippet>381</a>    }
-<a href=#382 id=382 data-nosnippet>382</a>
-<a href=#383 id=383 data-nosnippet>383</a>    <span class="attr">#[rstest]
-<a href=#384 id=384 data-nosnippet>384</a>    </span><span class="kw">fn </span>test_spatial_init_verify_flows(
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="attr">#[values(CubeKind::ZZX, CubeKind::XXZ)] </span>kind: CubeKind,
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="attr">#[values(<span class="number">3</span>, <span class="number">5</span>)] </span>d: u32,
-<a href=#387 id=387 data-nosnippet>387</a>    ) {
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="kw">let </span>(patch, init, <span class="kw">_</span>) =
-<a href=#389 id=389 data-nosnippet>389</a>            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-<a href=#390 id=390 data-nosnippet>390</a>        <span class="kw">let </span>chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>init), <span class="prelude-val">None</span>).unwrap();
-<a href=#391 id=391 data-nosnippet>391</a>        chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
+<a href=#373 id=373 data-nosnippet>373</a>    </span><span class="kw">fn </span>spatial_patch_flows(<span class="attr">#[values(CubeKind::ZZX, CubeKind::XXZ)] </span>kind: CubeKind) {
+<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">for </span>(distance, connectivity) <span class="kw">in </span>[
+<a href=#375 id=375 data-nosnippet>375</a>            (<span class="number">3</span>, Connectivity::ISOLATED),
+<a href=#376 id=376 data-nosnippet>376</a>            (<span class="number">5</span>, Connectivity::ISOLATED),
+<a href=#377 id=377 data-nosnippet>377</a>            (<span class="number">3</span>, Connectivity::ISOLATED.with_pipe(Direction::XPLUS)),
+<a href=#378 id=378 data-nosnippet>378</a>        ] {
+<a href=#379 id=379 data-nosnippet>379</a>            <span class="kw">let </span>(patch, init, meas) =
+<a href=#380 id=380 data-nosnippet>380</a>                build_spatial_patch(kind, distance, connectivity, LayerSchedule::Padded);
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="kw">for </span>(start, end) <span class="kw">in </span>[(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>init), <span class="prelude-val">None</span>), (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>), (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>meas))] {
+<a href=#382 id=382 data-nosnippet>382</a>                <span class="kw">let </span>chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, start, end).unwrap();
+<a href=#383 id=383 data-nosnippet>383</a>                chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap_or_else(|error| {
+<a href=#384 id=384 data-nosnippet>384</a>                    <span class="macro">panic!</span>(
+<a href=#385 id=385 data-nosnippet>385</a>                        <span class="string">"{kind:?} d={distance} {connectivity:?} init={} meas={}: {error}"</span>,
+<a href=#386 id=386 data-nosnippet>386</a>                        start.is_some(),
+<a href=#387 id=387 data-nosnippet>387</a>                        end.is_some()
+<a href=#388 id=388 data-nosnippet>388</a>                    )
+<a href=#389 id=389 data-nosnippet>389</a>                });
+<a href=#390 id=390 data-nosnippet>390</a>            }
+<a href=#391 id=391 data-nosnippet>391</a>        }
 <a href=#392 id=392 data-nosnippet>392</a>    }
 <a href=#393 id=393 data-nosnippet>393</a>
-<a href=#394 id=394 data-nosnippet>394</a>    <span class="attr">#[rstest]
-<a href=#395 id=395 data-nosnippet>395</a>    </span><span class="kw">fn </span>test_spatial_meas_verify_flows(
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="attr">#[values(CubeKind::ZZX, CubeKind::XXZ)] </span>kind: CubeKind,
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="attr">#[values(<span class="number">3</span>, <span class="number">5</span>)] </span>d: u32,
-<a href=#398 id=398 data-nosnippet>398</a>    ) {
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw">let </span>(patch, <span class="kw">_</span>, meas) =
-<a href=#400 id=400 data-nosnippet>400</a>            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>meas)).unwrap();
-<a href=#402 id=402 data-nosnippet>402</a>        chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#403 id=403 data-nosnippet>403</a>    }
+<a href=#394 id=394 data-nosnippet>394</a>    <span class="doccomment">/// The CZ gallery's far endpoint: a spatial cube whose `-X` edge carries the
+<a href=#395 id=395 data-nosnippet>395</a>    /// wall and whose `±Y` arms merge on. The ceded column is gone and the
+<a href=#396 id=396 data-nosnippet>396</a>    /// `-X` pipe still sets the hook orientation of neighboring plaquettes.
+<a href=#397 id=397 data-nosnippet>397</a>    </span><span class="attr">#[test]
+<a href=#398 id=398 data-nosnippet>398</a>    </span><span class="kw">fn </span>spatial_xxz_d3_hadamard_xminus_with_y_arms_patch() {
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw">let </span>connectivity = Connectivity::ISOLATED
+<a href=#400 id=400 data-nosnippet>400</a>            .with_hadamard(Direction::XMINUS)
+<a href=#401 id=401 data-nosnippet>401</a>            .with_pipe(Direction::YPLUS)
+<a href=#402 id=402 data-nosnippet>402</a>            .with_pipe(Direction::YMINUS);
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">let </span>patch = build_spatial_patch(CubeKind::XXZ, <span class="number">3</span>, connectivity, LayerSchedule::Compact);
 <a href=#404 id=404 data-nosnippet>404</a>
-<a href=#405 id=405 data-nosnippet>405</a>    <span class="attr">#[rstest]
-<a href=#406 id=406 data-nosnippet>406</a>    </span><span class="kw">fn </span>test_spatial_with_pipe(<span class="attr">#[values(CubeKind::ZZX, CubeKind::XXZ)] </span>kind: CubeKind) {
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">let </span>conn = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
-<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw">let </span>(patch, init, meas) = build_spatial_patch(kind, <span class="number">3</span>, conn, LayerSchedule::Padded);
-<a href=#409 id=409 data-nosnippet>409</a>        <span class="kw">let </span>init_chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>init), <span class="prelude-val">None</span>).unwrap();
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>bulk_chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#411 id=411 data-nosnippet>411</a>        <span class="kw">let </span>meas_chunk = make_surface_code_chunk(<span class="kw-2">&amp;</span>patch, <span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>meas)).unwrap();
-<a href=#412 id=412 data-nosnippet>412</a>        init_chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#413 id=413 data-nosnippet>413</a>        bulk_chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#414 id=414 data-nosnippet>414</a>        meas_chunk.verify_flows(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>).unwrap();
-<a href=#415 id=415 data-nosnippet>415</a>    }
-<a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="doccomment">/// The CZ gallery's far endpoint: a spatial cube whose `-X` edge carries the
-<a href=#418 id=418 data-nosnippet>418</a>    /// wall and whose `±Y` arms merge on. The ceded column is gone and the
-<a href=#419 id=419 data-nosnippet>419</a>    /// `-X` pipe still sets the hook orientation of neighboring plaquettes.
-<a href=#420 id=420 data-nosnippet>420</a>    </span><span class="attr">#[test]
-<a href=#421 id=421 data-nosnippet>421</a>    </span><span class="kw">fn </span>spatial_xxz_d3_hadamard_xminus_with_y_arms_patch() {
-<a href=#422 id=422 data-nosnippet>422</a>        <span class="kw">let </span>connectivity = Connectivity::ISOLATED
-<a href=#423 id=423 data-nosnippet>423</a>            .with_hadamard(Direction::XMINUS)
-<a href=#424 id=424 data-nosnippet>424</a>            .with_pipe(Direction::YPLUS)
-<a href=#425 id=425 data-nosnippet>425</a>            .with_pipe(Direction::YMINUS);
-<a href=#426 id=426 data-nosnippet>426</a>        <span class="kw">let </span>patch = build_spatial_patch(CubeKind::XXZ, <span class="number">3</span>, connectivity, LayerSchedule::Compact);
-<a href=#427 id=427 data-nosnippet>427</a>
-<a href=#428 id=428 data-nosnippet>428</a>        <span class="macro">insta::assert_snapshot!</span>(
-<a href=#429 id=429 data-nosnippet>429</a>            <span class="string">"spatial_xxz_d3_hadamard_xminus_y_arms"</span>,
-<a href=#430 id=430 data-nosnippet>430</a>            describe_patch(<span class="kw-2">&amp;</span>patch)
-<a href=#431 id=431 data-nosnippet>431</a>        );
-<a href=#432 id=432 data-nosnippet>432</a>    }
-<a href=#433 id=433 data-nosnippet>433</a>
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="attr">#[test]
-<a href=#435 id=435 data-nosnippet>435</a>    </span><span class="kw">fn </span>ceded_edge_leaves_the_spatial_cube_armless_there() {
-<a href=#436 id=436 data-nosnippet>436</a>        <span class="kw">let </span>arms = Connectivity::ISOLATED
-<a href=#437 id=437 data-nosnippet>437</a>            .with_pipe(Direction::YPLUS)
-<a href=#438 id=438 data-nosnippet>438</a>            .with_pipe(Direction::YMINUS);
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let </span>ceded = arms.with_hadamard(Direction::XMINUS);
-<a href=#440 id=440 data-nosnippet>440</a>
-<a href=#441 id=441 data-nosnippet>441</a>        <span class="comment">// The classifier sees no `-X` arm...
-<a href=#442 id=442 data-nosnippet>442</a>        </span><span class="macro">assert_eq!</span>(spatial_arms(ceded).left, spatial_arms(arms).left);
-<a href=#443 id=443 data-nosnippet>443</a>        <span class="comment">// ...and the wall owns the `-X` cell column outright.
-<a href=#444 id=444 data-nosnippet>444</a>        </span><span class="kw">let </span>(patch, <span class="kw">_</span>, <span class="kw">_</span>) = build_spatial_patch(CubeKind::XXZ, <span class="number">3</span>, ceded, LayerSchedule::Compact);
-<a href=#445 id=445 data-nosnippet>445</a>        <span class="macro">assert!</span>(patch.tiles().iter().all(|tile| tile.measure_qubit().x &gt; <span class="number">0</span>));
-<a href=#446 id=446 data-nosnippet>446</a>    }
-<a href=#447 id=447 data-nosnippet>447</a>}
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="macro">insta::assert_snapshot!</span>(
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="string">"spatial_xxz_d3_hadamard_xminus_y_arms"</span>,
+<a href=#407 id=407 data-nosnippet>407</a>            describe_patch(<span class="kw-2">&amp;</span>patch)
+<a href=#408 id=408 data-nosnippet>408</a>        );
+<a href=#409 id=409 data-nosnippet>409</a>    }
+<a href=#410 id=410 data-nosnippet>410</a>
+<a href=#411 id=411 data-nosnippet>411</a>    <span class="attr">#[test]
+<a href=#412 id=412 data-nosnippet>412</a>    </span><span class="kw">fn </span>ceded_edge_leaves_the_spatial_cube_armless_there() {
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">let </span>arms = Connectivity::ISOLATED
+<a href=#414 id=414 data-nosnippet>414</a>            .with_pipe(Direction::YPLUS)
+<a href=#415 id=415 data-nosnippet>415</a>            .with_pipe(Direction::YMINUS);
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="kw">let </span>ceded = arms.with_hadamard(Direction::XMINUS);
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="comment">// The classifier sees no `-X` arm...
+<a href=#419 id=419 data-nosnippet>419</a>        </span><span class="macro">assert_eq!</span>(spatial_arms(ceded).left, spatial_arms(arms).left);
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="comment">// ...and the wall owns the `-X` cell column outright.
+<a href=#421 id=421 data-nosnippet>421</a>        </span><span class="kw">let </span>(patch, <span class="kw">_</span>, <span class="kw">_</span>) = build_spatial_patch(CubeKind::XXZ, <span class="number">3</span>, ceded, LayerSchedule::Compact);
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="macro">assert!</span>(patch.tiles().iter().all(|tile| tile.measure_qubit().x &gt; <span class="number">0</span>));
+<a href=#423 id=423 data-nosnippet>423</a>    }
+<a href=#424 id=424 data-nosnippet>424</a>}
 </code></pre></div></section></main></body></html>
