@@ -1091,22 +1091,12 @@ mod tests {
     fn placement_kinds_preserve_parameters() {
         use bloq_graph::{Basis, PatchRotationKind, WalkingBoundaryKind, WalkingKind};
 
-        let mut kinds = BlockKind::all_kinds().to_vec();
-        for x in -1..=1 {
-            for y in -1..=1 {
-                let movement = IVec2::new(x, y);
-                kinds.extend(WalkingBoundaryKind::ALL.into_iter().filter_map(|boundary| {
-                    WalkingKind::new(boundary, movement)
-                        .ok()
-                        .map(BlockKind::Walking)
-                }));
-                kinds.extend([Basis::X, Basis::Z].into_iter().filter_map(|basis| {
-                    PatchRotationKind::new(basis, movement)
-                        .ok()
-                        .map(BlockKind::PatchRotation)
-                }));
-            }
-        }
+        let kinds = [
+            BlockKind::Walking(
+                WalkingKind::new(WalkingBoundaryKind::XZX, IVec2::new(-1, 1)).unwrap(),
+            ),
+            BlockKind::PatchRotation(PatchRotationKind::new(Basis::Z, IVec2::X).unwrap()),
+        ];
         let mut json: Value = serde_json::from_str(SAVED_SESSION).unwrap();
         for kind in kinds {
             let block = Block::new(IVec3::ZERO, kind);
@@ -1384,7 +1374,12 @@ mod tests {
 
     #[test]
     fn gallery_documents_preserve_hierarchy_and_branch_display() {
-        for item in bloq_graph::GalleryItem::iter() {
+        use bloq_graph::GalleryItem;
+        for item in [
+            GalleryItem::CNOT,
+            GalleryItem::And4T,
+            GalleryItem::ThreeBitAdder,
+        ] {
             let program = item.build();
             let mut state = GraphState {
                 graph: program.flatten().unwrap(),

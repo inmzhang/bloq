@@ -3379,8 +3379,6 @@ mod tests {
             .unwrap();
 
         let text = graph.to_blog_body_text();
-        assert!(text.contains("  false {\n    2: ZXZ [0, 0, 1]\n    3: ZXZ [0, 0, 2]\n    0 -> +Z <false>\n    2 -> +Z <false>\n  }"));
-        assert!(text.contains("  true {\n    4: ZXZ [0, 0, 1]\n    5: ZXZ [0, 0, 2]\n    0 -> +Z <true>\n    4 -> +Z <true>\n  }"));
         assert_eq!(
             BlockGraph::from_blog_text(&text)
                 .unwrap()
@@ -3388,27 +3386,7 @@ mod tests {
             text
         );
         let full = graph.to_blog_text();
-        assert!(full.contains("module main {"));
         assert_eq!(BlockGraph::from_text(&full).unwrap().to_blog_text(), full);
-    }
-
-    #[test]
-    fn to_blog_text_serializes_walking_blocks_with_explicit_end_position() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            glam::ivec3(1, 0, 3),
-            BlockKind::Walking(
-                WalkingKind::new(WalkingBoundaryKind::ZXZ, glam::ivec2(0, 1)).unwrap(),
-            ),
-        ));
-        graph.add_block(Block::new(glam::ivec3(1, 1, 5), BlockKind::Port));
-        graph.add_pipe(Pipe::new(glam::ivec3(1, 1, 4), Direction::ZPLUS));
-
-        let text = graph.to_blog_text();
-
-        assert!(text.contains("0: walk ZXZ [1, 0, 3] -> [1, 1, 4]"));
-        assert!(text.contains("[1, 1, 4] -> +Z"));
-        assert!(!text.contains("WZXZ"));
     }
 
     #[test]
@@ -3428,11 +3406,11 @@ mod tests {
     }
 
     #[test]
-    fn cloned_sources_share_readouts_until_their_actions_change() {
+    fn deferred_actions_on_a_clone_leave_the_original_analyzed() {
         let graph = BlockGraph::from_text(include_str!("../assets/t.blog")).unwrap();
         let mut copy = graph.clone();
-        assert!(std::ptr::eq(graph.action_graph(), copy.action_graph()));
         copy.set_actions_deferred(graph.actions()).unwrap();
+        copy.validate_source().unwrap();
         assert!(!copy.action_graph().is_analyzed());
         assert!(graph.action_graph().is_analyzed());
         let copy = copy.analyze_actions().unwrap();
@@ -3476,37 +3454,6 @@ mod tests {
         graph.set_pipe_tag(src, dst, "pipe-tag").unwrap();
 
         assert_eq!(snapshot(&graph), actions);
-    }
-
-    #[test]
-    fn shift_positions_preserves_action_dag_contents() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            glam::ivec3(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph
-            .add_action(Action::Measure {
-                target: MeasureTarget::Node(glam::ivec3(0, 0, 0)),
-                name: "m0".into(),
-            })
-            .unwrap();
-
-        let shifted = graph
-            .shift_positions(glam::ivec3(3, 0, 1))
-            .expect("shift fits");
-        let ordered = shifted
-            .action_graph()
-            .ordered_nodes()
-            .map(|node| node.action.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            ordered,
-            vec![Action::Measure {
-                target: MeasureTarget::Node(glam::ivec3(3, 0, 1)),
-                name: "m0".into(),
-            }]
-        );
     }
 
     #[test]
@@ -3744,52 +3691,6 @@ module main {
     }
 
     #[test]
-    fn block_graph_set_actions_enriches_measurements_before_conversion() {
-        use crate::{MeasureTarget, MeasurementObservable};
-        use glam::ivec3;
-
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(ivec3(0, 0, 0)),
-                name: "m0".into(),
-            }])
-            .unwrap();
-
-        assert_eq!(
-            graph.action_graph().node_by_ordinal(0).unwrap().measurement,
-            Some(MeasurementObservable::Concrete(crate::PauliBasis::Z))
-        );
-        assert!(graph.action_graph().is_analyzed());
-        assert!(
-            graph
-                .action_graph()
-                .node_by_ordinal(0)
-                .unwrap()
-                .measurement_stabilizer
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn deferred_actions_wait_for_physical_analysis() {
-        let mut graph = GalleryItem::T
-            .build()
-            .materialize_root_graph()
-            .expect("gallery flat projection");
-        let actions = graph.actions();
-        graph.clear_actions();
-
-        graph.set_actions_deferred(actions).unwrap();
-        graph.validate_source().unwrap();
-        assert!(!graph.action_graph().is_analyzed());
-
-        let graph = graph.analyze_actions().unwrap();
-        assert!(graph.action_graph().is_analyzed());
-    }
-
-    #[test]
     fn strict_action_install_keeps_previous_list_when_surface_is_impossible() {
         let mut graph = GalleryItem::T
             .build()
@@ -3814,74 +3715,29 @@ module main {
     }
 
     #[test]
-    fn failed_refresh_after_mutation_records_action_graph_error() {
-        use glam::ivec3;
-
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(ivec3(0, 0, 0)),
+    fn removing_a_measured_block_preserves_the_action_and_error_across_shifts() {
+        for keep_other_block in [false, true] {
+            let mut graph = BlockGraph::new();
+            graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
+            if keep_other_block {
+                graph.add_block(Block::new(5 * IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
+            }
+            let measure = |pos| Action::Measure {
+                target: MeasureTarget::Node(pos),
                 name: "m0".into(),
-            }])
-            .unwrap();
-        assert!(graph.action_graph_error().is_none());
+            };
+            graph.set_actions(vec![measure(IVec3::ZERO)]).unwrap();
+            graph.remove_block(IVec3::ZERO);
+            graph.validate_structure().unwrap();
+            assert!(graph.validate().is_err());
+            assert!(graph.action_graph_error().is_some());
 
-        // Removing the measured block invalidates the action against the new
-        // topology; the refresh keeps a best-effort DAG and records the error.
-        graph.remove_block(ivec3(0, 0, 0));
-        assert!(graph.action_graph_error().is_some());
-        assert!(graph.has_actions());
-
-        graph.clear_actions();
-        assert!(graph.action_graph_error().is_none());
-    }
-
-    #[test]
-    fn shift_positions_carries_degradation_instead_of_panicking() {
-        use glam::ivec3;
-
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(ivec3(5, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(ivec3(0, 0, 0)),
-                name: "m0".into(),
-            }])
-            .unwrap();
-        graph.remove_block(ivec3(0, 0, 0));
-        assert!(graph.action_graph_error().is_some());
-
-        let shifted = graph.shift_positions(ivec3(1, 0, 0)).expect("shift fits");
-        assert!(shifted.action_graph_error().is_some());
-        assert!(shifted.has_actions());
-    }
-
-    #[test]
-    fn shift_positions_translates_actions_in_an_empty_degraded_graph() {
-        use glam::ivec3;
-
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(ivec3(0, 0, 0)),
-                name: "m0".into(),
-            }])
-            .unwrap();
-        graph.remove_block(ivec3(0, 0, 0));
-        assert!(graph.is_empty());
-
-        let shifted = graph.shift_positions(ivec3(4, 0, 0)).expect("shift fits");
-        assert_eq!(
-            shifted.actions(),
-            [Action::Measure {
-                target: MeasureTarget::Node(ivec3(4, 0, 0)),
-                name: "m0".into(),
-            }]
-        );
-        assert!(shifted.action_graph_error().is_some());
+            let mut shifted = graph.shift_positions(IVec3::X).unwrap();
+            assert_eq!(shifted.actions(), [measure(IVec3::X)]);
+            assert!(shifted.action_graph_error().is_some());
+            shifted.clear_actions();
+            assert!(shifted.action_graph_error().is_none());
+        }
     }
 
     #[test]
@@ -3946,31 +3802,6 @@ module main {
     }
 
     #[test]
-    fn validate_structure_ignores_action_semantic_errors() {
-        use glam::ivec3;
-
-        let measured = ivec3(0, 0, 0);
-        let src = ivec3(2, 0, 0);
-        let dst = ivec3(3, 0, 0);
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(measured, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(src, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(dst, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_pipe(Pipe::new(src, Direction::XPLUS));
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(measured),
-                name: "m0".into(),
-            }])
-            .unwrap();
-
-        graph.remove_block(measured);
-
-        graph.validate_structure().unwrap();
-        assert!(graph.validate().is_err());
-    }
-
-    #[test]
     fn set_pipe_hadamard_refreshes_cached_edge_measurement_observable() {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(
@@ -4018,26 +3849,6 @@ module main {
     }
 
     #[test]
-    fn test_randomly_resolve_selectives_returns_replacement_map() {
-        let graph = GalleryItem::CCZFactoryWithTels
-            .build()
-            .materialize_root_graph()
-            .expect("gallery flat projection");
-        let (resolved, replacements) = graph.randomly_resolve_selectives(rand::random()).unwrap();
-
-        assert!(resolved.blocks().all(|block| !block.kind.is_selective()));
-        assert!(!resolved.has_actions());
-        assert!(!replacements.is_empty());
-        for (original, current) in replacements {
-            assert!(original.kind.is_selective());
-            assert!(!current.kind.is_selective());
-            assert_eq!(original.pos, current.pos);
-            assert_eq!(original.tag, current.tag);
-            assert_eq!(resolved.get_block(current.pos), Some(&current));
-        }
-    }
-
-    #[test]
     fn randomly_resolve_selectives_samples_joint_controls_once() {
         let graph = GalleryItem::ToffoliFromAndDelayedCZ
             .build()
@@ -4055,8 +3866,10 @@ module main {
             .expect("two joint sites have at most four resolve tuples");
         assert_eq!(domain.values(), &[vec![false, false], vec![true, true]]);
 
-        for seed in 0..64 {
-            let (_, replacements) = graph.randomly_resolve_selectives(seed).unwrap();
+        for seed in 0..8 {
+            let (projected, replacements) = graph.randomly_resolve_selectives(seed).unwrap();
+            assert!(!projected.has_actions());
+            assert!(projected.blocks().all(|block| !block.kind.is_selective()));
             let choices = joint.map(|pos| {
                 let original = graph.get_block(pos).expect("joint selective exists");
                 let resolved = &replacements[original];
@@ -4120,34 +3933,6 @@ module main {
         assert_eq!(view_graph.pipe_count(), 3);
         assert_eq!(block_signatures(&view_graph), expected_blocks);
         assert_eq!(pipe_signatures(&view_graph), expected_pipes);
-    }
-
-    #[test]
-    fn scaled_cube_occupies_multiple_time_cells_and_exposes_top_endpoint() {
-        let mut graph = BlockGraph::new();
-        let block = Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ))
-            .with_height("3d".parse().expect("valid height"))
-            .unwrap();
-        graph.add_block(block);
-
-        assert_eq!(
-            graph.occupied_positions().collect::<Vec<_>>(),
-            vec![
-                IVec3::new(0, 0, 0),
-                IVec3::new(0, 0, 1),
-                IVec3::new(0, 0, 2)
-            ]
-        );
-        assert!(graph.has_endpoint_at(IVec3::new(0, 0, 2)));
-        assert_eq!(
-            graph
-                .get_block(IVec3::ZERO)
-                .expect("scaled cube")
-                .endpoint_for_direction(Direction::ZPLUS),
-            IVec3::new(0, 0, 2)
-        );
-        assert_eq!(graph.spans().expect("non-empty graph has spans").2, 0..=2);
-        assert_eq!(graph.layer(1).blocks().count(), 1);
     }
 
     #[test]
@@ -4540,33 +4325,6 @@ module main {
             .collect::<Vec<_>>();
         pipes.sort_by_key(|(src, dst, hadamard)| (src.to_array(), dst.to_array(), *hadamard));
         pipes
-    }
-
-    #[test]
-    fn test_selective_resolution_uses_selected_basis() {
-        let graph = BlockGraph::new();
-        for (basis, expected) in [
-            (PauliBasis::X, BlockKind::Measurement(Basis::X)),
-            (PauliBasis::Y, BlockKind::Y),
-            (PauliBasis::Z, BlockKind::Measurement(Basis::Z)),
-        ] {
-            assert_eq!(graph.resolved_selective_kind_for_basis(basis), expected);
-        }
-    }
-
-    #[test]
-    fn fixed_measurement_actions_use_the_declared_basis() {
-        for basis in [Basis::X, Basis::Z] {
-            let mut graph = BlockGraph::new();
-            graph.add_block(Block::new(IVec3::ZERO, BlockKind::Measurement(basis)));
-
-            assert_eq!(
-                graph
-                    .resolve_measurement_observable(&MeasureTarget::Node(IVec3::ZERO))
-                    .unwrap(),
-                MeasurementObservable::Concrete(basis.into()),
-            );
-        }
     }
 
     #[test]

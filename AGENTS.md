@@ -89,6 +89,10 @@ use workspace `just` recipes (`just check`, `just lint`, `just test`).
 
 ## Verification and Artifacts
 
+- **Test philosophy.** Keep tests that catch distinct regressions or independently
+  verify an invariant. Use small, representative cases to check observable
+  behavior. Cut redundant parameter combinations, assertions about private
+  layout, and tests added solely for coverage.
 - **Separate verification layers.** Use QuiZX (`cargo test -p bloq_graph --features verify`, or `--features graph-verify` on the `bloq` facade) for sampled branch logical maps; `Bloq::validate` for IR structural/dataflow audits; `StimFlowVerifier` (`--features verify` on `bloq_stim` or `bloq`) for declared `Chunk`/`ChunkOrLoop` Clifford stabilizer flows; `bloq_vm/tests` for adaptive and non-Clifford physical execution; and `bloq_py/tests/test_distance_certificates.py` (regenerated via pinned TropiDist with `just distance-certificates`) for exact undecomposed-DEM fault-distance witnesses.
 - **T-source proxies in VM tests.** Use ideal MPP T-source proxies
   (`CompileConfig::with_prepare_t_with_mpps(true)` in Rust,
@@ -104,9 +108,8 @@ use workspace `just` recipes (`just check`, `just lint`, `just test`).
   both root `THIRD-PARTY-NOTICES.txt` and `bloq_py/THIRD-PARTY-NOTICES.txt`).
   Note the standalone example lockfile `docs/examples/Cargo.lock` alongside
   root `Cargo.lock` and `bloq_py/uv.lock`.
-- **Target-specific checks.** Test observable behavior rather than private
-  layout. For `bloq_editor` or `bloq_editor_worker` edits, check both native
-  desktop and WASM targets (`just test bloq_editor`,
+- **Target-specific checks.** For `bloq_editor` or `bloq_editor_worker` edits,
+  check both native desktop and WASM targets (`just test bloq_editor`,
   `just test bloq_editor_worker`, `just ci-site`, `just web-worker`). For
   `docs/` prose edits, run `just py-docs` or `just site-docs` and review diffs
   and links; add `just doc-test` when modifying Rust code blocks in `README.md`,

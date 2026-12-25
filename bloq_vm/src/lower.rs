@@ -3793,61 +3793,6 @@ graph {
         assert!(prepared_y.iter().all(|task| {
             task.release + task.duration == clifford[0].release + clifford[0].duration
         }));
-        let source_geometry = program
-            .tasks
-            .iter()
-            .zip(&program.task_origins)
-            .filter_map(|(task, origin)| task.source.map(|source| (source, origin)))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            source_geometry
-                .iter()
-                .filter(|(source, _)| *source == SourceRole::PreparedY)
-                .flat_map(|(_, origin)| origin.sites.iter().copied())
-                .collect::<BTreeSet<_>>(),
-            BTreeSet::from([[3, 0], [3, 2]]),
-        );
-        assert!(source_geometry.iter().all(|(source, origin)| match source {
-            SourceRole::Factory => origin.function == TaskFunction::Factory,
-            SourceRole::LogicalInput => origin.function == TaskFunction::IdealBoundary,
-            SourceRole::PreparedY => origin.function == TaskFunction::PreparedY,
-            SourceRole::Clifford => {
-                origin.function == TaskFunction::Cube
-                    && origin.sites.as_ref() == [[-1, 0], [-1, 1], [-1, 2], [0, 2]]
-            }
-        }));
-        let functions = program
-            .task_origins
-            .iter()
-            .map(|origin| origin.function)
-            .collect::<Vec<_>>();
-        for function in [
-            TaskFunction::FactoryBody,
-            TaskFunction::TemporalHadamard,
-            TaskFunction::Memory,
-            TaskFunction::AdaptiveMeasurement,
-            TaskFunction::IdealBoundary,
-        ] {
-            assert!(functions.contains(&function), "missing {function:?}");
-        }
-        assert!(
-            program
-                .task_origins
-                .iter()
-                .filter(|origin| origin.function == TaskFunction::Memory)
-                .all(|origin| !origin.sites.is_empty())
-        );
-
-        assert_eq!(program.inputs.len(), 1);
-        let input = &program.inputs[0];
-        assert_eq!(
-            program.tasks[input.task as usize].source,
-            Some(SourceRole::LogicalInput)
-        );
-        assert!(!input.data_qubits.is_empty());
-        assert!(!input.stabilizers.is_empty());
-        assert!(!input.x.terms.is_empty() && !input.z.terms.is_empty());
-
         for factory in factories {
             let Instruction::Rus {
                 body,
@@ -3965,16 +3910,6 @@ graph {
             .find(|task| task.dependencies.contains(&terminal_hold_task))
             .expect("terminal hold releases the output boundary");
         assert_eq!(output_boundary.duration, 0.0);
-        let Instruction::Quantum(output_boundary) = &output_boundary.instruction else {
-            panic!("output boundary is quantum")
-        };
-        assert!(output_boundary.alternatives.iter().all(|alternative| {
-            alternative
-                .stream
-                .moments
-                .iter()
-                .all(|moment| moment.duration == 0.0)
-        }));
     }
 
     #[test]

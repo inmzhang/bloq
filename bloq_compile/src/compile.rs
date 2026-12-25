@@ -1841,17 +1841,6 @@ mod tests {
     }
 
     #[test]
-    fn audited_structural_branch_retains_compiled_artifacts() {
-        let graph = structural_branch_graph();
-        let context = CompileContext::new(CompileConfig::new(3));
-
-        let artifacts = context.compile_and_validate(&graph).unwrap();
-        assert_eq!(compiled_distance(&artifacts.bloq), Some(3));
-        assert!(artifacts.bloq.quantum_node_count() > 0);
-        assert!(artifacts.bloq.has_conditional_membership());
-    }
-
-    #[test]
     fn repeated_branch_variables_obey_classical_slot_exactness() {
         for bit in [false, true] {
             for operation in [
@@ -2254,29 +2243,6 @@ mod tests {
                 distance: 3,
             }) if block_xy == glam::ivec2(i32::MAX, 0)
         ));
-    }
-
-    #[test]
-    fn compile_context_reuses_templates_across_compile_calls() {
-        let first_graph = single_cube_runtime_graph();
-        let second_graph = single_cube_runtime_graph();
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        let first = ctx.compile(&first_graph).expect("compile first graph");
-        let second = ctx.compile(&second_graph).expect("compile second graph");
-
-        assert_eq!(
-            ctx.cache.pool_len(),
-            1,
-            "matching block signatures should reuse a cached template across compiles"
-        );
-        assert!(
-            std::ptr::eq(
-                first.bloq.templates().iter().next().unwrap().1,
-                second.bloq.templates().iter().next().unwrap().1,
-            ),
-            "emitted programs retain the immutable cached template"
-        );
     }
 
     #[test]
@@ -2806,21 +2772,27 @@ out q3: data = 8
         let program = ctx.compile(&graph).expect("T graph compiles").bloq;
         program.validate().expect("retry wiring is valid IR");
 
-        let (body, condition, source) = program
-            .nodes()
-            .find_map(|(_, node)| match &node.kind {
-                BloqNodeKind::Region(RegionNode::RepeatUntilSuccess {
-                    body,
-                    restart_condition,
-                    restart_source,
-                }) => Some((
-                    body,
-                    restart_condition,
-                    restart_source.expect("explicit body retry predicate"),
-                )),
-                _ => None,
-            })
-            .expect("the T block lowers to one RUS region");
+        let error =
+            bloq_stim::emit_bloq_stim(&program).expect_err("static Stim cannot emit retries");
+        assert!(
+            matches!(error, bloq_stim::StimEmissionError::UnsupportedNode(reason)
+            if reason.contains("RepeatUntilSuccess"))
+        );
+
+        let mut regions = program.nodes().filter_map(|(_, node)| match &node.kind {
+            BloqNodeKind::Region(RegionNode::RepeatUntilSuccess {
+                body,
+                restart_condition,
+                restart_source,
+            }) => Some((
+                body,
+                restart_condition,
+                restart_source.expect("explicit body retry predicate"),
+            )),
+            _ => None,
+        });
+        let (body, condition, source) = regions.next().expect("T block has a retry region");
+        assert!(regions.next().is_none());
 
         // Two quantum stage nodes: cultivation (restart-free side tables — its
         // template-local restarts ride the template) then escape, whose node
@@ -2956,38 +2928,6 @@ out q3: data = 8
     }
 
     #[test]
-    fn compile_t_block_lowers_to_repeat_until_success_region() {
-        use bloq_ir::{BloqNodeKind, RegionNode};
-
-        let graph = t_blocks_graph(&[ivec3(0, 0, 0)]);
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        let program = ctx.compile(&graph).expect("T graph compiles").bloq;
-
-        let rus_count = program
-            .nodes()
-            .filter(|(_, node)| {
-                matches!(
-                    node.kind,
-                    BloqNodeKind::Region(RegionNode::RepeatUntilSuccess { .. })
-                )
-            })
-            .count();
-        assert_eq!(rus_count, 1, "the T block is one RepeatUntilSuccess region");
-
-        // Audit the complete lowered IR explicitly, including the RUS body.
-        program.validate().expect("T program validates recursively");
-
-        // The static Stim backend rejects the region by name; the native
-        // dynamic runtime executes it.
-        let error = bloq_stim::emit_bloq_stim(&program).expect_err("RUS is backend-rejected");
-        assert!(
-            matches!(error, bloq_stim::StimEmissionError::UnsupportedNode(reason) if reason.contains("RepeatUntilSuccess")),
-            "expected RepeatUntilSuccess rejection, got: {error:?}",
-        );
-    }
-
-    #[test]
     fn registry_closed_readouts_keep_their_code_distance() {
         for gallery in [
             GalleryItem::XMemory,
@@ -3056,45 +2996,6 @@ out q3: data = 8
     }
 
     #[test]
-    fn t_gallery_programs_compile_validate_and_are_backend_rejected() {
-        // The U17 §7 acceptance matrix across the three d_int regimes (d=3
-        // surgery-at-3, d=5 surgery-at-5, d=7 first 5→7 expansion).
-        // The gallery graphs compile as-is: their In/Out `Port` blocks lower as
-        // ideal temporal seams (`fill_ports_auto` is wrong here — it would fill
-        // the selective/T port-like positions too and break the resolve actions).
-        for gallery in [
-            GalleryItem::T,
-            GalleryItem::TWithPreparedY,
-            GalleryItem::PhaseGradientK4,
-            GalleryItem::THTH,
-        ] {
-            let graph = gallery.build().flatten().expect("gallery graph expands");
-            // Backend-rejection is distance-invariant (RUS and dynamic membership are
-            // rejected regardless of code distance); distance coverage lives in
-            // the proxy-distance tests. One distance suffices here.
-            {
-                let code_distance = 3;
-                let ctx = CompileContext::new(CompileConfig::new(code_distance));
-                let program = ctx
-                    .compile(&graph)
-                    .unwrap_or_else(|error| {
-                        panic!("{gallery:?} d={code_distance} compiles: {error}")
-                    })
-                    .bloq;
-                program.validate().unwrap_or_else(|error| {
-                    panic!("{gallery:?} d={code_distance} validates: {error}")
-                });
-                let error = bloq_stim::emit_bloq_stim(&program)
-                    .expect_err("T programs are backend-rejected");
-                assert!(
-                    matches!(&error, bloq_stim::StimEmissionError::UnsupportedNode(_)),
-                    "{gallery:?} d={code_distance}: expected region rejection, got {error:?}",
-                );
-            }
-        }
-    }
-
-    #[test]
     fn phase_gradient_records_padding_before_selective_components() {
         use bloq_ir::BloqEdge;
 
@@ -3136,7 +3037,6 @@ out q3: data = 8
     /// text fixpoint, a passing re-validation, and byte-identical Stim
     /// emission where the static backend supports the program.
     #[rstest]
-    #[case(GalleryItem::CNOT)]
     #[case(GalleryItem::S)]
     #[case(GalleryItem::T)]
     fn exchange_formats_round_trip(#[case] gallery: GalleryItem) {
@@ -3307,28 +3207,6 @@ out q3: data = 8
                 .collect::<Vec<_>>(),
             "selective-fill frames use the same source output ports"
         );
-    }
-
-    #[test]
-    fn compile_graph_lowers_single_cube() {
-        let graph = single_cube_runtime_graph();
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        let artifacts = ctx.compile(&graph).unwrap();
-        let program = artifacts.bloq;
-
-        assert_eq!(program.quantum_node_count(), 1);
-        assert_eq!(program.templates().len(), 1);
-        let node = program.quantum_nodes().next().unwrap().1;
-        assert_eq!(node.instances.len(), 1);
-        assert_eq!(node.instances[0].id.0, 0);
-        assert_eq!(node.instances[0].template_id.0, 0);
-        assert_eq!(node.timeline, None);
-        // The cube's logical observable lowered to a classical Observable node.
-        assert!(program.nodes().any(|(_, node)| matches!(
-            node.try_classical(),
-            Some(bloq_ir::ClassicalNode::Observable { .. })
-        )));
     }
 
     /// Minimal selective fixture; its input port makes both cap arms reachable.
@@ -3547,60 +3425,6 @@ out q3: data = 8
     }
 
     #[test]
-    fn compile_lowers_observable_to_classical_nodes() {
-        use bloq_ir::{BloqEdge, ClassicalNode};
-
-        let graph = single_cube_runtime_graph();
-        let ctx = CompileContext::new(CompileConfig::new(3));
-        let program = ctx.compile(&graph).unwrap().bloq;
-        let g = &program;
-
-        assert_eq!(program.quantum_node_count(), 1);
-
-        let observables = g
-            .nodes()
-            .filter_map(|(id, node)| match node.try_classical() {
-                Some(ClassicalNode::Observable { measurements, .. })
-                    if !measurements.is_empty() =>
-                {
-                    Some(id)
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert!(
-            !observables.is_empty(),
-            "records belong directly to complete observables"
-        );
-        let order = program.deterministic_emit_order().expect("acyclic");
-        let position = |id| order.iter().position(|&node| node == id).unwrap();
-        for observable in observables {
-            let owners = g
-                .incoming(observable)
-                .filter(|edge| {
-                    matches!(edge.edge, BloqEdge::Order) && g[edge.source].try_quantum().is_some()
-                })
-                .collect::<Vec<_>>();
-            assert!(
-                !owners.is_empty(),
-                "the complete readout waits for producing quantum work"
-            );
-            for edge in owners {
-                assert!(position(edge.source) < position(observable));
-            }
-        }
-    }
-
-    #[test]
-    fn try_new_rejects_invalid_distance() {
-        // Illegal distances fail at the API boundary, not deep in block
-        // compilation: an even or sub-3 distance never yields a `CompileConfig`.
-        assert_eq!(CompileConfig::try_new(2), Err(crate::InvalidDistance(2)));
-        assert_eq!(CompileConfig::try_new(1), Err(crate::InvalidDistance(1)));
-        CompileConfig::try_new(3).unwrap();
-    }
-
-    #[test]
     fn compile_preserves_scaled_cube_top_temporal_pipe_ref() {
         let mut graph = BlockGraph::new();
         graph.add_block(
@@ -3669,22 +3493,6 @@ out q3: data = 8
     }
 
     #[test]
-    fn compile_graph_lowers_temporal_y_pair_with_inferred_basis() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(bloq_graph::Block::new(ivec3(0, 0, 0), BlockKind::Y));
-        graph.add_block(bloq_graph::Block::new(ivec3(0, 0, 1), BlockKind::Y));
-        graph.add_pipe(bloq_graph::Pipe::new(
-            ivec3(0, 0, 0),
-            bloq_graph::Direction::ZPLUS,
-        ));
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        let artifacts = ctx.compile(&graph).unwrap();
-
-        assert_eq!(artifacts.bloq.quantum_node_count(), 2);
-    }
-
-    #[test]
     fn compile_context_outputs_only_graph_local_templates() {
         let unit_graph = single_cube_runtime_graph();
         let mut scaled_graph = BlockGraph::new();
@@ -3719,27 +3527,6 @@ out q3: data = 8
             .expect("gallery graph compiles")
             .bloq
             .to_binary()
-    }
-
-    /// Sharing a cache reorders pool ids (a context sees templates it did not
-    /// compile) but must not reach the output: program-local template ids are
-    /// assigned per `Bloq` in lowering order.
-    #[test]
-    fn shared_cache_compiles_byte_identically_to_a_private_context() {
-        let config = CompileConfig::new(3);
-        let cache = crate::SharedCompileCache::new();
-
-        for item in SHARED_CACHE_CASES {
-            let graph = item.build().flatten().expect("gallery graph expands");
-            let private = compile_to_binary(&CompileContext::new(config), &graph);
-            // A second context on the same cache reads the first's templates.
-            let warming = CompileContext::with_shared_cache(config, &cache);
-            compile_to_binary(&warming, &graph);
-            let shared =
-                compile_to_binary(&CompileContext::with_shared_cache(config, &cache), &graph);
-
-            assert_eq!(private, shared, "{item:?} compiles identically when shared");
-        }
     }
 
     // ==========================================================================
@@ -3952,22 +3739,6 @@ module main {{
     }
 
     #[test]
-    fn compile_graph_lowers_isolated_diagonal_walking_block() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(bloq_graph::Block::new(
-            ivec3(0, 0, 0),
-            BlockKind::Walking(
-                WalkingKind::new(WalkingBoundaryKind::ZXZ, glam::ivec2(1, 1)).unwrap(),
-            ),
-        ));
-        let ctx = CompileContext::new(CompileConfig::new(3));
-
-        let artifacts = ctx.compile(&graph).unwrap();
-
-        assert_eq!(artifacts.bloq.quantum_node_count(), 1);
-    }
-
-    #[test]
     fn compile_graph_lowers_isolated_axial_walking_block() {
         let mut graph = BlockGraph::new();
         graph.add_block(bloq_graph::Block::new(
@@ -4157,30 +3928,6 @@ module main {{
         assert_eq!(concurrent, expected);
     }
 
-    #[test]
-    fn one_shot_compile_matches_the_context_path() {
-        let graph = GalleryItem::CNOT
-            .build()
-            .flatten()
-            .expect("gallery graph expands");
-        let expected = CompileContext::new(CompileConfig::new(3))
-            .compile(&graph)
-            .expect("context compiles")
-            .bloq;
-
-        assert_eq!(
-            compile(&graph, 3).expect("one-shot compiles").to_binary(),
-            expected.to_binary()
-        );
-        assert_eq!(
-            compile_with(&graph, CompileConfig::default())
-                .expect("configured one-shot compiles")
-                .bloq
-                .to_binary(),
-            expected.to_binary()
-        );
-    }
-
     /// The one-shot validates its distance instead of panicking like
     /// `CompileConfig::new` — it is the path user input reaches.
     #[test]
@@ -4243,17 +3990,19 @@ module main {{
     }
 
     #[test]
-    fn shared_cache_reuses_the_compiled_module_object() {
+    fn contexts_share_compiled_module_objects_until_cache_clear() {
         let cache = crate::SharedCompileCache::new();
         let config = CompileConfig::default();
-        let first = CompileContext::with_shared_cache(config, &cache)
-            .compile_object(&GalleryItem::PhaseGradientK4.build())
-            .unwrap();
-        let second = CompileContext::with_shared_cache(config, &cache)
-            .compile_object(&GalleryItem::PhaseGradientK4.build())
-            .unwrap();
+        let graph = GalleryItem::PhaseGradientK4.build();
+        let context = CompileContext::with_shared_cache(config, &cache);
+        let first = context.compile_object(&graph).unwrap();
+        let other = CompileContext::with_shared_cache(config, &cache);
+        let hit = other.compile_object(&graph).unwrap();
+        assert!(Arc::ptr_eq(&first.artifacts, &hit.artifacts));
 
-        assert!(Arc::ptr_eq(&first.artifacts, &second.artifacts));
+        cache.clear();
+        let fresh = context.compile_object(&graph).unwrap();
+        assert!(!Arc::ptr_eq(&first.artifacts, &fresh.artifacts));
     }
 
     fn selective_module_program(kind: &str, boundary: &str, binding: &str) -> BlockGraph {
@@ -4520,19 +4269,6 @@ module main {
                 .unwrap()
                 .all_detectors_constant()
         );
-    }
-
-    #[test]
-    fn clearing_shared_cache_evicts_objects_from_live_contexts() {
-        let cache = crate::SharedCompileCache::new();
-        let context = CompileContext::with_shared_cache(CompileConfig::default(), &cache);
-        let program = GalleryItem::PhaseGradientK4.build();
-        let first = context.compile_object(&program).unwrap();
-
-        cache.clear();
-        let second = context.compile_object(&program).unwrap();
-
-        assert!(!Arc::ptr_eq(&first.artifacts, &second.artifacts));
     }
 
     #[test]

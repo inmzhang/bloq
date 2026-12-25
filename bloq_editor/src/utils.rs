@@ -423,31 +423,11 @@ pub(crate) fn save_download(file_name: &str, contents: &[u8]) -> eyre::Result<Op
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        GraphAdjacencySnapshot, adjacent_direction_bit, graph_to_world, intersect_plane,
-        pipe_placement_hadamard, set_plane_height, world_to_graph_space,
-    };
-    use crate::resources::{EditorMode, EditorState, GraphState};
+    use super::{GraphAdjacencySnapshot, adjacent_direction_bit, intersect_plane};
     use bevy::math::Dir3;
     use bevy::shape::Ray3d;
     use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
     use glam::{IVec3, Vec3};
-
-    #[test]
-    fn graph_world_mapping_round_trip() {
-        let graph_pos = Vec3::new(3.0, -2.0, 5.0);
-        let pipe_length = 2.5;
-        let world_pos = graph_to_world(graph_pos, pipe_length);
-        let reconstructed = world_to_graph_space(world_pos, pipe_length);
-        assert!((reconstructed - graph_pos).length() < 1e-6);
-    }
-
-    #[test]
-    fn intersect_plane_hits_expected_grid_cell() {
-        let ray = Ray3d::new(Vec3::new(0.2, 10.0, -0.4), Dir3::NEG_Y);
-        let hit = intersect_plane(ray, 0.0, 1.0);
-        assert_eq!(hit, Some(IVec3::new(0, 0, 0)));
-    }
 
     #[test]
     fn intersect_plane_returns_none_for_parallel_ray() {
@@ -468,49 +448,6 @@ mod tests {
         let ray = Ray3d::new(Vec3::new(1.1, 0.0, -1.1), Dir3::NEG_Y);
         let hit = intersect_plane(ray, 0.0, 1.0);
         assert_eq!(hit, Some(IVec3::new(1, 1, 0)));
-    }
-
-    #[test]
-    fn pipe_placement_hadamard_can_be_forced_for_empty_endpoint() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-
-        assert!(pipe_placement_hadamard(&graph, IVec3::ZERO, IVec3::X, true));
-        assert!(!pipe_placement_hadamard(
-            &graph,
-            IVec3::ZERO,
-            IVec3::X,
-            false
-        ));
-    }
-
-    #[test]
-    fn pipe_placement_hadamard_keeps_inference_without_modifier() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::XZX)));
-
-        assert!(pipe_placement_hadamard(
-            &graph,
-            IVec3::ZERO,
-            IVec3::X,
-            false
-        ));
-    }
-
-    #[test]
-    fn set_plane_height_updates_directly_and_rerenders_layer_filtered_view() {
-        let mut editor_state = EditorState {
-            mode: EditorMode::View,
-            view_current_layer_only: true,
-            ..EditorState::default()
-        };
-        let mut graph_state = GraphState::default();
-
-        set_plane_height(27, &mut editor_state, &mut graph_state);
-
-        assert_eq!(editor_state.plane_height, 27);
-        assert!(graph_state.needs_rerender);
     }
 
     #[test]

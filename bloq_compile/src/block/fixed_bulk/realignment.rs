@@ -335,20 +335,12 @@ mod tests {
     use crate::block::fixed_bulk::split_ops_into_moments;
 
     #[rstest]
-    fn test_realignment_chunk_flows(
-        #[values(3, 5, 7)] distance: u32,
-        #[values(Basis::X, Basis::Z)] top_basis: Basis,
-    ) {
-        let chunk = build_realignment_chunk(distance, top_basis).expect("realignment chunk");
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[rstest]
     fn test_realignment_chunk_merges_rotation_with_measurement(
         #[values(3, 5, 7)] distance: u32,
         #[values(Basis::X, Basis::Z)] top_basis: Basis,
     ) {
         let chunk = build_realignment_chunk(distance, top_basis).expect("realignment chunk");
+        chunk.verify_flows(None, None).unwrap();
         let moments = split_ops_into_moments(
             chunk
                 .circuit

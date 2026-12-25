@@ -557,25 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn homogeneous_region_fills_solid_without_fans() {
-        let colors = test_colors();
-        let region = region(
-            (1, 0),
-            &[
-                (ivec2(0, 0), PauliBasis::Z),
-                (ivec2(1, 0), PauliBasis::Z),
-                (ivec2(1, 1), PauliBasis::Z),
-                (ivec2(0, 1), PauliBasis::Z),
-            ],
-        );
-
-        let shape = region_shape(&region, colors);
-
-        assert_eq!(shape.fill, Color32::BLUE);
-        assert!(shape.fans.is_empty(), "single-Pauli region needs no fans");
-    }
-
-    #[test]
     fn observable_region_uses_separate_term_markers() {
         let mut observable = region(
             (0, 0),

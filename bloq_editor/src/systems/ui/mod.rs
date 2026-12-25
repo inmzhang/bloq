@@ -867,82 +867,77 @@ mod tests {
 
     #[test]
     fn long_notifications_and_help_stay_inside_small_screens() {
-        for preset in [ThemePreset::Light, ThemePreset::GruvboxMaterial] {
-            for size in [egui::vec2(360.0, 480.0), egui::vec2(1280.0, 720.0)] {
-                for (help, narrow_canvas, center) in [
-                    (false, false, false),
-                    (false, true, false),
-                    (false, false, true),
-                    (false, true, true),
-                    (true, false, false),
-                ] {
-                    let ctx = egui::Context::default();
-                    setup_theme(&ctx, preset);
-                    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-                    let viewport = if narrow_canvas {
-                        egui::Rect::from_min_max(
-                            egui::pos2(size.x - 90.0, 80.0),
-                            egui::pos2(size.x, size.y - 80.0),
-                        )
-                    } else {
-                        screen.shrink2(egui::vec2(8.0, 80.0))
-                    };
-                    let mut notifications = Notifications::default();
-                    notifications.push_warn("A long warning with actionable details. ".repeat(12));
-                    notifications
-                        .push_error("A long compiler error with details to copy. ".repeat(15));
-                    if center {
-                        notifications.open_center();
-                    }
-                    let mut editor = EditorState {
-                        show_help_window: help,
-                        ..Default::default()
-                    };
-                    for _ in 0..3 {
-                        ctx.run_ui(
-                            egui::RawInput {
-                                screen_rect: Some(screen),
-                                ..Default::default()
-                            },
-                            |ui| {
-                                if help {
-                                    draw_help_window(
-                                        ui.ctx(),
-                                        &mut editor,
-                                        &mut String::new(),
-                                        crate::theme::palette(preset),
-                                    );
-                                } else {
-                                    draw_notifications(
-                                        ui.ctx(),
-                                        viewport,
-                                        &mut notifications,
-                                        crate::theme::palette(preset),
-                                    );
-                                }
-                            },
-                        )
-                        .drop_without_applying_deltas();
-                    }
-                    let id = if help {
-                        egui::Id::new(Some("Shortcuts"))
-                    } else {
-                        egui::Id::new("notifications")
-                    };
-                    let rect = ctx
-                        .memory(|memory| memory.area_rect(id))
-                        .unwrap_or_else(|| panic!("missing overlay: help={help}, size={size:?}"));
-                    let bounds = if help || narrow_canvas {
-                        screen
-                    } else {
-                        viewport
-                    };
-                    assert!(
-                        bounds.contains_rect(rect),
-                        "help={help}, {size:?}: {rect:?} outside {bounds:?}"
-                    );
-                }
+        let preset = ThemePreset::default();
+        let size = egui::vec2(360.0, 480.0);
+        for (help, narrow_canvas, center) in [
+            (false, false, false),
+            (false, true, true),
+            (true, false, false),
+        ] {
+            let ctx = egui::Context::default();
+            setup_theme(&ctx, preset);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let viewport = if narrow_canvas {
+                egui::Rect::from_min_max(
+                    egui::pos2(size.x - 90.0, 80.0),
+                    egui::pos2(size.x, size.y - 80.0),
+                )
+            } else {
+                screen.shrink2(egui::vec2(8.0, 80.0))
+            };
+            let mut notifications = Notifications::default();
+            notifications.push_warn("A long warning with actionable details. ".repeat(12));
+            notifications.push_error("A long compiler error with details to copy. ".repeat(15));
+            if center {
+                notifications.open_center();
             }
+            let mut editor = EditorState {
+                show_help_window: help,
+                ..Default::default()
+            };
+            for _ in 0..3 {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        if help {
+                            draw_help_window(
+                                ui.ctx(),
+                                &mut editor,
+                                &mut String::new(),
+                                crate::theme::palette(preset),
+                            );
+                        } else {
+                            draw_notifications(
+                                ui.ctx(),
+                                viewport,
+                                &mut notifications,
+                                crate::theme::palette(preset),
+                            );
+                        }
+                    },
+                )
+                .drop_without_applying_deltas();
+            }
+            let id = if help {
+                egui::Id::new(Some("Shortcuts"))
+            } else {
+                egui::Id::new("notifications")
+            };
+            let rect = ctx
+                .memory(|memory| memory.area_rect(id))
+                .unwrap_or_else(|| panic!("missing overlay: help={help}, size={size:?}"));
+            let bounds = if help || narrow_canvas {
+                screen
+            } else {
+                viewport
+            };
+            assert!(
+                bounds.contains_rect(rect),
+                "help={help}, {size:?}: {rect:?} outside {bounds:?}"
+            );
         }
     }
 

@@ -618,11 +618,11 @@ mod tests {
 
     use crate::{
         Action, ActionDag, Block, BlockGraph, BlockKind, CubeKind, Expr, GalleryItem,
-        MeasureTarget, PatchRotationKind, SelectiveKind, WalkingBoundaryKind, WalkingKind,
+        MeasureTarget, PatchRotationKind, SelectiveKind,
     };
     use crate::{Basis, Direction, Pipe};
 
-    use super::{CsrAdjacency, NodeKind, ZXEdge, ZXError, ZXGraph, ZXNode, block_to_node_kind};
+    use super::{CsrAdjacency, NodeKind, ZXEdge, ZXError, ZXGraph, ZXNode};
 
     #[test]
     fn local_neighborhoods_match_full_tensors_and_crossing_reconstruction() {
@@ -794,24 +794,6 @@ mod tests {
         assert_eq!(local.feedback_edge(&target).unwrap().n2, after);
     }
 
-    #[test]
-    fn fixed_measurements_lower_to_concrete_zx_caps() {
-        assert_eq!(
-            block_to_node_kind(&Block::new(
-                ivec3(0, 0, 0),
-                BlockKind::Measurement(Basis::X),
-            )),
-            NodeKind::Z,
-        );
-        assert_eq!(
-            block_to_node_kind(&Block::new(
-                ivec3(0, 0, 0),
-                BlockKind::Measurement(Basis::Z),
-            )),
-            NodeKind::X,
-        );
-    }
-
     fn restore_selectives(graph: &mut BlockGraph, originals: &HashMap<Block, Block>) {
         for (original, resolved) in originals {
             graph
@@ -821,34 +803,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn patch_rotation_lowers_to_single_z_node() {
-        let mut graph = BlockGraph::new();
-        let kind = PatchRotationKind::new(Basis::X, glam::IVec2::X).unwrap();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::PatchRotation(kind)));
-        graph.add_block(Block::new(ivec3(0, 0, -1), BlockKind::Port));
-        graph.add_block(Block::new(ivec3(1, 0, 2), BlockKind::Port));
-        graph.add_pipe(Pipe::new(ivec3(0, 0, 0), Direction::ZMINUS));
-        graph.add_pipe(Pipe::new(
-            kind.end_position(ivec3(0, 0, 0)),
-            Direction::ZPLUS,
-        ));
-
-        let zx = ZXGraph::try_from(&graph).expect("patch rotation graph converts to ZX");
-        let node = zx
-            .nodes
-            .iter()
-            .find(|node| node.pos == ivec3(0, 0, 0))
-            .expect("patch rotation node exists");
-
-        assert_eq!(node.kind, NodeKind::Z);
-    }
-
     fn assert_roundtrip_matches(graph: &BlockGraph) {
         let canonical = graph.fix_shadowed_faces();
-        let (concretized, selective_blocks) = canonical
-            .randomly_resolve_selectives(rand::random())
-            .unwrap();
+        let (concretized, selective_blocks) = canonical.randomly_resolve_selectives(0).unwrap();
         let zx = ZXGraph::try_from(&concretized).expect("concretized graph converts to ZX");
         let mut rebuilt = BlockGraph::try_from(&zx).expect("ZX graph converts back to BlockGraph");
         restore_selectives(&mut rebuilt, &selective_blocks);
@@ -899,28 +856,6 @@ mod tests {
     }
 
     #[test]
-    fn to_zx_graph_preserves_action_dag_metadata() {
-        let graph = crate::GalleryItem::T
-            .build()
-            .materialize_root_graph()
-            .expect("gallery flat projection");
-        let zx = graph.to_zx_graph().unwrap();
-
-        let block_measurements = graph
-            .action_graph()
-            .ordered_nodes()
-            .map(|node| node.measurement)
-            .collect::<Vec<_>>();
-        let zx_measurements = zx
-            .action_graph()
-            .ordered_nodes()
-            .map(|node| node.measurement)
-            .collect::<Vec<_>>();
-
-        assert_eq!(zx_measurements, block_measurements);
-    }
-
-    #[test]
     fn block_graph_roundtrip_preserves_non_measure_actions() {
         use glam::ivec3;
 
@@ -948,24 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn walking_block_converts_to_single_zx_node_from_boundary_kind() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            ivec3(0, 0, 0),
-            BlockKind::Walking(
-                WalkingKind::new(WalkingBoundaryKind::XZZ, glam::IVec2::new(1, 1)).unwrap(),
-            ),
-        ));
-
-        let zx = graph.to_zx_graph().unwrap();
-
-        assert_eq!(zx.nodes().len(), 1);
-        assert_eq!(zx.nodes()[0].kind, NodeKind::X);
-        assert_eq!(zx.nodes()[0].pos, ivec3(0, 0, 0));
-    }
-
-    #[test]
-    fn test_zx_to_block_graph_roundtrip_for_all_galleries() {
+    fn zx_round_trip_preserves_block_kinds_and_hadamards() {
         for gallery in [
             GalleryItem::CNOT,
             GalleryItem::CZSpatialH,

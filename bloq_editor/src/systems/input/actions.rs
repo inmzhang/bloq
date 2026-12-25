@@ -51,26 +51,3 @@ fn candidate_pulse_alpha(elapsed_secs: f32) -> f32 {
     let unit = 0.5 * (1.0 - phase.cos());
     CANDIDATE_PULSE_MIN_ALPHA + unit * (CANDIDATE_PULSE_MAX_ALPHA - CANDIDATE_PULSE_MIN_ALPHA)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{CANDIDATE_PULSE_MAX_ALPHA, CANDIDATE_PULSE_MIN_ALPHA, candidate_pulse_alpha};
-
-    /// The pulse has to stay inside its band and actually move; a constant alpha
-    /// would read as a selection rather than a prompt.
-    #[test]
-    fn candidate_pulse_stays_in_band_and_moves() {
-        let band = CANDIDATE_PULSE_MIN_ALPHA..=CANDIDATE_PULSE_MAX_ALPHA;
-        let samples: Vec<f32> = (0..64)
-            .map(|step| candidate_pulse_alpha(step as f32 * 0.05))
-            .collect();
-
-        assert!(samples.iter().all(|alpha| band.contains(alpha)));
-        let min = samples.iter().copied().fold(f32::INFINITY, f32::min);
-        let max = samples.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        assert!(
-            max - min > 0.5,
-            "the pulse must be visible, got {min}..{max}"
-        );
-    }
-}

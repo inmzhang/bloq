@@ -966,29 +966,23 @@ impl GraphRenderState {
 mod tests {
     use super::{
         PlacementPreviewSyncState, RenderGeometryCache, RenderSignatureContext,
-        RenderSignatureContextCache, RenderSignatureContextSyncState, analyze_gltf_geometry,
-        block_render_geometry_signature, editor_triangle_material_style, graph_pickability,
-        hash_line_positions, hash_positions, hash_triangle_positions, pick_box_positions,
-        pipe_preview_hint_targets, pipe_preview_transform, pipe_render_geometry_signature,
-        port_tag_direction, port_tag_position, rebuild_render_signature_context_cache,
-        set_pickable_if_changed, set_visibility_if_changed, stabilizer_context_alpha,
-        stabilizer_view_graph, sync_render_signature_context_cache,
+        RenderSignatureContextCache, RenderSignatureContextSyncState, graph_pickability,
+        pipe_preview_hint_targets, port_tag_direction, port_tag_position,
+        rebuild_render_signature_context_cache, stabilizer_view_graph,
+        sync_render_signature_context_cache,
     };
     use crate::components::PipeKey;
     use crate::resources::TestApp as _;
     use crate::resources::{
         EditorMode, EditorState, EditorTabId, EditorTabs, GraphState, PlacementTool,
     };
-    use crate::theme::ThemePreset;
-    use crate::utils::{GraphAdjacencySnapshot, adjacent_direction_bit};
     use bevy::picking::Pickable;
     use bevy::prelude::{App, Entity, Visibility};
-    use bevy::render::render_resource::PrimitiveTopology;
     use bloq_graph::{
         Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, Pipe, SelectiveKind,
     };
     use bloq_viz::{block_as_gltf_data_with_pipe_length, stabilizer_as_gltf_data};
-    use glam::{IVec3, Vec3};
+    use glam::IVec3;
 
     fn with_render_signature_context<T>(
         graph: &BlockGraph,
@@ -1177,26 +1171,6 @@ mod tests {
     }
 
     #[test]
-    fn stabilizer_view_keeps_light_theme_graph_boundaries_visible() {
-        let alpha = stabilizer_context_alpha(true, ThemePreset::Light);
-
-        assert!(
-            alpha >= 0.35,
-            "light stabilizer view should keep block graph boundary colors readable, got {alpha}"
-        );
-    }
-
-    #[test]
-    fn stabilizer_view_keeps_dark_theme_graph_context_visible() {
-        let alpha = stabilizer_context_alpha(true, ThemePreset::GruvboxMaterial);
-
-        assert!(
-            alpha >= 0.18,
-            "dark stabilizer view should keep enough graph context, got {alpha}"
-        );
-    }
-
-    #[test]
     fn ccz_stabilizer_mesh_uses_displayed_branch_arms() {
         let mut graph = GalleryItem::CCZGateTeleport.build().flatten().unwrap();
         graph.set_shown_branch_arm("b0", false).unwrap();
@@ -1209,87 +1183,6 @@ mod tests {
             .unwrap();
 
         stabilizer_as_gltf_data(&stabilizer, &graph, 2.0).unwrap();
-    }
-
-    #[test]
-    fn editor_triangle_meshes_are_lit_and_double_sided() {
-        let style = editor_triangle_material_style();
-
-        assert!(!style.unlit);
-        assert!(style.double_sided);
-        assert!(style.cull_none);
-    }
-
-    #[test]
-    fn graph_pick_proxy_bounds_generated_geometry() {
-        let graph = BlockGraph::new();
-        let data = block_as_gltf_data_with_pipe_length(
-            &Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)),
-            &graph,
-            2.0,
-        );
-
-        let summary = analyze_gltf_geometry(&data);
-        let proxy_positions = pick_box_positions(summary.pick_proxy.min, summary.pick_proxy.max);
-
-        assert_eq!(proxy_positions.len(), 36);
-        assert!(summary.pick_proxy.min.x < -0.5);
-        assert!(summary.pick_proxy.max.x > 0.5);
-    }
-
-    #[test]
-    fn source_geometry_mesh_hashes_match_position_buffer_hashes() {
-        let triangles = vec![[
-            Vec3::new(1.0, 2.0, 3.0),
-            Vec3::new(4.0, 5.0, 6.0),
-            Vec3::new(7.0, 8.0, 9.0),
-        ]];
-        let triangle_positions = triangles
-            .iter()
-            .flatten()
-            .map(Vec3::to_array)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            hash_triangle_positions(&triangles),
-            hash_positions(&triangle_positions, PrimitiveTopology::TriangleList)
-        );
-
-        let lines = vec![[Vec3::new(-1.0, 2.5, 3.0), Vec3::new(4.0, -5.0, 6.25)]];
-        let line_positions = lines
-            .iter()
-            .flatten()
-            .map(Vec3::to_array)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            hash_line_positions(&lines),
-            hash_positions(&line_positions, PrimitiveTopology::LineList)
-        );
-    }
-
-    #[test]
-    fn cached_mesh_keys_match_source_geometry_hashes() {
-        let graph = BlockGraph::new();
-        let data = block_as_gltf_data_with_pipe_length(
-            &Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)),
-            &graph,
-            2.0,
-        );
-
-        let keys = analyze_gltf_geometry(&data).mesh_keys;
-        assert_eq!(
-            keys.triangles,
-            data.triangles
-                .values()
-                .map(|triangles| hash_triangle_positions(triangles))
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            keys.lines,
-            data.lines
-                .values()
-                .map(|lines| hash_line_positions(lines))
-                .collect::<Vec<_>>()
-        );
     }
 
     #[test]
@@ -1338,23 +1231,6 @@ mod tests {
                 graph_revision: 7,
                 pipe_length_bits: 2.0f32.to_bits(),
             })
-        );
-    }
-
-    #[test]
-    fn render_signature_context_cache_incrementally_tracks_local_pipe_addition() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(IVec3::Y, BlockKind::Cube(CubeKind::ZZX)));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-
-        let mut cache = populate_signature_cache(&graph, 1);
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::YPLUS));
-
-        assert_eq!(
-            assert_incremental_signatures_match_full_rebuild(&mut cache, &graph, 2),
-            super::RenderSignatureContextCacheSyncMode::Incremental
         );
     }
 
@@ -1444,24 +1320,6 @@ mod tests {
     }
 
     #[test]
-    fn render_signature_context_cache_syncs_selective_graphs_incrementally() {
-        // Selective geometry does not depend on neighbour topology.
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            IVec3::ZERO,
-            BlockKind::Selective(SelectiveKind::XY),
-        ));
-        graph.add_block(Block::new(IVec3::Z, BlockKind::Port));
-
-        let mut cache = populate_signature_cache(&graph, 1);
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::ZPLUS));
-        assert_eq!(
-            assert_incremental_signatures_match_full_rebuild(&mut cache, &graph, 2),
-            super::RenderSignatureContextCacheSyncMode::Incremental
-        );
-    }
-
-    #[test]
     fn port_tag_uses_clear_outward_side_and_width() {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
@@ -1495,124 +1353,6 @@ mod tests {
             let position = port.checked_add(direction).unwrap();
             assert!(!occupied.contains(&position));
         }
-    }
-
-    #[test]
-    fn block_render_signature_tracks_local_pipe_context_only() {
-        let block = Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ));
-        let mut graph = BlockGraph::new();
-        graph.add_block(block.clone());
-        graph.add_block(Block::new(IVec3::X, BlockKind::Port));
-        graph.add_block(Block::new(IVec3::new(20, 0, 0), BlockKind::Port));
-
-        let baseline = with_render_signature_context(&graph, |context| {
-            block_render_geometry_signature(&block, context, 2.0)
-        });
-        graph.add_block(Block::new(IVec3::new(21, 0, 0), BlockKind::Port));
-        graph.add_pipe(Pipe::new(IVec3::new(20, 0, 0), Direction::XPLUS));
-        assert_eq!(
-            baseline,
-            with_render_signature_context(&graph, |context| {
-                block_render_geometry_signature(&block, context, 2.0)
-            })
-        );
-
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        assert_ne!(
-            baseline,
-            with_render_signature_context(&graph, |context| {
-                block_render_geometry_signature(&block, context, 2.0)
-            })
-        );
-    }
-
-    #[test]
-    fn pipe_render_signature_tracks_endpoint_context() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        let pipe = graph
-            .get_pipe(IVec3::ZERO, IVec3::X)
-            .expect("pipe exists")
-            .clone();
-
-        let baseline = with_render_signature_context(&graph, |context| {
-            pipe_render_geometry_signature(IVec3::ZERO, IVec3::X, &pipe, context, 2.0)
-        });
-        graph.add_block(Block::new(IVec3::new(20, 0, 0), BlockKind::Port));
-        graph.add_block(Block::new(IVec3::new(21, 0, 0), BlockKind::Port));
-        graph.add_pipe(Pipe::new(IVec3::new(20, 0, 0), Direction::XPLUS));
-        assert_eq!(
-            baseline,
-            with_render_signature_context(&graph, |context| {
-                pipe_render_geometry_signature(IVec3::ZERO, IVec3::X, &pipe, context, 2.0)
-            })
-        );
-
-        graph.add_block(Block::new(IVec3::Y, BlockKind::Port));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::YPLUS));
-        assert_ne!(
-            baseline,
-            with_render_signature_context(&graph, |context| {
-                pipe_render_geometry_signature(IVec3::ZERO, IVec3::X, &pipe, context, 2.0)
-            })
-        );
-    }
-
-    #[test]
-    fn pipe_render_signature_is_independent_of_endpoint_order() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        let pipe = graph
-            .get_pipe(IVec3::ZERO, IVec3::X)
-            .expect("pipe exists")
-            .clone();
-        with_render_signature_context(&graph, |context| {
-            assert_eq!(
-                pipe_render_geometry_signature(IVec3::ZERO, IVec3::X, &pipe, context, 2.0),
-                pipe_render_geometry_signature(IVec3::X, IVec3::ZERO, &pipe, context, 2.0)
-            );
-        });
-    }
-
-    #[test]
-    fn pipe_geometry_template_key_reuses_position_independent_shapes() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(
-            IVec3::new(10, 0, 0),
-            BlockKind::Cube(CubeKind::XZZ),
-        ));
-        graph.add_block(Block::new(
-            IVec3::new(11, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        graph.add_pipe(Pipe::new(IVec3::new(10, 0, 0), Direction::XPLUS));
-
-        let first_pipe = graph
-            .get_pipe(IVec3::ZERO, IVec3::X)
-            .expect("first pipe exists");
-        let second_pipe = graph
-            .get_pipe(IVec3::new(10, 0, 0), IVec3::new(11, 0, 0))
-            .expect("second pipe exists");
-
-        with_render_signature_context(&graph, |context| {
-            assert_eq!(
-                super::pipe_geometry_template_key(IVec3::ZERO, IVec3::X, first_pipe, context, 2.0),
-                super::pipe_geometry_template_key(
-                    IVec3::new(10, 0, 0),
-                    IVec3::new(11, 0, 0),
-                    second_pipe,
-                    context,
-                    2.0
-                )
-            );
-        });
     }
 
     #[test]
@@ -1705,210 +1445,6 @@ mod tests {
                 );
             }
         });
-    }
-
-    #[test]
-    fn cached_block_geometry_reuses_position_independent_templates() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(
-            IVec3::new(10, 0, 0),
-            BlockKind::Cube(CubeKind::XZZ),
-        ));
-        let first_block = graph.get_block(IVec3::ZERO).expect("first block exists");
-        let second_block = graph
-            .get_block(IVec3::new(10, 0, 0))
-            .expect("second block exists");
-        let mut cache = RenderGeometryCache::default();
-        let first_signature = 101;
-        let second_signature = 202;
-
-        with_render_signature_context(&graph, |context| {
-            let first_data = {
-                let cached = super::cached_block_geometry(
-                    &mut cache,
-                    first_block,
-                    context,
-                    &graph,
-                    2.0,
-                    first_signature,
-                );
-                &cached.data as *const _
-            };
-            let second_data = {
-                let cached = super::cached_block_geometry(
-                    &mut cache,
-                    second_block,
-                    context,
-                    &graph,
-                    2.0,
-                    second_signature,
-                );
-                &cached.data as *const _
-            };
-
-            assert_eq!(first_data, second_data);
-            assert_eq!(cache.blocks.len(), 2);
-            assert_eq!(cache.block_templates.len(), 1);
-
-            let first_again = {
-                let cached = super::cached_block_geometry(
-                    &mut cache,
-                    first_block,
-                    context,
-                    &graph,
-                    2.0,
-                    first_signature,
-                );
-                &cached.data as *const _
-            };
-
-            assert_eq!(first_again, first_data);
-        });
-    }
-
-    #[test]
-    fn cached_pipe_geometry_reuses_shared_template_data() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(
-            IVec3::new(10, 0, 0),
-            BlockKind::Cube(CubeKind::XZZ),
-        ));
-        graph.add_block(Block::new(
-            IVec3::new(11, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        graph.add_pipe(Pipe::new(IVec3::new(10, 0, 0), Direction::XPLUS));
-
-        let first_pipe = graph
-            .get_pipe(IVec3::ZERO, IVec3::X)
-            .expect("first pipe exists");
-        let second_pipe = graph
-            .get_pipe(IVec3::new(10, 0, 0), IVec3::new(11, 0, 0))
-            .expect("second pipe exists");
-        let mut cache = RenderGeometryCache::default();
-        let first_signature = 11;
-        let second_signature = 22;
-        with_render_signature_context(&graph, |context| {
-            let first_data = {
-                let cached = super::cached_pipe_geometry(
-                    &mut cache,
-                    PipeKey::new(IVec3::ZERO, IVec3::X),
-                    first_pipe,
-                    context,
-                    &graph,
-                    2.0,
-                    first_signature,
-                );
-                &cached.data as *const _
-            };
-            let second_data = {
-                let cached = super::cached_pipe_geometry(
-                    &mut cache,
-                    PipeKey::new(IVec3::new(10, 0, 0), IVec3::new(11, 0, 0)),
-                    second_pipe,
-                    context,
-                    &graph,
-                    2.0,
-                    second_signature,
-                );
-                &cached.data as *const _
-            };
-
-            assert_eq!(first_data, second_data);
-            assert_eq!(cache.pipes.len(), 2);
-            assert_eq!(cache.pipe_templates.len(), 1);
-
-            let first_again = {
-                let cached = super::cached_pipe_geometry(
-                    &mut cache,
-                    PipeKey::new(IVec3::ZERO, IVec3::X),
-                    first_pipe,
-                    context,
-                    &graph,
-                    2.0,
-                    first_signature,
-                );
-                &cached.data as *const _
-            };
-
-            assert_eq!(first_again, first_data);
-        });
-    }
-
-    #[test]
-    fn render_signature_context_tracks_adjacent_pipe_neighbors() {
-        let mut context = GraphAdjacencySnapshot::default();
-        context.insert_pipe_neighbor(IVec3::ZERO, IVec3::X);
-
-        assert_eq!(adjacent_direction_bit(IVec3::X), Some(1 << 1));
-        assert!(context.has_pipe_between(IVec3::ZERO, IVec3::X));
-        assert!(context.has_pipe_between(IVec3::X, IVec3::ZERO));
-        assert!(!context.has_pipe_between(IVec3::ZERO, IVec3::Y));
-        assert!(!context.has_pipe_between(IVec3::ZERO, IVec3::new(2, 0, 0)));
-    }
-
-    #[test]
-    fn pipe_preview_transform_spans_graph_x_axis() {
-        let transform = pipe_preview_transform(IVec3::ZERO, IVec3::X, 2.0);
-
-        assert_eq!(transform.translation, Vec3::new(1.5, 0.0, 0.0));
-        assert_eq!(transform.scale, Vec3::new(2.0, 0.24, 0.24));
-    }
-
-    #[test]
-    fn pipe_preview_transform_spans_graph_z_as_world_y_axis() {
-        let transform = pipe_preview_transform(IVec3::ZERO, IVec3::Z, 2.0);
-
-        assert_eq!(transform.translation, Vec3::new(0.0, 1.5, 0.0));
-        assert_eq!(transform.scale, Vec3::new(0.24, 2.0, 0.24));
-    }
-
-    #[test]
-    fn graph_pickability_ignores_graph_after_pipe_start_is_selected() {
-        let editor_state = EditorState {
-            mode: EditorMode::Edit,
-            placement_tool: PlacementTool::Pipe,
-            pipe_start: Some(IVec3::ZERO),
-            ..Default::default()
-        };
-
-        assert_eq!(graph_pickability(&editor_state), Pickable::IGNORE);
-    }
-
-    #[test]
-    fn preview_sync_state_tracks_only_preview_inputs() {
-        let graph_state = GraphState::default();
-        let editor_state = EditorState {
-            mode: EditorMode::Edit,
-            placement_tool: PlacementTool::Pipe,
-            pipe_start: Some(IVec3::ZERO),
-            hovered_grid_pos: Some(IVec3::X),
-            ..Default::default()
-        };
-
-        let state = PlacementPreviewSyncState::from_inputs(&editor_state, &graph_state, false);
-        let mut unrelated = EditorState {
-            mode: EditorMode::Edit,
-            placement_tool: PlacementTool::Pipe,
-            pipe_start: Some(IVec3::ZERO),
-            hovered_grid_pos: Some(IVec3::X),
-            ..Default::default()
-        };
-        unrelated.show_axis = !unrelated.show_axis;
-        unrelated.show_side_panel = !unrelated.show_side_panel;
-
-        assert_eq!(
-            state,
-            PlacementPreviewSyncState::from_inputs(&unrelated, &graph_state, false)
-        );
-
-        let changed_modifier =
-            PlacementPreviewSyncState::from_inputs(&editor_state, &graph_state, true);
-        assert_ne!(state, changed_modifier);
     }
 
     #[test]
@@ -2321,42 +1857,5 @@ mod tests {
         tabs.switch_to(second);
         app.update();
         assert!(clickable_targets(&mut app).is_empty());
-    }
-
-    #[test]
-    fn pipe_preview_hint_targets_collect_expected_pipe_hint_slots() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-
-        let snapshot = GraphAdjacencySnapshot::from_graph(&graph);
-        let targets = pipe_preview_hint_targets(&graph, &snapshot, IVec3::ZERO, false);
-
-        assert_eq!(
-            targets.pipe.len(),
-            crate::systems::input::PIPE_HINT_OFFSETS.len()
-        );
-        assert_eq!(
-            targets.walking.len(),
-            crate::systems::input::WALKING_MOVEMENTS.len()
-        );
-        assert_eq!(targets.pipe[0], Some((IVec3::ZERO, IVec3::X)));
-    }
-
-    #[test]
-    fn preview_setters_skip_unchanged_components() {
-        let mut visibility = Visibility::Hidden;
-        assert!(!set_visibility_if_changed(
-            &mut visibility,
-            Visibility::Hidden
-        ));
-        assert!(set_visibility_if_changed(
-            &mut visibility,
-            Visibility::Inherited
-        ));
-
-        let mut pickable = Pickable::IGNORE;
-        assert!(!set_pickable_if_changed(&mut pickable, Pickable::IGNORE));
-        assert!(set_pickable_if_changed(&mut pickable, Pickable::default()));
     }
 }

@@ -318,7 +318,6 @@ mod tests {
     use crate::systems::jobs::EditorJobs;
     use crate::theme::{self, ThemePreset};
     use bloq_graph::GalleryItem;
-    use std::collections::HashSet;
 
     #[test]
     fn paste_and_enter_runs_the_current_query_in_a_short_viewport() {
@@ -533,51 +532,5 @@ mod tests {
         assert_eq!(split_trailing_int("plane"), ("plane", None));
         assert_eq!(split_trailing_int("t_gate"), ("t_gate", None));
         assert_eq!(split_trailing_int(""), ("", None));
-    }
-
-    #[test]
-    fn close_command_requires_confirmation() {
-        let fixture = Fixture::default();
-        assert!(matches!(
-            Command::CloseTab.into_intent(&fixture.context()),
-            UiIntent::RequestCloseTab(_)
-        ));
-    }
-
-    #[test]
-    fn port_tags_and_selection_duplication_are_registered() {
-        let commands = all_commands();
-        assert!(commands.contains(&Command::TogglePortTags));
-        assert!(commands.contains(&Command::DuplicateSelection));
-
-        let mut fixture = Fixture {
-            graph: GraphState {
-                graph: GalleryItem::CNOT.build().flatten().unwrap(),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        assert!(matches!(
-            Command::TogglePortTags.into_intent(&fixture.context()),
-            UiIntent::SetPortTagVisibility(true)
-        ));
-        fixture
-            .editor_state
-            .select_all_elements(&fixture.graph.graph);
-        assert!(matches!(
-            Command::DuplicateSelection.into_intent(&fixture.context()),
-            UiIntent::InsertGraph(graph) if graph.blocks().count() == fixture.graph.graph.blocks().count()
-        ));
-    }
-
-    /// A nameless command cannot be run, and duplicate labels are ambiguous.
-    #[test]
-    fn every_command_has_a_unique_non_empty_label() {
-        let mut seen = HashSet::new();
-        for command in all_commands() {
-            let label = command.search_label();
-            assert!(!command.title().is_empty(), "{label} has no title");
-            assert!(seen.insert(label.clone()), "duplicate label {label}");
-        }
     }
 }

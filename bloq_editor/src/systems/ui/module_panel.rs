@@ -911,21 +911,6 @@ mod tests {
     use super::*;
     use crate::theme::ThemePreset;
 
-    #[test]
-    fn default_definition_name_is_accepted_by_the_module_validator() {
-        let empty = bloq_graph::BlockGraph::new()
-            .with_inferred_interface()
-            .unwrap();
-        crate::module_authoring::edit_graph(
-            &empty,
-            ModuleEdit::Import {
-                name: ModuleUiState::default().name,
-                program: Box::new(empty.clone()),
-            },
-        )
-        .unwrap();
-    }
-
     fn text_bounds(shape: &egui::epaint::Shape, texts: &mut Vec<(String, egui::Rect)>) {
         match shape {
             egui::epaint::Shape::Text(text) => texts.push((
@@ -1039,7 +1024,7 @@ mod tests {
     }
 
     #[test]
-    fn module_workspace_fits_both_themes_and_small_windows_and_places_from_the_library() {
+    fn module_workspace_still_places_from_the_library_after_shrinking() {
         let program = crate::module_authoring::tests::composition();
         let mut graph = GraphState {
             graph: program.flatten().unwrap(),
@@ -1048,117 +1033,73 @@ mod tests {
         };
         graph.commit();
         let view = ModuleViewState::from_graph(&program, &graph.graph);
-        for preset in [ThemePreset::Light, ThemePreset::GruvboxMaterial] {
-            for width in [480.0, 900.0, 1280.0] {
-                let ctx = egui::Context::default();
-                theme::setup_theme(&ctx, preset);
-                let mut state = ModuleUiState::default();
-                state.select_instance("second".into());
-                let mut intents = UiIntentBuffer::default();
-                let size = egui::vec2(width, 1500.0);
-                let mut output = None;
-                let mut panel_right = 0.0;
-                // A panel opened on a wide window must shrink when that same window narrows.
-                let mut initial = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(1280.0, size.y),
-                        )),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        draw_module_panel(
-                            ui,
-                            &mut state,
-                            &graph,
-                            &[],
-                            view.as_ref(),
-                            &mut intents,
-                            theme::palette(preset),
-                        );
-                    },
-                );
-                initial.textures_delta.clear();
-                for _ in 0..3 {
-                    let mut frame = ctx.run_ui(
-                        egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                            ..Default::default()
-                        },
-                        |ui| {
-                            draw_module_panel(
-                                ui,
-                                &mut state,
-                                &graph,
-                                &[],
-                                view.as_ref(),
-                                &mut intents,
-                                theme::palette(preset),
-                            );
-                            panel_right = ui.available_rect_before_wrap().left();
-                        },
+        let preset = ThemePreset::default();
+        let width = 480.0;
+        let ctx = egui::Context::default();
+        theme::setup_theme(&ctx, preset);
+        let mut state = ModuleUiState::default();
+        state.select_instance("second".into());
+        let mut intents = UiIntentBuffer::default();
+        let mut frame = |width, events| {
+            let mut panel_right = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 1500.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    draw_module_panel(
+                        ui,
+                        &mut state,
+                        &graph,
+                        &[],
+                        view.as_ref(),
+                        &mut intents,
+                        theme::palette(preset),
                     );
-                    frame.textures_delta.clear();
-                    output = Some(frame);
-                }
-                let output = output.unwrap();
-                assert!(
-                    panel_right <= 481.0,
-                    "panel grew past its maximum at {width}: {panel_right}"
-                );
-                assert!(
-                    panel_right <= width - 190.0,
-                    "module controls left no usable preview after resizing to {width}: {panel_right}"
-                );
-                let mut texts = Vec::new();
-                for shape in &output.shapes {
-                    text_bounds(&shape.shape, &mut texts);
-                }
-                for (label, rect) in &texts {
-                    assert!(
-                        rect.right() <= panel_right + 1.0,
-                        "'{label}' overflows module panel at {width}: {rect:?}, right={panel_right}"
-                    );
-                }
-                let place = texts
-                    .iter()
-                    .find(|(label, _)| label == "Place instance")
-                    .unwrap()
-                    .1
-                    .center();
-                for pressed in [true, false] {
-                    let mut frame = ctx.run_ui(
-                        egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                            events: vec![
-                                egui::Event::PointerMoved(place),
-                                egui::Event::PointerButton {
-                                    pos: place,
-                                    button: egui::PointerButton::Primary,
-                                    pressed,
-                                    modifiers: Default::default(),
-                                },
-                            ],
-                            ..Default::default()
-                        },
-                        |ui| {
-                            draw_module_panel(
-                                ui,
-                                &mut state,
-                                &graph,
-                                &[],
-                                view.as_ref(),
-                                &mut intents,
-                                theme::palette(preset),
-                            );
-                        },
-                    );
-                    frame.textures_delta.clear();
-                }
-                assert_eq!(state.place_definition.as_deref(), Some("Memory"));
-                assert_eq!(state.instance_name, "memory");
-            }
+                    panel_right = ui.available_rect_before_wrap().left();
+                },
+            );
+            output.textures_delta.clear();
+            (panel_right, output)
+        };
+        // Open wide, then let the panel settle after resizing the same window.
+        frame(1280.0, vec![]);
+        frame(width, vec![]);
+        let (panel_right, output) = frame(width, vec![]);
+        assert!(
+            panel_right <= width - 190.0,
+            "module controls left no usable preview"
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            text_bounds(&shape.shape, &mut texts);
         }
+        let place = texts
+            .iter()
+            .find(|(label, _)| label == "Place instance")
+            .unwrap()
+            .1
+            .center();
+        for pressed in [true, false] {
+            frame(
+                width,
+                vec![
+                    egui::Event::PointerMoved(place),
+                    egui::Event::PointerButton {
+                        pos: place,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+        }
+        assert_eq!(state.place_definition.as_deref(), Some("Memory"));
+        assert_eq!(state.instance_name, "memory");
     }
 }

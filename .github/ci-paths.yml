@@ -1,30 +1,33 @@
-# Shared Cargo inputs affect every build. The action expands these YAML anchors.
+# Shared build inputs and suite selection affect every build.
 # Keep fixture/assets rules: they include source inputs outside src/.
 rust:
-  - &cargo
+  - &shared
     - 'Cargo.lock'
     - 'rust-toolchain.toml'
     - '.cargo/**'
     - 'justfile'
-    - '.github/workflows/{ci,site-build,package-build}.yml'
+    - '.github/workflows/ci.yml'
     - '.github/ci-paths.yml'
-    - '**/Cargo.toml'
-    - '**/build.rs'
+    - 'tools/check_ci.py'
+    # docs/examples has an independent workspace.
+    - 'Cargo.toml'
+    - '*/Cargo.toml'
+    - '*/build.rs'
   - 'clippy.toml'
   - 'bloq*/src/**'
   - 'bloq*/tests/**'
   - 'bloq*/benches/**'
   - 'bloq*/examples/**'
   - 'bloq*/assets/**'
-  - 'bloq_sim/README.md'
-  - 'bloq_editor/desktop/**'
   - 'THIRD-PARTY-NOTICES.txt'
   - 'bloq_py/THIRD-PARTY-NOTICES.txt'
-  - 'tools/{release_build,test_release_build,check_ci}.py'
   - 'tools/third_party_licenses.{py,json}'
   - 'xtask/**'
   - 'docs/fixtures/**'
-  - '!bloq_py/tests/**'
+  - 'docs/_static/constructions/spatial-hadamard-*.blog'
+  # The Rust tests in bloq_py also embed a .bloqir fixture.
+  - '!bloq_py/tests/**/*.{py,jsonl}'
+  - '!bloq_py/examples/**/*.py'
 
 # Markdown examples covered by the facade and simulator doctests.
 doctests:
@@ -33,53 +36,54 @@ doctests:
   - 'docs/{guide,releasing}.md'
   - 'docs/api/rust.md'
 
-python:
-  - *cargo
-  - 'bloq*/src/**'
-  - 'bloq_graph/assets/**'
-  - 'bloq_py/**'
-  - 'docs/**'
-  - 'tools/*.py'
-  - 'bloq_editor/desktop/*.py'
-  - 'CONTRIBUTING.md'
-  - '!bloq_editor/src/**'
-  - '!bloq_editor/assets/**'
-  - '!bloq_editor_worker/src/**'
-  - '!bloq_test/**'
+# Only the CLI, editor and their build dependencies feed the Windows binaries.
+# Exclude sources, keeping shared manifest changes in every build.
+windows:
+  - &binaries
+    - *shared
+    - 'bloq*/src/**'
+    - 'bloq_graph/assets/**'
+    - 'bloq_editor/assets/**'
+    - '!bloq/src/**'
+    - '!bloq_{py,sim,test,vm}/src/**'
+  - 'tools/release_build.py'
 
-site:
-  - *cargo
-  - 'bloq*/src/**'
-  - 'bloq_graph/assets/**'
-  - 'bloq_editor/**'
-  - 'bloq_editor_worker/**'
-  - '!bloq_py/**'
-  - '!bloq_sim/**'
-  - '!bloq_vm/**'
-  - '!bloq_cli/**'
-  - '!bloq_test/**'
-  - '!bloq/**'
+web:
+  - *binaries
+  - '!bloq_cli/src/**'
+
+# The extension embeds the CLI and VM. Python tests also read documentation
+# and fixtures from outside bloq_py.
+python:
+  - &bindings
+    - *shared
+    - 'bloq*/src/**'
+    - 'bloq_graph/assets/**'
+    - '!bloq/src/**'
+    - '!bloq_{editor,editor_worker,test}/src/**'
+  - 'bloq_py/**'
+  # Sphinx embeds Rust examples alongside their Python counterparts.
+  - 'bloq/examples/**'
+  - 'bloq_graph/tests/fixtures/module_classical.blog'
+  - 'bloq_test/assets/one_bit_adder.blog'
   - 'docs/**'
-  - 'tools/{site,test_site}.py'
-  - '.github/workflows/website.yml'
+  - 'tools/render_construction_slices.py'
   - 'CONTRIBUTING.md'
+  - 'README.md'
+  - 'bloq_editor/README.md'
 
 # Installed distributions exercise packaging and platforms beyond the dev build.
 packages:
-  - *cargo
+  - *bindings
   - 'LICENSE'
   - 'THIRD-PARTY-NOTICES.txt'
   - 'README.md'
-  - 'bloq*/src/**'
   - 'bloq*/LICENSE'
   - 'bloq*/README.md'
-  - 'bloq_graph/assets/**'
   - 'bloq_py/python/**'
   - 'bloq_py/pyproject.toml'
   - 'bloq_py/THIRD-PARTY-NOTICES.txt'
   - 'bloq_py/uv.lock'
   - 'tools/{release_build,check_installed_package}.py'
-  - '.github/workflows/pypi.yml'
-  - '!bloq_editor/**'
-  - '!bloq_editor_worker/**'
-  - '!bloq_test/**'
+  - '.github/workflows/{package-build,pypi}.yml'
+  - '!bloq_{editor,editor_worker,test}/**'

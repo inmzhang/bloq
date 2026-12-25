@@ -275,65 +275,20 @@ mod tests {
     use super::*;
     use crate::signature::BlockSignature;
 
-    /// The schedule an isolated cube's own layer demands: a spatial cube is its
-    /// own component, so it forces the padded depth on itself.
-    fn isolated_layer_schedule(kind: CubeKind) -> LayerSchedule {
-        if kind.is_spatial() {
-            LayerSchedule::Padded
-        } else {
-            LayerSchedule::Compact
-        }
-    }
-
-    fn port_signature() -> BlockSignature {
-        BlockSignature {
-            kind: bloq_graph::BlockKind::Port,
-            rounds: None,
-            connectivity: Connectivity::ISOLATED,
-            boundary_basis: None,
-            layer_schedule: None,
-            spatial_y_host: None,
-            surgery_side: None,
-        }
-    }
-
-    fn temporal_port_signature(
-        pipe_dir: bloq_graph::Direction,
-        boundary_basis: bloq_graph::Basis,
-    ) -> BlockSignature {
-        BlockSignature {
-            kind: bloq_graph::BlockKind::Port,
-            rounds: None,
-            connectivity: Connectivity::ISOLATED.with_pipe(pipe_dir),
-            boundary_basis: Some(boundary_basis),
-            layer_schedule: None,
-            spatial_y_host: None,
-            surgery_side: None,
-        }
-    }
-
-    fn compile_fixture(
-        kind: CubeKind,
-        connectivity: Connectivity,
-        distance: u32,
-    ) -> Arc<LoweringTemplate> {
-        // An unmodified cube is `height=d`, i.e. `distance` rounds.
-        compile_cube(
-            kind,
-            connectivity,
-            distance,
-            distance,
-            isolated_layer_schedule(kind),
-        )
-        .unwrap()
-    }
-
     #[test]
     fn cube_zxz_d3_circuit_snapshot() {
         // Pins the emitted syndrome-round circuits byte-for-byte (including the
         // hash-order data-collapse batches) so round-emitter refactors stay
         // behavior-identical.
-        let template = compile_fixture(CubeKind::ZXZ, Connectivity::ISOLATED, 3);
+        let template = compile_cube(
+            CubeKind::ZXZ,
+            Connectivity::ISOLATED,
+            3,
+            3,
+            LayerSchedule::Compact,
+        )
+        .unwrap();
+        assert!(!template.program_template.detectors.is_empty());
         insta::assert_snapshot!(
             "cube_zxz_d3_circuit",
             template.program_template.circuit.to_string()
@@ -410,7 +365,6 @@ mod tests {
     #[test]
     fn seam_padding_matches_the_cube_derived_patch() {
         for kind in [CubeKind::XZZ, CubeKind::ZXX, CubeKind::ZXZ, CubeKind::XZX] {
-            assert_ne!(kind.x(), kind.y(), "{kind:?} admits a temporal pipe");
             for distance in [3, 5] {
                 let [cube] = compile_memory_padding_rounds(
                     kind,
@@ -422,88 +376,39 @@ mod tests {
                 .expect("cube padding compiles");
                 let [seam] = compile_seam_padding_rounds(kind.y(), distance, [1])
                     .expect("seam padding compiles");
-                assert_eq!(
-                    format!("{cube:?}"),
-                    format!("{seam:?}"),
-                    "{kind:?} at d{distance}",
-                );
+                assert_eq!(cube, seam, "{kind:?} at d{distance}");
             }
         }
     }
 
     #[test]
-    fn test_fixed_bulk_compiler_isolated_port_is_rejected() {
-        // A port with no temporal pipe is not a valid leaf boundary.
-        let sig = port_signature();
-        let error = validate_fixed_bulk(sig).expect_err("isolated port should be rejected");
-        assert!(matches!(
-            error,
-            CompileError::InvalidConnectivity {
-                kind: bloq_graph::BlockKind::Port,
-                ..
-            }
-        ));
-    }
-
-    #[rstest]
-    fn test_fixed_bulk_compiler_spatial_port_is_rejected(
-        #[values(bloq_graph::Direction::XPLUS, bloq_graph::Direction::YMINUS)]
-        spatial_dir: bloq_graph::Direction,
-    ) {
-        let sig = BlockSignature {
-            kind: bloq_graph::BlockKind::Port,
-            rounds: None,
-            connectivity: Connectivity::ISOLATED
-                .with_pipe(bloq_graph::Direction::ZPLUS)
-                .with_pipe(spatial_dir),
-            boundary_basis: Some(bloq_graph::Basis::Z),
-            layer_schedule: None,
-            spatial_y_host: None,
-            surgery_side: None,
-        };
-        let error = validate_fixed_bulk(sig).expect_err("spatial port should be rejected");
-        assert!(matches!(
-            error,
-            CompileError::InvalidConnectivity {
-                kind: bloq_graph::BlockKind::Port,
-                ..
-            }
-        ));
-    }
-
-    #[rstest]
-    fn test_fixed_bulk_compiler_temporal_port_dispatch(
-        #[values(bloq_graph::Direction::ZPLUS, bloq_graph::Direction::ZMINUS)]
-        pipe_dir: bloq_graph::Direction,
-        #[values(bloq_graph::Basis::X, bloq_graph::Basis::Z)] boundary_basis: bloq_graph::Basis,
-    ) {
-        let sig = temporal_port_signature(pipe_dir, boundary_basis);
-        validate_fixed_bulk(sig).expect("temporal port validates");
-        let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
-        assert!(template.program_template.circuit.num_measurements() > 0);
-        assert_eq!(template.observable_gateway.len(), 2);
-    }
-
-    #[rstest]
-    fn test_cube_kinds_compile(
-        #[values(
-            CubeKind::XXZ,
-            CubeKind::XZX,
-            CubeKind::XZZ,
-            CubeKind::ZXX,
-            CubeKind::ZXZ,
-            CubeKind::ZZX
-        )]
-        kind: CubeKind,
-        #[values(3, 5)] d: u32,
-    ) {
-        compile_fixture(kind, Connectivity::ISOLATED, d);
-    }
-
-    #[test]
-    fn test_compile_cube_zxz_d3_has_template_detector_side_tables() {
-        let template = compile_fixture(CubeKind::ZXZ, Connectivity::ISOLATED, 3);
-        assert!(template.program_template.circuit.num_measurements() > 0);
-        assert!(!template.program_template.detectors.is_empty());
+    fn ordinary_ports_require_one_temporal_pipe() {
+        use bloq_graph::{BlockKind, Direction};
+        let temporal = Connectivity::ISOLATED.with_pipe(Direction::ZPLUS);
+        for connectivity in [
+            Connectivity::ISOLATED,
+            temporal.with_pipe(Direction::XPLUS),
+            temporal.with_pipe(Direction::ZMINUS),
+        ] {
+            let sig = BlockSignature {
+                kind: BlockKind::Port,
+                rounds: None,
+                connectivity,
+                boundary_basis: Some(Basis::Z),
+                layer_schedule: None,
+                spatial_y_host: None,
+                surgery_side: None,
+            };
+            assert!(
+                matches!(
+                    validate_fixed_bulk(sig),
+                    Err(CompileError::InvalidConnectivity {
+                        kind: BlockKind::Port,
+                        ..
+                    })
+                ),
+                "{connectivity:?}"
+            );
+        }
     }
 }

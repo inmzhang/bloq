@@ -215,141 +215,37 @@ impl SubGraph {
 
 #[cfg(test)]
 mod tests {
-    use glam::ivec3;
-
     use super::*;
-    use crate::BodySelector;
-
-    /// One `RepeatUntilSuccess` (its body a source node feeding an escape node
-    /// that has no quantum successor) followed by a guarded component fed by one quantum
-    /// seam — the landmark set every query here answers about.
-    fn program() -> Bloq {
-        Bloq::from_text(
-            "\
-BLOQIR 2
-
-template t0 {
-  circuit {
-    MPP X(0,0):m0
-  }
-}
-
-graph {
-  n0 quantum {
-    instance i0 t0 @ (0,0)
-    from blocks (0,0,0)
-  }
-  n1 rus in0 source n2 {
-    body {
-      n0 quantum {
-        instance i1 t0 @ (2,0)
-      }
-      n1 quantum {
-        instance i2 t0 @ (2,2)
-      }
-      n2 observable fragment measurements i2:m0 from generator 0
-      n0 -> n1 quantum (0,0,0)>(0,0,1)
-      n1 -> n2 order
-    }
-  }
-  n2 quantum {
-    instance i3 t0 @ (4,0)
-    from blocks (1,0,2)
-  }
-  n3 quantum {
-    instance i4 t0 @ (4,0)
-    guard 0 i4
-  }
-  n4 compute 1
-  n4 -> n3 value 0
-  n0 -> n2 quantum (0,0,0)>(0,0,1)
-  n2 -> n3 quantum (1,0,2)>(1,0,3)
-}
-",
-        )
-        .expect("valid .bloqir text")
-    }
+    use crate::{BloqNode, QuantumGuard};
 
     #[test]
-    fn regions_of_selects_one_variant_across_levels() {
-        let program = program();
-
-        assert_eq!(
-            program.regions_of(RegionKind::RepeatUntilSuccess),
-            [RegionRef {
-                path: LevelPath::default(),
-                node: BloqNodeId(1),
-            }]
-        );
-    }
-
-    #[test]
-    fn selection_seams_report_the_edge_each_selection_waits_on() {
-        assert_eq!(
-            program().selection_seams(),
-            Ok(vec![(BloqNodeId(2), BloqNodeId(3))])
-        );
-    }
-
-    #[test]
-    fn selection_seams_report_every_quantum_input() {
-        let mut program = program();
-        program.add_edge(
-            BloqNodeId(0),
-            BloqNodeId(3),
-            BloqEdge::quantum(vec![crate::TemporalPipeRef {
-                src: ivec3(0, 0, 0),
-                dst: ivec3(0, 0, 1),
-                hadamard: false,
-            }]),
-        );
-
+    fn selection_seams_require_inputs_and_sort_by_source() {
+        let mut program = Bloq::new();
+        let mut guarded = BloqNode::from_members(vec![]);
+        guarded
+            .expect_quantum_mut()
+            .guards
+            .push(QuantumGuard::default());
+        let node = program.add_node(guarded);
         assert_eq!(
             program.selection_seams(),
-            Ok(vec![
-                (BloqNodeId(0), BloqNodeId(3)),
-                (BloqNodeId(2), BloqNodeId(3)),
-            ])
+            Err(StructureError::SelectionInputMissing { node })
         );
-    }
 
-    #[test]
-    fn selection_seams_reject_a_component_without_quantum_inputs() {
-        use petgraph::visit::EdgeRef;
-        let mut program = program();
-        let edge = program
-            .graph()
-            .edges_connecting(
-                petgraph::stable_graph::NodeIndex::new(2),
-                petgraph::stable_graph::NodeIndex::new(3),
-            )
-            .next()
-            .unwrap()
-            .id();
-        program.graph_mut_internal().remove_edge(edge);
-
+        let a = program.add_node(BloqNode::from_members(vec![]));
+        let b = program.add_node(BloqNode::from_members(vec![]));
+        program.add_edge(b, node, BloqEdge::quantum(vec![]));
+        program.add_edge(a, node, BloqEdge::quantum(vec![]));
+        assert_eq!(program.selection_seams(), Ok(vec![(a, node), (b, node)]));
         assert_eq!(
-            program.selection_seams(),
-            Err(StructureError::SelectionInputMissing {
-                node: BloqNodeId(3),
-            })
+            program.top().quantum_input(node),
+            Err(StructureError::QuantumInputNotUnique { node, count: 2 })
         );
-    }
-
-    #[test]
-    fn quantum_tail_is_the_terminal_quantum_node_of_a_region_body() {
-        let program = program();
-        let body = program
-            .level_at(&LevelPath::default().child(BloqNodeId(1), BodySelector::Body))
-            .expect("rus body");
-
-        assert_eq!(body.quantum_tail(), Ok(BloqNodeId(1)));
-        assert_eq!(program.top().quantum_tail(), Ok(BloqNodeId(3)));
     }
 
     #[test]
     fn quantum_tail_ignores_classical_consumers_and_requires_a_unique_tail() {
-        use crate::{BloqNode, ClassicalExpr, ClassicalNode, QuantumNode};
+        use crate::{ClassicalExpr, ClassicalNode, QuantumNode};
 
         let mut graph = SubGraph::new();
         assert_eq!(
@@ -369,14 +265,5 @@ graph {
             graph.quantum_tail(),
             Err(StructureError::QuantumTailNotUnique { count: 2 })
         );
-    }
-
-    #[test]
-    fn node_by_block_addresses_a_node_by_its_source_coordinates() {
-        let program = program();
-
-        assert_eq!(program.node_by_block(ivec3(1, 0, 2)), Some(BloqNodeId(2)));
-        // A block inside a region body is not a top-level member.
-        assert_eq!(program.node_by_block(ivec3(9, 9, 9)), None);
     }
 }

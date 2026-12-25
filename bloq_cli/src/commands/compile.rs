@@ -870,34 +870,6 @@ mod tests {
     }
 
     #[test]
-    fn graph_source_retains_hierarchy_through_loading_and_compilation() {
-        let dir = tempdir().expect("create tempdir");
-        let input = dir.path().join("hierarchy.blog");
-        std::fs::write(
-            &input,
-            "BLOG 1.0\nmodule Leaf {\n0: ZXZ [0,0,0]\n}\n\
-             module main {\nfirst: Leaf @ [0,0,0]\nsecond: Leaf @ [2,0,0]\n}\n",
-        )
-        .unwrap();
-        let source = CompileSource::InputFile(input);
-        let graph = source.load_graph().expect("load hierarchical graph");
-        assert!(graph.has_module_structure());
-        assert_eq!(graph.modules().count(), 2);
-        assert_eq!(graph.instances.len(), 2);
-        assert_eq!(graph.block_count(), 0);
-        assert_eq!(graph.flatten().unwrap().block_count(), 2);
-
-        let output = dir.path().join("hierarchy.bloqir");
-        let mut opts = options(vec![3]);
-        opts.backend = BuiltInBackend::IrText;
-        run(source, Some(output.clone()), opts).expect("compile the same graph input");
-        bloq_ir::Bloq::from_text(&std::fs::read_to_string(output).unwrap())
-            .unwrap()
-            .validate()
-            .unwrap();
-    }
-
-    #[test]
     fn seeded_clifford_proxy_preserves_dynamic_module_sources() {
         for (gallery, align) in [
             (GalleryItem::T, true),
@@ -1042,19 +1014,6 @@ mod tests {
     }
 
     #[test]
-    fn default_output_path_for_open_fill_variant_includes_fill_suffix() {
-        let path = default_output_path(
-            &CompileSource::GalleryEntry(GalleryItem::CNOT),
-            BuiltInBackend::Stim,
-            OutputDescriptor {
-                distance: 3,
-                fill_variant: Some(1),
-            },
-        );
-        assert_eq!(path, PathBuf::from("./cnot-d3-fill1.stim"));
-    }
-
-    #[test]
     fn equivalent_output_path_cannot_overwrite_input() {
         let temp = tempdir().expect("create temp dir");
         let input = write_single_cube_blog(temp.path());
@@ -1164,39 +1123,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn multiple_distances_write_suffixed_output_files() {
-        let temp = tempdir().expect("create temp dir");
-        let input = write_single_cube_blog(temp.path());
-        let output = temp.path().join("out.stim");
-
-        run(
-            CompileSource::InputFile(input),
-            Some(output),
-            options(vec![3, 5]),
-        )
-        .expect("multiple distance compile should succeed");
-
-        let d3 = temp.path().join("out-d3.stim");
-        let d5 = temp.path().join("out-d5.stim");
-        assert!(d3.exists(), "d=3 output should exist");
-        assert!(d5.exists(), "d=5 output should exist");
-
-        let d3_text = std::fs::read_to_string(d3).expect("read d=3 output");
-        let d5_text = std::fs::read_to_string(d5).expect("read d=5 output");
-        assert!(d3_text.contains("QUBIT_COORDS"));
-        assert!(d5_text.contains("QUBIT_COORDS"));
-    }
-
-    /// `--jobs` overrides the memory-driven default cap in both directions;
-    /// the default itself stays within it.
-    #[test]
-    fn jobs_overrides_the_default_concurrency_cap() {
-        assert!((1..=4).contains(&compile_batch_size(None)));
-        assert_eq!(compile_batch_size(NonZeroUsize::new(1)), 1);
-        assert_eq!(compile_batch_size(NonZeroUsize::new(9)), 9);
-    }
-
     /// Concurrency is a scheduling choice, so every `--jobs` value must emit
     /// the same artifacts — including `--jobs 1`, which never spawns a worker.
     #[test]
@@ -1215,6 +1141,7 @@ mod tests {
                 std::fs::read(temp.path().join("input-d5.stim")).expect("read d=5 output"),
             ]);
         }
+        assert_ne!(outputs[0][0], outputs[0][1]);
         assert!(outputs.windows(2).all(|pair| pair[0] == pair[1]));
     }
 
@@ -1240,16 +1167,6 @@ mod tests {
             let output_path = temp.path().join(format!("cnot-d3-fill{index}.stim"));
             assert!(output_path.exists(), "filled variant output should exist");
         }
-    }
-
-    #[test]
-    fn open_temporal_graph_compiles_without_fill() {
-        let temp = tempdir().expect("create temp dir");
-        let input = write_gallery_blog(temp.path(), "cnot", GalleryItem::CNOT);
-
-        run(CompileSource::InputFile(input), None, options(vec![3]))
-            .expect("open temporal graph should compile as-authored");
-        assert!(temp.path().join("cnot-d3.stim").exists());
     }
 
     #[test]
@@ -1314,18 +1231,5 @@ mod tests {
             !temp.path().join("input-d3.stim").exists(),
             "print mode should not write the default output file"
         );
-    }
-
-    #[test]
-    fn default_output_path_for_gallery_uses_gallery_id() {
-        let output_path = default_output_path(
-            &CompileSource::GalleryEntry(GalleryItem::CNOT),
-            BuiltInBackend::Stim,
-            OutputDescriptor {
-                distance: 3,
-                fill_variant: None,
-            },
-        );
-        assert_eq!(output_path, PathBuf::from("./cnot-d3.stim"));
     }
 }

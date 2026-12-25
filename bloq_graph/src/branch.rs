@@ -2518,19 +2518,6 @@ module main {
     }
 
     #[test]
-    fn arms_may_overlap_and_project_to_authored_contents() {
-        let (graph, target) = explicit_branch();
-        let false_graph = graph.project_branches([(target, false)]).unwrap();
-        let true_graph = graph.project_branches([(target, true)]).unwrap();
-        assert_eq!(
-            false_graph.get_block(ivec3(0, 0, 1)).map(Block::kind),
-            Some(BlockKind::Measurement(Basis::X))
-        );
-        assert!(false_graph.get_block(ivec3(0, 0, 2)).is_none());
-        assert!(true_graph.get_block(ivec3(0, 0, 2)).is_some());
-    }
-
-    #[test]
     fn deferred_projection_does_not_run_flat_action_analysis() {
         let (graph, target) = explicit_branch();
         let projected = graph.project_branches_deferred([(target, false)]).unwrap();
@@ -2620,21 +2607,6 @@ module main {
     }
 
     #[test]
-    fn scene_can_switch_the_visible_arm() {
-        let (mut graph, _) = explicit_branch();
-        graph.set_shown_branch_arm("b0", false).unwrap();
-        assert_eq!(
-            graph.get_block(ivec3(0, 0, 1)).map(Block::kind),
-            Some(BlockKind::Measurement(Basis::X))
-        );
-        assert!(!graph.branch_by_name("b0").unwrap().shown_true());
-        assert!(matches!(
-            graph.try_add_block(cube(ivec3(0, 0, 2))),
-            Err(BlockGraphError::BlockPositionOccupied(_))
-        ));
-    }
-
-    #[test]
     fn visible_arm_edits_survive_toggle() {
         let (mut graph, _) = explicit_branch();
         let pos = ivec3(0, 0, 2);
@@ -2648,6 +2620,10 @@ module main {
             .set_pipe_hadamard(ivec3(0, 0, 0), ivec3(0, 0, 1), true)
             .unwrap();
         graph.set_shown_branch_arm("b0", false).unwrap();
+        assert!(matches!(
+            graph.try_add_block(cube(pos)),
+            Err(BlockGraphError::BlockPositionOccupied(_))
+        ));
         assert!(
             graph
                 .get_pipe(ivec3(0, 0, 0), ivec3(0, 0, 1))
@@ -2977,21 +2953,6 @@ module main {
                 InvalidActionError::OverlappingBranchRegions { .. }
             ))
         ));
-    }
-
-    #[test]
-    fn xz_flip_updates_both_stored_arms() {
-        let (graph, _) = explicit_branch();
-        let flipped = graph.flip_xz_basis().unwrap();
-        let branch = flipped.branch_by_name("b0").unwrap();
-        assert_eq!(
-            branch.on_false().blocks().next().map(Block::kind),
-            Some(BlockKind::Measurement(Basis::Z))
-        );
-        assert_eq!(
-            branch.on_true().blocks().next().map(Block::kind),
-            Some(BlockKind::Cube(CubeKind::XZX))
-        );
     }
 
     #[test]

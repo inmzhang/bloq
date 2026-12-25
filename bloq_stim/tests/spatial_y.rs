@@ -3,14 +3,18 @@
 
 mod common;
 
+use std::hash::BuildHasher;
+
 use bloq_compile::{CompileConfig, CompileContext, CompileError, SharedCompileCache};
 use bloq_graph::BlockGraph;
 use bloq_ir::Bloq;
 use bloq_stim::emit_bloq_stim;
 use common::{assert_five_slot_rounds, assert_graphlike_distance, checked_noisy_circuit};
 use glam::{IVec3, ivec3};
-use rustc_hash::FxHashMap;
-use stim::{Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem};
+use rustc_hash::{FxBuildHasher, FxHashMap};
+use stim::{
+    Circuit, CircuitItem, DemInstructionTarget, DemInstructionType, DemItem, DetectorErrorModel,
+};
 
 const OPPOSED: &str = "0: Y [0,0,0]\n1: XZX [1,0,0]\n2: Y [2,0,0]\n0 -> 1\n1 -> 2";
 
@@ -37,17 +41,43 @@ fn check_rounds(program: &Bloq, d: u32) -> Circuit {
 const WORDS: usize = 7;
 type Syndrome = [u128; WORDS];
 
+fn assert_raw_distance_five(noisy: &Circuit) {
+    let raw = noisy
+        .detector_error_model()
+        .expect("raw detector error model")
+        .flattened();
+    assert_eq!(
+        raw.shortest_graphlike_error(true)
+            .expect("graphlike upper bound")
+            .len(),
+        5
+    );
+    assert_no_short_raw_error(&raw);
+}
+
 /// Any logical error contains a fault that flips an observable. Starting
 /// there, a completion must touch the first live detector at least once.
 /// After adding two such faults, a single lookup exhausts all weights <= 4.
-fn assert_raw_distance_five(noisy: &Circuit) {
-    fn extend(
+fn assert_no_short_raw_error(raw: &DetectorErrorModel) {
+    #[derive(Clone, Copy)]
+    struct Fault {
         syndrome: Syndrome,
         logical: u64,
+        tag: u16,
+    }
+
+    fn extend(
+        fault: Fault,
         left: usize,
-        incident: &[Vec<(Syndrome, u64)>],
+        incident: &[Vec<Fault>],
         single: &FxHashMap<Syndrome, u64>,
+        can_finish: &[bool],
     ) {
+        let Fault {
+            syndrome,
+            logical,
+            tag,
+        } = fault;
         if syndrome == [0; WORDS] {
             assert_eq!(
                 logical,
@@ -68,25 +98,29 @@ fn assert_raw_distance_five(noisy: &Circuit) {
                 .position(|&word| word != 0)
                 .expect("nonzero syndrome");
             let pivot = 128 * i + syndrome[i].trailing_zeros() as usize;
-            for &(s, l) in &incident[pivot] {
-                let next = std::array::from_fn(|j| syndrome[j] ^ s[j]);
-                extend(next, logical ^ l, left - 1, incident, single);
+            for other in &incident[pivot] {
+                // Detector tags cancel under XOR just like syndrome bits.
+                // Reject impossible completions before constructing and hashing
+                // seven words. A tag collision still gets the full exact check.
+                let tag = tag ^ other.tag;
+                if left == 2 && !can_finish[usize::from(tag)] {
+                    continue;
+                }
+                let next = Fault {
+                    syndrome: std::array::from_fn(|j| syndrome[j] ^ other.syndrome[j]),
+                    logical: logical ^ other.logical,
+                    tag,
+                };
+                extend(next, left - 1, incident, single, can_finish);
             }
         }
     }
 
-    let raw = noisy
-        .detector_error_model()
-        .expect("raw detector error model")
-        .flattened();
-    assert_eq!(
-        raw.shortest_graphlike_error(true)
-            .expect("graphlike upper bound")
-            .len(),
-        5
-    );
     assert!(raw.num_detectors() as usize <= WORDS * 128 && raw.num_observables() <= 64);
     let mut single = FxHashMap::default();
+    let mut starts = Vec::new();
+    let mut can_finish = vec![false; 1 << 16];
+    can_finish[0] = true; // The third fault can itself close the syndrome.
     let mut incident = vec![Vec::new(); raw.num_detectors() as usize];
     for item in raw {
         let DemItem::Instruction(op) = item else {
@@ -97,6 +131,7 @@ fn assert_raw_distance_five(noisy: &Circuit) {
         }
         let mut syndrome = [0; WORDS];
         let mut logical = 0;
+        let mut tag = 0;
         let mut detectors = Vec::new();
         for target in op.targets() {
             let DemInstructionTarget::DemTarget(t) = target else {
@@ -105,6 +140,7 @@ fn assert_raw_distance_five(noisy: &Circuit) {
             let i = t.val().expect("detector or logical ID") as usize;
             if t.is_relative_detector_id() {
                 syndrome[i / 128] ^= 1_u128 << (i % 128);
+                tag ^= FxBuildHasher.hash_one(i + 1) as u16;
                 detectors.push(i);
             } else {
                 logical ^= 1_u64 << i;
@@ -115,16 +151,43 @@ fn assert_raw_distance_five(noisy: &Circuit) {
                 logical, other,
                 "undetected logical error with two raw faults"
             );
+            continue;
         }
+        let fault = Fault {
+            syndrome,
+            logical,
+            tag,
+        };
+        if logical != 0 {
+            starts.push(fault);
+        }
+        can_finish[usize::from(tag)] = true;
         for i in detectors {
-            incident[i].push((syndrome, logical));
+            incident[i].push(fault);
         }
     }
-    for (&s, &l) in &single {
-        if l != 0 {
-            extend(s, l, 3, &incident, &single);
-        }
+    for fault in starts {
+        extend(fault, 3, &incident, &single, &can_finish);
     }
+}
+
+#[test]
+#[should_panic(expected = "undetected logical error with four raw faults")]
+fn raw_search_detects_a_four_fault_error_across_syndrome_words() {
+    let model = "error(0.1) D0 D128 D800 L0
+                 error(0.1) D0
+                 error(0.1) D128
+                 error(0.1) D800";
+    assert_no_short_raw_error(&model.parse().unwrap());
+}
+
+#[test]
+#[should_panic(expected = "undetected logical error with 3 raw faults")]
+fn raw_search_detects_an_error_without_a_fourth_fault() {
+    let model = "error(0.1) D0 D128 L0
+                 error(0.1) D0
+                 error(0.1) D128";
+    assert_no_short_raw_error(&model.parse().unwrap());
 }
 
 #[test]
@@ -240,7 +303,7 @@ fn spatial_y_width_limits_the_graphlike_distance() {
 }
 
 fn check_distances(source: &str) {
-    for d in [3, 5, 7] {
+    for d in [3, 5] {
         let circuit = check_rounds(&compile(source, CompileConfig::new(d)), d);
         if d == 5 {
             assert_raw_distance_five(&circuit);

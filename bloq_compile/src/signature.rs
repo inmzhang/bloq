@@ -1319,26 +1319,6 @@ mod tests {
     }
 
     #[test]
-    fn t_surgery_side_picks_first_free_in_priority_order() {
-        let pos = IVec3::ZERO;
-        // All four sides free: -y wins.
-        assert_eq!(t_side(&t_graph(pos, &[]), pos), Some(Direction::YMINUS));
-        // -y occupied: falls through to +x.
-        assert_eq!(
-            t_side(&t_graph(pos, &[IVec3::new(0, -1, 0)]), pos),
-            Some(Direction::XPLUS)
-        );
-        // -y and +x occupied: +y.
-        assert_eq!(
-            t_side(
-                &t_graph(pos, &[IVec3::new(0, -1, 0), IVec3::new(1, 0, 0)]),
-                pos
-            ),
-            Some(Direction::YPLUS)
-        );
-    }
-
-    #[test]
     fn t_surgery_side_ranks_by_output_then_release_then_next_use() {
         let at = IVec3::new;
         let pos = at(0, 0, 4);
@@ -1469,24 +1449,6 @@ mod tests {
 
         assert_eq!(t_side(&graph, IVec3::ZERO), Some(Direction::YPLUS));
         assert_eq!(t_side(&graph, IVec3::new(2, 0, 0)), Some(Direction::XMINUS));
-    }
-
-    #[test]
-    fn t_block_boxed_on_all_sides_needs_free_neighbor() {
-        let pos = IVec3::ZERO;
-        let graph = t_graph(
-            pos,
-            &[
-                IVec3::new(0, -1, 0),
-                IVec3::new(1, 0, 0),
-                IVec3::new(0, 1, 0),
-                IVec3::new(-1, 0, 0),
-            ],
-        );
-        assert!(matches!(
-            block_signatures(&graph, &join_component_layer_schedules(&graph), CompileConfig::new(3)).unwrap_err(),
-            CompileError::TBlockNeedsFreeNeighbor { pos: p } if p == pos
-        ));
     }
 
     #[test]

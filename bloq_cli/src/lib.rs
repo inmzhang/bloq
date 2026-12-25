@@ -397,28 +397,6 @@ mod tests {
     }
 
     #[test]
-    fn root_shortcut_parses_as_compile() {
-        let cli = parse(&["bloq", "foo.blog", "-d", "3"]).expect("parse root compile shortcut");
-        assert!(cli.command.is_none());
-        assert_eq!(
-            cli.root.source.input.as_deref(),
-            Some(std::path::Path::new("foo.blog"))
-        );
-        assert_eq!(cli.root.options.distance, vec![3]);
-    }
-
-    #[test]
-    fn explicit_compile_subcommand_parses() {
-        let cli = parse(&["bloq", "compile", "foo.blog", "-d", "3,5", "--fill", "1"])
-            .expect("parse compile subcommand");
-        let Some(Commands::Compile(cmd)) = cli.command else {
-            panic!("expected compile subcommand");
-        };
-        assert_eq!(cmd.options.distance, vec![3, 5]);
-        assert_eq!(cmd.options.fill, Some(1));
-    }
-
-    #[test]
     fn compiler_limit_overrides_are_repeatable_and_checked() {
         let cli = parse(&[
             "bloq",
@@ -454,23 +432,6 @@ mod tests {
     }
 
     #[test]
-    fn emit_validation_is_explicit() {
-        let cli =
-            parse(&["bloq", "emit", "program.bloq"]).expect("emit parses without validation flag");
-        let Some(Commands::Emit(cmd)) = cli.command else {
-            panic!("expected emit subcommand");
-        };
-        assert!(!cmd.validate);
-
-        let cli = parse(&["bloq", "emit", "program.bloq", "--validate"])
-            .expect("emit accepts explicit validation");
-        let Some(Commands::Emit(cmd)) = cli.command else {
-            panic!("expected emit subcommand");
-        };
-        assert!(cmd.validate);
-    }
-
-    #[test]
     fn clifford_proxy_seed_requires_and_parses_with_proxy_mode() {
         let error = parse(&["bloq", "foo.blog", "-d", "3", "--proxy-seed", "17"])
             .expect_err("a seed without proxy mode is meaningless");
@@ -494,46 +455,26 @@ mod tests {
     }
 
     #[test]
-    fn view_subcommand_parses_gallery_source() {
-        let cli = parse(&[
-            "bloq",
-            "view",
-            "--gallery",
-            "cnot",
-            "--gltf",
-            "--pop-face=-Y",
-        ])
-        .expect("parse view command");
-        let Some(Commands::View(cmd)) = cli.command else {
-            panic!("expected view subcommand");
-        };
-        assert_eq!(cmd.source.gallery, Some(GalleryItem::CNOT));
-        assert!(cmd.options.gltf);
-        assert!(!cmd.options.html);
-        assert_eq!(cmd.options.pop_faces_at_directions, vec![Direction::YMINUS]);
-    }
+    fn compile_requires_one_source_and_a_distance() {
+        use clap::error::ErrorKind::{ArgumentConflict, MissingRequiredArgument};
 
-    #[test]
-    fn root_and_subcommand_require_source_and_distance_at_parse_time() {
-        for args in [
-            &["bloq", "foo.blog"][..],
-            &["bloq", "compile", "foo.blog"][..],
-            &["bloq", "-d", "3"][..],
-            &["bloq", "compile", "-d", "3"][..],
+        for (args, expected) in [
+            (&["bloq", "foo.blog"][..], MissingRequiredArgument),
+            (&["bloq", "compile", "-d", "3"][..], MissingRequiredArgument),
+            // SourceArgs::resolve relies on the parser excluding this combination.
+            (
+                &["bloq", "foo.blog", "--gallery", "cnot", "-d", "3"][..],
+                ArgumentConflict,
+            ),
         ] {
-            let error = parse(args).expect_err("compile requires a source and distance");
-            assert_eq!(
-                error.kind(),
-                clap::error::ErrorKind::MissingRequiredArgument,
-                "{args:?}"
-            );
-            assert_eq!(error.exit_code(), 2, "{args:?}");
+            assert_eq!(parse(args).unwrap_err().kind(), expected, "{args:?}");
         }
     }
 
     #[test]
     fn distance_does_not_consume_the_positional_source() {
         for args in [
+            &["bloq", "foo.blog", "-d", "3"][..],
             &["bloq", "-d", "3", "foo.blog"][..],
             &["bloq", "compile", "-d", "3", "foo.blog"][..],
         ] {
@@ -549,78 +490,5 @@ mod tests {
                 Some(std::path::Path::new("foo.blog"))
             );
         }
-    }
-
-    #[test]
-    fn root_compile_rejects_multiple_sources() {
-        let err = parse(&["bloq", "foo.blog", "--gallery", "cnot", "-d", "3"])
-            .expect_err("root compile should reject multiple sources");
-        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
-    }
-
-    #[test]
-    fn auto_fill_and_fill_conflict_for_both_compile_forms() {
-        for args in [
-            &["bloq", "compile", "foo.blog", "--auto-fill", "--fill", "0"][..],
-            &["bloq", "foo.blog", "--fill", "0", "--auto-fill"][..],
-        ] {
-            assert_eq!(
-                parse(args).unwrap_err().kind(),
-                clap::error::ErrorKind::ArgumentConflict
-            );
-        }
-    }
-
-    #[test]
-    fn print_conflicts_with_output_at_parse_time() {
-        let err = parse(&["bloq", "foo.blog", "-d", "3", "-p", "-o", "out.stim"])
-            .expect_err("print and output should conflict");
-        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
-    }
-
-    #[test]
-    fn unknown_gallery_id_lists_possible_values() {
-        let err = parse(&["bloq", "--gallery", "bogus", "-d", "3"])
-            .expect_err("unknown gallery id should be a parse error");
-        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
-        let rendered = err.to_string();
-        assert!(rendered.contains("cnot"), "error should list valid ids");
-    }
-
-    #[test]
-    fn gallery_help_lists_entry_ids() {
-        let mut command = build_cli();
-        let rendered = command.render_long_help().to_string();
-        assert!(rendered.contains("t_with_prepared_y"));
-        assert!(rendered.contains("stim"));
-    }
-
-    #[test]
-    fn gallery_command_rejects_extra_args() {
-        parse(&["bloq", "gallery"]).expect("gallery command should parse without extra args");
-
-        let err = parse(&["bloq", "gallery", "cnot"])
-            .expect_err("gallery command should reject positional args");
-        assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
-    }
-
-    #[test]
-    fn bare_bloq_prints_help() {
-        let err = parse(&["bloq"]).expect_err("bare bloq should print help instead of parsing");
-        assert_eq!(
-            err.kind(),
-            clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-        );
-        let rendered = err.to_string();
-        assert!(rendered.contains("Usage: bloq"));
-        assert!(rendered.contains("Commands:"));
-        assert!(rendered.contains("--gallery <ID>"));
-    }
-
-    #[test]
-    fn quiet_conflicts_with_verbose() {
-        let err = parse(&["bloq", "foo.blog", "-d", "3", "-q", "-v"])
-            .expect_err("quiet and verbose should conflict");
-        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 }

@@ -8,15 +8,11 @@
 
 use bloq_compile::{CompileConfig, compile, compile_clifford_proxy};
 use bloq_graph::GalleryItem;
-use bloq_ir::Bloq;
 
 /// Smallest odd distance: identity is a structural property, so a bigger code
 /// only makes the test slower.
 const DISTANCE: u32 = 3;
 
-/// Every node a program and its proxy share must agree on what it was built
-/// from — matching source blocks — and the shared set must be big enough to be
-/// worth carrying (both graphs are mostly the same program).
 #[test]
 fn stable_keys_survive_a_clifford_proxy_compile() {
     // A T gate has one selective site, so the proxy needs exactly one pin, and
@@ -56,9 +52,6 @@ fn stable_keys_survive_a_clifford_proxy_compile() {
     }
 }
 
-/// The keys must also be stable across two compiles of the same graph — the
-/// weaker property the one above builds on, and the one a caller relies on when
-/// it recompiles rather than proxies.
 #[test]
 fn stable_keys_are_reproducible_across_compiles() {
     for item in [GalleryItem::CNOT, GalleryItem::T, GalleryItem::BellState] {
@@ -67,22 +60,9 @@ fn stable_keys_are_reproducible_across_compiles() {
         let second = compile(&graph, DISTANCE).expect("gallery entry compiles");
 
         assert_eq!(
-            keys_by_node(&first),
-            keys_by_node(&second),
+            first.stable_key_map().unwrap(),
+            second.stable_key_map().unwrap(),
             "{item} keyed its nodes differently on a second compile"
         );
     }
-}
-
-/// The key map inverted: node id -> key, which is what an equality assertion
-/// wants (the map itself is keyed the other way).
-fn keys_by_node(program: &Bloq) -> Vec<(u32, String)> {
-    let mut pairs: Vec<_> = program
-        .stable_key_map()
-        .expect("keys are unique")
-        .into_iter()
-        .map(|(key, node)| (node.0, key.to_string()))
-        .collect();
-    pairs.sort();
-    pairs
 }

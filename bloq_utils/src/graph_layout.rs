@@ -183,32 +183,14 @@ pub fn compute_relative(
 mod tests {
     use super::*;
 
-    // Dependency order advances left to right, including alongside isolated nodes.
-    #[test]
-    fn chain_places_left_to_right_and_keeps_isolated_nodes() {
-        let size = (130.0, 46.0);
-        let nodes = [(0, size), (1, size), (2, size), (3, size)];
-        let edges = [(0, 1), (1, 2)];
-
-        let layout = compute_relative(&nodes, &edges, 28.0);
-
-        assert_eq!(
-            layout.positions.len(),
-            4,
-            "every node, including the isolated one, places"
-        );
-        let col = |id: u32| layout.positions[&id].0;
-        assert!(col(0) < col(1), "successor sits in a later column");
-        assert!(col(1) < col(2), "chain keeps advancing rightwards");
-    }
-
     #[test]
     fn long_edges_route_around_wide_nodes() {
         let small = (180.0, 60.0);
         let large = (400.0, 250.0);
-        let nodes = [(0, small), (1, large), (2, small)];
+        let nodes = [(0, small), (1, large), (2, small), (3, small)];
         let edges = [(0, 1), (1, 2), (0, 2)];
         let layout = compute_relative(&nodes, &edges, 40.0);
+        assert!(layout.positions.contains_key(&3), "isolated node");
         let (x, y) = layout.positions[&1];
         let (end_x, _) = layout.positions[&2];
         assert!(layout.positions[&0].0 + small.0 <= x);

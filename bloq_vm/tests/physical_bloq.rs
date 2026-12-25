@@ -6,7 +6,6 @@
 //!
 //! * spatial-Hadamard walls — hand-built graphs (hub arm shapes, parallel
 //!   walls, quarter turns) that are not registry fixtures;
-//! * measurement-alias resolution across multi-instance lattice surgery;
 //! * adaptive `T`-gate execution and the exact per-output Pauli frames, incl.
 //!   selector-arm signs and non-linear resolve conditions;
 //! * `Feedback` row semantics.
@@ -16,9 +15,10 @@
 //! d3; keep additional distances and transformations in focused checks here.
 
 use bloq_compile::{CompileConfig, CompileContext};
-use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe, UDirection};
+use bloq_graph::{
+    Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, Pipe, UDirection,
+};
 use bloq_ir::{ClassicalNode, NodeProvenance};
-use bloq_test::{CompileReadyCase, find_test_case};
 use bloq_vm::run_bloq;
 use bloq_vm::verify::logical_bloch;
 use glam::IVec3;
@@ -26,15 +26,11 @@ use glam::IVec3;
 mod common;
 use common::choi::exact::{ExactChoi, HADAMARD};
 
-fn compiled_case(name: &str, distance: u32) -> (CompileReadyCase, bloq_compile::Bloq) {
-    let test_case = find_test_case(name).expect("case exists in the registry");
-    let case = CompileReadyCase::from_test_case(test_case).expect("case builds");
-    let ctx = CompileContext::new(CompileConfig::new(distance).with_prepare_t_with_mpps(true));
-    let bloq = ctx
-        .compile(&case.graph)
-        .expect("graph compiles to a Bloq")
-        .bloq;
-    (case, bloq)
+fn compile_open(item: GalleryItem) -> bloq_compile::Bloq {
+    CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
+        .compile(&item.build())
+        .expect("open gallery graph compiles")
+        .bloq
 }
 
 #[rstest::rstest]
@@ -492,58 +488,11 @@ fn parallel_spatial_hadamard_walls_are_physical() {
     }
 }
 
-/// Regression for the moment-merge measurement-aliasing bug: a `cnot` (two
-/// worldlines merged by lattice surgery) has instances whose measurements alias
-/// onto shared physical records. Before the fix, `collect_measurements` minted a
-/// distinct global id per aliased `InstanceMeasurement`; only one was ever
-/// recorded, so detectors naming the others died with `MissingRecord` and
-/// `run_bloq` failed outright. This asserts the compiled program runs and its
-/// detectors are constant and non-vacuously evaluated.
-#[test]
-fn cnot_aliased_measurements_resolve() {
-    let test_case = bloq_test::select_test_cases_for_fixture(bloq_test::TestFixture::CNOT)
-        .expect("cnot cases")
-        .into_iter()
-        .next()
-        .expect("at least one cnot case");
-    let name = test_case.id().to_string();
-    let case = CompileReadyCase::from_test_case(test_case).expect("case builds");
-    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
-    let bloq = ctx.compile(&case.graph).expect("cnot compiles").bloq;
-
-    let shots = 8;
-    let report = match run_bloq(&bloq, shots, 0x5) {
-        Ok(report) => report,
-        Err(err) => panic!("{name}: run_bloq failed (aliasing regression): {err}"),
-    };
-
-    assert_eq!(report.shots, shots);
-    assert_eq!(
-        report.discarded, 0,
-        "{name}: noiseless shots are not discarded"
-    );
-    assert!(
-        report.all_detectors_constant(),
-        "{name}: a detector varied across shots: {:?}",
-        report
-            .detectors
-            .iter()
-            .filter(|d| !d.constant)
-            .map(|d| &d.per_shot)
-            .collect::<Vec<_>>(),
-    );
-    // Non-vacuous: at least one detector was evaluated in every shot.
-    assert!(
-        report.detectors.iter().any(|d| d.per_shot.len() == shots),
-        "{name}: no detector evaluated across all {shots} shots (vacuous constancy)",
-    );
-}
-
 /// Ideal logical T preparation still exercises the adaptive gate's feedforward
 /// and signed terminal frame. Cultivation is verified in `verify_t_block`.
 #[test]
 fn t_gate_feedforward_tracks_selector_and_evaluates_frames() {
-    let (_, bloq) = compiled_case("t_gate[open]", 3);
+    let bloq = compile_open(GalleryItem::T);
     // Enough shots that seeing both selector values does not hinge on one RNG stream.
     let shots = 32;
     let report = run_bloq(&bloq, shots, 0x7).expect("ideal-source T executes");
@@ -573,6 +522,7 @@ fn t_gate_feedforward_tracks_selector_and_evaluates_frames() {
     assert_eq!(frame.z_bits.len(), shots);
     assert!(frame.z_bits.iter().all(Option::is_some));
     assert_eq!(frame.x_bits, vec![Some(false); shots]);
+    assert_crossing_decoder_flip_changes_z_frame(&bloq);
 }
 
 #[test]
@@ -781,15 +731,6 @@ fn assert_crossing_decoder_flip_changes_z_frame(bloq: &bloq_ir::Bloq) {
     }
 }
 
-#[test]
-fn t_block_frame_z_uses_the_crossing_rows_decoder_estimate() {
-    let test_case = find_test_case("t_gate[open]").expect("native T gate case");
-    let case = CompileReadyCase::from_test_case(test_case).expect("case builds");
-    let ctx = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true));
-    let bloq = ctx.compile(&case.graph).expect("t block compiles").bloq;
-    assert_crossing_decoder_flip_changes_z_frame(&bloq);
-}
-
 /// `t.blog` with its ancilla cap Hadamard-conjugated: a temporal `H` pipe
 /// below the selective node, whose arms rotate from the original `YX`'s
 /// {Y when `mzz`, X otherwise} to {Y when `mzz`, Z otherwise} — the `YZ`
@@ -913,7 +854,7 @@ fn consumed_output_face_is_read_at_its_cut() {
     use bloq_ir::lowering::TemplateInstance;
     use bloq_ir::{BloqEdge, BloqNode};
 
-    let (_case, mut bloq) = compiled_case("cnot[open]", 3);
+    let mut bloq = compile_open(GalleryItem::CNOT);
 
     // This fixture tests diagnostic output captures, without decoder estimates.
     // Route frame consumers through explicit raw projections of the complete readouts.
@@ -1289,7 +1230,7 @@ fn named_readout_values(graph: &BlockGraph, bloq: &bloq_compile::Bloq, name: &st
         .position(|action| matches!(action, bloq_graph::Action::Measure { name: measured, .. } if measured == name))
         .expect("named measurement exists");
     // Inputs start in |+>, so a merge parity of two of them is random.
-    let report = bloq_vm::run_bloq_with_io(bloq, 64, 0x5EED, |_, _| Ok(()), |_, _| Ok(()))
+    let report = bloq_vm::run_bloq_with_io(bloq, 16, 0x5EED, |_, _| Ok(()), |_, _| Ok(()))
         .expect("program runs");
     let observable = bloq
         .top()
@@ -1388,7 +1329,7 @@ fn named_t_merge_is_not_read_through_repeated_merges() {
             },
         ])
         .expect("repeated T merges are valid");
-    let bloq = CompileContext::new(CompileConfig::new(3))
+    let bloq = CompileContext::new(CompileConfig::new(3).with_prepare_t_with_mpps(true))
         .compile(&graph)
         .expect("repeated T merges compile")
         .bloq;

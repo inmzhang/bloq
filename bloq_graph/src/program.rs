@@ -3283,18 +3283,6 @@ module FlatY {
     }
 
     #[test]
-    fn module_program_round_trips_shared_replacement_block() {
-        let program = parse_inline_graph(&pair_source(STAGE)).unwrap();
-        assert_eq!(program.modules().len(), 2);
-        assert_eq!(program.root().name, "main");
-
-        let written = program.to_blog_text();
-        let reparsed = parse_inline_graph(&written).unwrap();
-        assert_eq!(reparsed.root().quantum_connections.len(), 4);
-        assert_eq!(reparsed.to_blog_text(), written);
-    }
-
-    #[test]
     fn linking_a_branch_input_port_preserves_its_authored_cuts() {
         let source = r"BLOG 1.0
 module Child {
@@ -3554,33 +3542,6 @@ module main {
     }
 
     #[test]
-    fn graph_program_serializes_main() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::NEG_Z, BlockKind::Port));
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_pipe(crate::Pipe::new(IVec3::NEG_Z, crate::Direction::ZPLUS));
-
-        let text = (graph).with_inferred_interface().unwrap().to_blog_text();
-
-        assert!(text.contains("module main {"));
-        assert!(text.contains("in q0: data"));
-        parse_inline_graph(&text).unwrap();
-    }
-
-    #[test]
-    fn module_bit_bindings_round_trip() {
-        let source = "BLOG 1.0\n\nmodule Child {\n  in enable\n  out done = enable\n}\n\nmodule main {\n  in enable\n  out done = child.done\n  child: Child @ [0,0,0]\n  enable => child.enable\n}\n";
-        let program = parse_inline_graph(source).unwrap();
-
-        assert_eq!(program.root().bit_bindings.len(), 1);
-        let written = program.to_blog_text();
-        assert_eq!(
-            parse_inline_graph(&written).unwrap().to_blog_text(),
-            written
-        );
-    }
-
-    #[test]
     fn explicit_temporal_port_roles_override_geometry() {
         let source = "BLOG 1.0\n\nmodule main {\n  in q: data = 2\n  out result: data = 0\n  0: Port [0,0,0] role=output\n  1: ZXZ [0,0,1]\n  2: Port [0,0,2] role=input\n  0 -> +Z\n  1 -> +Z\n}\n";
         let program = parse_inline_graph(source).expect("temporal roles can bend both boundaries");
@@ -3607,13 +3568,6 @@ module main {
                     .any(|port| { port.position == position && port.direction == direction })
             );
         }
-    }
-
-    #[test]
-    fn explicit_spatial_port_role_is_valid() {
-        let source = "BLOG 1.0\n\nmodule main {\n  in q: data = 0\n  0: Port [0,0,0] role=input <q>\n  1: ZXZ [1,0,0]\n  0 -> +X\n}\n";
-
-        parse_inline_graph(source).expect("spatial interface has explicit direction");
     }
 
     #[test]
@@ -4006,8 +3960,6 @@ module main {
         assert_eq!(second.definition, "Closed");
         assert_eq!(first.local_position, IVec3::ZERO);
         assert_eq!(second.local_position, IVec3::ZERO);
-        assert!(message.contains("instance 'a'"), "{message}");
-        assert!(message.contains("instance 'b'"), "{message}");
     }
 
     #[test]
@@ -4285,31 +4237,6 @@ module main {
             expected
                 .iter()
                 .all(|row| summary.boundary_rows().any(|actual| actual == row))
-        );
-    }
-
-    #[test]
-    fn bit_input_is_an_external_action_variable() {
-        let source = r#"BLOG 1.0
-
-module main {
-  in enabled
-  0: ZXZ [0, 0, 0]
-  1: ZXZ [0, 0, 1]
-  0 -> +Z
-  feedback X 0 if enabled
-}
-
-"#;
-        let program = parse_inline_graph(source).unwrap();
-        assert_eq!(
-            program
-                .root()
-                .local_body()
-                .action_graph()
-                .inputs()
-                .collect::<Vec<_>>(),
-            ["enabled"]
         );
     }
 

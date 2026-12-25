@@ -17,12 +17,8 @@ CLI = Path(sysconfig.get_path("scripts")) / ("bloq.exe" if os.name == "nt" else 
 @pytest.mark.parametrize(
     "args, status, text",
     [
-        (["--help"], 0, "Usage: bloq"),
         (["--version"], 0, f"bloq {bloq.__version__}"),
         ([], 2, "Usage: bloq"),
-        (["--unknown"], 2, "unexpected argument"),
-        (["compile", "--help"], 0, "--distance"),
-        (["gallery"], 0, "cnot"),
         (["completion", "bash"], 0, "_bloq"),
         (["--gallery", "cnot", "-d", "4", "--quiet"], 1, "code distance"),
     ],

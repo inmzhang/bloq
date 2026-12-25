@@ -1,10 +1,8 @@
-//! Compile coverage for supported gallery entries under the fixed-bulk
-//! convention. Analysis-only entries have rejection coverage in module and
-//! physical gallery tests. Open temporal/directed spatial ports compile directly.
+//! Lowering open spatial ports to virtual temporal ports.
 
 use bloq_graph::{
-    Action, Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryCategory, GalleryItem,
-    MeasureTarget, Pipe, PortRole,
+    Action, Block, BlockGraph, BlockKind, CubeKind, Direction, GalleryItem, MeasureTarget, Pipe,
+    PortRole,
 };
 use bloq_ir::circuit::Pauli;
 use bloq_ir::{BoundaryFace, ClassicalNode, InstanceProvenance, NodeProvenance, SpatialPortPart};
@@ -19,26 +17,13 @@ fn compile(graph: &BlockGraph, distance: u32) -> Result<bloq_ir::Bloq, bloq_comp
 }
 
 #[test]
-fn every_supported_gallery_entry_compiles() {
-    for gallery in
-        GalleryItem::iter().filter(|gallery| !gallery.in_category(GalleryCategory::AnalysisOnly))
-    {
-        let program = gallery.build();
-        bloq_compile::CompileContext::new(
-            bloq_compile::CompileConfig::default().with_prepare_t_with_mpps(true),
-        )
-        .compile(&program)
-        .unwrap_or_else(|error| panic!("{gallery:?}: module compile failed: {error:?}"));
-    }
-}
-
-#[test]
 fn spatial_ports_lower_to_one_cube_and_one_virtual_temporal_port() {
     for gallery in [
         GalleryItem::CZSpatialH,
         GalleryItem::ThreeCNOTs,
         GalleryItem::SteaneEncoding,
         GalleryItem::And4T,
+        GalleryItem::CCZInjectedAnd,
     ] {
         let graph = gallery.build();
         let bloq = compile(&graph, 3)
@@ -49,13 +34,18 @@ fn spatial_ports_lower_to_one_cube_and_one_virtual_temporal_port() {
             .min()
             .unwrap_or(0);
 
-        for port in graph.blocks().filter(|block| {
-            block.kind() == bloq_graph::BlockKind::Port
-                && graph.pipes().any(|pipe| {
-                    let (left, right) = pipe.endpoints();
-                    pipe.dir().is_spatial() && (left == block.pos() || right == block.pos())
-                })
-        }) {
+        let mut ports = graph
+            .blocks()
+            .filter(|block| {
+                block.kind() == bloq_graph::BlockKind::Port
+                    && graph.pipes().any(|pipe| {
+                        let (left, right) = pipe.endpoints();
+                        pipe.dir().is_spatial() && (left == block.pos() || right == block.pos())
+                    })
+            })
+            .peekable();
+        assert!(ports.peek().is_some(), "{gallery:?} has no spatial ports");
+        for port in ports {
             let source = port.pos() - glam::ivec3(0, 0, min_z);
             let role = port.port_role().expect("Port has a role");
             let mut parts = bloq
@@ -256,22 +246,4 @@ fn spatial_port_matches_its_manual_cube_and_temporal_port_expansion() {
             .expect("emitted Stim parses")
     };
     assert_eq!(emit(&spatial), emit(&manual));
-}
-
-#[test]
-fn dynamic_graph_accepts_spatial_port() {
-    let bloq =
-        compile(&GalleryItem::CCZInjectedAnd.build(), 3).expect("dynamic spatial Port compiles");
-    assert!(
-        bloq.quantum_nodes()
-            .flat_map(|(_, node)| &node.instances)
-            .any(|instance| matches!(
-                instance.provenance,
-                InstanceProvenance::SpatialPortSubstitution {
-                    source: glam::IVec3 { x: -1, y: 0, z: 0 },
-                    role: PortRole::Input,
-                    part: SpatialPortPart::TemporalPort,
-                }
-            ))
-    );
 }

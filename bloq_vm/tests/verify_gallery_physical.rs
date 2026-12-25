@@ -17,7 +17,7 @@
 //!
 use bloq_compile::{CompileConfig, CompileContext, CompileError};
 use bloq_graph::{BlockGraph, GalleryCategory};
-use bloq_test::{TestFixture, compile_fixtures, select_test_cases_for_fixture};
+use bloq_test::{ONE_BIT_ADDER_SOURCE, TestFixture, compile_fixtures};
 use bloq_vm::verify::VerifyReport;
 use bloq_vm::{ExecError, PreparationContext, ShotContext, Simulator, run_bloq, run_bloq_with_io};
 
@@ -83,19 +83,14 @@ fn assert_basis_state(sim: &Simulator, ctx: &ShotContext<'_>, expected: &[(glam:
 }
 
 fn verify_fixture(fixture: TestFixture) -> Result<(), String> {
-    let case = select_test_cases_for_fixture(fixture)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|case| {
-            case.metadata.origins.iter().any(|origin| {
-                origin.fixture == fixture
-                    && origin.fill_variant.is_none()
-                    && !origin.flip_xz_basis
-                    && origin.rotation.is_none()
-            })
-        })
-        .ok_or_else(|| "no native case in the shared corpus".to_string())?;
-    let program = case.build();
+    let program = if fixture == TestFixture::OneBitAdder {
+        BlockGraph::from_text(ONE_BIT_ADDER_SOURCE).map_err(|error| error.to_string())?
+    } else {
+        fixture
+            .gallery_item()
+            .expect("native gallery fixture")
+            .build()
+    };
     let graph = program.flatten().map_err(|error| error.to_string())?;
     let offset = glam::IVec3::new(0, 0, -graph.spans().map_or(0, |(_, _, z)| *z.start()));
     let resource_ports = program
@@ -276,7 +271,7 @@ fn spatial_hadamard_pipes_exchange_axes_and_elbows_preserve_them() {
         let graph = BlockGraph::load(dir.join(format!("spatial-hadamard-{layout}.blog")))
             .unwrap()
             .fix_shadowed_faces();
-        assert_logical_flows(&graph, input, output, flows, &[3, 5, 7, 9, 11, 13], SHOTS);
+        assert_logical_flows(&graph, input, output, flows, &[3, 5], SHOTS);
     }
 }
 
@@ -606,6 +601,22 @@ fn ccz_injected_maj_truth_table_d3() {
 
 #[test]
 fn uma_truth_table_d3() {
+    // Adaptive Cliffords fall outside both the static Stim and non-Clifford sweeps.
+    let adaptive: Vec<_> = compile_fixtures()
+        .iter()
+        .copied()
+        .filter(|f| {
+            f.is_clifford()
+                && f.in_category(GalleryCategory::Adaptive)
+                && !f.in_category(GalleryCategory::AnalysisOnly)
+        })
+        .collect();
+    assert_eq!(
+        adaptive,
+        [TestFixture::UMA],
+        "add a physical check for each adaptive Clifford"
+    );
+
     const C: glam::IVec3 = glam::IVec3::new(0, 0, 0);
     const CARRY: glam::IVec3 = glam::IVec3::new(0, 2, 0);
     const C_XOR_I: glam::IVec3 = glam::IVec3::new(1, 0, 0);

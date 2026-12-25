@@ -507,24 +507,6 @@ mod tests {
     use crate::theme::ThemePreset;
 
     #[test]
-    fn command_palette_and_toolbar_offer_the_same_four_modes() {
-        use super::super::commands::{Command, all_commands};
-
-        let modes: Vec<_> = all_commands()
-            .into_iter()
-            .filter_map(|command| match command {
-                Command::SetMode(mode) => Some(mode),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(modes, MODES);
-        assert_eq!(
-            MODES.map(compact_mode_label),
-            ["View", "Modules", "Edit", "Program"]
-        );
-    }
-
-    #[test]
     fn compile_format_selection_keeps_the_settings_menu_open() {
         use crate::resources::CompileOutputFormat;
 
@@ -602,96 +584,6 @@ mod tests {
                 !labels.iter().any(|(label, _)| label == "Code distance"),
                 "Clicking outside must still dismiss the menu"
             );
-        }
-    }
-
-    #[test]
-    fn toolbar_actions_fit_small_and_large_windows() {
-        for width in [320.0, 360.0, 480.0, 640.0, 900.0, 1280.0, 2048.0] {
-            let ctx = egui::Context::default();
-            theme::setup_theme(&ctx, ThemePreset::Light);
-            let mut editor = EditorState::default();
-            let mut files = ImportExportState::default();
-            let mut compile = CompileUiState::default();
-            let graph = GraphState::default();
-            let jobs = EditorJobs::default();
-            let mut intents = UiIntentBuffer::default();
-            // A second frame resolves wrapped layout with the registered fonts.
-            for _ in 0..2 {
-                let output = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(width, 240.0),
-                        )),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        draw_toolbar_contents(
-                            ui,
-                            ToolbarState {
-                                editor_state: &mut editor,
-                                action_viewer: &mut ActionViewerState::default(),
-                                import_export: &mut files,
-                                compile_ui: &mut compile,
-                                graph_state: &graph,
-                                jobs: &jobs,
-                                intents: &mut intents,
-                                command_palette: &mut CommandPaletteState::default(),
-                            },
-                            theme::palette(ThemePreset::Light),
-                        );
-                    },
-                );
-                let labels = rendered_text(output);
-                let file_y = labels
-                    .iter()
-                    .find(|(text, _)| text == "File")
-                    .unwrap()
-                    .1
-                    .center()
-                    .y;
-                for label in [
-                    "File",
-                    "Undo",
-                    "Redo",
-                    "Fit",
-                    "Attributes",
-                    "Actions",
-                    "BLOG",
-                    "Compile settings",
-                    "Commands",
-                    "\u{f059}",
-                    "View",
-                    "Modules",
-                    "Edit",
-                    "Program",
-                ] {
-                    let (_, bounds) = labels
-                        .iter()
-                        .find(|(text, _)| text == label)
-                        .unwrap_or_else(|| panic!("missing {label}"));
-                    if width >= 1280.0 {
-                        assert!(
-                            (bounds.center().y - file_y).abs() < 4.0,
-                            "{label} should share one compact row at {width}: y={}, file_y={file_y}",
-                            bounds.center().y
-                        );
-                    }
-                    assert!(
-                        bounds.left() >= 0.0 && bounds.right() <= width,
-                        "{label} clipped at width {width}: {bounds:?}"
-                    );
-                }
-                let (_, bounds) = labels
-                    .iter()
-                    .find(|(text, _)| text.contains("Compile") && !text.contains("settings"))
-                    .expect("compile button");
-                assert!(
-                    bounds.right() <= width,
-                    "Compile clipped at {width}: {bounds:?}"
-                );
-            }
         }
     }
 

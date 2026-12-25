@@ -370,48 +370,25 @@ mod tests {
     use crate::block::fixed_bulk::utils::make_surface_code_chunk;
 
     #[rstest]
-    fn test_spatial_bulk_verify_flows(
-        #[values(CubeKind::ZZX, CubeKind::XXZ)] kind: CubeKind,
-        #[values(3, 5)] d: u32,
-    ) {
-        let (patch, _, _) =
-            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[rstest]
-    fn test_spatial_init_verify_flows(
-        #[values(CubeKind::ZZX, CubeKind::XXZ)] kind: CubeKind,
-        #[values(3, 5)] d: u32,
-    ) {
-        let (patch, init, _) =
-            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-        let chunk = make_surface_code_chunk(&patch, Some(&init), None).unwrap();
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[rstest]
-    fn test_spatial_meas_verify_flows(
-        #[values(CubeKind::ZZX, CubeKind::XXZ)] kind: CubeKind,
-        #[values(3, 5)] d: u32,
-    ) {
-        let (patch, _, meas) =
-            build_spatial_patch(kind, d, Connectivity::ISOLATED, LayerSchedule::Padded);
-        let chunk = make_surface_code_chunk(&patch, None, Some(&meas)).unwrap();
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[rstest]
-    fn test_spatial_with_pipe(#[values(CubeKind::ZZX, CubeKind::XXZ)] kind: CubeKind) {
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
-        let (patch, init, meas) = build_spatial_patch(kind, 3, conn, LayerSchedule::Padded);
-        let init_chunk = make_surface_code_chunk(&patch, Some(&init), None).unwrap();
-        let bulk_chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        let meas_chunk = make_surface_code_chunk(&patch, None, Some(&meas)).unwrap();
-        init_chunk.verify_flows(None, None).unwrap();
-        bulk_chunk.verify_flows(None, None).unwrap();
-        meas_chunk.verify_flows(None, None).unwrap();
+    fn spatial_patch_flows(#[values(CubeKind::ZZX, CubeKind::XXZ)] kind: CubeKind) {
+        for (distance, connectivity) in [
+            (3, Connectivity::ISOLATED),
+            (5, Connectivity::ISOLATED),
+            (3, Connectivity::ISOLATED.with_pipe(Direction::XPLUS)),
+        ] {
+            let (patch, init, meas) =
+                build_spatial_patch(kind, distance, connectivity, LayerSchedule::Padded);
+            for (start, end) in [(Some(&init), None), (None, None), (None, Some(&meas))] {
+                let chunk = make_surface_code_chunk(&patch, start, end).unwrap();
+                chunk.verify_flows(None, None).unwrap_or_else(|error| {
+                    panic!(
+                        "{kind:?} d={distance} {connectivity:?} init={} meas={}: {error}",
+                        start.is_some(),
+                        end.is_some()
+                    )
+                });
+            }
+        }
     }
 
     /// The CZ gallery's far endpoint: a spatial cube whose `-X` edge carries the

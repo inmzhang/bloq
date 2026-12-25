@@ -629,16 +629,14 @@ mod tests {
 
     #[test]
     fn support_statistics_cross_word_boundaries() {
-        // 70 columns spans two u64 blocks; X, Y, and Z must each count once.
-        let mut ps = PauliString::new(70);
-        for (index, pauli) in [
+        let terms = [
             (0, Pauli::X),
             (63, Pauli::Y),
             (64, Pauli::Z),
-            (69, Pauli::X),
-        ] {
-            ps.set(index, pauli);
-        }
+            (129, Pauli::X),
+        ];
+        let mut ps = PauliString::from_terms(130, terms);
+        assert_eq!(ps.iter_support().collect::<Vec<_>>(), terms);
         assert_eq!(ps.weight(), 4);
         ps.set(63, Pauli::I);
         assert_eq!(ps.weight(), 3);
@@ -649,28 +647,6 @@ mod tests {
         for pauli in [Pauli::X, Pauli::Y, Pauli::Z] {
             assert!(!PauliString::single(70, 64, pauli).is_identity());
         }
-    }
-
-    #[test]
-    fn iter_support_skips_identities_across_word_boundaries() {
-        let ps = PauliString::from_terms(
-            130,
-            [
-                (0, Pauli::X),
-                (63, Pauli::Y),
-                (64, Pauli::Z),
-                (129, Pauli::X),
-            ],
-        );
-        assert_eq!(
-            ps.iter_support().collect::<Vec<_>>(),
-            [
-                (0, Pauli::X),
-                (63, Pauli::Y),
-                (64, Pauli::Z),
-                (129, Pauli::X)
-            ]
-        );
     }
 
     /// Operands of different widths used to reach `BitVec::dot`, whose length

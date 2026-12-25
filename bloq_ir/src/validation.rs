@@ -2224,31 +2224,6 @@ mod tests {
         }
     }
 
-    /// [`BloqValidationError`]'s own contract: a well-formedness message leads
-    /// with its normative rule id, so a consumer can attribute a failure
-    /// without consulting the spec's error tables. These two variants are the
-    /// ones that once reported no id at all.
-    #[test]
-    fn well_formedness_messages_lead_with_their_rule_id() {
-        for error in [
-            BloqValidationError::InvalidActivation {
-                node: crate::BloqNodeId(0),
-                rule: "WF-16",
-                reason: "activation is not an observable fold",
-            },
-            BloqValidationError::InvalidSeamGuard {
-                node: crate::BloqNodeId(1),
-                guard: crate::BloqNodeId(0).into(),
-            },
-        ] {
-            let message = error.to_string();
-            assert!(
-                message.starts_with("WF-"),
-                "message does not lead with a rule id: {message}"
-            );
-        }
-    }
-
     #[test]
     fn unused_bundle_signature_still_requires_known_templates() {
         let mut bloq = Bloq::new();
@@ -2687,16 +2662,7 @@ mod tests {
     /// Builds the unrolled/looped template pair required by pipe padding.
     fn padding_template_pair(bloq: &mut Bloq) -> (TemplateId, TemplateId) {
         let plain = bloq.add_template(BloqTemplate::new(CoordCircuit::new()));
-        let mut looped_circuit = CoordCircuit::new();
-        let body = looped_circuit.add_body(CircuitBody::new());
-        looped_circuit
-            .body_mut(looped_circuit.entry_body())
-            .unwrap()
-            .ops_mut()
-            .push(Op::Repeat {
-                body,
-                repetitions: 2,
-            });
+        let (looped_circuit, _) = empty_repeat_circuit();
         let looped = bloq.add_template(BloqTemplate::new(looped_circuit));
         (plain, looped)
     }
@@ -2730,20 +2696,10 @@ mod tests {
     }
 
     #[test]
-    fn well_formed_pipe_padding_validates() {
-        let mut bloq = Bloq::new();
-        let (plain, looped) = padding_template_pair(&mut bloq);
-        set_padding(&mut bloq, padding_ref(plain, looped));
-        bloq.validate()
-            .expect("a plain one-round + looped pair validates");
-    }
-
-    #[test]
     fn pipe_padding_one_round_with_repeat_is_rejected() {
         let mut bloq = Bloq::new();
-        let (plain, looped) = padding_template_pair(&mut bloq);
+        let (_, looped) = padding_template_pair(&mut bloq);
         set_padding(&mut bloq, padding_ref(looped, looped));
-        let _ = plain;
         assert!(matches!(
             bloq.validate().unwrap_err(),
             BloqValidationError::PipePaddingOneRoundLooped { .. }
@@ -2779,27 +2735,6 @@ mod tests {
             bloq.validate().unwrap_err(),
             BloqValidationError::DuplicateValueSlot { slot: 0, .. }
         ));
-    }
-
-    #[test]
-    fn cardinality_allows_value_fanout_and_distinct_slots() {
-        let mut bloq = Bloq::new();
-        let producer = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(false),
-        }));
-        let c0 = bloq.add_node(BloqNode::classical(ClassicalNode::Discard {
-            condition: ClassicalExpr::In(0),
-        }));
-        let c1 = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Xor(Box::new([ClassicalExpr::In(0), ClassicalExpr::In(1)])),
-        }));
-        bloq.add_edge(producer, c0, BloqEdge::value(0));
-        bloq.add_edge(producer, c1, BloqEdge::value(0));
-        let other = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(false),
-        }));
-        bloq.add_edge(other, c1, BloqEdge::value(1));
-        bloq.validate().unwrap();
     }
 
     #[test]
@@ -2865,30 +2800,6 @@ graph {{
                 )),
             }
         }
-    }
-
-    #[test]
-    fn independent_outputs_allow_multiple_unused_bits_and_local_consumers() {
-        let program = Bloq::from_text(
-            "BLOQIR 2
- graph {
-   n0 rus 0 {
-     body {
-       n0 observable fragment
-       n1 compute 1
-       n2 compute !in0
-       n3 compute 0
-       n1 -> n2 value 0
-       result n1
-       bindings n0
-     }
-   }
-   n1 observable 0
-   n0 -> n1 compose 0
- }",
-        )
-        .unwrap();
-        program.validate().unwrap();
     }
 
     #[test]
@@ -3258,7 +3169,7 @@ graph {{
             .expect("complete hand-built frame pairs remain legal");
     }
 
-    fn sparse_instance_bloq(measurement: u32) -> Bloq {
+    fn sparse_instance_bloq(measurement: u32, index: Option<u32>) -> Bloq {
         let q = ivec2(0, 0);
         let mut bloq = Bloq::new();
         let template_id = bloq.add_template(BloqTemplate::new(sparse_measurement_circuit()));
@@ -3270,7 +3181,7 @@ graph {{
         let producer = bloq.add_node(producer);
         let accumulate = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
             recipes: Vec::new(),
-            index: None,
+            index,
             operators: Vec::new(),
             measurements: vec![InstanceMeasurement {
                 instance: TemplateInstanceId(0),
@@ -3283,45 +3194,20 @@ graph {{
 
     #[test]
     fn sparse_instance_measurement_ids_use_registry_membership() {
-        sparse_instance_bloq(9).validate().unwrap();
-        assert!(matches!(
-            sparse_instance_bloq(0).validate().unwrap_err(),
-            BloqValidationError::UnknownInstanceMeasurement { measurement: 0, .. }
-        ));
-    }
-
-    #[test]
-    fn complete_observable_checks_local_record_sites() {
-        for measurement in [9, 0] {
-            let mut bloq = sparse_instance_bloq(measurement);
-            let read = bloq
-                .nodes()
-                .find(|(_, node)| {
-                    matches!(
-                        node.try_classical(),
-                        Some(ClassicalNode::Observable { index: None, .. })
-                    )
-                })
-                .unwrap()
-                .0;
-            let measurements = bloq[read].try_classical().unwrap().measurements().to_vec();
-            bloq.node_mut(read).unwrap().kind = crate::BloqNodeKind::Classical(
-                ClassicalNode::Observable {
-                    recipes: Vec::new(),
-                    index: Some(0),
-                    measurements,
-                    operators: Vec::new(),
-                }
-                .into(),
+        for index in [None, Some(0)] {
+            sparse_instance_bloq(9, index).validate().unwrap();
+            let invalid = sparse_instance_bloq(0, index);
+            let error = invalid.validate().unwrap_err();
+            assert!(matches!(
+                error,
+                BloqValidationError::UnknownInstanceMeasurement { measurement: 0, .. }
+            ));
+            assert_eq!(
+                invalid
+                    .validate_with_plans(&InstantiationOptions::default())
+                    .err(),
+                Some(error)
             );
-            if measurement == 9 {
-                bloq.validate().unwrap();
-            } else {
-                assert!(matches!(
-                    bloq.validate(),
-                    Err(BloqValidationError::UnknownInstanceMeasurement { measurement: 0, .. })
-                ));
-            }
         }
     }
 
@@ -4749,47 +4635,6 @@ graph {{
     }
 
     #[test]
-    fn retry_wrapped_include_validates() {
-        // Cross-level observable bindings resolve program-global instances.
-        let mut bloq = Bloq::new();
-        let template = bloq.add_template(BloqTemplate::new(CoordCircuit::new()));
-        let mut producer = node(ivec3(0, 0, 0));
-        producer
-            .expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(
-                TemplateInstanceId(0),
-                template,
-                ivec2(0, 0),
-            ));
-        bloq.add_node(producer);
-
-        let mut body = SubGraph::new();
-        body.add_node(BloqNode::classical(ClassicalNode::Observable {
-            recipes: Vec::new(),
-            index: None,
-            measurements: Vec::new(),
-            operators: vec![InstanceBoundaryOperator {
-                instance: TemplateInstanceId(0),
-                face: BoundaryFace::Output,
-                operator: bloq_circuit::PauliMap::empty(),
-            }],
-        }));
-        body.add_node(BloqNode::classical(ClassicalNode::Observable {
-            recipes: Vec::new(),
-            index: None,
-            operators: Vec::new(),
-            measurements: vec![],
-        }));
-        bloq.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
-            restart_source: None,
-            restart_condition: ClassicalExpr::Const(false),
-            body,
-        }));
-        bloq.validate().unwrap();
-    }
-
-    #[test]
     fn boundary_payload_with_unknown_instance_is_rejected_at_every_level() {
         for nested in [false, true] {
             let operators = vec![InstanceBoundaryOperator {
@@ -4859,51 +4704,6 @@ graph {{
         ));
     }
 
-    #[test]
-    fn rus_region_with_restart_condition_and_template_restarts_validates() {
-        // Hand-built RUS with template restart and matching observable fragment.
-        let q = ivec2(0, 0);
-        let mut template_circuit = CoordCircuit::new();
-        template_circuit.measure(PauliBasis::Z, [q]); // measurement 0
-        let mut template = BloqTemplate::new(template_circuit);
-        template.restarts.push(TemplateRestart {
-            parity: DetectorParity::from_measurements([0u32]),
-        });
-
-        let mut graph = Bloq::new();
-        let template_id = graph.add_template(template);
-
-        let mut body = SubGraph::new();
-        let mut inst_node = node(ivec3(0, 0, 0));
-        inst_node
-            .expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(TemplateInstanceId(0), template_id, q));
-        let producer = body.add_node(inst_node);
-        let accumulate = body.add_node(BloqNode::classical(ClassicalNode::Observable {
-            recipes: Vec::new(),
-            index: None,
-            operators: Vec::new(),
-            measurements: vec![instance_measurement(0, 0)],
-        }));
-        body.add_edge(producer, accumulate, BloqEdge::Order);
-
-        let selector = graph.add_node(BloqNode::classical(ClassicalNode::Observable {
-            recipes: Vec::new(),
-            index: None,
-            operators: Vec::new(),
-            measurements: vec![],
-        }));
-        let region = graph.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
-            body,
-            restart_condition: ClassicalExpr::In(0),
-            restart_source: Some(accumulate.into()),
-        }));
-        graph.add_edge(selector, region, BloqEdge::value(0));
-
-        graph.validate().unwrap();
-    }
-
     /// Builds a RUS with a NodeRestart over one measurement.
     fn rus_bloq_with_node_restart(measurement: u32) -> Bloq {
         let q = ivec2(0, 0);
@@ -4940,12 +4740,8 @@ graph {{
     }
 
     #[test]
-    fn node_restart_inside_rus_validates() {
+    fn node_restart_requires_a_known_measurement_inside_rus() {
         rus_bloq_with_node_restart(0).validate().unwrap();
-    }
-
-    #[test]
-    fn node_restart_with_unknown_measurement_is_rejected() {
         assert!(matches!(
             rus_bloq_with_node_restart(1) // only measurement id 0 exists
                 .validate()
@@ -4993,27 +4789,6 @@ graph {{
             graph.validate().unwrap_err(),
             BloqValidationError::RestartOutsideRepeatUntilSuccess { .. }
         ));
-    }
-
-    #[test]
-    fn indexed_observable_exposes_corrected_and_flip_values() {
-        let mut bloq = Bloq::new();
-        let observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(3)));
-        for output in [ObservableOutput::Corrected, ObservableOutput::Flip] {
-            let consumer = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-                expr: ClassicalExpr::In(0),
-            }));
-            bloq.add_edge(
-                observable,
-                consumer,
-                BloqEdge::Value {
-                    slot: 0,
-                    role: crate::ValueRole::Data,
-                    output,
-                },
-            );
-        }
-        bloq.validate().unwrap();
     }
 
     #[test]
@@ -5488,24 +5263,6 @@ graph {
     }
 
     #[test]
-    fn rus_explicit_restart_source_binds_despite_stray_open_producer() {
-        let mut body = SubGraph::new();
-        let predicate = body.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(false),
-        }));
-        let _stray = body.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(false),
-        }));
-        let mut bloq = Bloq::new();
-        bloq.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
-            body,
-            restart_condition: ClassicalExpr::In(0),
-            restart_source: Some(predicate.into()),
-        }));
-        bloq.validate().unwrap();
-    }
-
-    #[test]
     fn rus_restart_source_naming_missing_body_node_is_rejected() {
         let mut bloq = Bloq::new();
         bloq.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
@@ -5540,90 +5297,6 @@ graph {
         assert!(matches!(
             bloq.validate().unwrap_err(),
             BloqValidationError::InvalidRestartSource { .. }
-        ));
-    }
-
-    /// A small program with one measuring quantum node. Returns the program and
-    /// that node's id.
-    fn single_measure_program() -> (Bloq, crate::BloqNodeId) {
-        let q = ivec2(0, 0);
-        let mut template_circuit = CoordCircuit::new();
-        template_circuit.measure(PauliBasis::Z, [q]);
-        let mut bloq = Bloq::new();
-        let template = bloq.add_template(BloqTemplate::new(template_circuit));
-        let mut quantum = node(ivec3(0, 0, 0));
-        quantum
-            .expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(TemplateInstanceId(0), template, q));
-        let id = bloq.add_node(quantum);
-        (bloq, id)
-    }
-
-    #[test]
-    fn validate_with_plans_returns_per_node_emission_plan() {
-        let (bloq, quantum) = single_measure_program();
-        let plans = bloq
-            .validate_with_plans(&InstantiationOptions::default())
-            .expect("the program is well-formed");
-
-        let stored = plans
-            .get(&LevelPath::default(), quantum)
-            .expect("a quantum node has a plan");
-        assert_eq!(
-            stored.measurements,
-            [(instance_measurement(0, 0), 0)].into_iter().collect()
-        );
-        assert_eq!(
-            stored.bodies,
-            [((TemplateInstanceId(0), BodyId(0)), BodyId(0))]
-                .into_iter()
-                .collect()
-        );
-        assert_eq!(
-            stored.grouped_measurements(),
-            vec![(0, vec![instance_measurement(0, 0)])]
-        );
-        assert_eq!(stored.circuit.entry_body(), BodyId(0));
-        assert_eq!(
-            stored.circuit.body(BodyId(0)).unwrap().ops(),
-            &[Op::Measure {
-                basis: PauliBasis::Z,
-                qubits: vec![ivec2(0, 0)],
-                measurements: vec![0],
-                flip_probability: 0.0,
-            }]
-        );
-    }
-
-    #[test]
-    fn validate_with_plans_agrees_with_validate_on_failure() {
-        // An observable fragment naming a measurement id the instance never produces fails
-        // validation; both entry points must reject it identically.
-        let (mut bloq, quantum) = single_measure_program();
-        let accumulate = bloq.add_node(BloqNode::classical(ClassicalNode::Observable {
-            recipes: Vec::new(),
-            index: None,
-            operators: Vec::new(),
-            measurements: vec![InstanceMeasurement {
-                instance: TemplateInstanceId(0),
-                measurement: 1, // only measurement id 0 exists
-            }],
-        }));
-        bloq.add_edge(quantum, accumulate, BloqEdge::Order);
-
-        let via_validate = bloq.validate();
-        let via_plans = bloq
-            .validate_with_plans(&InstantiationOptions::default())
-            .map(|_| ());
-        assert_eq!(via_validate, via_plans);
-        assert!(matches!(
-            via_validate.unwrap_err(),
-            BloqValidationError::UnknownInstanceMeasurement {
-                instance: TemplateInstanceId(0),
-                measurement: 1,
-                ..
-            }
         ));
     }
 

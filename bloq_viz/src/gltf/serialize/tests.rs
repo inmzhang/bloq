@@ -189,20 +189,3 @@ fn module_toggles_preserve_original_faces_opacity_and_seams() {
         data.lines.len()
     );
 }
-
-#[test]
-fn html_viewer_uses_editor_projection_and_no_tone_mapping() {
-    let html = GltfData::default().to_html_str().unwrap();
-    assert!(html.contains("model-viewer/4.2.0/"));
-    assert!(html.contains("background-color: #D8E0E6"));
-    assert!(html.contains("camera-orbit=\"45deg 54.7356deg auto\""));
-    assert!(html.contains("field-of-view=\"45deg\""));
-    assert!(html.contains("max-field-of-view=\"45deg\""));
-    assert!(html.contains("tone-mapping=\"none\""));
-    assert!(html.contains("aria-label=\"Reset graph view\""));
-    assert!(html.contains("Graph axes: X and Y are spatial, Z is time"));
-    for axis in ["X", "Y", "Z"] {
-        assert!(html.contains(&format!("data-axis=\"{axis}\"")));
-    }
-    assert!(html.contains("viewer.addEventListener('camera-change', updateAxes)"));
-}

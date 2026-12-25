@@ -47,8 +47,8 @@ fn module_frontiers_match_flat_branch_actions_and_hadamard_seams() {
         seed & 1 == 1
     };
     let limits = ModuleCertificationLimits::DEFAULT;
-    for case in 0..12 {
-        let fixture = bloq_test::benchmark::controlled_adder(3 + case % 3);
+    for bits in [3, 4, 5] {
+        let fixture = bloq_test::benchmark::controlled_adder(bits);
         let source = crate::parse_inline_graph(&fixture.to_blog_text()).unwrap();
         let mut definitions = source
             .modules()

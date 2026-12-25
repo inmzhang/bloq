@@ -107,6 +107,10 @@ gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.
 | Retained tutorial experiment plots | `tools/plot_tutorial_results.py` |
 
 Run Python generators via `uv run --project bloq_py --no-sync python <script>`.
+After regenerating construction slices, run
+`uv run --project bloq_py --no-sync python tools/test_construction_slices.py`
+to check boundary measurements and patch growth.
+
 Do not overwrite historical Monte Carlo archives or paper figures recorded in
 `docs/assets/source-provenance.json` without updating their provenance SHA-256
 records in lockstep.

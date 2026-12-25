@@ -1449,122 +1449,44 @@ fn make_cx_layer(
 
 #[cfg(test)]
 mod tests {
+    use bloq_graph::WalkingBoundaryKind;
     use rstest::rstest;
 
     use super::*;
 
-    #[test]
-    fn movement_decomposition_covers_cardinal_and_diagonal_moves() {
-        assert_eq!(
-            decompose_walking_movement(IVec2::new(1, 1)),
-            vec![IVec2::new(1, 1), IVec2::new(1, 1)]
-        );
-        assert_eq!(
-            decompose_walking_movement(IVec2::X),
-            vec![IVec2::new(1, 1), IVec2::new(1, -1)]
-        );
-        assert_eq!(
-            decompose_walking_movement(IVec2::Y),
-            vec![IVec2::new(1, 1), IVec2::new(-1, 1)]
-        );
-    }
-
-    /// Number of chunks the midline observable spans, recovered from its
-    /// gateway entry (every walking chunk has a midline measurement, so the
-    /// entry's chunk indices cover the whole schedule).
-    fn entry_chunk_span(entry: &GatewayEntry) -> usize {
-        entry
-            .measurements
-            .iter()
-            .map(|chunk_measurements| chunk_measurements.chunk_index)
-            .max()
-            .map_or(0, |index| index + 1)
-    }
-
-    /// Assert the gateway entry spans contiguous chunks and every measurement is
-    /// a valid template measurement id (the gateway is now in template space).
-    fn assert_gateway_measurements_resolve(template: &LoweringTemplate, entry: &GatewayEntry) {
-        assert_eq!(entry.measurements.len(), entry_chunk_span(entry));
-        let num_measurements = template.program_template.circuit.num_measurements();
-        for chunk_measurements in &entry.measurements {
-            assert!(!chunk_measurements.measurements.is_empty());
-            for &measurement_id in &chunk_measurements.measurements {
-                assert!(measurement_id < num_measurements);
+    #[rstest]
+    #[case(WalkingBoundaryKind::ZXZ, IVec2::X, Connectivity::ISOLATED)]
+    #[case(WalkingBoundaryKind::ZXX, IVec2::NEG_Y, Connectivity::ISOLATED.with_pipe(Direction::ZMINUS))]
+    #[case(WalkingBoundaryKind::XZZ, IVec2::new(-1, 1), Connectivity::ISOLATED.with_pipe(Direction::ZPLUS))]
+    #[case(WalkingBoundaryKind::XZX, IVec2::new(1, -1), Connectivity::ISOLATED.with_pipe(Direction::ZMINUS).with_pipe(Direction::ZPLUS))]
+    fn walking_gateway_tracks_the_midline_across_temporal_faces(
+        #[case] boundary: WalkingBoundaryKind,
+        #[case] movement: IVec2,
+        #[case] connectivity: Connectivity,
+    ) {
+        let kind = WalkingKind::new(boundary, movement).unwrap();
+        let template = compile_walking(kind, connectivity, 5).unwrap();
+        let pauli = Pauli::from(boundary.z());
+        let key = LocalStabilizer::new(pauli, connectivity);
+        let entry = &template.observable_gateway[&key];
+        // At d=5 neighboring patch centers are 12 half-cell units apart.
+        let start = IVec2::splat(5);
+        for (face, operator, center) in [
+            (Direction::ZMINUS, &entry.operator_in, start),
+            (Direction::ZPLUS, &entry.operator_out, start + 12 * movement),
+        ] {
+            if connectivity.has_pipe(face) {
+                assert_eq!(operator.get(&center), Some(&pauli));
+            } else {
+                assert!(operator.is_empty());
             }
         }
-    }
-
-    #[rstest]
-    fn production_walking_connectivity_controls_boundary_chunks(
-        #[values(
-            Connectivity::ISOLATED,
-            Connectivity::ISOLATED.with_pipe(Direction::ZMINUS),
-            Connectivity::ISOLATED.with_pipe(Direction::ZPLUS),
-            Connectivity::ISOLATED.with_pipe(Direction::ZMINUS).with_pipe(Direction::ZPLUS)
-        )]
-        connectivity: Connectivity,
-    ) {
-        let kind = WalkingKind::new(bloq_graph::WalkingBoundaryKind::ZXZ, IVec2::X)
-            .expect("valid walking kind");
-        let distance = 5;
-        let template = compile_walking(kind, connectivity, distance).expect("compile walking");
-        let expected_chunks = 2 * (distance as usize + 1);
-
-        let expected_key =
-            LocalStabilizer::new(Pauli::Z, walking_gateway_connectivity(connectivity));
-        assert!(template.observable_gateway.contains_key(&expected_key));
-        assert_eq!(
-            entry_chunk_span(&template.observable_gateway[&expected_key]),
-            expected_chunks
-        );
-    }
-
-    #[test]
-    fn compile_walking_gateway_uses_measurement_only_midline_observable() {
-        let kind = WalkingKind::new(bloq_graph::WalkingBoundaryKind::ZXZ, IVec2::X)
-            .expect("valid walking kind");
-        let template = compile_walking(kind, Connectivity::ISOLATED, 5).expect("compile walking");
-        let key = LocalStabilizer::new(Pauli::Z, Connectivity::ISOLATED);
-        let entry = &template.observable_gateway[&key];
-        let last_chunk = entry_chunk_span(entry) - 1;
-
-        assert_eq!(entry_chunk_span(entry), 12);
-        assert_eq!(entry.measurements[0].chunk_index, 0);
-        assert_eq!(entry.measurements[0].measurements.len(), 2);
-        assert_eq!(entry.measurements[last_chunk].chunk_index, last_chunk);
-        assert_gateway_measurements_resolve(&template, entry);
-    }
-
-    #[rstest]
-    fn compile_walking_gateway_resolves_for_all_boundaries_and_movements(
-        #[values(
-            bloq_graph::WalkingBoundaryKind::ZXZ,
-            bloq_graph::WalkingBoundaryKind::ZXX,
-            bloq_graph::WalkingBoundaryKind::XZZ,
-            bloq_graph::WalkingBoundaryKind::XZX
-        )]
-        boundary: bloq_graph::WalkingBoundaryKind,
-        #[values(
-            IVec2::X,
-            IVec2::NEG_X,
-            IVec2::Y,
-            IVec2::NEG_Y,
-            IVec2::new(1, 1),
-            IVec2::new(1, -1),
-            IVec2::new(-1, 1),
-            IVec2::new(-1, -1)
-        )]
-        movement: IVec2,
-    ) {
-        let kind = WalkingKind::new(boundary, movement).expect("valid walking kind");
-        let template = compile_walking(kind, Connectivity::ISOLATED, 5).expect("compile walking");
-        let key = LocalStabilizer::new(Pauli::from(boundary.z()), Connectivity::ISOLATED);
-        let entry = template
-            .observable_gateway
-            .lookup(key)
-            .expect("walking observable gateway entry");
-
-        assert_eq!(entry_chunk_span(&entry), 12);
-        assert_gateway_measurements_resolve(&template, &entry);
+        assert_eq!(entry.measurements.len(), 12);
+        let count = template.program_template.circuit.num_measurements();
+        for (index, chunk) in entry.measurements.iter().enumerate() {
+            assert_eq!(chunk.chunk_index, index);
+            assert!(!chunk.measurements.is_empty());
+            assert!(chunk.measurements.iter().all(|&id| id < count));
+        }
     }
 }

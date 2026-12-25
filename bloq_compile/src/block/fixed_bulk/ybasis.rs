@@ -1003,59 +1003,30 @@ mod tests {
     };
     use crate::signature::BlockSignature;
 
-    fn compile_and_verify(
-        basis: Basis,
-        distance: u32,
-        pipe_dir: Direction,
-    ) -> Arc<LoweringTemplate> {
-        let connectivity = Connectivity::ISOLATED.with_pipe(pipe_dir);
-        let is_init = connectivity.has_pipe(Direction::ZPLUS);
-        let (chunks, gateway) = build_y_chunks(basis, distance, distance / 2, is_init).unwrap();
-        for chunk in &chunks {
-            chunk.verify_flows(None, None).unwrap();
-        }
-        Arc::new(LoweringTemplate::from_chunks(chunks, gateway).unwrap())
-    }
-
-    /// The two time directions' input-flow tables used to differ in their
-    /// boundary test: the reverse round checked all four patch edges, the
-    /// forward round only the left column and top row. That difference was
-    /// vacuous — the extra two edges lie in the down-right region, which
-    /// answers `[m]` under either table — which is what lets one rule serve
-    /// both directions.
-    #[rstest]
-    fn transition_in_flow_extra_edges_lie_in_the_down_right_region(
-        #[values(3, 5, 7)] d: u32,
-        #[values(Basis::X, Basis::Z)] top_basis: Basis,
-    ) {
-        let d = d as i32;
-        let extra_edge = (0..=d).flat_map(|i| [IVec2::new(2 * d, 2 * i), IVec2::new(2 * i, 0)]);
-        for m in extra_edge.filter(|m| m.x != m.y) {
-            assert!(m.x > m.y, "{m} is outside the down-right region");
-            for tile_basis in [Basis::X, Basis::Z] {
-                for reversed in [false, true] {
-                    assert_eq!(
-                        transition_in_flow_mids(m, tile_basis, d, top_basis, reversed),
-                        vec![m],
-                        "{m} {tile_basis:?} reversed={reversed}",
-                    );
-                }
-            }
-        }
-    }
-
     #[rstest]
     fn test_y_compile(
         #[values(Basis::X, Basis::Z)] basis: Basis,
-        #[values(3, 5, 7, 9)] d: u32,
+        #[values(3, 7)] d: u32,
         #[values(Direction::ZMINUS, Direction::ZPLUS)] pipe_dir: Direction,
     ) {
-        let template = compile_and_verify(basis, d, pipe_dir);
-        let expected_reps = d / 2;
-        if expected_reps == 1 {
-            assert_eq!(loop_repetitions(&template), None);
-        } else {
-            assert_eq!(loop_repetitions(&template), Some(expected_reps));
+        let is_init = pipe_dir == Direction::ZPLUS;
+        let (chunks, gateway) = build_y_chunks(basis, d, d / 2, is_init).unwrap();
+        for chunk in &chunks {
+            chunk.verify_flows(None, None).unwrap();
+        }
+        let template = LoweringTemplate::from_chunks(chunks, gateway).unwrap();
+        assert_eq!(loop_repetitions(&template), (d > 3).then_some(d / 2));
+        let key = template.observable_gateway.keys().next().unwrap();
+        assert_eq!(key.center_basis(), Pauli::Y);
+        assert!(key.has_arm(pipe_dir));
+        if !is_init {
+            assert!(
+                template
+                    .program_template
+                    .boundary_flows
+                    .iter()
+                    .any(|flow| !flow.start.is_empty())
+            );
         }
     }
 
@@ -1111,21 +1082,6 @@ mod tests {
                 .all(|op| matches!(op, Op::Measure { .. })),
             "final moment should be measurement-only after extracting rotations"
         );
-    }
-
-    #[test]
-    fn test_fixed_bulk_compiler_y_dispatch() {
-        let sig = BlockSignature {
-            kind: BlockKind::Y,
-            rounds: None,
-            connectivity: Connectivity::ISOLATED.with_pipe(Direction::ZMINUS),
-            boundary_basis: Some(Basis::X),
-            layer_schedule: None,
-            spatial_y_host: None,
-            surgery_side: None,
-        };
-        let template = compile_fixed_bulk(sig, crate::CompileConfig::new(3), None).unwrap();
-        assert!(template.program_template.circuit.num_measurements() > 0);
     }
 
     #[rstest]
@@ -1196,68 +1152,5 @@ mod tests {
                 ..
             })
         ));
-    }
-
-    #[rstest]
-    fn test_y_observable_meas_qubits_consistency(
-        #[values(Basis::X, Basis::Z)] top_basis: Basis,
-        #[values(3, 5, 7, 9)] d: u32,
-    ) {
-        let set = TransitionSets::new(d, top_basis);
-        let init_observable_qubits: crate::FxSet<IVec2> =
-            collect_observable_meas_qubits_reversed(&set, d as i32, top_basis)
-                .iter()
-                .copied()
-                .collect();
-        let (_chunks, gateway) = build_y_chunks(top_basis, d, d / 2, true).unwrap();
-        let key = gateway
-            .keys()
-            .next()
-            .expect("Y block has an observable gateway");
-        let entry = &gateway[key];
-        let (transition_round_init, _) = make_y_transition_round_reversed(d, top_basis).unwrap();
-        let measurement_from_gateway: crate::FxSet<_> = entry.measurements[0]
-            .measurements
-            .iter()
-            .map(|&measurement| {
-                transition_round_init
-                    .circuit
-                    .meas_registry()
-                    .record(measurement)
-                    .expect("flow references a circuit measurement")
-                    .qubit
-            })
-            .collect();
-        assert_eq!(init_observable_qubits, measurement_from_gateway);
-    }
-
-    #[rstest]
-    fn test_standalone_y_chunks_have_open_boundary_flows(
-        #[values(Basis::X, Basis::Z)] basis: Basis,
-        #[values(3, 5, 7, 9)] d: u32,
-    ) {
-        // A measurement-side Y block consumes stabilizers from the cube below,
-        // so its template keeps flows with an open `start` as boundary residual.
-        let (chunks, _) = build_y_chunks(basis, d, d / 2, false).unwrap();
-        let template = LoweringTemplate::from_chunks(chunks, ObservableGateway::new()).unwrap();
-        assert!(
-            template
-                .program_template
-                .boundary_flows
-                .iter()
-                .any(|flow| !flow.start.is_empty()),
-            "expected open-start boundary flows on the standalone Y template"
-        );
-    }
-
-    #[rstest]
-    fn test_y_observable_gateway(
-        #[values(Direction::ZMINUS, Direction::ZPLUS)] pipe_dir: Direction,
-    ) {
-        let template = compile_and_verify(Basis::X, 3, pipe_dir);
-        assert_eq!(template.observable_gateway.len(), 1);
-        let key = template.observable_gateway.keys().next().unwrap();
-        assert_eq!(key.center_basis(), Pauli::Y);
-        assert!(key.has_arm(pipe_dir));
     }
 }

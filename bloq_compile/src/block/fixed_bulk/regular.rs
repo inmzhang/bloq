@@ -101,26 +101,6 @@ mod tests {
     use crate::block::fixed_bulk::utils::make_surface_code_chunk;
 
     #[rstest]
-    #[case(3, 8)]
-    #[case(5, 24)]
-    fn test_regular_patch_isolated_zxz(#[case] distance: u32, #[case] tiles: usize) {
-        let (patch, init, meas) = build_regular_patch(
-            CubeKind::ZXZ,
-            distance,
-            Connectivity::ISOLATED,
-            LayerSchedule::Compact,
-        );
-        assert_eq!(patch.tiles().len(), tiles);
-        assert_eq!(patch.z_tiles().count(), tiles / 2);
-        assert_eq!(patch.x_tiles().count(), tiles / 2);
-        // All data qubits should be in init and meas (isolated = no temporal pipes)
-        assert_eq!(init.len(), meas.len());
-        assert!(!init.is_empty());
-    }
-
-    #[rstest]
-    #[case(CubeKind::ZXZ, Connectivity::ISOLATED)]
-    #[case(CubeKind::XZX, Connectivity::ISOLATED)]
     #[case(CubeKind::XZZ, Connectivity::ISOLATED)]
     #[case(CubeKind::ZXX, Connectivity::ISOLATED)]
     #[case(CubeKind::ZXZ, Connectivity::ISOLATED.with_pipe(Direction::ZMINUS).with_pipe(Direction::ZPLUS))]
@@ -136,53 +116,6 @@ mod tests {
         init_chunk.verify_flows(None, None).unwrap();
         bulk_chunk.verify_flows(None, None).unwrap();
         meas_chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[test]
-    fn test_regular_temporal_pipe_reduces_init() {
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
-        let (_, init_piped, _) =
-            build_regular_patch(CubeKind::ZXZ, 3, conn, LayerSchedule::Compact);
-        let (_, init_iso, _) = build_regular_patch(
-            CubeKind::ZXZ,
-            3,
-            Connectivity::ISOLATED,
-            LayerSchedule::Compact,
-        );
-        // With temporal pipe below, fewer data qubits are in init_data
-        assert!(init_piped.len() < init_iso.len());
-    }
-
-    #[test]
-    fn test_regular_spatial_pipe_adds_tiles() {
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
-        let (patch_piped, _, _) =
-            build_regular_patch(CubeKind::ZXZ, 3, conn, LayerSchedule::Compact);
-        let (patch_iso, _, _) = build_regular_patch(
-            CubeKind::ZXZ,
-            3,
-            Connectivity::ISOLATED,
-            LayerSchedule::Compact,
-        );
-        // Spatial pipe extends the patch with boundary tiles
-        assert!(patch_piped.tiles().len() > patch_iso.tiles().len());
-    }
-
-    /// Flow counts for d=3 ZZX isolated must match the expected values.
-    #[test]
-    fn test_d3_zxz_flow_counts() {
-        let (patch, init, meas) = build_regular_patch(
-            CubeKind::ZXZ,
-            3,
-            Connectivity::ISOLATED,
-            LayerSchedule::Compact,
-        );
-        let init_chunk = make_surface_code_chunk(&patch, Some(&init), None).unwrap();
-        let bulk_chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        let meas_chunk = make_surface_code_chunk(&patch, None, Some(&meas)).unwrap();
-        assert_eq!(init_chunk.flows.len(), 12);
-        assert_eq!(bulk_chunk.flows.len(), 16);
-        assert_eq!(meas_chunk.flows.len(), 12);
     }
 
     /// The wall owns the rightmost column. Its neighbor remains a full

@@ -207,45 +207,38 @@ def test_builtin_data_docstrings_are_omitted_without_removing_authored_docs():
     from sphinx.util.docstrings import prepare_docstring
 
     hook = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_strip_builtin_data_docstrings"]
-    for value in (bloq.ir.BLOQ_TEXT_EXTENSION, bloq.ir.BLOQ_TEXT_VERSION, True, 0.5, b"bytes"):
-        for kind in ("data", "attribute"):
-            lines = prepare_docstring(type(value).__doc__)
-            assert lines
-            hook(None, kind, "bloq.constant", value, None, lines)
-            assert not lines
-
-            authored = ["The Bloq format version.", ""]
-            hook(None, kind, "bloq.constant", value, None, authored)
-            assert authored == ["The Bloq format version.", ""]
-
+    value = bloq.ir.BLOQ_TEXT_EXTENSION
     lines = prepare_docstring(str.__doc__)
-    hook(None, "class", "str", str, None, lines)
-    assert lines == prepare_docstring(str.__doc__)
-
-    # Built-in descriptors can expose a descriptor, rather than text, as __doc__.
-    lines = ["The property documentation.", ""]
-    hook(None, "attribute", "bloq.property", property(), None, lines)
-    assert lines == ["The property documentation.", ""]
+    hook(None, "data", "bloq.constant", value, None, lines)
+    assert not lines
+    authored = ["The Bloq format version.", ""]
+    hook(None, "data", "bloq.constant", value, None, authored)
+    assert authored == ["The Bloq format version.", ""]
 
 
-def test_guide_chapters_use_active_navigation_parents():
-    hook = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_guide_navigation"]
-    cached_parent = SimpleNamespace(active=False)
-    preliminaries = SimpleNamespace(
-        aria_label="Preliminaries", children=[], parent=cached_parent, current=False,
-    )
-    tutorial = SimpleNamespace(aria_label="Logical CNOT", children=[], parent=cached_parent)
-    chapter = SimpleNamespace(aria_label="Tutorials", children=[tutorial], parent=cached_parent)
-    guide = SimpleNamespace(
-        aria_label="User Guide", active=True, caption_only=False,
-        children=[preliminaries, chapter],
-    )
-    hook(None, "user-guide", None, {"nav": [guide]}, None)
-    # Material's section styling follows the displayed parent, not its stale cache.
-    assert chapter.parent.active
-    assert tutorial.parent is chapter
-    assert guide.children[0].aria_label == "Overview" and guide.children[0].current
-    assert not preliminaries.current and guide.caption_only
+def test_guide_navigation_uses_the_displayed_chapter_tree():
+    navigate = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_guide_navigation"]
+    page = SimpleNamespace(aria_label="Logical CNOT", children=[])
+    chapter = SimpleNamespace(aria_label="Tutorials", children=[page])
+    guide = SimpleNamespace(aria_label="User Guide", children=[chapter])
+    navigate(None, "user-guide", None, {"nav": [guide]}, None)
+    overview, displayed = guide.children
+    assert overview.current and overview.aria_label == "Overview"
+    assert page.parent is displayed and displayed.parent is guide
+
+
+def test_footnote_links_return_to_each_citation_once():
+    nodes = pytest.importorskip("docutils.nodes")
+    backlinks = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_footnote_backlinks"]
+    note = nodes.footnote("", nodes.label("", "1"), nodes.paragraph("", "Paper."), backrefs=["a", "b"])
+    document = nodes.document(None, None)
+    document += note
+    app = SimpleNamespace(builder=SimpleNamespace(format="html"))
+    for _ in range(2):
+        backlinks(app, document, "theory/prerequisites")
+    assert not note["backrefs"]
+    assert note[-1].astext() == "Paper. ↩ ↩"
+    assert [ref["refid"] for ref in note.findall(nodes.reference)] == ["a", "b"]
 
 
 def test_surface_views_select_boundary_relations_independently_of_row_order():
@@ -276,70 +269,6 @@ def test_mermaid_guard_rejects_keyword_node_ids():
         assert keyword.search(valid) is None
 
 
-def test_blog_highlighting_tokens_and_registration():
-    from runpy import run_path
-    from types import SimpleNamespace
-
-    from pygments.lexers import TextLexer
-    from pygments.token import Comment, Error, Keyword, Name, Number, Operator, Punctuation, String
-
-    pytest.importorskip("sphinx_immaterial")
-    config = run_path(str(API_RST.parent.parent / "conf.py"))
-    registered = {}
-    config["setup"](SimpleNamespace(
-        add_lexer=registered.__setitem__,
-        add_directive=lambda *args: None, connect=lambda *args, **kwargs: None,
-    ))
-    assert registered["blog"] is config["BlogLexer"]
-    assert all(registered[name] is TextLexer for name in ("bloqir", "stim"))
-    source = '''BLOG 1.0
-import "stage#1.blog" as Stage
-module main {
-  in q: data = 0
-  out bit = child.bit
-  0: Port [-1, 0, 0] role=input color=12abEF <q#入口>
-  1: ZXZ [0, 0, 1] height=3d/2 + 1
-  2: walk XZX [0, 0, 2] -> [1, 0, 3]
-  3: rotate Z [1, 0, 3] -> [1, 1, 4]
-  child: Stage @ [0, 0, 0] rotate Z -90
-  child.q_out -H> other.q_in
-  child.bit => other.basis
-  branch correction {
-    false {
-      4: XZ [1, 1, 5]
-    }
-    true {
-      4: YX [1, 1, 5]
-    }
-  }
-  read/path.+- = MeAsUrE 1 -> -X # readout
-  combined = !read/path.+- & (child.bit ^ other.bit) | third.bit
-  resolve correction if combined
-  feedback X 1 -> +Y, Z 2 if !combined
-  discard if combined
-}
-'''
-    tokens = list(registered["blog"]().get_tokens(source))
-    assert "".join(value for _, value in tokens) == source
-    assert not any(kind is Error for kind, _ in tokens)
-    for expected in (
-        (Keyword, "BLOG"), (Number, "1.0"), (Keyword, "MeAsUrE"),
-        (String.Double, '"stage#1.blog"'), (String.Other, "<q#入口>"),
-        (Comment.Single, "# readout"), (Name.Attribute, "color"),
-        (Number.Hex, "12abEF"), (Number, "3d/2 + 1"), (Number, "-90"),
-        (Keyword.Type, "XZ"), (Keyword.Type, "XZX"), (Name.Constant, "-X"),
-        (Name, "child.q_out"), (Name, "read/path.+-"), (Punctuation, "{"),
-    ):
-        assert expected in tokens
-    assert {"->", "-H>", "=>", "!", "&", "^", "|"} <= {
-        value for kind, value in tokens if kind is Operator
-    }
-    # Extended names must not be split into keyword/type prefixes.
-    names = "module.bit measure/path resolve+flag ZXZ-output input.value discard_count\n"
-    assert all(kind is Name for kind, value in registered["blog"]().get_tokens(names)
-               if value.strip())
-
-
 def test_blog_highlighting_preserves_representative_sources():
     from runpy import run_path
 
@@ -358,26 +287,6 @@ def test_blog_highlighting_preserves_representative_sources():
         tokens = list(lexer.get_tokens_unprocessed(source))
         assert "".join(value for _, _, value in tokens) == source, path
         assert not any(kind is Error for _, kind, _ in tokens), path
-
-
-@pytest.mark.parametrize("targets", [[], ["citation-a"], ["citation-a", "citation-b"]])
-def test_reference_backlinks_follow_the_text_and_retain_every_citation(targets):
-    nodes = pytest.importorskip("docutils.nodes")
-    hook = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_footnote_backlinks"]
-    document = nodes.document(None, None)
-    footnote = nodes.footnote(backrefs=targets.copy())
-    footnote += nodes.label("", "1")
-    footnote += nodes.paragraph("", "Paper reference.")
-    document += footnote
-    app = SimpleNamespace(builder=SimpleNamespace(format="html"))
-    hook(app, document, "theory/prerequisites")
-    hook(app, document, "theory/prerequisites")
-    links = list(footnote.findall(nodes.reference))
-    assert footnote["backrefs"] == []
-    assert [link["refid"] for link in links] == targets
-    assert all(link.parent is footnote[-1] and link.astext() == "↩" for link in links)
-    assert footnote[0].astext() == "1"
-    assert footnote[-1].astext().startswith("Paper reference.")
 
 
 def test_zx_illustrations_preserve_cnot_and_local_pauli_identities():

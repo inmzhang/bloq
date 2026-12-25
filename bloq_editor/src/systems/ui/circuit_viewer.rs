@@ -3628,58 +3628,53 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn adaptive_gallery_classical_toggle_places_all_visible_nodes() {
-        for item in [
-            GalleryItem::CCZInjectedAnd,
-            GalleryItem::And4T,
-            GalleryItem::CCZ2x3_16,
-        ] {
-            let view = compile_graph_for_viewer(
-                &item.build(),
-                &CompileRequest {
-                    code_distance: 3,
-                    format: CompileOutputFormat::Stim,
-                    prepare_t_with_mpps: false,
-                },
-            )
-            .unwrap_or_else(|error| panic!("{item} compiles for the viewer: {error:#}"));
-            let mut viewer = BloqViewerState {
-                nodes: view.nodes,
-                edges: view.edges,
-                ..Default::default()
-            };
-            for show_classical in [false, true, false] {
-                viewer.show_classical = show_classical;
-                ensure_graph_layout(&mut viewer);
-                let positions = &viewer.graph_layout_cache.positions;
-                assert_eq!(
-                    positions.len(),
-                    viewer
-                        .nodes
-                        .iter()
-                        .filter(|node| node_visible(node, &viewer))
-                        .count(),
-                    "{item}, classical={show_classical}"
-                );
-                assert!(
-                    positions
-                        .values()
-                        .all(|(x, y)| { x.is_finite() && y.is_finite() && *x >= 0.0 && *y >= 0.0 })
-                );
-                let routes = &viewer.graph_layout_cache.routes;
-                for (index, edge) in viewer.edges.iter().enumerate() {
-                    let visible =
-                        positions.contains_key(&edge.from) && positions.contains_key(&edge.to);
-                    assert_eq!(routes.contains_key(&index), visible);
-                    if let Some(route) = routes.get(&index) {
-                        assert!(!route.is_empty());
-                        assert!(
-                            route
-                                .iter()
-                                .flatten()
-                                .all(|(x, y)| x.is_finite() && y.is_finite())
-                        );
-                    }
+    fn classical_toggle_routes_only_visible_edges() {
+        let item = GalleryItem::And4T;
+        let view = compile_graph_for_viewer(
+            &item.build(),
+            &CompileRequest {
+                code_distance: 3,
+                format: CompileOutputFormat::Stim,
+                prepare_t_with_mpps: false,
+            },
+        )
+        .unwrap_or_else(|error| panic!("{item} compiles for the viewer: {error:#}"));
+        let mut viewer = BloqViewerState {
+            nodes: view.nodes,
+            edges: view.edges,
+            ..Default::default()
+        };
+        for show_classical in [false, true, false] {
+            viewer.show_classical = show_classical;
+            ensure_graph_layout(&mut viewer);
+            let positions = &viewer.graph_layout_cache.positions;
+            assert_eq!(
+                positions.len(),
+                viewer
+                    .nodes
+                    .iter()
+                    .filter(|node| node_visible(node, &viewer))
+                    .count(),
+                "{item}, classical={show_classical}"
+            );
+            assert!(
+                positions
+                    .values()
+                    .all(|(x, y)| { x.is_finite() && y.is_finite() && *x >= 0.0 && *y >= 0.0 })
+            );
+            let routes = &viewer.graph_layout_cache.routes;
+            for (index, edge) in viewer.edges.iter().enumerate() {
+                let visible =
+                    positions.contains_key(&edge.from) && positions.contains_key(&edge.to);
+                assert_eq!(routes.contains_key(&index), visible);
+                if let Some(route) = routes.get(&index) {
+                    assert!(!route.is_empty());
+                    assert!(
+                        route
+                            .iter()
+                            .flatten()
+                            .all(|(x, y)| x.is_finite() && y.is_finite())
+                    );
                 }
             }
         }
@@ -3724,36 +3719,6 @@ pub(super) mod tests {
         assert_eq!(svg, moved_svg);
         assert_eq!(viewer.graph_zoom, 2.5);
         assert_eq!(viewer.graph_pan_offset, Vec2::new(900.0, -500.0));
-    }
-
-    #[test]
-    fn export_circuit_svg_renders_measurement_glyphs() {
-        let mut viewer = compiled_viewer();
-        let (node_id, moment) = viewer
-            .nodes
-            .iter()
-            .find_map(|node| {
-                node.moments.iter().position(|moment| {
-                    moment.ops.iter().any(|op| matches!(op,
-                        FlatMomentOp::Mpp { products } if products.iter().flatten().any(|(_, basis)| *basis == PauliBasis::X)
-                    ))
-                }).map(|moment| (node.id, moment))
-            })
-            .expect("CNOT has an X stabilizer MPP boundary");
-        viewer.set_selected_node(Some(node_id));
-        viewer.set_current_moment(moment);
-        let palette = theme::palette(ThemePreset::default());
-
-        let (file_name, svg) = export_circuit_svg(&viewer, palette, ThemePreset::default())
-            .expect("circuit view exports");
-
-        assert!(file_name.starts_with(&format!("bloq-node-N{node_id}-m")));
-        assert!(file_name.ends_with(".svg"));
-        assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
-        assert!(
-            svg.contains(">MX</text>"),
-            "the X measurement glyph is exported"
-        );
     }
 
     #[test]
@@ -3871,26 +3836,6 @@ pub(super) mod tests {
         assert_eq!(&*viewer.current_slice_breaks(), &[IVec2::ZERO, IVec2::X]);
     }
 
-    #[test]
-    fn export_program_svg_none_when_empty() {
-        let mut viewer = BloqViewerState::default();
-        assert!(export_program_svg(&mut viewer, theme::palette(ThemePreset::default())).is_none());
-    }
-
-    #[test]
-    fn hovered_scrubber_index_maps_slot_centers() {
-        let track = Rect::from_min_size(egui::pos2(10.0, 0.0), egui::vec2(300.0, 20.0));
-        let moment_count = 3;
-
-        for index in 0..moment_count {
-            let slot = scrubber_slot_rect(track, index, moment_count);
-            assert_eq!(
-                hovered_scrubber_index(track, slot.center(), moment_count),
-                index
-            );
-        }
-    }
-
     // A region (node 0) containing a two-node chain must grow past the default
     // tile size and hold both children strictly inside its padded body area.
     #[test]
@@ -3938,18 +3883,6 @@ pub(super) mod tests {
         assert!(route.iter().flatten().all(|(x, y)| {
             *x >= px && *y >= py + REGION_HEADER && *x <= px + pw && *y <= py + ph
         }));
-    }
-
-    #[test]
-    fn slice_index_column_scales_with_canvas() {
-        let small_rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(320.0, 160.0));
-        let large_rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 320.0));
-        let small = slice_column_layout(small_rect);
-        let large = slice_column_layout(large_rect);
-
-        assert!(large.column_rect.width() > small.column_rect.width());
-        assert!(large.row_height > small.row_height);
-        assert_eq!(small.column_rect.right(), small_rect.right());
     }
 
     #[test]

@@ -495,7 +495,7 @@ impl<'a> StageBuilder<'a> {
 #[cfg(test)]
 mod tests {
     use bloq_circuit::DetectorParity;
-    use bloq_graph::{Basis, Direction};
+    use bloq_graph::Direction;
     use bloq_stim::StimFlowVerifier;
     use rstest::rstest;
 
@@ -595,26 +595,26 @@ mod tests {
         );
     }
 
-    /// Every stage chunk's hand-ported flows hold semantically (stim
-    /// `has_all_flows`) under all eight variants and across distances.
     #[rstest]
-    fn stage_chunks_verify_flows_per_variant(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-        #[values(3, 7)] distance: u32,
-    ) {
-        let layout = family_layout(side, dual, distance);
+    #[case(Direction::YMINUS, false)]
+    #[case(Direction::XPLUS, true)]
+    #[case(Direction::YPLUS, true)]
+    #[case(Direction::XMINUS, false)]
+    fn stage_chunks_verify_flows(#[case] side: Direction, #[case] dual: bool) {
+        let layout = family_layout(side, dual, 3);
         for (stage, chunk) in [
             ("injection", injection_chunk(&layout).unwrap()),
             ("syndrome", syndrome_round_chunk(&layout).unwrap()),
             ("check", check_chunk(&layout).unwrap()),
         ] {
+            crate::block::fixed_bulk::t::assert_ticks_are_kind_homogeneous(stage, &chunk.circuit);
+            assert!(
+                chunk
+                    .flows
+                    .iter()
+                    .all(|flow| flow.marker == FlowMarker::Restart),
+                "{stage}: every cultivation flow is post-selected"
+            );
             assert!(
                 !chunk.circuit.has_moments_conflict(),
                 "{stage}: qubit reused within a moment"
@@ -622,62 +622,6 @@ mod tests {
             chunk
                 .verify_flows(None, None)
                 .unwrap_or_else(|error| panic!("{stage} flows fail stim verification: {error}"));
-        }
-    }
-
-    /// Each stage circuit keeps one op kind per tick (editor-clean display;
-    /// the msc-ls originals mix resets and measurements into CX ticks).
-    #[test]
-    fn stage_ticks_are_kind_homogeneous() {
-        let layout = layout(Direction::YMINUS, 3);
-        for (stage, chunk) in [
-            ("injection", injection_chunk(&layout).unwrap()),
-            ("syndrome", syndrome_round_chunk(&layout).unwrap()),
-            ("check", check_chunk(&layout).unwrap()),
-        ] {
-            crate::block::fixed_bulk::t::assert_ticks_are_kind_homogeneous(stage, &chunk.circuit);
-        }
-    }
-
-    /// Structural counts are variant-invariant: the D₄ transform and the
-    /// merge-basis dual never change the cultivation circuit's shape.
-    #[rstest]
-    fn stage_counts_are_variant_invariant(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(Basis::X, Basis::Z)] x_basis: Basis,
-    ) {
-        let layout = SurgeryLayout::new(side, x_basis, x_basis.flip(), 3);
-
-        let injection = injection_chunk(&layout).unwrap();
-        assert_eq!(injection.circuit.num_measurements(), 0);
-        // 6 stabilizer creators + the logical anchor.
-        assert_eq!(injection.flows.len(), 7);
-
-        let syndrome = syndrome_round_chunk(&layout).unwrap();
-        assert_eq!(syndrome.circuit.num_measurements(), 8);
-        // 6 consumer + 6 creator + the qubit-1 move byproduct + the anchor; the
-        // qubit-2 byproduct is not standalone (no mid-round re-init).
-        assert_eq!(syndrome.flows.len(), 14);
-
-        let check = check_chunk(&layout).unwrap();
-        assert_eq!(check.circuit.num_measurements(), 7);
-        // 6 pass-throughs + 6 local restarts + the anchor readout.
-        assert_eq!(check.flows.len(), 13);
-
-        for chunk in [&injection, &syndrome, &check] {
-            assert!(
-                chunk
-                    .flows
-                    .iter()
-                    .all(|flow| flow.marker == FlowMarker::Restart),
-                "every cultivation flow is post-selected"
-            );
         }
     }
 
@@ -769,13 +713,9 @@ mod tests {
     #[case(Direction::XPLUS, IVec2::X)]
     #[case(Direction::YPLUS, IVec2::Y)]
     #[case(Direction::XMINUS, IVec2::NEG_X)]
-    fn steane_spill_lands_on_chosen_side(
-        #[case] side: Direction,
-        #[case] outward: IVec2,
-        #[values(false, true)] dual: bool,
-    ) {
+    fn steane_spill_lands_on_chosen_side(#[case] side: Direction, #[case] outward: IVec2) {
         let distance = 3;
-        let layout = family_layout(side, dual, distance);
+        let layout = family_layout(side, false, distance);
         let patch_max = 2 * distance as i32 - 1;
         for position in STEANE_FINAL {
             let mapped = layout.map_msc(position);

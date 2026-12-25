@@ -417,13 +417,10 @@ mod tests {
                 .expect_err("duplicate coordinates and identity entries must panic");
         }
         let map = PauliMap::from_unique_entries([(IVec2::X, Pauli::Z), (IVec2::ZERO, Pauli::X)]);
-        let mut entries: crate::PauliMapIter<'_> = map.iter();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries.next(), Some((&IVec2::ZERO, &Pauli::X)));
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries.next_back(), Some((&IVec2::X, &Pauli::Z)));
-        assert_eq!(entries.len(), 0);
-        assert_eq!(entries.next(), None);
+        assert_eq!(
+            map.into_iter().collect::<Vec<_>>(),
+            [(IVec2::ZERO, Pauli::X), (IVec2::X, Pauli::Z)]
+        );
     }
 
     #[test]

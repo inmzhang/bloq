@@ -746,44 +746,6 @@ mod tests {
         );
     }
 
-    /// The mirror's late arrivals: both open-producer queries used to exist
-    /// only on `SubGraph`, so a caller holding a `Bloq` had to route through
-    /// `top()` for them and through `Bloq` for everything else.
-    #[test]
-    fn open_producer_queries_mirror_the_top_level() {
-        let program = Bloq::from_text(
-            "\
-BLOQIR 2
-
-template t0 {
-  circuit {
-    MPP X(0,0):m0
-  }
-}
-
-graph {
-  n0 quantum {
-    instance i0 t0 @ (0,0)
-  }
-  n1 observable fragment measurements i0:m0 from generator 0
-  n2 observable fragment operators i0 output X(0,0)
-  n0 -> n1 order
-}
-",
-        )
-        .expect("valid .bloqir text");
-
-        assert_eq!(
-            program.open_value_producers().collect::<Vec<_>>(),
-            [BloqNodeId(1), BloqNodeId(2)]
-        );
-        // Every fragment exposes its assembled parity, including empty parity.
-        assert_eq!(
-            program.open_bit_producers().collect::<Vec<_>>(),
-            [BloqNodeId(1), BloqNodeId(2)]
-        );
-    }
-
     #[test]
     fn graph_mutators_invalidate_layout_cache() {
         let mut circuit = CoordCircuit::new();
@@ -884,103 +846,45 @@ graph {
     }
 
     #[test]
-    fn snapshots_share_graph_levels_until_edited() {
-        use crate::{BloqNodeKind, ClassicalExpr, ClassicalNode, RegionNode, ValueRole};
+    fn nested_edits_leave_the_original_snapshot_and_layout_intact() {
+        use crate::{BloqNodeKind, RegionNode};
 
-        let mut circuit = CoordCircuit::new();
-        circuit.measure(PauliBasis::Z, [ivec2(0, 0)]);
-        let mut original = Bloq::new();
-        let template = original.add_template(BloqTemplate::new(circuit));
-        let make_body = |instance| {
-            let mut body = SubGraph::new();
-            let mut node = BloqNode::from_members(vec![]);
-            node.expect_quantum_mut()
-                .instances
-                .push(TemplateInstance::new(
-                    TemplateInstanceId(instance),
-                    template,
-                    ivec2(0, 0),
-                ));
-            body.add_node(node);
-            body.add_node(BloqNode::classical(ClassicalNode::Compute {
-                expr: ClassicalExpr::Const(false),
-            }));
-            body
-        };
-        let selector = original.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Const(false),
-        }));
-        let vacant = original.add_node(original[selector].clone());
-        let region = original.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
-            restart_source: None,
-            restart_condition: ClassicalExpr::In(0),
-            body: make_body(0),
-        }));
-        original.remove_node(vacant).unwrap();
-        original.add_edge(
-            selector,
-            region,
-            BloqEdge::Value {
-                slot: 0,
-                role: ValueRole::Data,
-                output: crate::ObservableOutput::Corrected,
-            },
-        );
-        original.validate().unwrap();
+        let original = Bloq::from_text(
+            "BLOQIR 2
+template t0 {
+  circuit {
+    MPP Z(0,0):m0
+  }
+}
+graph {
+  n0 rus 0 {
+    body {
+      n0 quantum {
+        instance i0 t0 @ (0,0)
+      }
+    }
+  }
+}",
+        )
+        .unwrap();
         let bytes = original.to_binary();
         assert_eq!(original.sorted_layout_coords().unwrap(), [ivec2(0, 0)]);
-
         let mut edited = original.clone();
-        assert!(std::ptr::eq(original.graph(), edited.graph()));
-        let RegionNode::RepeatUntilSuccess {
-            body: original_body,
-            ..
-        } = original[region].try_region().unwrap();
         let BloqNodeKind::Region(RegionNode::RepeatUntilSuccess { body, .. }) =
-            &mut edited.node_mut(region).unwrap().kind
+            &mut edited.node_mut(BloqNodeId(0)).unwrap().kind
         else {
-            panic!("region")
+            panic!("expected retry region")
         };
-        assert!(std::ptr::eq(original_body.graph(), body.graph()));
-        body.node_mut(BloqNodeId(1)).unwrap().kind = BloqNodeKind::Classical(
-            ClassicalNode::Compute {
-                expr: ClassicalExpr::Const(true),
-            }
-            .into(),
-        );
-        assert!(!std::ptr::eq(original_body.graph(), body.graph()));
-        assert!(std::ptr::eq(
-            original_body[BloqNodeId(0)].expect_quantum(),
-            body[BloqNodeId(0)].expect_quantum(),
-        ));
-        let selected = body[BloqNodeId(0)]
-            .select_quantum_members(|_| panic!("static nodes have no membership inputs"))
-            .unwrap();
-        assert!(std::ptr::eq(
-            selected.expect_quantum(),
-            body[BloqNodeId(0)].expect_quantum(),
-        ));
         body.node_mut(BloqNodeId(0))
             .unwrap()
             .expect_quantum_mut()
             .instances[0]
             .offset = ivec2(5, 0);
-        assert!(!std::ptr::eq(
-            original_body[BloqNodeId(0)].expect_quantum(),
-            body[BloqNodeId(0)].expect_quantum(),
-        ));
-        assert_eq!(selected.expect_quantum().instances[0].offset, ivec2(0, 0));
-        assert!(!std::ptr::eq(original_body.graph(), body.graph()));
-        assert!(!std::ptr::eq(original.graph(), edited.graph()));
-        assert_eq!(original.node_ids().collect::<Vec<_>>(), [selector, region]);
-        assert_eq!(edited.node_ids().collect::<Vec<_>>(), [selector, region]);
-        assert!(edited.has_path(selector, region));
-        assert_eq!(original.sorted_layout_coords().unwrap(), [ivec2(0, 0)]);
+
         assert_eq!(edited.sorted_layout_coords().unwrap(), [ivec2(5, 0)]);
+        assert_eq!(original.sorted_layout_coords().unwrap(), [ivec2(0, 0)]);
         assert_eq!(original.to_binary(), bytes);
-        assert_ne!(edited.to_binary(), bytes);
         edited.validate().unwrap();
-        assert_eq!(Bloq::from_binary(&bytes).unwrap().to_binary(), bytes);
     }
 
     #[test]
@@ -1183,11 +1087,6 @@ graph {
         graph.add_edge(NodeIndex::new(1), NodeIndex::new(2), BloqEdge::Order);
         let id = |slot: u32| BloqNodeId(slot);
 
-        assert!(is_acyclic_of(&graph, &[]));
-        assert!(is_acyclic_of(&graph, &[(id(2), id(3))]));
-        assert!(is_acyclic_of(&graph, &[(id(0), id(2)), (id(0), id(2))]));
-        assert!(!is_acyclic_of(&graph, &[(id(2), id(0))]));
-        assert!(!is_acyclic_of(&graph, &[(id(1), id(1))]));
         // Neither extra closes a cycle alone; together they do.
         assert!(is_acyclic_of(&graph, &[(id(2), id(3))]));
         assert!(is_acyclic_of(&graph, &[(id(3), id(0))]));

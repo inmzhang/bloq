@@ -370,8 +370,8 @@ graph {
     fn every_op_lowers_and_unrolls_its_repeat() {
         let (circuit, measurements) = every_op_circuit();
         let qubit_map = layout_of(&circuit);
+        let expanded = circuit.expanded_measurement_columns().unwrap();
         let plan = plan_of(circuit, &measurements);
-
         let lowered = emit_plan_stim(&plan, &PlanStimOptions::new(&qubit_map)).unwrap();
 
         insta::assert_snapshot!(lowered.text, @r"
@@ -391,47 +391,22 @@ graph {
         S[HONEST_T] 0
         MX(0.004) 1
         ");
-        // Two loop iterations of one measurement each, on top of the MPP and
-        // the plain measurement.
-        assert_eq!(lowered.measurement_count, 4);
-        assert_eq!(
-            lowered.measurement_columns[&instance_measurement(measurements[2])],
-            3,
-            "a looped measurement reports its final occurrence",
-        );
-    }
-
-    /// The dialects differ only in how `T` is spelled, so converting one into
-    /// the other must reproduce it exactly.
-    #[test]
-    fn the_two_dialects_are_related_by_the_text_codec() {
-        let (circuit, measurements) = every_op_circuit();
-        let qubit_map = layout_of(&circuit);
-        let plan = plan_of(circuit, &measurements);
-        let options = PlanStimOptions::new(&qubit_map);
-
-        let as_stim = emit_plan_stim(&plan, &options).unwrap();
-        let as_clifft = emit_plan_stim(&plan, &options.with_dialect(StimDialect::Clifft)).unwrap();
-
-        assert!(as_clifft.text.contains("T 0"), "{}", as_clifft.text);
-        assert_eq!(crate::stim_to_clifft_text(&as_stim.text), as_clifft.text);
-        assert_eq!(crate::clifft_to_stim_text(&as_clifft.text), as_stim.text);
-        assert_eq!(as_stim.measurement_columns, as_clifft.measurement_columns);
-    }
-
-    #[test]
-    fn plan_columns_agree_with_the_standalone_column_walk() {
-        let (circuit, measurements) = every_op_circuit();
-        let qubit_map = layout_of(&circuit);
-        let expanded = circuit.expanded_measurement_columns().unwrap();
-        let plan = plan_of(circuit, &measurements);
-
-        let lowered = emit_plan_stim(&plan, &PlanStimOptions::new(&qubit_map)).unwrap();
-
         assert_eq!(lowered.measurement_count, expanded.count());
-        for (measurement, column) in &lowered.measurement_columns {
-            assert_eq!(expanded.column(measurement.measurement), Some(*column));
+        for measurement in measurements {
+            assert_eq!(
+                Some(lowered.measurement_columns[&instance_measurement(measurement)]),
+                expanded.column(measurement),
+            );
         }
+        #[cfg(feature = "verify")]
+        assert_eq!(
+            lowered
+                .text
+                .parse::<stim::Circuit>()
+                .unwrap()
+                .num_measurements(),
+            u64::from(lowered.measurement_count)
+        );
     }
 
     #[test]
@@ -536,19 +511,19 @@ graph {
         let mut circuit = CoordCircuit::new();
         circuit.do_gate(GateType::H, [qubit]).unwrap();
         let plan = plan_of(circuit, &[]);
-        for index in [1 << 24, u32::MAX] {
-            let qubit_map = FxHashMap::from_iter([(qubit, index)]);
-            for dialect in [StimDialect::Stim, StimDialect::Clifft] {
-                let options = PlanStimOptions::new(&qubit_map).with_dialect(dialect);
-                assert_eq!(
-                    emit_plan_stim(&plan, &options),
-                    Err(StimEmissionError::QubitIndexOutOfRange {
-                        index: index as usize,
-                        max: 16_777_215,
-                    })
-                );
-            }
-        }
+        let max = (1 << 24) - 1;
+        let map = FxHashMap::from_iter([(qubit, max)]);
+        let output = emit_plan_stim(&plan, &PlanStimOptions::new(&map)).unwrap();
+        assert_eq!(output.text, format!("H {max}\n"));
+
+        let map = FxHashMap::from_iter([(qubit, max + 1)]);
+        assert_eq!(
+            emit_plan_stim(&plan, &PlanStimOptions::new(&map)),
+            Err(StimEmissionError::QubitIndexOutOfRange {
+                index: 1 << 24,
+                max: 16_777_215,
+            })
+        );
     }
 
     #[test]
@@ -577,19 +552,6 @@ graph {
         let emitted = emit_plan_stim(&plan, &PlanStimOptions::new(&map)).unwrap();
         assert_eq!(emitted.text, "MPP X9*Z2\n");
         assert_eq!(emitted.measurement_count, 1);
-    }
-
-    #[test]
-    fn standalone_plan_preserves_sparse_caller_qubit_indices() {
-        let qubit = ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        circuit.do_gate(GateType::H, [qubit]).unwrap();
-        let plan = plan_of(circuit, &[]);
-        for index in [100_000, 16_777_215] {
-            let qubit_map = FxHashMap::from_iter([(qubit, index)]);
-            let output = emit_plan_stim(&plan, &PlanStimOptions::new(&qubit_map)).unwrap();
-            assert_eq!(output.text, format!("H {index}\n"));
-        }
     }
 
     #[test]
@@ -645,21 +607,5 @@ graph {
             panic!("one tagged gate expected");
         };
         assert_eq!(instruction.tag(), tag);
-    }
-
-    #[cfg(feature = "verify")]
-    #[test]
-    fn lowered_text_parses_as_stim_with_the_reported_record_count() {
-        let (circuit, measurements) = every_op_circuit();
-        let qubit_map = layout_of(&circuit);
-        let plan = plan_of(circuit, &measurements);
-
-        let lowered = emit_plan_stim(&plan, &PlanStimOptions::new(&qubit_map)).unwrap();
-
-        let parsed: stim::Circuit = lowered.text.parse().expect("lowered text is valid Stim");
-        assert_eq!(
-            parsed.num_measurements(),
-            u64::from(lowered.measurement_count)
-        );
     }
 }

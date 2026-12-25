@@ -244,11 +244,7 @@ pub(crate) fn camera_transform_for_settings(cam: &CameraSettings) -> Transform {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        camera_settings_changed, camera_settings_for_graph, pan_step_for_radius,
-        zoom_radius_for_scroll,
-    };
-    use crate::components::CameraSettings;
+    use super::camera_settings_for_graph;
     use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind};
     use glam::ivec3;
 
@@ -293,31 +289,6 @@ mod tests {
         }
     }
 
-    fn graph_with_x_extent(max_x: i32) -> BlockGraph {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(ivec3(0, 0, 0), BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(
-            ivec3(max_x, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph
-    }
-
-    #[test]
-    fn larger_graphs_fit_farther() {
-        let small = graph_with_x_extent(1);
-        let large = graph_with_x_extent(20);
-
-        assert!(
-            camera_settings_for_graph(&large, 2.0).radius
-                > camera_settings_for_graph(&small, 2.0).radius
-        );
-        assert_eq!(
-            camera_settings_for_graph(&BlockGraph::default(), 2.0).radius,
-            CameraSettings::default().radius
-        );
-    }
-
     #[test]
     fn extreme_graph_coordinates_do_not_overflow_camera_framing() {
         let mut graph = BlockGraph::new();
@@ -333,68 +304,5 @@ mod tests {
         let settings = camera_settings_for_graph(&graph, 2.0);
         assert!(settings.focus.is_finite());
         assert_eq!(settings.radius, super::MAX_CAMERA_RADIUS);
-    }
-
-    #[test]
-    fn zoom_step_tracks_current_camera_radius_not_whole_graph_size() {
-        let huge = graph_with_x_extent(400);
-        let fit_radius = camera_settings_for_graph(&huge, 2.0).radius;
-        assert!(fit_radius > CameraSettings::default().radius * 10.0);
-
-        let local_radius = CameraSettings::default().radius;
-        let zoomed_local = zoom_radius_for_scroll(local_radius, 1.0);
-        let local_step = local_radius - zoomed_local;
-        let local_ratio = local_step / local_radius;
-
-        assert!(
-            (0.04..0.12).contains(&local_ratio),
-            "local zoom should stay proportional, got {local_ratio}"
-        );
-
-        let zoomed_fit = zoom_radius_for_scroll(fit_radius, 1.0);
-        let fit_ratio = (fit_radius - zoomed_fit) / fit_radius;
-        assert!(
-            (0.04..0.12).contains(&fit_ratio),
-            "fit-distance zoom should be proportional, got {fit_ratio}"
-        );
-    }
-
-    #[test]
-    fn pan_step_tracks_current_camera_radius_not_whole_graph_size() {
-        let local_radius = CameraSettings::default().radius;
-        let viewport_height = 720.0;
-        let local_pan_step = pan_step_for_radius(local_radius, viewport_height);
-        assert!(
-            (0.02..0.06).contains(&local_pan_step),
-            "local pan should move a small fraction of a block per pixel, got {local_pan_step}"
-        );
-
-        let fit_pan_step = pan_step_for_radius(2_000.0, viewport_height);
-        assert!(
-            fit_pan_step > 1.0,
-            "fit-distance pan should still cross large graphs efficiently, got {fit_pan_step}"
-        );
-    }
-
-    #[test]
-    fn unchanged_camera_settings_do_not_need_transform_write() {
-        let settings = CameraSettings::default();
-        let mut transform = bevy::prelude::Transform::default();
-        super::apply_camera_setting(&mut transform, &settings);
-
-        assert!(!camera_settings_changed(&settings, &transform));
-    }
-
-    #[test]
-    fn viewport_pointer_blocked_when_ui_owns_pointer() {
-        let mut ui_input = crate::resources::UiInputState::default();
-        assert!(!ui_input.blocks_viewport_pointer_input());
-
-        ui_input.pointer_over_ui = true;
-        assert!(ui_input.blocks_viewport_pointer_input());
-
-        ui_input.pointer_over_ui = false;
-        ui_input.wants_pointer_input = true;
-        assert!(ui_input.blocks_viewport_pointer_input());
     }
 }

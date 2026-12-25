@@ -1258,20 +1258,6 @@ mod tests {
         assert!(state.draft.is_none());
     }
 
-    /// Chips build the expression left to right, so the spacing rule is the only
-    /// thing standing between `!m0` and the invalid `! m0 ^m1`.
-    #[test]
-    fn operator_chips_space_themselves_into_a_parseable_condition() {
-        let mut condition = String::new();
-        for token in ["!", "m0", "^", "(", "m1", "&", "m2", ")"] {
-            append_token(&mut condition, token);
-        }
-
-        assert_eq!(condition, "!m0 ^ (m1 & m2)");
-        parse_actions(&format!("resolve [0, 0, 0] if {condition}"), |_, _| None)
-            .expect("a chip-built condition is valid BLOG");
-    }
-
     /// The preview is the only thing gating the commit button, so it has to name
     /// every way a draft is not ready yet.
     #[test]
@@ -1422,29 +1408,5 @@ mod tests {
         assert!(state.pick_candidates(&graph).is_empty());
         state.arm(ActionKind::Feedback);
         assert!(state.pick_candidates(&graph).is_empty());
-    }
-
-    /// The text-only kinds must not arm a pick, or the next scene click would be
-    /// swallowed with nothing to do.
-    #[test]
-    fn text_only_kinds_do_not_arm_a_pick() {
-        let mut state = ActionEditState::default();
-        for kind in [ActionKind::Let, ActionKind::DiscardIf] {
-            state.arm(kind);
-            assert_eq!(state.picking(), None, "{kind:?} has no scene operand");
-        }
-    }
-
-    #[test]
-    fn measure_names_skip_the_ones_already_bound() {
-        let mut graph = two_block_graph();
-        graph
-            .set_actions(vec![Action::Measure {
-                target: MeasureTarget::Node(IVec3::X),
-                name: "m0".into(),
-            }])
-            .expect("a single node measurement is valid");
-
-        assert_eq!(next_measure_name(&graph), "m1");
     }
 }

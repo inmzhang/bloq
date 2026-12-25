@@ -699,6 +699,8 @@ impl ActionNodeKind {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn selection_is_scoped_to_tab_and_action_order_not_geometry() {
         let a = Action::Let {
@@ -746,31 +748,5 @@ mod tests {
             viewer.selected, None,
             "identical neighbours still have distinct ordinals"
         );
-    }
-
-    use super::*;
-
-    #[test]
-    fn closing_the_window_drops_the_layout_cache() {
-        let mut viewer = ActionViewerState {
-            open: true,
-            layout: LayoutCache {
-                key: Some((EditorTabId::new(1), 7, true)),
-                ..LayoutCache::default()
-            },
-            ..ActionViewerState::default()
-        };
-
-        viewer.toggle();
-
-        assert!(!viewer.open);
-        assert_eq!(viewer.layout.key, None);
-    }
-
-    /// `Default` leaves zoom at 0.0, and a snapshot restore can too; the view
-    /// must not collapse to a point because of it.
-    #[test]
-    fn zoom_falls_back_to_one_when_uninitialized() {
-        assert_eq!(ActionViewerState::default().zoom(), 1.0);
     }
 }

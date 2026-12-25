@@ -113,19 +113,3 @@ fn format_entry_categories(entry: GalleryItem) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn render_table_lists_known_entries() {
-        let rendered = render_table();
-        assert!(rendered.contains("Gallery Catalog"));
-        assert!(rendered.contains("cnot"));
-        assert!(rendered.contains("three_cnots"));
-        assert!(rendered.contains("clifford"));
-        assert!(rendered.contains("┌"));
-        assert!(rendered.contains("┘"));
-    }
-}

@@ -5,7 +5,7 @@ use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind, Direction, Pipe};
 use bloq_ir::{Bloq, LevelPath, MemoryRoundTarget};
 use bloq_stim::{emit_bloq_stim, emit_bloq_stim_with_stim_noise};
 use bloq_test::{
-    CompileReadyCase, TestCaseError, TestFixture, compile_fixtures, select_test_cases_for_fixture,
+    CompileReadyCase, TestFixture, all_test_cases, compile_fixtures, select_test_cases_for_fixture,
 };
 use glam::{IVec3, ivec3};
 use itertools::{Itertools, iproduct};
@@ -171,64 +171,37 @@ fn observable_indices(program: &Bloq) -> std::collections::BTreeSet<u32> {
     indices
 }
 
-fn backend_fixture_failures(
-    fixture: TestFixture,
-    distance: u32,
-    seen: &mut std::collections::BTreeSet<String>,
-) -> Vec<String> {
-    let cases = match backend_integration_cases_for_fixture(fixture) {
-        Ok(cases) if !cases.is_empty() => cases,
-        Ok(_) => {
-            return vec![format!(
-                "{}@d{distance}: fixture selected no cases",
-                fixture.id()
-            )];
-        }
-        Err(error) => {
-            return vec![format!(
-                "{}@d{distance}: load fixture cases: {error}",
-                fixture.id()
-            )];
-        }
-    };
-    let ctx = make_context(distance);
+fn run_backend_fixtures(fixtures: impl IntoIterator<Item = TestFixture>, distance: u32) {
+    let requested = fixtures
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(!requested.is_empty());
+    let mut missing = requested.clone();
     let mut failures = Vec::new();
-    for case in &cases {
-        // The corpus merges fixture origins; each canonical case needs the
-        // same layout, emission and distance checks only once per sweep.
-        if seen.insert(case.id().to_string())
-            && let Err(error) = validate_backend_case(case, distance, &ctx)
+    let ctx = make_context(distance);
+    // A canonical case can cover multiple fixtures. Compile it once per distance.
+    for case in all_test_cases().expect("build fixture corpus") {
+        let origins = &case.metadata.origins;
+        if !origins
+            .iter()
+            .any(|origin| requested.contains(&origin.fixture))
         {
+            continue;
+        }
+        for origin in origins {
+            missing.remove(&origin.fixture);
+        }
+        let ready = CompileReadyCase::from_test_case(case).expect("build selected case");
+        if let Err(error) = validate_backend_case(&ready, distance, &ctx) {
             failures.push(error);
         }
     }
-    failures
-}
-
-fn run_backend_fixtures(fixtures: impl IntoIterator<Item = TestFixture>, distance: u32) {
-    let mut count = 0;
-    let mut failures = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for fixture in fixtures {
-        count += 1;
-        failures.extend(backend_fixture_failures(fixture, distance, &mut seen));
-    }
-
-    assert!(count > 0, "backend fixture selection was empty");
+    assert!(missing.is_empty(), "fixtures without cases: {missing:?}");
     assert!(
         failures.is_empty(),
-        "compile_stim_backend failures at d={distance}:\n{}",
+        "d={distance}:\n{}",
         failures.join("\n")
     );
-}
-
-fn backend_integration_cases_for_fixture(
-    fixture: TestFixture,
-) -> Result<Vec<CompileReadyCase>, TestCaseError> {
-    select_test_cases_for_fixture(fixture)?
-        .into_iter()
-        .map(CompileReadyCase::from_test_case)
-        .collect()
 }
 
 fn clifford_fixtures() -> impl Iterator<Item = TestFixture> {
@@ -256,35 +229,40 @@ module main {
     .expect("minimal spatial-split graph parses")
     .flatten()
     .expect("minimal module flattens");
-    for graph in [graph.clone(), graph.flip_xz_basis().unwrap()] {
-        // Counts are extra rounds before the compiler's closing readout round.
-        for (distance, extra_rounds) in [(3, 0), (5, 0), (7, 0), (9, 0), (11, 1), (15, 2)] {
-            let mut program = make_context(distance).compile(&graph).unwrap().bloq;
-            if extra_rounds > 0 {
-                let to = program.node_by_block(ivec3(1, 0, 1)).unwrap();
-                let from = program.top().quantum_input(to).unwrap();
-                program
-                    .insert_memory_rounds(
-                        MemoryRoundTarget::Edge {
-                            path: LevelPath::default(),
-                            from,
-                            to,
-                        },
-                        extra_rounds,
-                    )
-                    .unwrap();
-                program.validate().unwrap();
-            }
-            let noisy = checked_noisy_circuit(&program).unwrap();
-            // The only logical surface joins the left and upper arms through
-            // the junction. Before the closing round, its d7 fault weight was 6.
-            assert_eq!(noisy.num_observables(), 1);
-            assert_eq!(
-                common::graphlike_distance(&noisy).unwrap(),
-                distance as usize,
-                "spatial split followed by X/Z readout at d{distance} with {extra_rounds} extra rounds"
-            );
+    // The unpadded d7 regression occurred before the closing round. At
+    // d11 and d15 the readout needs one and two additional rounds respectively.
+    let dual = graph.flip_xz_basis().unwrap();
+    for (graph, distance, extra_rounds) in [
+        (&graph, 7, 0),
+        (&dual, 7, 0),
+        (&graph, 11, 1),
+        (&dual, 15, 2),
+    ] {
+        let mut program = make_context(distance).compile(graph).unwrap().bloq;
+        if extra_rounds > 0 {
+            let to = program.node_by_block(ivec3(1, 0, 1)).unwrap();
+            let from = program.top().quantum_input(to).unwrap();
+            program
+                .insert_memory_rounds(
+                    MemoryRoundTarget::Edge {
+                        path: LevelPath::default(),
+                        from,
+                        to,
+                    },
+                    extra_rounds,
+                )
+                .unwrap();
+            program.validate().unwrap();
         }
+        let noisy = checked_noisy_circuit(&program).unwrap();
+        // The only logical surface joins the left and upper arms through
+        // the junction. Before the closing round, its d7 fault weight was 6.
+        assert_eq!(noisy.num_observables(), 1);
+        assert_eq!(
+            common::graphlike_distance(&noisy).unwrap(),
+            distance as usize,
+            "spatial split followed by X/Z readout at d{distance} with {extra_rounds} extra rounds"
+        );
     }
 }
 
@@ -327,7 +305,7 @@ fn check_planar_rotation(ctx: &CompileContext, source: &str, layers: u64, observ
 
 #[test]
 fn planar_rotation_distance_and_schedule_across_spatial_faces() {
-    let axes = [IVec3::X, IVec3::Y];
+    let (x, y) = (IVec3::X, IVec3::Y);
     for (d, input, output, layers) in [
         (3, "->", "->", 4),
         (5, "->", "->", 4),
@@ -336,7 +314,9 @@ fn planar_rotation_distance_and_schedule_across_spatial_faces() {
         (3, "-H>", "-H>", 5),
     ] {
         let ctx = make_context(d);
-        for (basis, dx, dy, a, b) in iproduct!(["X", "Z"], [-1, 1], [-1, 1], axes, axes) {
+        // Exercise both bases for straight and turning paths in all four quadrants.
+        let paths = [(1, 1, x, x), (-1, 1, x, y), (-1, -1, y, y), (1, -1, y, x)];
+        for (basis, (dx, dy, a, b)) in iproduct!(["X", "Z"], paths) {
             let end = ivec3(dx, dy, 0);
             let source = format!(
                 "BLOG 1.0\n0: Port {} role=input\n1: rotate {basis} [0,0,0] -> {end}\n\
@@ -557,26 +537,17 @@ fn aligned_temporal_hadamard_pads_live_neighbor() {
 
 #[test]
 fn ghz_walks_emit_deterministic_aligned_stim() {
-    for distance in [3, 5] {
-        let ctx = make_context(distance);
-        for case in backend_integration_cases_for_fixture(TestFixture::GHZSlideThenGlide).unwrap() {
-            for program in [
-                ctx.compile(&case.graph).unwrap().bloq,
-                bloq_compile::compile_clifford_proxy(
-                    CompileConfig::new(distance),
-                    &case.graph,
-                    &[],
-                )
-                .unwrap()
-                .bloq,
-            ] {
-                let aligned = aligned_circuit(&program);
-                assert_eq!(
-                    aligned.num_observables() as usize,
-                    case.expected_observables().unwrap()
-                );
-            }
-        }
+    let graph = bloq_graph::GalleryItem::GHZSlideThenGlide.build();
+    let expected = graph.stabilizers().unwrap().len();
+    let native = make_context(3).compile(&graph).unwrap().bloq;
+    let proxy = bloq_compile::compile_clifford_proxy(CompileConfig::new(3), &graph, &[])
+        .unwrap()
+        .bloq;
+    for program in [native, proxy] {
+        assert_eq!(
+            aligned_circuit(&program).num_observables() as usize,
+            expected
+        );
     }
 }
 

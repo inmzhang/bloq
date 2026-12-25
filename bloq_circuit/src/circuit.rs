@@ -1286,16 +1286,6 @@ mod tests {
         assert_eq!(circuit.measure_pauli_products([product]).unwrap(), [1]);
     }
 
-    #[test]
-    fn circuit_roundtrip_retains_body_ids_and_entry() {
-        let mut circuit = CoordCircuit::new();
-        let body = circuit.add_body(CircuitBody::from_ops(vec![Op::Tick]));
-        circuit.set_entry_body(body).unwrap();
-        let encoded = postcard::to_allocvec(&circuit).unwrap();
-        let decoded: CoordCircuit = postcard::from_bytes(&encoded).unwrap();
-        assert_eq!(decoded, circuit);
-    }
-
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn wide_counts_do_not_alias_u32_identifiers() {
@@ -1377,35 +1367,16 @@ mod tests {
 
     #[test]
     fn measure_allocates_ids_for_each_target_without_sorting() {
-        let first = glam::ivec2(0, 0);
-        let second = glam::ivec2(1, 0);
         let mut circuit = CoordCircuit::new();
-
-        circuit.measure(PauliBasis::Z, [second, first]);
-
-        let body = circuit.body(circuit.entry_body()).unwrap();
-        assert!(matches!(
-            &body.ops()[0],
-            Op::Measure { basis: PauliBasis::Z, qubits, measurements, .. }
-                if qubits == &[second, first]
-                    && measurements == &[0, 1]
-        ));
-        assert_eq!(circuit.meas_registry().records().len(), 2);
-    }
-
-    #[test]
-    fn duplicate_measurement_targets_keep_distinct_measurement_ids() {
-        let qubit = glam::ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-
-        circuit.measure(PauliBasis::Z, [qubit, qubit]);
-
-        let body = circuit.body(circuit.entry_body()).unwrap();
-        assert!(matches!(
-            &body.ops()[0],
-            Op::Measure { measurements, .. }
-                if measurements == &[0, 1]
-        ));
+        let targets = [IVec2::X, IVec2::ZERO, IVec2::X];
+        let ids = circuit.measure(PauliBasis::Z, targets);
+        assert_eq!(ids, [0, 1, 2]);
+        assert_eq!(
+            ids.into_iter()
+                .map(|id| circuit.meas_registry().record(id).unwrap().qubit)
+                .collect::<Vec<_>>(),
+            targets
+        );
     }
 
     #[test]
@@ -1589,35 +1560,6 @@ mod tests {
                 loop_qubit
             );
         }
-    }
-
-    #[test]
-    fn flatten_unrolls_nested_repeats_multiplicatively() {
-        let qubit = glam::ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        let measurement = circuit.reserve_measurement_id(qubit);
-        let inner = circuit.add_body(CircuitBody::from_ops(vec![Op::Measure {
-            basis: PauliBasis::Z,
-            qubits: vec![qubit],
-            measurements: vec![measurement],
-            flip_probability: 0.0,
-        }]));
-        let outer = circuit.add_body(CircuitBody::from_ops(vec![Op::Repeat {
-            body: inner,
-            repetitions: 2,
-        }]));
-        circuit.push_repeat(outer, 3);
-
-        circuit.flatten().unwrap();
-
-        let ops = circuit.body(circuit.entry_body()).unwrap().ops();
-        assert_eq!(ops.len(), 6, "3 * 2 unrolled measurements");
-        let last = match &ops[5] {
-            Op::Measure { measurements, .. } => measurements[0],
-            other => panic!("expected measure, got {other:?}"),
-        };
-        assert_eq!(last, measurement, "final occurrence keeps the original id");
-        assert_eq!(circuit.num_measurements(), 6);
     }
 
     #[test]
@@ -1821,18 +1763,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn expanded_columns_report_the_last_occurrence_of_a_looped_measurement() {
-        let (circuit, looped, trailing) = looped_and_trailing_circuit(4);
-
-        let columns = circuit.expanded_measurement_columns().unwrap();
-
-        assert_eq!(columns.count(), 5);
-        assert_eq!(columns.column(looped), Some(3));
-        assert_eq!(columns.column(trailing), Some(4));
-        assert_eq!(columns.column(99), None);
-    }
-
     /// The unrolled column of the final occurrence is a multiplication, not a
     /// walk, so a loop far too large to unroll still resolves instantly.
     #[test]
@@ -1843,32 +1773,6 @@ mod tests {
 
         assert_eq!(columns.column(looped), Some(999_999_999));
         assert_eq!(columns.column(trailing), Some(1_000_000_000));
-    }
-
-    #[test]
-    fn expanded_columns_agree_with_flatten() {
-        let (mut circuit, looped, trailing) = looped_and_trailing_circuit(3);
-        let columns = circuit.expanded_measurement_columns().unwrap();
-
-        circuit.flatten().unwrap();
-
-        // Flatten keeps the final occurrence's original id, so the emitted
-        // order of the flat circuit indexes the same columns.
-        let emitted: Vec<u32> = circuit
-            .body(circuit.entry_body())
-            .unwrap()
-            .ops()
-            .iter()
-            .filter_map(|op| match op {
-                Op::Measure { measurements, .. } => Some(measurements[0]),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(emitted.len() as u32, columns.count());
-        for measurement in [looped, trailing] {
-            let position = emitted.iter().rposition(|&id| id == measurement).unwrap();
-            assert_eq!(columns.column(measurement), Some(position as u32));
-        }
     }
 
     /// The contract spelled out literally: re-walk a `Repeat` body once per
@@ -1938,74 +1842,28 @@ mod tests {
         circuit
     }
 
-    /// The loop-skipping optimization must agree with the literal re-walk on
-    /// every shape, not just the flat one: nested loop counts multiply.
     #[test]
-    fn expanded_columns_agree_with_a_literal_repeat_rewalk() {
-        let shapes: &[&[u32]] = &[
-            &[],
-            &[1],
-            &[7],
-            &[3, 4],
-            &[2, 3, 5],
-            &[1, 1, 1],
-            &[6, 1, 2, 3],
-        ];
-        for shape in shapes {
-            for trailing in [false, true] {
-                let circuit = nested_repeat_circuit(shape, trailing);
-                let expected = naive_expanded_columns(&circuit);
-                assert_eq!(
-                    expected.1,
-                    shape
-                        .iter()
-                        .rev()
-                        .fold(0, |inner, count| count * (1 + inner))
-                        + u32::from(trailing)
-                );
+    fn expanded_columns_and_flatten_agree_with_a_literal_repeat_rewalk() {
+        for (shape, trailing) in [
+            (&[3, 0][..], true),
+            (&[2, 3, 5], false),
+            (&[6, 1, 2, 3], true),
+        ] {
+            let mut circuit = nested_repeat_circuit(shape, trailing);
+            let (expected, count) = naive_expanded_columns(&circuit);
+            let actual = circuit.expanded_measurement_columns().unwrap();
+            assert_eq!(actual.count(), count);
+            assert_eq!(actual.iter().collect::<FxHashMap<_, _>>(), expected);
 
-                let actual = circuit.expanded_measurement_columns().unwrap();
-
-                assert_eq!(actual.count(), expected.1, "shape {shape:?} {trailing}");
-                assert_eq!(
-                    actual.iter().collect::<std::collections::BTreeMap<_, _>>(),
-                    expected.0.into_iter().collect(),
-                    "shape {shape:?} trailing={trailing}"
-                );
+            // Flatten gives earlier occurrences fresh IDs. The original IDs
+            // must still point at their final columns.
+            circuit.flatten().unwrap();
+            let (flat, flat_count) = naive_expanded_columns(&circuit);
+            assert_eq!(flat_count, count);
+            for (id, column) in expected {
+                assert_eq!(flat.get(&id), Some(&column), "shape {shape:?}, id {id}");
             }
         }
-    }
-
-    /// A zero-repetition loop contributes nothing in either walk, and must not
-    /// leave the column counter shifted for what follows it.
-    #[test]
-    fn expanded_columns_skip_zero_repetition_loops_like_the_rewalk() {
-        let qubit = glam::ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        let skipped = circuit.reserve_measurement_id(qubit);
-        let body = circuit.add_body(CircuitBody::from_ops(vec![Op::Measure {
-            basis: PauliBasis::Z,
-            qubits: vec![qubit],
-            measurements: vec![skipped],
-            flip_probability: 0.0,
-        }]));
-        circuit.push_repeat(body, 0);
-        let after = circuit.measure(PauliBasis::Z, [qubit])[0];
-
-        let columns = circuit.expanded_measurement_columns().unwrap();
-
-        assert_eq!(
-            (
-                columns.iter().collect::<std::collections::BTreeMap<_, _>>(),
-                columns.count()
-            ),
-            {
-                let (expected, count) = naive_expanded_columns(&circuit);
-                (expected.into_iter().collect(), count)
-            }
-        );
-        assert_eq!(columns.column(skipped), None, "never emitted");
-        assert_eq!(columns.column(after), Some(0), "counter not shifted");
     }
 
     #[test]

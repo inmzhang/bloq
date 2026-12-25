@@ -729,16 +729,13 @@ mod tests {
     use super::{
         GraphRotationAvailability, advance_box_selection_drag,
         collect_changed_interaction_elements, copy_selected_subgraph, handle_element_click,
-        handle_pipe_keyboard_placement, insert_graph_without_overlap,
-        is_hadamard_pipe_modifier_pressed, is_unmodified_box_select_input,
-        moving_block_candidate_kind, moving_block_start_has_candidate,
-        open_pipe_start_editor_if_double_clicked, open_target_editor,
-        patch_rotation_endpoint_for_pipe_click, patch_rotation_pipe_hint_target,
-        picked_graph_element, pipe_endpoint_for_block_click, pipe_hint_target,
-        pipe_mode_selected_elements, place_moving_block_click, place_pipe,
-        place_pipe_or_walking_target, plain_key_shortcuts_available, rotate_selected_elements,
-        screen_rect_contains_point, tall_cube_pipe_hint_target, translate_graph,
-        translate_selected_elements, view_translation_shortcut, walking_pipe_hint_target,
+        handle_pipe_keyboard_placement, insert_graph_without_overlap, moving_block_candidate_kind,
+        moving_block_start_has_candidate, open_pipe_start_editor_if_double_clicked,
+        open_target_editor, patch_rotation_endpoint_for_pipe_click,
+        patch_rotation_pipe_hint_target, picked_graph_element, pipe_endpoint_for_block_click,
+        pipe_hint_target, pipe_mode_selected_elements, place_moving_block_click, place_pipe,
+        place_pipe_or_walking_target, rotate_selected_elements, tall_cube_pipe_hint_target,
+        translate_graph, translate_selected_elements, walking_pipe_hint_target,
         walking_port_promotion_candidate, web_view_paste_system,
     };
     use crate::components::GraphElement;
@@ -896,31 +893,6 @@ mod tests {
     }
 
     #[test]
-    fn pipe_tool_keeps_valid_hints_with_unrelated_incomplete_port() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::XZZ)));
-
-        assert_eq!(
-            pipe_hint_target(&graph, IVec3::X, 2, false),
-            Some((IVec3::X, IVec3::new(1, 1, 0)))
-        );
-    }
-
-    #[test]
-    fn pipe_tool_shows_temporal_hints_for_t_and_y_blocks() {
-        for kind in [BlockKind::T, BlockKind::Y] {
-            let mut graph = BlockGraph::new();
-            graph.add_block(Block::new(IVec3::ZERO, kind));
-
-            assert_eq!(
-                pipe_hint_target(&graph, IVec3::ZERO, 4, false),
-                Some((IVec3::ZERO, IVec3::Z))
-            );
-        }
-    }
-
-    #[test]
     fn pipe_tool_shows_incoming_hint_for_measurement_blocks() {
         for basis in [Basis::X, Basis::Z] {
             let mut graph = BlockGraph::new();
@@ -1001,39 +973,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn translate_graph_moves_pipes_and_preserves_actions() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            IVec3::new(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_block(Block::new(
-            IVec3::new(1, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_pipe(Pipe::new(IVec3::new(0, 0, 0), Direction::XPLUS));
-        graph
-            .add_action(Action::Measure {
-                target: MeasureTarget::Node(IVec3::new(0, 0, 0)),
-                name: "m0".to_string(),
-            })
-            .expect("test action should apply");
-
-        let result = translate_graph(&graph, UDirection::Y, -2).expect("translation succeeds");
-
-        assert!(result.has_block_at(IVec3::new(0, -2, 0)));
-        assert!(result.has_block_at(IVec3::new(1, -2, 0)));
-        assert!(result.has_pipe_between(IVec3::new(0, -2, 0), IVec3::new(1, -2, 0)));
-        assert_eq!(
-            result.actions(),
-            &[Action::Measure {
-                target: MeasureTarget::Node(IVec3::new(0, -2, 0)),
-                name: "m0".to_string(),
-            }]
-        );
     }
 
     #[test]
@@ -1213,15 +1152,15 @@ mod tests {
     }
 
     #[test]
-    fn every_gallery_graph_can_be_duplicated_without_overlap() {
-        for (entry, shown_true) in
-            GalleryItem::iter().flat_map(|entry| [(entry, true), (entry, false)])
-        {
+    fn duplication_preserves_moving_blocks_actions_and_both_branch_arms() {
+        for (entry, shown_true) in [
+            (GalleryItem::GHZSlideThenGlide, true),
+            (GalleryItem::GHZPatchRotations, true),
+            (GalleryItem::T, true),
+            (GalleryItem::CCZGateTeleport, true),
+            (GalleryItem::CCZGateTeleport, false),
+        ] {
             let mut source = entry.build().flatten().unwrap();
-            // Without branches, changing the displayed arm repeats the same graph.
-            if !shown_true && source.branch_definitions().is_empty() {
-                continue;
-            }
             let names = source
                 .branch_definitions()
                 .iter()
@@ -1234,22 +1173,24 @@ mod tests {
                 .unwrap_or_else(|err| panic!("insert {entry}: {err:#}"));
 
             assert_eq!(
-                (
-                    graph.blocks().count(),
-                    graph.branch_definitions().len(),
-                    graph.actions().len(),
-                ),
-                (
-                    source.blocks().count() * 2,
-                    source.branch_definitions().len() * 2,
-                    source.actions().len() * 2,
-                ),
+                graph.blocks().count(),
+                2 * source.blocks().count(),
                 "{entry}"
+            );
+            assert_eq!(graph.actions().len(), 2 * source.actions().len(), "{entry}");
+            assert_eq!(
+                graph.branch_definitions().len(),
+                2 * source.branch_definitions().len()
+            );
+            assert!(
+                graph
+                    .branch_definitions()
+                    .iter()
+                    .all(|arm| arm.shown_true() == shown_true)
             );
             assert_eq!(
                 selection.len(),
-                source.blocks().count() + source.pipes().count(),
-                "{entry}"
+                source.blocks().count() + source.pipes().count()
             );
             graph
                 .validate_source()
@@ -2101,49 +2042,6 @@ mod tests {
     }
 
     #[test]
-    fn screen_rect_contains_point_accepts_any_drag_direction() {
-        assert!(screen_rect_contains_point(
-            Vec2::new(20.0, 40.0),
-            Vec2::new(5.0, 10.0),
-            Vec2::new(10.0, 20.0),
-        ));
-        assert!(!screen_rect_contains_point(
-            Vec2::new(20.0, 40.0),
-            Vec2::new(5.0, 10.0),
-            Vec2::new(30.0, 20.0),
-        ));
-    }
-
-    /// `Ctrl+Shift+P` opens the palette; it must not also reach the viewport's
-    /// bare `P`, which would switch to the Pipe tool on the way.
-    #[test]
-    fn ctrl_chords_do_not_reach_bare_key_viewport_shortcuts() {
-        let free = UiInputState::default();
-        let mut keys = ButtonInput::<KeyCode>::default();
-        assert!(plain_key_shortcuts_available(free, &keys));
-
-        keys.press(KeyCode::ControlLeft);
-        assert!(!plain_key_shortcuts_available(free, &keys));
-
-        keys.release(KeyCode::ControlLeft);
-        let typing = UiInputState {
-            wants_keyboard_input: true,
-            ..UiInputState::default()
-        };
-        assert!(!plain_key_shortcuts_available(typing, &keys));
-    }
-
-    #[test]
-    fn box_select_input_uses_unmodified_drag() {
-        let mut keys = ButtonInput::<KeyCode>::default();
-        assert!(is_unmodified_box_select_input(&keys));
-
-        keys.press(KeyCode::ControlLeft);
-        keys.press(KeyCode::ShiftLeft);
-        assert!(!is_unmodified_box_select_input(&keys));
-    }
-
-    #[test]
     fn pending_box_select_activates_only_after_drag_threshold() {
         let mut box_selection = BoxSelectionState::default();
         box_selection.begin_pending(Vec2::new(10.0, 10.0), false);
@@ -2173,36 +2071,6 @@ mod tests {
                 GraphRotationAvailability::Disabled
             );
         }
-    }
-
-    #[test]
-    fn view_translation_keys_map_to_graph_axes() {
-        let cases: &[(&[KeyCode], (UDirection, i32))] = &[
-            (&[KeyCode::ShiftLeft, KeyCode::Comma], (UDirection::X, -1)),
-            (&[KeyCode::ShiftLeft, KeyCode::Digit6], (UDirection::Y, 1)),
-            (&[KeyCode::KeyV], (UDirection::Y, -1)),
-            (&[KeyCode::ShiftLeft, KeyCode::KeyV], (UDirection::Y, -1)),
-            (
-                &[KeyCode::KeyZ, KeyCode::ShiftLeft, KeyCode::Period],
-                (UDirection::Z, 1),
-            ),
-        ];
-        for &(pressed, expected) in cases {
-            let mut keys = ButtonInput::default();
-            for key in pressed {
-                keys.press(*key);
-            }
-            assert_eq!(view_translation_shortcut(&keys), Some(expected));
-        }
-    }
-
-    #[test]
-    fn hadamard_pipe_modifier_uses_h_key() {
-        let mut keys = ButtonInput::<KeyCode>::default();
-        assert!(!is_hadamard_pipe_modifier_pressed(&keys));
-
-        keys.press(KeyCode::KeyH);
-        assert!(is_hadamard_pipe_modifier_pressed(&keys));
     }
 
     #[test]

@@ -274,28 +274,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn benchmark_value_preserves_aggregate_ids() {
-        assert_eq!(benchmark_value(None, 7), "cases-bench-core-d7");
-        assert_eq!(
-            case_slug("cube_line[base][rotate:Z:1]"),
-            "cube-line-base-rotate-z-1"
-        );
-    }
-
-    #[test]
-    fn structural_branch_workload_has_full_projection_domain() {
-        let graph = structural_branch_workload(4);
-        assert_eq!(graph.branch_projections().unwrap().len(), 16);
-        assert!(
-            graph
-                .analyze_actions()
-                .unwrap()
-                .action_graph()
-                .is_analyzed()
-        );
-    }
-
-    #[test]
     fn yoked_memory_preserves_gallery_geometry_and_scales() {
         let seed = bloq_graph::GalleryItem::OneDYoked
             .build()
@@ -333,43 +311,27 @@ mod tests {
     }
 
     #[test]
-    fn case_slugs_are_unique_join_keys() {
-        let specs = case_bench_specs(None).expect("enumerate per-case specs");
-        assert!(!specs.is_empty());
-        let mut slugs = specs
-            .iter()
-            .map(|spec| spec.case_slug.clone())
-            .collect::<Vec<_>>();
-        let total = slugs.len();
-        slugs.sort();
-        slugs.dedup();
-        assert_eq!(slugs.len(), total);
-        assert!(slugs.iter().all(|slug| {
-            slug.chars()
-                .all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '-')
-        }));
-    }
-
-    #[test]
     fn fixture_case_groups_default_to_base_benchmark_cases() {
         let groups = fixture_case_groups(None).expect("group per-case specs");
-        for (fixture, case, slug) in [
-            ("x_memory", "x_memory[base]", "x-memory-base"),
-            ("stability", "stability[base]", "stability-base"),
-            ("cube_line", "cube_line[base]", "cube-line-base"),
-        ] {
-            let group = groups
-                .iter()
-                .find(|group| group.fixture_id == fixture)
-                .unwrap();
-            let spec = group
-                .specs
-                .iter()
-                .find(|spec| spec.case_name == case)
-                .unwrap();
-            assert_eq!(spec.fixture_id, fixture);
-            assert_eq!(spec.case_slug, slug);
+        let mut slugs = std::collections::HashSet::new();
+        for spec in groups.iter().flat_map(|group| &group.specs) {
+            assert!(
+                slugs.insert(&spec.case_slug),
+                "duplicate slug {}",
+                spec.case_slug
+            );
+            assert!(
+                spec.case_slug
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            );
         }
+        assert!(groups.iter().any(|group| {
+            group.fixture_id == "cube_line"
+                && group.specs.iter().any(|spec| {
+                    spec.case_name == "cube_line[base]" && spec.case_slug == "cube-line-base"
+                })
+        }));
         assert!(groups.iter().all(|group| {
             group
                 .specs

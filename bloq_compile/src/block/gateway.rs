@@ -330,18 +330,8 @@ impl ObservableGateway {
     }
 
     #[cfg(test)]
-    pub(crate) fn contains_key(&self, key: &LocalStabilizer) -> bool {
-        self.0.contains_key(key)
-    }
-
-    #[cfg(test)]
     pub(crate) fn keys(&self) -> impl Iterator<Item = &LocalStabilizer> {
         self.0.keys()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
     }
 
     /// Resolve one local observable request.
@@ -413,30 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn test_with_pipes() {
-        let conn = Connectivity::ISOLATED
-            .with_pipe(Direction::XPLUS)
-            .with_pipe(Direction::YMINUS);
-        let ls = LocalStabilizer::new(Pauli::Z, conn);
-        assert!(!ls.is_isolated());
-        assert_eq!(ls.weight(), 2);
-        assert_eq!(ls.center_basis(), Pauli::Z);
-        assert_eq!(ls.arm_basis(Direction::XPLUS), Pauli::Z);
-        assert_eq!(ls.arm_basis(Direction::YMINUS), Pauli::Z);
-    }
-
-    #[test]
-    fn test_mixed_arms() {
-        let ls = LocalStabilizer::isolated(Pauli::Y)
-            .with_arm(Direction::XPLUS, Pauli::X, false)
-            .with_arm(Direction::ZPLUS, Pauli::Z, true);
-        assert_eq!(ls.arm_basis(Direction::XPLUS), Pauli::X);
-        assert_eq!(ls.arm_basis(Direction::ZPLUS), Pauli::Z);
-        assert!(ls.has_hadamard(Direction::ZPLUS));
-        assert_eq!(format!("{ls:?}"), "LocalStabilizer(Y, Arms(+X:X +Z:ZH))");
-    }
-
-    #[test]
     fn test_component_projection() {
         let ls = LocalStabilizer::isolated(Pauli::Y)
             .with_arm(Direction::XPLUS, Pauli::Y, false)
@@ -471,13 +437,6 @@ mod tests {
                     .with_pipe(Direction::YPLUS),
             ),
         );
-    }
-
-    #[test]
-    fn test_component_handles_y_and_i() {
-        let ls = LocalStabilizer::isolated(Pauli::Y).with_arm(Direction::XPLUS, Pauli::Y, false);
-        assert_eq!(ls.component(Pauli::Y), Some(ls));
-        assert_eq!(ls.component(Pauli::I), None);
     }
 
     #[test]

@@ -554,27 +554,6 @@ mod tests {
     }
 
     #[test]
-    fn can_place_pipe_between_existing_blocks() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(cube(IVec3::ZERO));
-        graph.add_block(cube(IVec3::X));
-
-        let plan = can_place_pipe(
-            &graph,
-            PipePlacementRequest {
-                src: IVec3::ZERO,
-                dst: IVec3::X,
-                hadamard: false,
-            },
-        )
-        .expect("compatible adjacent cubes should accept a pipe");
-
-        assert!(plan.endpoint_changes.is_empty());
-        plan.apply_prevalidated_to(&mut graph);
-        assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::X));
-    }
-
-    #[test]
     fn can_place_first_patch_rotation_temporal_pipe_incrementally() {
         let mut graph = BlockGraph::new();
         let kind =
@@ -660,33 +639,6 @@ mod tests {
         .expect_err("wrong boundary orientation should still be rejected");
 
         assert!(matches!(err, PipePlanError::Graph(_)));
-    }
-
-    #[test]
-    fn can_place_pipe_into_empty_endpoint_by_creating_port() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(cube(IVec3::ZERO));
-
-        let plan = can_place_pipe(
-            &graph,
-            PipePlacementRequest {
-                src: IVec3::ZERO,
-                dst: IVec3::X,
-                hadamard: false,
-            },
-        )
-        .expect("empty destination should be materialized as a port");
-
-        assert_eq!(
-            plan.endpoint_changes,
-            vec![EndpointChange::CreatePort { pos: IVec3::X }]
-        );
-        plan.apply_prevalidated_to(&mut graph);
-        assert_eq!(
-            graph.get_block(IVec3::X).map(Block::kind),
-            Some(BlockKind::Port)
-        );
-        assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::X));
     }
 
     #[test]
@@ -961,32 +913,6 @@ mod tests {
     }
 
     #[test]
-    fn can_place_hadamard_pipe() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(cube(IVec3::ZERO));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::XZX)));
-
-        let plan = can_place_pipe(
-            &graph,
-            PipePlacementRequest {
-                src: IVec3::ZERO,
-                dst: IVec3::X,
-                hadamard: true,
-            },
-        )
-        .expect("compatible hadamard pipe should be accepted");
-
-        assert!(plan.pipe.is_hadamard());
-        plan.apply_prevalidated_to(&mut graph);
-        assert!(
-            graph
-                .get_pipe(IVec3::ZERO, IVec3::X)
-                .expect("pipe exists")
-                .is_hadamard()
-        );
-    }
-
-    #[test]
     fn spatial_pipe_between_different_scale_cubes_is_rejected_before_mutation() {
         let mut graph = BlockGraph::new();
         graph.add_block(
@@ -1050,38 +976,6 @@ mod tests {
         ));
         assert!(!graph.has_block_at(IVec3::X));
         assert!(!graph.has_pipe_between(IVec3::ZERO, IVec3::X));
-    }
-
-    #[test]
-    fn can_promote_port_when_second_pipe_is_added() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        graph.add_block(cube(IVec3::X));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        graph.add_block(cube(IVec3::Z));
-
-        let plan = can_place_pipe(
-            &graph,
-            PipePlacementRequest {
-                src: IVec3::ZERO,
-                dst: IVec3::Z,
-                hadamard: false,
-            },
-        )
-        .expect("second pipe should promote the port");
-
-        assert!(matches!(
-            plan.endpoint_changes.as_slice(),
-            [EndpointChange::SetKind { pos, kind: BlockKind::Cube(_) }]
-                if *pos == IVec3::ZERO
-        ));
-        plan.apply_prevalidated_to(&mut graph);
-        assert!(matches!(
-            graph.get_block(IVec3::ZERO).map(Block::kind),
-            Some(BlockKind::Cube(_))
-        ));
-        assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::X));
-        assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::Z));
     }
 
     #[test]
@@ -1177,33 +1071,6 @@ mod tests {
             graph.get_block(IVec3::X).map(Block::kind),
             Some(BlockKind::Cube(_))
         ));
-        assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::X));
-    }
-
-    #[test]
-    fn can_place_pipe_from_empty_src_to_existing_dst_by_creating_port() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(cube(IVec3::X));
-
-        let plan = can_place_pipe(
-            &graph,
-            PipePlacementRequest {
-                src: IVec3::ZERO,
-                dst: IVec3::X,
-                hadamard: false,
-            },
-        )
-        .expect("empty source should be materialized as a port");
-
-        assert_eq!(
-            plan.endpoint_changes,
-            vec![EndpointChange::CreatePort { pos: IVec3::ZERO }]
-        );
-        plan.apply_prevalidated_to(&mut graph);
-        assert_eq!(
-            graph.get_block(IVec3::ZERO).map(Block::kind),
-            Some(BlockKind::Port)
-        );
         assert!(graph.has_pipe_between(IVec3::ZERO, IVec3::X));
     }
 

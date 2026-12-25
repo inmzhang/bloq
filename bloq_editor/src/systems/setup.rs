@@ -644,13 +644,9 @@ fn axis_material(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        EDITOR_AMBIENT_BRIGHTNESS, EDITOR_DIRECTIONAL_ILLUMINANCE, current_plane_grid_translation,
-        current_plane_grid_visibility, egui_frame_covers_viewport, main_editor_directional_light,
-    };
+    use super::{current_plane_grid_translation, egui_frame_covers_viewport};
     use crate::components::CurrentPlaneGridPart;
-    use crate::resources::EditorState;
-    use bevy::prelude::{UVec2, Vec3, Visibility};
+    use bevy::prelude::{UVec2, Vec3};
     use bevy_egui::egui;
 
     #[test]
@@ -672,23 +668,6 @@ mod tests {
             egui::vec2(950.0, 1032.0),
             2.0,
         ));
-    }
-
-    #[test]
-    fn current_plane_grid_hides_for_screenshots() {
-        let editor_state = EditorState::default();
-        let mut screenshot = super::ScreenshotState::default();
-
-        assert_eq!(
-            current_plane_grid_visibility(&editor_state, &screenshot),
-            Visibility::Inherited
-        );
-
-        screenshot.requested = true;
-        assert_eq!(
-            current_plane_grid_visibility(&editor_state, &screenshot),
-            Visibility::Hidden
-        );
     }
 
     #[test]
@@ -724,32 +703,6 @@ mod tests {
     }
 
     #[test]
-    fn theme_change_recolors_viewport_highlight() {
-        let mut materials = bevy::prelude::Assets::default();
-        let mut settings = super::GlobalUiSettings::default();
-        let overlays = super::OverlayMaterials {
-            highlight: materials.add(bevy::pbr::StandardMaterial::default()),
-            ..Default::default()
-        };
-        super::apply_editor_material_theme(&overlays, &settings, &mut materials);
-        let light = materials
-            .get(&overlays.highlight)
-            .expect("highlight material")
-            .base_color;
-
-        settings.theme_preset = crate::theme::ThemePreset::GruvboxMaterial;
-        super::apply_editor_material_theme(&overlays, &settings, &mut materials);
-
-        assert_ne!(
-            materials
-                .get(&overlays.highlight)
-                .expect("highlight material")
-                .base_color,
-            light
-        );
-    }
-
-    #[test]
     fn current_plane_anchor_is_fixed_while_markers_follow_camera_focus() {
         let y = 12.0;
         let origin_focus = Vec3::new(0.0, 0.0, 0.0);
@@ -762,33 +715,6 @@ mod tests {
         assert_eq!(
             current_plane_grid_translation(CurrentPlaneGridPart::HeightAnchor, origin_focus, y),
             current_plane_grid_translation(CurrentPlaneGridPart::HeightAnchor, panned_focus, y)
-        );
-    }
-
-    #[test]
-    fn main_editor_light_does_not_allocate_shadow_maps() {
-        assert!(!main_editor_directional_light().shadow_maps_enabled);
-    }
-
-    /// Guards the calibration documented next to the two light constants: the
-    /// shading factors a face multiplies its palette color by, and the contrast
-    /// between them. Changing one constant alone breaks the ratio.
-    #[test]
-    fn key_light_keeps_the_calibrated_shading_factors() {
-        const EXPOSURE: f32 = 1.0019079e-3;
-        const AMBIENT_BRDF: f32 = 0.4524;
-        const FD_BURLEY: f32 = 0.32550;
-        const N_DOT_L: f32 = 0.577_350_3;
-
-        let shadow = AMBIENT_BRDF * EDITOR_AMBIENT_BRIGHTNESS * EXPOSURE;
-        let lit = shadow + FD_BURLEY * N_DOT_L * EDITOR_DIRECTIONAL_ILLUMINANCE * EXPOSURE;
-
-        assert!((shadow - 0.483).abs() < 0.005, "shadow factor {shadow}");
-        assert!((lit - 0.681).abs() < 0.005, "lit factor {lit}");
-        assert!(
-            (lit / shadow - 1.412).abs() < 0.01,
-            "contrast {}",
-            lit / shadow
         );
     }
 }

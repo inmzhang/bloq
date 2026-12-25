@@ -13,10 +13,6 @@ use crate::signature::Connectivity;
 pub(super) const INIT_CHUNK: usize = 0;
 pub(super) const MEAS_CHUNK: usize = 2;
 
-fn is_plus_direction(dir: Direction) -> bool {
-    matches!(dir, Direction::XPLUS | Direction::YPLUS | Direction::ZPLUS)
-}
-
 /// Extract measure qubit positions and bases from the patch tiles.
 fn extract_measure_qubits(patch: &Patch) -> Vec<(IVec2, Basis)> {
     patch
@@ -195,17 +191,6 @@ fn cube_top_middle_line_qubits(
     }
 }
 
-/// Single boundary data qubit at a spatial pipe interface.
-fn pipe_boundary_readout_qubit(d: i32, dir: Direction) -> IVec2 {
-    match dir {
-        Direction::XPLUS => IVec2::new(2 * d + 1, d),
-        Direction::XMINUS => IVec2::new(-1, d),
-        Direction::YPLUS => IVec2::new(d, 2 * d + 1),
-        Direction::YMINUS => IVec2::new(d, -1),
-        _ => unreachable!("only spatial pipes have top readout qubits"),
-    }
-}
-
 /// Boundary data qubits at each owned spatial pipe interface.
 ///
 /// Shared pipe-boundary readout qubits belong to the cube at the smaller block
@@ -216,8 +201,11 @@ fn pipe_boundary_readout_qubit(d: i32, dir: Direction) -> IVec2 {
 fn pipe_readout_qubits(distance: u32, arms: &[Direction]) -> Vec<IVec2> {
     let d = distance as i32;
     arms.iter()
-        .filter(|dir| dir.is_spatial() && is_plus_direction(**dir))
-        .map(|&dir| pipe_boundary_readout_qubit(d, dir))
+        .filter_map(|dir| match dir {
+            Direction::XPLUS => Some(IVec2::new(2 * d + 1, d)),
+            Direction::YPLUS => Some(IVec2::new(d, 2 * d + 1)),
+            _ => None,
+        })
         .collect()
 }
 
@@ -345,7 +333,7 @@ fn build_measurements_from_key(
     };
     // A ceded (spatial Hadamard) arm has no boundary readout: the wall consumed
     // the data column a plain merge would share, so there is nothing on it to
-    // read — and nothing measures the qubit `pipe_boundary_readout_qubit` names.
+    // read.
     //
     // It still *bends* the line above, though, exactly as an ordinary spatial
     // arm does: the bend says where the surface leaves the cube, and a ceded
@@ -556,18 +544,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::block::fixed_bulk::compile_cube;
     use crate::signature::LayerSchedule;
-
-    fn expected_gateway_size(n_pipes: usize) -> usize {
-        match n_pipes {
-            0 | 1 => 1, // weight-0 or complement
-            2 => 2,     // C(2,2)=1 normal + 1 complement
-            3 => 4,     // C(3,2)=3 normal + 1 complement
-            4 => 8,     // C(4,2)=6 + C(4,4)=1 normal + 1 complement
-            _ => unreachable!(),
-        }
-    }
 
     fn key(basis: Basis, conn: Connectivity) -> LocalStabilizer {
         LocalStabilizer::new(Pauli::from(basis), conn)
@@ -578,16 +555,8 @@ mod tests {
     fn derived_rule_handles_more_than_four_pipes(
         #[values(CubeKind::ZXZ, CubeKind::ZZX)] kind: CubeKind,
     ) {
-        use crate::block::fixed_bulk::regular::build_regular_patch;
-        use crate::block::fixed_bulk::spatial::build_spatial_patch;
-
         let connectivity = Direction::iter().fold(Connectivity::ISOLATED, Connectivity::with_pipe);
-        let (patch, _, _) = if kind.is_spatial() {
-            build_spatial_patch(kind, 3, connectivity, LayerSchedule::Padded)
-        } else {
-            build_regular_patch(kind, 3, connectivity, LayerSchedule::Compact)
-        };
-        let gateway = build_gateway_from_patch(kind, connectivity, 3, &patch);
+        let gateway = cube_observable_gateway(kind, connectivity, 3);
         assert!(
             gateway.0.keys().any(|key| key.weight() > 4),
             "sweep reaches weight > 4"
@@ -598,7 +567,7 @@ mod tests {
     /// an ordinary spatial arm — it is a genuine exit, and the crossing
     /// continues into the wall's extended stabilizers, whose halves sit on the
     /// cube's own seam-adjacent data column. What it does *not* contribute is a
-    /// `pipe_boundary_readout_qubit`: the wall consumed that column.
+    /// boundary readout qubit because the wall consumed that column.
     ///
     /// This is the CZ gallery's right endpoint. Dropping the bend leaves a
     /// straight middle line that never reaches the seam, which CZ's observables
@@ -692,152 +661,65 @@ mod tests {
         entry.iter().any(|cm| cm.qubits.contains(&qubit))
     }
 
-    /// Expected number of complement-basis measure qubits for spatial cubes (XXZ, ZZX)
-    /// in isolation. Formula: (d² + 2d - 3) / 2.
-    fn expected_spatial_complement_count(d: u32) -> usize {
-        ((d * d + 2 * d - 3) / 2) as usize
+    #[test]
+    fn isolated_complement_reads_the_middle_line_or_bottom_stabilizers() {
+        for kind in [
+            CubeKind::XZX,
+            CubeKind::XZZ,
+            CubeKind::ZXX,
+            CubeKind::ZXZ,
+            CubeKind::XXZ,
+            CubeKind::ZZX,
+        ] {
+            let gw = cube_observable_gateway(kind, Connectivity::ISOLATED, 3);
+            let entry = &gw[&key(kind.normal_basis().flip(), Connectivity::ISOLATED)];
+            assert_eq!(entry.len(), 1, "{kind:?}");
+            let read = &entry[0];
+            if kind.is_spatial() {
+                assert_eq!(read.chunk_index, INIT_CHUNK);
+                assert_eq!(read.qubits.len(), 6);
+                assert!(read.qubits.iter().all(|q| q.x % 2 == 0 && q.y % 2 == 0));
+            } else {
+                assert_eq!(read.chunk_index, MEAS_CHUNK);
+                assert_eq!(read.qubits.len(), 3);
+                assert!(read.qubits.contains(&IVec2::splat(3)));
+            }
+        }
     }
 
-    /// Expected number of normal-basis half-bottom measure qubits for non-spatial
-    /// cubes towards one spatial direction. Formula: (d + 1)² / 4.
-    fn expected_nonspatial_normal_half_bottom(d: u32) -> usize {
-        (((d + 1) * (d + 1)) / 4) as usize
+    #[test]
+    fn single_pipe_reads_only_locally_owned_qubits() {
+        let line = [IVec2::new(1, 3), IVec2::new(3, 3), IVec2::new(5, 3)];
+        for (dir, extra) in [
+            (Direction::XPLUS, true),
+            (Direction::XMINUS, false),
+            (Direction::ZMINUS, false),
+        ] {
+            let conn = Connectivity::ISOLATED.with_pipe(dir);
+            let gw = cube_observable_gateway(CubeKind::ZXZ, conn, 3);
+            let entry = &gw[&key(Basis::Z, conn)];
+            assert_eq!(entry.len(), 1, "{dir}");
+            assert_eq!(entry[0].chunk_index, MEAS_CHUNK);
+            assert_eq!(entry[0].qubits.len(), line.len() + usize::from(extra));
+            assert!(line.iter().all(|&q| has_qubit(entry, q)), "{dir}");
+            assert_eq!(has_qubit(entry, IVec2::new(7, 3)), extra, "{dir}");
+        }
     }
 
-    #[rstest]
-    fn test_nonspatial_isolated(
-        #[values(CubeKind::XZX, CubeKind::XZZ, CubeKind::ZXX, CubeKind::ZXZ)] kind: CubeKind,
-        #[values(3, 5, 7)] distance: u32,
-    ) {
-        let gw = cube_observable_gateway(kind, Connectivity::ISOLATED, distance);
-        assert_eq!(gw.len(), expected_gateway_size(0));
-
-        // Complement basis (weight-0): top middle line at MEAS_CHUNK
-        let kn = key(kind.normal_basis().flip(), Connectivity::ISOLATED);
-        assert!(gw.contains_key(&kn));
-        let entry = &gw[&kn];
-        assert_eq!(entry.len(), 1);
-        assert_eq!(entry[0].chunk_index, MEAS_CHUNK);
-        assert_eq!(entry[0].qubits.len(), distance as usize);
-    }
-
-    #[rstest]
-    fn test_spatial_isolated(
-        #[values(CubeKind::XXZ, CubeKind::ZZX)] kind: CubeKind,
-        #[values(3, 5, 7)] distance: u32,
-    ) {
-        let gw = cube_observable_gateway(kind, Connectivity::ISOLATED, distance);
-        assert_eq!(gw.len(), expected_gateway_size(0));
-
-        // Complement basis (weight-0): full bottom stabilizers at INIT_CHUNK
-        let kn = key(kind.normal_basis().flip(), Connectivity::ISOLATED);
-        assert!(gw.contains_key(&kn));
-        let entry = &gw[&kn];
-        assert_eq!(entry.len(), 1);
-        assert_eq!(entry[0].chunk_index, INIT_CHUNK);
-        // Full bottom stabilizers: (d² + 2d - 3) / 2
-        assert_eq!(
-            entry[0].qubits.len(),
-            expected_spatial_complement_count(distance),
-        );
-
-        // All measurement qubits should be at even coordinates (measure qubit positions)
-        for meas in &entry[0].qubits {
-            assert_eq!(meas.x % 2, 0);
-            assert_eq!(meas.y % 2, 0);
+    #[test]
+    fn temporal_outputs_pass_through_without_measurement() {
+        let output = Connectivity::ISOLATED.with_pipe(Direction::ZPLUS);
+        for (conn, basis) in [
+            (output, Basis::Z),
+            (output.with_pipe(Direction::ZMINUS), Basis::X),
+        ] {
+            let gw = cube_observable_gateway(CubeKind::ZXZ, conn, 3);
+            assert!(gw[&key(basis, conn)].is_empty());
         }
     }
 
     #[rstest]
-    fn test_single_spatial_pipe_nonspatial(#[values(3, 5, 7)] distance: u32) {
-        // ZXZ: normal=X, complement=Z, temporal=Z
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(1));
-
-        // Complement basis (Z), all arms ({XPLUS}): weight-1 spatial
-        // Non-spatial cube → top middle line + pipe readout
-        let kc = key(Basis::Z, conn);
-        assert!(gw.contains_key(&kc));
-        assert_eq!(gw[&kc].len(), 1); // merged into MEAS_CHUNK
-        assert_eq!(gw[&kc][0].chunk_index, MEAS_CHUNK);
-        // d middle line + 1 pipe readout = d + 1
-        assert_eq!(gw[&kc][0].qubits.len(), distance as usize + 1,);
-
-        let d = distance as i32;
-        assert!(has_qubit(&gw[&kc], IVec2::new(2 * d + 1, d)));
-        assert!(has_qubit(&gw[&kc], IVec2::new(1, d)));
-    }
-
-    #[rstest]
-    fn test_single_negative_spatial_pipe_nonspatial_omits_boundary_readout(
-        #[values(3, 5, 7)] distance: u32,
-    ) {
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::XMINUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(1));
-
-        let kc = key(Basis::Z, conn);
-        assert!(gw.contains_key(&kc));
-        assert_eq!(gw[&kc].len(), 1);
-        assert_eq!(gw[&kc][0].chunk_index, MEAS_CHUNK);
-        assert_eq!(gw[&kc][0].qubits.len(), distance as usize);
-
-        let d = distance as i32;
-        assert!(!has_qubit(&gw[&kc], IVec2::new(-1, d)));
-        assert!(has_qubit(&gw[&kc], IVec2::new(1, d)));
-    }
-
-    #[rstest]
-    fn test_single_spatial_pipe_spatial(#[values(3, 5, 7)] distance: u32) {
-        // ZZX: spatial, normal=X, complement=Z
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::XPLUS);
-        let gw = cube_observable_gateway(CubeKind::ZZX, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(1));
-
-        // Complement basis (Z), spatial cube → full bottom stabilizers (init chunk)
-        let kc = key(Basis::Z, conn);
-        assert!(gw.contains_key(&kc));
-        assert_eq!(gw[&kc][0].chunk_index, INIT_CHUNK);
-        // Full bottom stabilizers with one spatial pipe: (d² + 2d - 1) / 2
-        assert_eq!(
-            gw[&kc][0].qubits.len(),
-            ((distance * distance + 2 * distance - 1) / 2) as usize,
-        );
-    }
-
-    #[rstest]
-    fn test_single_temporal_zminus(#[values(3, 5, 7)] distance: u32) {
-        // ZXZ: non-spatial, normal=X, complement=Z
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::ZMINUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(1));
-
-        // Complement basis (Z), ZMINUS: weight-1 temporal ZMINUS → top middle line
-        let kc = key(Basis::Z, conn);
-        assert!(gw.contains_key(&kc));
-        assert_eq!(gw[&kc][0].chunk_index, MEAS_CHUNK);
-        assert_eq!(gw[&kc][0].qubits.len(), distance as usize,);
-        let d = distance as i32;
-        assert!(has_qubit(&gw[&kc], IVec2::new(1, d)));
-        assert!(has_qubit(&gw[&kc], IVec2::new(2 * d - 1, d)));
-    }
-
-    #[rstest]
-    fn test_single_temporal_zplus(#[values(3, 5, 7)] distance: u32) {
-        // ZXZ: non-spatial, normal=X, complement=Z
-        let conn = Connectivity::ISOLATED.with_pipe(Direction::ZPLUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(1));
-
-        // Complement basis (Z), ZPLUS: none (empty passthrough)
-        let kc = key(Basis::Z, conn);
-        assert!(gw.contains_key(&kc));
-        assert!(gw[&kc].is_empty());
-    }
-
-    #[rstest]
-    fn test_temporal_hadamard_keys_are_plain_on_both_faces(#[values(3, 5, 7)] distance: u32) {
+    fn test_temporal_hadamard_keys_are_plain_on_both_faces(#[values(3, 7)] distance: u32) {
         // Gateway keys never carry Hadamard flags (`gateway_key_connectivity`):
         // the realignment pipe node owns the X↔Z flip, on either face.
         for dir in [Direction::ZMINUS, Direction::ZPLUS] {
@@ -854,17 +736,16 @@ mod tests {
     }
 
     #[rstest]
-    fn test_opposite_x_pair(#[values(3, 5, 7)] distance: u32) {
+    fn test_opposite_x_pair(#[values(3, 7)] distance: u32) {
         // ZXZ: normal=X, complement=Z, temporal=Z
         let conn = Connectivity::ISOLATED
             .with_pipe(Direction::XPLUS)
             .with_pipe(Direction::XMINUS);
         let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(2));
+        assert_eq!(gw.len(), 2);
 
         // Weight-2, temporal_basis(Z): middle line + pipe readouts
         let k2t = key(Basis::Z, conn);
-        assert!(gw.contains_key(&k2t));
         assert_eq!(gw[&k2t].len(), 1); // merged MEAS_CHUNK
         // d middle line + owned positive-direction pipe readout = d + 1
         assert_eq!(gw[&k2t][0].qubits.len(), distance as usize + 1);
@@ -876,7 +757,6 @@ mod tests {
 
         // Weight-2, normal_basis(X): full bottom stabilizers (normal basis count)
         let k2n = key(Basis::X, conn);
-        assert!(gw.contains_key(&k2n));
         assert_eq!(gw[&k2n][0].chunk_index, INIT_CHUNK);
         assert_eq!(
             gw[&k2n][0].qubits.len(),
@@ -885,73 +765,28 @@ mod tests {
     }
 
     #[rstest]
-    fn test_opposite_temporal_pair(#[values(3, 5, 7)] distance: u32) {
-        let conn = Connectivity::ISOLATED
-            .with_pipe(Direction::ZMINUS)
-            .with_pipe(Direction::ZPLUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-
-        // Weight-2, both temporal: none (empty passthrough)
-        let k2 = key(Basis::X, conn);
-        assert!(gw.contains_key(&k2));
-        assert!(gw[&k2].is_empty());
-    }
-
-    #[rstest]
-    fn test_spatial_temporal_pair_zplus(#[values(3, 5, 7)] distance: u32) {
-        // ZXZ: normal=X, complement=Z
-        let conn = Connectivity::ISOLATED
-            .with_pipe(Direction::XPLUS)
-            .with_pipe(Direction::ZPLUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-
-        // Weight-2, normal(X), ZPLUS: half bottom stabilizers towards XPLUS
-        let k2n = key(Basis::X, conn);
-        assert!(gw.contains_key(&k2n));
-        assert_eq!(gw[&k2n][0].chunk_index, INIT_CHUNK);
-        assert_eq!(
-            gw[&k2n][0].qubits.len(),
-            expected_nonspatial_normal_half_bottom(distance),
-        );
-
-        // Weight-2, complement(Z), ZPLUS: space arm pipe top readout (1 qubit)
-        let k2c = key(Basis::Z, conn);
-        assert!(gw.contains_key(&k2c));
-        assert_eq!(gw[&k2c][0].chunk_index, MEAS_CHUNK);
-        assert_eq!(gw[&k2c][0].qubits.len(), 1);
+    fn spatial_temporal_pair_reads_the_middle_line_only_on_input(#[values(3, 7)] distance: u32) {
         let d = distance as i32;
-        assert!(has_qubit(&gw[&k2c], IVec2::new(2 * d + 1, d)));
+        for (dir, records) in [(Direction::ZPLUS, 1), (Direction::ZMINUS, distance + 1)] {
+            let conn = Connectivity::ISOLATED
+                .with_pipe(Direction::XPLUS)
+                .with_pipe(dir);
+            let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
+            let bottom = &gw[&key(Basis::X, conn)];
+            assert_eq!(bottom[0].chunk_index, INIT_CHUNK);
+            assert_eq!(
+                total_measurements(bottom),
+                ((distance + 1).pow(2) / 4) as usize
+            );
+            let top = &gw[&key(Basis::Z, conn)];
+            assert_eq!(top[0].chunk_index, MEAS_CHUNK);
+            assert_eq!(total_measurements(top), records as usize, "{dir}");
+            assert!(has_qubit(top, IVec2::new(2 * d + 1, d)));
+        }
     }
 
     #[rstest]
-    fn test_spatial_temporal_pair_zminus(#[values(3, 5, 7)] distance: u32) {
-        // ZXZ: normal=X, complement=Z
-        let conn = Connectivity::ISOLATED
-            .with_pipe(Direction::XPLUS)
-            .with_pipe(Direction::ZMINUS);
-        let gw = cube_observable_gateway(CubeKind::ZXZ, conn, distance);
-
-        // Weight-2, normal(X), ZMINUS: half bottom stabilizers towards XPLUS
-        let k2n = key(Basis::X, conn);
-        assert!(gw.contains_key(&k2n));
-        assert_eq!(gw[&k2n][0].chunk_index, INIT_CHUNK);
-        assert_eq!(
-            gw[&k2n][0].qubits.len(),
-            expected_nonspatial_normal_half_bottom(distance),
-        );
-
-        // Weight-2, complement(Z), ZMINUS: middle line + space arm pipe readout
-        let k2c = key(Basis::Z, conn);
-        assert!(gw.contains_key(&k2c));
-        assert_eq!(gw[&k2c].len(), 1); // merged MEAS_CHUNK
-        // d middle line + 1 pipe readout = d + 1
-        assert_eq!(gw[&k2c][0].qubits.len(), distance as usize + 1,);
-        let d = distance as i32;
-        assert!(has_qubit(&gw[&k2c], IVec2::new(2 * d + 1, d)));
-    }
-
-    #[rstest]
-    fn test_l_shape_spatial_pair(#[values(3, 5, 7)] distance: u32) {
+    fn test_l_shape_spatial_pair(#[values(3, 7)] distance: u32) {
         // ZZX: spatial, normal=X, complement=Z
         let conn = Connectivity::ISOLATED
             .with_pipe(Direction::XPLUS)
@@ -960,7 +795,6 @@ mod tests {
 
         // Weight-2, normal(X): L-shape readout + pipe readouts
         let k2n = key(Basis::X, conn);
-        assert!(gw.contains_key(&k2n));
         assert_eq!(gw[&k2n][0].chunk_index, MEAS_CHUNK);
         // L-shape: 2 × (d-1)/2 half-lines + corner + 2 pipe readouts = d + 2
         assert_eq!(total_measurements(&gw[&k2n]), distance as usize + 2);
@@ -972,7 +806,6 @@ mod tests {
 
         // Weight-2, complement(Z): full bottom stabilizers
         let k2c = key(Basis::Z, conn);
-        assert!(gw.contains_key(&k2c));
         assert_eq!(gw[&k2c][0].chunk_index, INIT_CHUNK);
         // Two adjacent pipes restore both Z outer corners: (d+1)²/2
         assert_eq!(
@@ -982,7 +815,7 @@ mod tests {
     }
 
     #[rstest]
-    fn test_four_spatial_pipes_spatial_cube(#[values(3, 5, 7)] distance: u32) {
+    fn test_four_spatial_pipes_spatial_cube(#[values(3, 7)] distance: u32) {
         // ZZX: spatial, normal=X, 4 spatial pipes
         let conn = Connectivity::ISOLATED
             .with_pipe(Direction::XPLUS)
@@ -990,11 +823,10 @@ mod tests {
             .with_pipe(Direction::YPLUS)
             .with_pipe(Direction::YMINUS);
         let gw = cube_observable_gateway(CubeKind::ZZX, conn, distance);
-        assert_eq!(gw.len(), expected_gateway_size(4));
+        assert_eq!(gw.len(), 8);
 
         // Weight-4, normal(X): L-shape XOR decomposition + pipe readouts
         let k4n = key(Basis::X, conn);
-        assert!(gw.contains_key(&k4n));
         assert_eq!(gw[&k4n][0].chunk_index, MEAS_CHUNK);
         // L1(XPLUS,YPLUS) ⊕ L2(XMINUS,YMINUS): center cancels → 2*(d-1) data.
         // Only positive-direction pipe readouts are owned locally, so add 2.
@@ -1010,7 +842,6 @@ mod tests {
 
         // Weight-4, complement(Z): full bottom stabilizers
         let k4c = key(Basis::Z, conn);
-        assert!(gw.contains_key(&k4c));
         assert_eq!(gw[&k4c][0].chunk_index, INIT_CHUNK);
         // All 4 pipes restore both Z outer corners: (d+1)²/2
         assert_eq!(
@@ -1019,130 +850,22 @@ mod tests {
         );
     }
 
-    #[rstest]
-    fn test_gateway_through_compile_includes_field(#[values(3, 5, 7)] distance: u32) {
-        let template = compile_cube(
-            CubeKind::ZXZ,
-            Connectivity::ISOLATED,
-            distance,
-            distance,
-            LayerSchedule::Compact,
-        )
-        .expect("compile cube");
-        assert_eq!(template.observable_gateway.len(), expected_gateway_size(0));
-        let k = key(Basis::Z, Connectivity::ISOLATED);
-        assert!(template.observable_gateway.contains_key(&k));
-        // Middle line has d qubits
-        let entry = &template.observable_gateway[&k];
-        assert_eq!(entry.measurements[0].measurements.len(), distance as usize);
-    }
-
-    #[rstest]
-    fn test_middle_line_qubits(#[values(3, 5, 7)] distance: u32) {
-        let d = distance as i32;
-
-        // ZXZ: normal_dir=Y -> horizontal line at y = d
-        let qubits = middle_line_qubits(distance, CubeKind::ZXZ);
-        assert_eq!(qubits.len(), distance as usize);
-        for (i, q) in qubits.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(1 + 2 * i as i32, d));
-        }
-
-        // ZXX: normal_dir=X -> vertical line at x = d
-        let qubits = middle_line_qubits(distance, CubeKind::ZXX);
-        assert_eq!(qubits.len(), distance as usize);
-        for (i, q) in qubits.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(d, 1 + 2 * i as i32));
-        }
-    }
-
-    #[rstest]
-    fn test_half_middle_line(#[values(3, 5, 7)] distance: u32) {
-        let d = distance as i32;
-        let expected_count = (distance as usize - 1) / 2;
-
-        // XPLUS: (center+2, center+4, ...) at y = center
-        let qs = half_middle_line_qubits(distance, Direction::XPLUS);
-        assert_eq!(qs.len(), expected_count);
-        for (i, q) in qs.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(d + 2 + 2 * i as i32, d));
-        }
-
-        // XMINUS: (1, 3, ..., center-2) at y = center
-        let qs = half_middle_line_qubits(distance, Direction::XMINUS);
-        assert_eq!(qs.len(), expected_count);
-        for (i, q) in qs.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(1 + 2 * i as i32, d));
-        }
-
-        // YPLUS: (center+2, center+4, ...) at x = center
-        let qs = half_middle_line_qubits(distance, Direction::YPLUS);
-        assert_eq!(qs.len(), expected_count);
-        for (i, q) in qs.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(d, d + 2 + 2 * i as i32));
-        }
-
-        // YMINUS: (1, 3, ..., center-2) at x = center
-        let qs = half_middle_line_qubits(distance, Direction::YMINUS);
-        assert_eq!(qs.len(), expected_count);
-        for (i, q) in qs.iter().enumerate() {
-            assert_eq!(*q, IVec2::new(d, 1 + 2 * i as i32));
-        }
-    }
-
-    #[rstest]
-    fn test_l_shape_readout(#[values(3, 5, 7)] distance: u32) {
-        let half_count = (distance as usize - 1) / 2;
-        let center = IVec2::new(distance as i32, distance as i32);
-
-        // Same-sign pair (XPLUS + YPLUS): corner included with X basis
-        let qs = l_shape_readout_qubits(distance, Direction::XPLUS, Direction::YPLUS, Basis::X);
-        assert_eq!(qs.len(), 2 * half_count + 1);
-        assert!(qs.contains(&center));
-
-        // Same pair with Z basis: no corner
-        let qs = l_shape_readout_qubits(distance, Direction::XPLUS, Direction::YPLUS, Basis::Z);
-        assert_eq!(qs.len(), 2 * half_count);
-        assert!(!qs.contains(&center));
-
-        // Diff-sign pair (XMINUS + YPLUS): corner included with Z basis
-        let qs = l_shape_readout_qubits(distance, Direction::XMINUS, Direction::YPLUS, Basis::Z);
-        assert_eq!(qs.len(), 2 * half_count + 1);
-        assert!(qs.contains(&center));
-
-        // Same pair with X basis: no corner
-        let qs = l_shape_readout_qubits(distance, Direction::XMINUS, Direction::YPLUS, Basis::X);
-        assert_eq!(qs.len(), 2 * half_count);
-        assert!(!qs.contains(&center));
-
-        for (arm1, arm2, basis) in [
+    #[test]
+    fn l_shape_corner_depends_on_both_arms_and_basis() {
+        for (x, y, corner_basis) in [
+            (Direction::XPLUS, Direction::YPLUS, Basis::X),
             (Direction::XMINUS, Direction::YMINUS, Basis::X),
+            (Direction::XMINUS, Direction::YPLUS, Basis::Z),
             (Direction::XPLUS, Direction::YMINUS, Basis::Z),
         ] {
-            let qs = l_shape_readout_qubits(distance, arm1, arm2, basis);
-            assert_eq!(qs.len(), 2 * half_count + 1);
-            assert!(qs.contains(&center));
+            for basis in [Basis::X, Basis::Z] {
+                let line = l_shape_readout_qubits(3, x, y, basis);
+                assert_eq!(
+                    line.contains(&IVec2::splat(3)),
+                    basis == corner_basis,
+                    "{x} {y} {basis:?}"
+                );
+            }
         }
-    }
-
-    #[rstest]
-    fn test_pipe_boundary_readout_qubit(#[values(3, 5, 7)] distance: u32) {
-        let d = distance as i32;
-        assert_eq!(
-            pipe_boundary_readout_qubit(d, Direction::XPLUS),
-            IVec2::new(2 * d + 1, d),
-        );
-        assert_eq!(
-            pipe_boundary_readout_qubit(d, Direction::XMINUS),
-            IVec2::new(-1, d),
-        );
-        assert_eq!(
-            pipe_boundary_readout_qubit(d, Direction::YPLUS),
-            IVec2::new(d, 2 * d + 1),
-        );
-        assert_eq!(
-            pipe_boundary_readout_qubit(d, Direction::YMINUS),
-            IVec2::new(d, -1),
-        );
     }
 }

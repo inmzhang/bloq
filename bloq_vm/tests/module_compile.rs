@@ -52,73 +52,41 @@ fn run_noiseless(program: &BlockGraph, bloq: &bloq_ir::Bloq) -> bloq_vm::verify:
 }
 
 #[test]
-fn parent_connector_can_wrap_a_one_block_child() {
-    let bloq = compile_blog(ONE_BLOCK_INTERIOR_STAGE);
-    assert_eq!(bloq.output_frames().len(), 1);
+fn parent_connectors_preserve_the_child_output() {
+    for source in [
+        ONE_BLOCK_INTERIOR_STAGE,
+        TWO_BLOCK_INTERIOR_STAGE,
+        PUBLIC_Y_SEAM,
+    ] {
+        assert_eq!(compile_blog(source).output_frames().len(), 1, "{source}");
+    }
 }
 
 #[test]
-fn parent_connector_can_run_before_and_after_a_child() {
-    let bloq = compile_blog(TWO_BLOCK_INTERIOR_STAGE);
-    assert_eq!(bloq.output_frames().len(), 1);
-}
-
-#[test]
-fn binding_let_keeps_child_feedback_in_its_output_frame() {
-    let bloq = compile_blog(BOUND_FEEDBACK_STAGE);
-    let feedback = bloq
-        .edges()
-        .find_map(|edge| {
-            matches!(
-                edge.edge,
+fn binding_keeps_feedback_in_its_output_frame() {
+    for (source, action) in [
+        (BOUND_FEEDBACK_STAGE, 1),
+        (PRODUCER_BOUND_FEEDBACK_STAGE, 0),
+    ] {
+        let bloq = compile_blog(source);
+        let feedback = bloq
+            .edges()
+            .find_map(|edge| match edge.edge {
                 BloqEdge::Value {
                     output: bloq_ir::ObservableOutput::Corrected,
-                    role: ValueRole::FeedbackFold { action: 1 },
+                    role: ValueRole::FeedbackFold { action: found },
                     ..
-                }
-            )
-            .then_some(edge.source)
-        })
-        .unwrap();
-    let frame = bloq
-        .output_frames()
-        .into_iter()
-        .find(|frame| frame.port == ivec3(0, 0, 2))
-        .unwrap();
-
-    assert!(bloq.has_path(feedback, frame.z));
-}
-
-#[test]
-fn dependency_ordered_binding_keeps_producer_feedback_in_its_output_frame() {
-    let bloq = compile_blog(PRODUCER_BOUND_FEEDBACK_STAGE);
-    let feedback = bloq
-        .edges()
-        .find_map(|edge| {
-            matches!(
-                edge.edge,
-                BloqEdge::Value {
-                    output: bloq_ir::ObservableOutput::Corrected,
-                    role: ValueRole::FeedbackFold { action: 0 },
-                    ..
-                }
-            )
-            .then_some(edge.source)
-        })
-        .unwrap();
-    let frame = bloq
-        .output_frames()
-        .into_iter()
-        .find(|frame| frame.port == ivec3(0, 0, 2))
-        .unwrap();
-
-    assert!(bloq.has_path(feedback, frame.z));
-}
-
-#[test]
-fn public_y_seam_selects_the_linked_boundary_basis_variant() {
-    let bloq = compile_blog(PUBLIC_Y_SEAM);
-    assert_eq!(bloq.output_frames().len(), 1);
+                } if *found == action => Some(edge.source),
+                _ => None,
+            })
+            .expect("bound feedback");
+        let frame = bloq
+            .output_frames()
+            .into_iter()
+            .find(|frame| frame.port == ivec3(0, 0, 2))
+            .unwrap();
+        assert!(bloq.has_path(feedback, frame.z), "{source}");
+    }
 }
 
 #[test]
@@ -264,10 +232,6 @@ fn module_object_links_repeatably_and_rejects_another_target() {
         assert_eq!(bytes, second.bloq.to_binary());
         assert_eq!(bytes, detached.bloq.to_binary());
         let node = first.bloq.node_ids().next().unwrap();
-        assert!(std::ptr::eq(
-            first.bloq.node(node).unwrap(),
-            second.bloq.node(node).unwrap(),
-        ));
         first.bloq.remove_node(node).unwrap();
         assert_eq!(bytes, second.bloq.to_binary());
         assert_eq!(

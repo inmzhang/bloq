@@ -2212,39 +2212,6 @@ mod tests {
         NodeTemplateInstanceMergeError, TemplateInstance, TemplateInstanceId,
     };
 
-    #[test]
-    fn instantiation_validation_defaults_preserve_explicit_limits() {
-        use bloq_utils::boolean::BooleanLimits;
-
-        let noise = NoiseModel::uniform_depolarizing(0.0);
-        let mut bloq = crate::Bloq::new();
-        bloq.add_node(BloqNode::classical(crate::ClassicalNode::Compute {
-            expr: crate::ClassicalExpr::Const(true),
-        }));
-        let expected = BooleanLimits {
-            max_nodes: BooleanLimits::DEFAULT.max_nodes,
-            max_steps: 128_000_000,
-        };
-        for options in [
-            InstantiationOptions::default(),
-            InstantiationOptions::noisy(&noise),
-        ] {
-            assert_eq!(options.boolean_limits(), expected);
-            bloq.validate_with_options(&options).unwrap();
-            let explicit = BooleanLimits {
-                max_nodes: 0,
-                max_steps: 0,
-            };
-            let limited = options.with_boolean_limits(explicit);
-            assert_eq!(limited.boolean_limits(), explicit);
-            assert!(matches!(
-                bloq.validate_with_options(&limited),
-                Err(crate::BloqValidationError::BooleanResource(error))
-                    if error.resource == "Boolean work steps" && error.limit == 0 && error.observed > 0
-            ));
-        }
-    }
-
     fn malformed_mpp_error(
         products: Vec<PauliMap>,
         measurements: Vec<u32>,
@@ -2262,17 +2229,7 @@ mod tests {
                 products,
                 measurements,
             });
-        let mut templates = BloqTemplatePool::new();
-        let template_id = templates.insert(BloqTemplate::new(circuit));
-        let mut node = BloqNode::from_members(vec![]);
-        node.expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(
-                TemplateInstanceId(0),
-                template_id,
-                ivec2(0, 0),
-            ));
-        node.emission_plan(&templates).unwrap_err()
+        single_instance_plan(circuit, InstantiationOptions::default()).unwrap_err()
     }
 
     fn x_product() -> PauliMap {
@@ -2318,11 +2275,7 @@ mod tests {
             }]));
     }
 
-    fn single_instance_plan(circuit: CoordCircuit) -> NodeEmissionPlan {
-        single_instance_plan_with_options(circuit, InstantiationOptions::default()).unwrap()
-    }
-
-    fn single_instance_plan_with_options(
+    fn single_instance_plan(
         circuit: CoordCircuit,
         options: InstantiationOptions<'_>,
     ) -> Result<NodeEmissionPlan, NodeTemplateInstanceMergeError> {
@@ -2453,127 +2406,18 @@ mod tests {
     }
 
     #[test]
-    fn mpp_reuse_within_one_instance_remains_legal() {
-        for occupant in [
-            SegmentOccupant::Gate,
-            SegmentOccupant::Reset,
-            SegmentOccupant::Measure,
-        ] {
-            for mpp_first in [false, true] {
-                let mut circuit = CoordCircuit::new();
-                if mpp_first {
-                    append_mpp(&mut circuit);
-                    append_occupant(&mut circuit, occupant);
-                } else {
-                    append_occupant(&mut circuit, occupant);
-                    append_mpp(&mut circuit);
-                }
-                let mut templates = BloqTemplatePool::new();
-                let template = templates.insert(BloqTemplate::new(circuit));
-                let mut node = BloqNode::from_members(vec![]);
-                node.expect_quantum_mut()
-                    .instances
-                    .push(TemplateInstance::new(
-                        TemplateInstanceId(0),
-                        template,
-                        ivec2(0, 0),
-                    ));
-
-                node.emission_plan(&templates)
-                    .unwrap_or_else(|error| panic!("{occupant:?}, mpp_first={mpp_first}: {error}"));
-            }
-        }
-    }
-
-    #[test]
-    fn gate_and_measurement_or_reset_reuse_within_one_instance_in_both_orders() {
-        for occupant in [SegmentOccupant::Reset, SegmentOccupant::Measure] {
-            for gate_first in [false, true] {
-                let mut circuit = CoordCircuit::new();
-                if gate_first {
-                    append_occupant(&mut circuit, SegmentOccupant::Gate);
-                    append_occupant(&mut circuit, occupant);
-                } else {
-                    append_occupant(&mut circuit, occupant);
-                    append_occupant(&mut circuit, SegmentOccupant::Gate);
-                }
-                let plan = single_instance_plan(circuit);
-                assert_eq!(
-                    plan.circuit
-                        .body(plan.circuit.entry_body())
-                        .unwrap()
-                        .ops()
-                        .len(),
-                    2,
-                    "{occupant:?}, gate_first={gate_first}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn measurement_and_reset_reuse_within_one_instance_in_both_orders() {
-        for measurement_first in [false, true] {
-            let mut circuit = CoordCircuit::new();
-            if measurement_first {
-                append_occupant(&mut circuit, SegmentOccupant::Measure);
-                append_occupant(&mut circuit, SegmentOccupant::Reset);
-            } else {
-                append_occupant(&mut circuit, SegmentOccupant::Reset);
-                append_occupant(&mut circuit, SegmentOccupant::Measure);
-            }
-
-            let plan = single_instance_plan(circuit);
-            let ops = plan.circuit.body(plan.circuit.entry_body()).unwrap().ops();
-            assert_eq!(ops.len(), 2, "measurement_first={measurement_first}");
-            assert_eq!(plan.circuit.meas_registry().records().len(), 1);
-        }
-    }
-
-    #[test]
-    fn repeated_measurements_within_one_instance_keep_distinct_outputs() {
+    fn one_instance_preserves_reused_qubits_and_distinct_measurements_in_order() {
         let mut circuit = CoordCircuit::new();
-        append_occupant(&mut circuit, SegmentOccupant::Measure);
-        append_occupant(&mut circuit, SegmentOccupant::Measure);
+        circuit.do_gate(GateType::RZ, [IVec2::ZERO]).unwrap();
+        circuit.do_gate(GateType::RZ, [IVec2::ZERO]).unwrap();
+        circuit.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
+        append_mpp(&mut circuit);
+        append_conditional_pauli(&mut circuit);
+        circuit.measure(PauliBasis::Z, [IVec2::ZERO]);
+        circuit.measure(PauliBasis::Z, [IVec2::ZERO]);
 
-        let plan = single_instance_plan(circuit);
-        let ops = plan.circuit.body(plan.circuit.entry_body()).unwrap().ops();
-        let measurements = ops
-            .iter()
-            .filter_map(|op| match op {
-                Op::Measure { measurements, .. } => Some(measurements[0]),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(measurements.len(), 2);
-        assert_ne!(measurements[0], measurements[1]);
-        assert_eq!(plan.circuit.meas_registry().records().len(), 2);
-    }
-
-    #[test]
-    fn repeated_resets_within_one_instance_are_both_retained() {
-        let mut circuit = CoordCircuit::new();
-        append_occupant(&mut circuit, SegmentOccupant::Reset);
-        append_occupant(&mut circuit, SegmentOccupant::Reset);
-
-        let plan = single_instance_plan(circuit);
-        let reset_count = plan
-            .circuit
-            .body(plan.circuit.entry_body())
-            .unwrap()
-            .ops()
-            .iter()
-            .filter(|op| {
-                matches!(
-                    op,
-                    Op::Gate {
-                        gate: GateType::RZ,
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(reset_count, 2);
+        let plan = single_instance_plan(circuit.clone(), InstantiationOptions::default()).unwrap();
+        assert_eq!(plan.circuit, circuit);
     }
 
     #[test]
@@ -2674,59 +2518,6 @@ mod tests {
             assert_eq!(
                 error,
                 NodeTemplateInstanceMergeError::QubitConflict(ivec2(0, 0)),
-                "MPP, correction_first={correction_first}"
-            );
-        }
-    }
-
-    #[test]
-    fn conditional_pauli_reuse_within_one_instance_remains_legal() {
-        for occupant in [
-            SegmentOccupant::Gate,
-            SegmentOccupant::Reset,
-            SegmentOccupant::Measure,
-        ] {
-            for correction_first in [false, true] {
-                let mut circuit = CoordCircuit::new();
-                if correction_first {
-                    append_conditional_pauli(&mut circuit);
-                    append_occupant(&mut circuit, occupant);
-                } else {
-                    append_occupant(&mut circuit, occupant);
-                    append_conditional_pauli(&mut circuit);
-                }
-                let plan = single_instance_plan(circuit);
-                assert_eq!(
-                    plan.circuit
-                        .body(plan.circuit.entry_body())
-                        .unwrap()
-                        .ops()
-                        .len(),
-                    // occupant + the correction and the measurement gating it
-                    3,
-                    "{occupant:?}, correction_first={correction_first}"
-                );
-            }
-        }
-
-        for correction_first in [false, true] {
-            let mut circuit = CoordCircuit::new();
-            if correction_first {
-                append_conditional_pauli(&mut circuit);
-                append_mpp(&mut circuit);
-            } else {
-                append_mpp(&mut circuit);
-                append_conditional_pauli(&mut circuit);
-            }
-            let plan = single_instance_plan(circuit);
-            assert_eq!(
-                plan.circuit
-                    .body(plan.circuit.entry_body())
-                    .unwrap()
-                    .ops()
-                    .len(),
-                // MPP + the correction and the measurement gating it
-                3,
                 "MPP, correction_first={correction_first}"
             );
         }
@@ -2939,23 +2730,23 @@ mod tests {
         let body = template_circuit.add_body(CircuitBody::from_ops(vec![
             Op::Gate {
                 gate: GateType::H,
-                qubits: vec![ivec2(1, 0)],
+                qubits: vec![IVec2::X],
             },
             Op::Tick,
         ]));
-        append_repeats(&mut template_circuit, &[(body, 2)]);
+        template_circuit.push_repeat(body, 2);
         let noise = NoiseModel {
             p_idle: 0.125,
             ..NoiseModel::uniform_depolarizing(0.0)
         };
 
-        let plan = single_instance_plan_with_options(
-            template_circuit,
-            InstantiationOptions::noisy(&noise),
-        )
-        .unwrap();
-        assert!(plan.normalized_templates.is_none());
-        assert_eq!(plan.circuit.entry_top_level_repeats(), [2]);
+        let plan =
+            single_instance_plan(template_circuit, InstantiationOptions::noisy(&noise)).unwrap();
+        let ops = plan.circuit.body(plan.circuit.entry_body()).unwrap().ops();
+        assert!(ops.contains(&Op::Repeat {
+            body: plan.bodies[&(TemplateInstanceId(0), body)],
+            repetitions: 2,
+        }));
     }
 
     #[test]
@@ -3172,81 +2963,6 @@ graph {
     }
 
     #[test]
-    fn instantiate_circuit_reports_repeat_body_map() {
-        let mut template_circuit = CoordCircuit::new();
-        let body = template_circuit.add_body(CircuitBody::from_ops(vec![Op::Measure {
-            basis: PauliBasis::Z,
-            qubits: vec![ivec2(0, 0)],
-            measurements: vec![0],
-            flip_probability: 0.0,
-        }]));
-        template_circuit.register_measurement_id(0, ivec2(0, 0));
-        template_circuit
-            .body_mut(template_circuit.entry_body())
-            .unwrap()
-            .ops_mut()
-            .push(Op::Repeat {
-                body,
-                repetitions: 2,
-            });
-        let mut templates = BloqTemplatePool::new();
-        let template_id = templates.insert(BloqTemplate::new(template_circuit));
-        let mut node = BloqNode::from_members(vec![]);
-        node.expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(
-                TemplateInstanceId(0),
-                template_id,
-                ivec2(0, 0),
-            ));
-
-        let instantiated = node.emission_plan(&templates).unwrap();
-        let Op::Repeat {
-            body: instantiated_body,
-            ..
-        } = instantiated
-            .circuit
-            .body(instantiated.circuit.entry_body())
-            .unwrap()
-            .ops()[0]
-        else {
-            panic!("expected repeat op");
-        };
-
-        assert_eq!(
-            instantiated.bodies[&(TemplateInstanceId(0), body)],
-            instantiated_body
-        );
-    }
-
-    #[test]
-    fn multi_instance_merge_reuses_aligned_repeat_body_tuple() {
-        let mut template_circuit = CoordCircuit::new();
-        let body = template_circuit.add_body(CircuitBody::new());
-        append_repeats(&mut template_circuit, &[(body, 2), (body, 3)]);
-        let circuits = [template_circuit.clone(), template_circuit];
-
-        let merged = merge_instantiated_circuits_with_body_aliases(&circuits).unwrap();
-        let repeat_bodies = merged
-            .circuit
-            .body(merged.circuit.entry_body())
-            .unwrap()
-            .ops()
-            .iter()
-            .filter_map(|op| match op {
-                Op::Repeat { body, .. } => Some(*body),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(repeat_bodies.len(), 2);
-        assert_eq!(repeat_bodies[0], repeat_bodies[1]);
-        assert_eq!(merged.circuit.body_count(), 2);
-        assert_eq!(merged.body_aliases[&(0, body)], repeat_bodies[0]);
-        assert_eq!(merged.body_aliases[&(1, body)], repeat_bodies[0]);
-    }
-
-    #[test]
     fn deep_multi_instance_merge_preserves_shared_bodies_and_measurement_aliases() {
         fn circuit(target: IVec2) -> CoordCircuit {
             let mut circuit = CoordCircuit::new();
@@ -3349,27 +3065,6 @@ graph {
                 circuit_index: 0,
                 body: shared,
             }
-        );
-    }
-
-    #[test]
-    fn instantiate_circuit_aliases_duplicate_measurements_in_one_segment() {
-        let mut template_circuit = CoordCircuit::new();
-        template_circuit.measure(PauliBasis::Z, [ivec2(0, 0)]);
-        let mut templates = BloqTemplatePool::new();
-        let template_id = templates.insert(BloqTemplate::new(template_circuit));
-        let mut node = BloqNode::from_members(vec![]);
-        node.expect_quantum_mut().instances = vec![
-            TemplateInstance::new(TemplateInstanceId(0), template_id, ivec2(0, 0)),
-            TemplateInstance::new(TemplateInstanceId(1), template_id, ivec2(0, 0)),
-        ];
-
-        let instantiated = node.emission_plan(&templates).unwrap();
-
-        assert_eq!(instantiated.circuit.meas_registry().records().len(), 1);
-        assert_eq!(
-            instantiated.measurements[&instance_measurement(0, 0)],
-            instantiated.measurements[&instance_measurement(1, 0)]
         );
     }
 

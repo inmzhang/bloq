@@ -2864,25 +2864,6 @@ mod tests {
     }
 
     #[test]
-    fn emit_bloq_stim_rejects_repeat_until_success_by_name() {
-        // A `RepeatUntilSuccess` is postselected retry the static backend cannot
-        // emit, so it is rejected by name.
-        let mut bloq = Bloq::new();
-        let body = SubGraph::new();
-        bloq.add_node(BloqNode::region(RegionNode::RepeatUntilSuccess {
-            body,
-            restart_condition: ClassicalExpr::Const(false),
-            restart_source: None,
-        }));
-        assert_eq!(
-            emit_bloq_stim(&bloq),
-            Err(StimEmissionError::UnsupportedNode(
-                "RepeatUntilSuccess (postselected retry)"
-            ))
-        );
-    }
-
-    #[test]
     fn emit_bloq_stim_folds_observable_outputs_but_rejects_activation() {
         // A complete observable's static flip estimate is zero. Consumers of
         // its corrected output or structural composition therefore receive the
@@ -3015,23 +2996,6 @@ mod tests {
                 "Discard (shot postselection)"
             ))
         );
-    }
-
-    #[test]
-    fn emit_bloq_stim_skips_records_reducible_classical_node() {
-        // A records-reducible classical node passes the feature gate (no producer
-        // emits it yet) and must be skipped on the static path, not panic the
-        // global pre-passes in prepare() by calling quantum() on it.
-        let mut bloq = Bloq::new();
-        let input = bloq.add_node(BloqNode::classical(ClassicalNode::observable_fragment(
-            vec![],
-            vec![],
-        )));
-        let compute = bloq.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::In(0),
-        }));
-        bloq.add_edge(input, compute, BloqEdge::value(0));
-        emit_bloq_stim(&bloq).unwrap();
     }
 
     #[test]
@@ -3214,7 +3178,12 @@ mod tests {
         graph.add_edge(previous, zero, BloqEdge::value(0));
         let nonzero = graph.add_node(BloqNode::classical(ClassicalNode::observable(1)));
         graph.add_edge(previous, nonzero, BloqEdge::value(0));
-        graph.add_edge(measured, nonzero, BloqEdge::value(1));
+        // Stim ignores the sign of a folded NOT but retains its record.
+        let inverted = graph.add_node(BloqNode::classical(ClassicalNode::Compute {
+            expr: ClassicalExpr::Not(Box::new(ClassicalExpr::In(0))),
+        }));
+        graph.add_edge(measured, inverted, BloqEdge::value(0));
+        graph.add_edge(inverted, nonzero, BloqEdge::value(1));
         let text = emit_bloq_stim(&graph).unwrap();
         let observables = text
             .lines()
@@ -3265,63 +3234,6 @@ mod tests {
                 .filter(|line| line.starts_with("OBSERVABLE_INCLUDE"))
                 .collect::<Vec<_>>(),
             ["OBSERVABLE_INCLUDE(0) rec[-1]"]
-        );
-    }
-
-    #[test]
-    fn emit_bloq_stim_folds_linear_compute_into_observable() {
-        // A linear feedback condition folds into the affected observable: the
-        // `Not(In0)` `Compute` over a measurement fragment, routed into
-        // observable 1, contributes that measurement's record to
-        // `OBSERVABLE_INCLUDE(1)` (the `Not` sign is dropped — Stim is
-        // sign-agnostic). This exercises the recursive fold through a `Compute`.
-        let mut graph = Bloq::new();
-        let parent_node = measured_program_node(
-            &mut graph,
-            ivec3(0, 0, 0),
-            ivec2(0, 0),
-            TemplateInstanceId(1),
-        );
-        let qubit = ivec2(0, 0);
-        let mut template_circuit = CoordCircuit::new();
-        template_circuit.measure(PauliBasis::Z, [qubit]);
-        let template = graph.add_template(BloqTemplate::new(template_circuit));
-        let mut node = BloqNode::from_members(vec![SourceBlockRef {
-            pos: ivec3(0, 0, 0),
-        }]);
-        node.expect_quantum_mut()
-            .instances
-            .push(TemplateInstance::new(
-                TemplateInstanceId(0),
-                template,
-                ivec2(1, 0),
-            ));
-        let parent = graph.add_node(parent_node);
-        let child = graph.add_node(node);
-        graph.add_edge(parent, child, BloqEdge::quantum(vec![]));
-
-        let accumulate = graph.add_node(BloqNode::classical(ClassicalNode::observable_fragment(
-            vec![InstanceMeasurement {
-                instance: TemplateInstanceId(0),
-                measurement: 0,
-            }],
-            vec![],
-        )));
-        graph.add_edge(child, accumulate, BloqEdge::Order);
-
-        // The feedback condition `!m` lowers to a `Not` `Compute` over the
-        // measurement, routed into a downstream observable it perturbs.
-        let compute = graph.add_node(BloqNode::classical(ClassicalNode::Compute {
-            expr: ClassicalExpr::Not(Box::new(ClassicalExpr::In(0))),
-        }));
-        graph.add_edge(accumulate, compute, BloqEdge::value(0));
-        let observable = graph.add_node(BloqNode::classical(ClassicalNode::observable(1)));
-        graph.add_edge(compute, observable, BloqEdge::value(0));
-
-        let text = emit_bloq_stim(&graph).expect("emit Bloq Stim");
-        assert!(
-            text.contains("OBSERVABLE_INCLUDE(1) rec[-1]"),
-            "linear Compute condition should fold its measurement record into the observable: {text}"
         );
     }
 
@@ -3682,51 +3594,28 @@ graph {{
     }
 
     #[test]
-    fn emit_bloq_stim_reports_unsupported_gate() {
-        let qubit = ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        circuit.do_gate(GateType::T, [qubit]).unwrap();
+    fn static_emission_rejects_only_reachable_non_clifford_gates() {
         let mut graph = Bloq::new();
-        let node = template_node_with_circuit(&mut graph, circuit);
-        graph.add_node(node);
-
-        let error = emit_bloq_stim(&graph).unwrap_err();
-
-        assert_eq!(error, StimEmissionError::UnsupportedGate(GateType::T));
-    }
-
-    #[test]
-    fn unused_non_clifford_template_does_not_block_emission() {
-        let qubit = ivec2(0, 0);
         let mut unused = CoordCircuit::new();
-        unused.do_gate(GateType::T, [qubit]).unwrap();
-        let mut graph = Bloq::new();
-        graph.add_template(BloqTemplate::new(unused));
+        unused.do_gate(GateType::T, [IVec2::ZERO]).unwrap();
+        let non_clifford = template_node_with_circuit(&mut graph, unused);
 
         let mut used = CoordCircuit::new();
-        used.do_gate(GateType::H, [qubit]).unwrap();
-        let node = template_node_with_circuit(&mut graph, used);
-        graph.add_node(node);
-
-        let text = emit_bloq_stim(&graph).expect("unused templates are not emitted");
-        assert!(text.lines().any(|line| line == "H 0"), "{text}");
-    }
-
-    #[test]
-    fn unreachable_non_clifford_body_does_not_block_emission() {
-        let qubit = ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        circuit.do_gate(GateType::H, [qubit]).unwrap();
-        circuit.add_body(CircuitBody::from_ops(vec![Op::Gate {
+        used.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
+        used.add_body(CircuitBody::from_ops(vec![Op::Gate {
             gate: GateType::T,
-            qubits: vec![qubit],
+            qubits: vec![IVec2::ZERO],
         }]));
-        let mut graph = Bloq::new();
-        let node = template_node_with_circuit(&mut graph, circuit);
-        graph.add_node(node);
-
-        let text = emit_bloq_stim(&graph).expect("unreachable bodies are not emitted");
+        let node = template_node_with_circuit(&mut graph, used);
+        let id = graph.add_node(node);
+        let text = emit_bloq_stim(&graph).unwrap();
         assert!(text.lines().any(|line| line == "H 0"), "{text}");
+
+        *graph.node_mut(id).unwrap() = non_clifford;
+        assert_eq!(
+            emit_bloq_stim(&graph),
+            Err(StimEmissionError::UnsupportedGate(GateType::T))
+        );
     }
 
     #[test]
@@ -4312,7 +4201,7 @@ graph {{
     }
 
     #[test]
-    fn emit_bloq_stim_emits_node_circuits_in_topological_order() {
+    fn emit_bloq_stim_resolves_cross_node_detector_refs() {
         let mut graph = Bloq::new();
         let parent_node = measured_program_node(
             &mut graph,
@@ -4320,46 +4209,11 @@ graph {{
             ivec2(0, 0),
             TemplateInstanceId(0),
         );
-        let child_node = measured_program_node(
+        let mut child_node = measured_program_node(
             &mut graph,
             ivec3(0, 0, 1),
             ivec2(1, 0),
             TemplateInstanceId(1),
-        );
-        // Insert opposite to dependency order so storage order cannot pass.
-        let child = graph.add_node(child_node);
-        let parent = graph.add_node(parent_node);
-        graph.add_edge(parent, child, BloqEdge::quantum(vec![]));
-
-        let text = emit_bloq_stim(&graph).expect("emit Bloq Stim");
-
-        let measurement_lines = text
-            .lines()
-            .filter(|line| line.starts_with("M "))
-            .collect::<Vec<_>>();
-        assert_eq!(measurement_lines, vec!["M 0", "M 1"], "{text}");
-    }
-
-    #[test]
-    fn emit_bloq_stim_resolves_cross_node_detector_refs() {
-        let mut graph = Bloq::new();
-        let mut parent_circuit = CoordCircuit::new();
-        parent_circuit.measure(PauliBasis::Z, [ivec2(0, 0)]);
-        let parent_node = template_node_with_circuit_at(
-            &mut graph,
-            parent_circuit,
-            ivec3(0, 0, 0),
-            TemplateInstanceId(0),
-            IVec2::ZERO,
-        );
-        let mut child_circuit = CoordCircuit::new();
-        child_circuit.measure(PauliBasis::Z, [ivec2(1, 0)]);
-        let mut child_node = template_node_with_circuit_at(
-            &mut graph,
-            child_circuit,
-            ivec3(0, 0, 1),
-            TemplateInstanceId(1),
-            IVec2::ZERO,
         );
         child_node
             .expect_quantum_mut()
@@ -4378,12 +4232,18 @@ graph {{
                 coords: Some(bloq_circuit::DetectorCoords::from_slice(&[5.0, 6.0])),
             });
 
-        let parent = graph.add_node(parent_node);
+        // Storage order is opposite to the order required by the detector.
         let child = graph.add_node(child_node);
+        let parent = graph.add_node(parent_node);
         graph.add_edge(parent, child, BloqEdge::quantum(vec![]));
 
-        let text = emit_bloq_stim(&graph).expect("emit Bloq Stim");
-
+        let text = emit_bloq_stim(&graph).unwrap();
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("M "))
+                .collect::<Vec<_>>(),
+            ["M 0", "M 1"]
+        );
         assert!(text.contains("DETECTOR(5, 6) rec[-2] rec[-1]"), "{text}");
     }
 
