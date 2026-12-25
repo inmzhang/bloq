@@ -27,6 +27,8 @@ doc-check:
 # Check the facade and simulator Markdown examples without building the editor.
 [group('development')]
 doc-test:
+    # The simulator embeds its README as crate-level documentation.
+    RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc -p bloq_sim --all-features --no-deps --locked
     cargo test --doc -p bloq -p bloq_sim --all-features --locked
 
 # Check the inherited workspace MSRV by selecting the facade by name.
@@ -131,11 +133,11 @@ fmt-check:
 # lint the sources
 [group('development')]
 lint crate="":
-    cargo clippy {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-targets --all-features --tests --locked -- -D warnings
+    cargo clippy {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-targets --all-features --locked -- -D warnings
 
 [group('development')]
 lint-autocorrect crate="":
-    cargo clippy --fix {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-targets --all-features --tests --allow-dirty "$@"
+    cargo clippy --fix {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-targets --all-features --allow-dirty "$@"
 
 # detect undefined behavior with miri (requires https://github.com/rust-lang/miri)
 [group('security')]
@@ -146,15 +148,15 @@ miri:
 [group('development')]
 pre-release: check test-full lint audit miri
 
-# lint + nextest + doctests, all features and locked. Test bloq_py separately.
-# Its rustdoc is Python docstring source; the empty doctest pass detects accidental
-# Rust code blocks. Binary-only crates have no doctest target.
+# Build the workspace once per test runner. Explicit --doc also checks bloq_py
+# for accidental Rust examples in the Python docstrings.
 [group('development')]
 test crate="": (lint crate)
-    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run {{ if crate != "" { "-p " + crate } else { "--workspace --exclude bloq_py" } }} --all-features --locked --no-fail-fast
-    {{ if crate == "" { "PYTHONHOME=\"$(python3 -c 'import sys; print(sys.base_prefix)')\" cargo nextest run -p bloq_py --all-features --locked --no-fail-fast" } else { ":" } }}
-    {{ if crate == "bloq_editor" { "echo 'skipping Rust doctests (binary-only crate)'" } else if crate == "xtask" { "echo 'skipping Rust doctests (binary-only crate)'" } else if crate == "" { "cargo test --doc --workspace --exclude bloq_py --all-features --locked" } else { "cargo test --doc -p " + crate + " --all-features --locked" } }}
-    {{ if crate == "" { "cargo test --doc -p bloq_py --all-features --locked" } else { ":" } }}
+    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-features --locked --no-fail-fast
+    case {{ quote(crate) }} in \
+        bloq_editor|xtask) echo 'skipping Rust doctests (binary-only crate)' ;; \
+        *) cargo test --doc {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-features --locked ;; \
+    esac
 
 # Run every native CI suite locally; Actions gives each its own job and budget.
 [group('development')]
@@ -163,29 +165,39 @@ ci: ci-fast ci-rust msrv ci-python
 # No project compilation; safe to run before approving the full CI suites.
 [group('development')]
 ci-fast: fmt-check py-lint editor-package-check release-build-check
+    python3 tools/test_check_ci.py
     python3 tools/test_site.py
     python3 tools/test_changelog.py
 
 [group('development')]
-ci-rust: licenses-check check check-no-default doc-check test
+ci-rust: licenses-check _check-defaults check-no-default doc-check test
+
+# The editor has no optional features. Clippy checks its native build below,
+# and the Windows and WASM jobs build it with default features.
+_check-defaults:
+    cargo check --workspace --exclude bloq_editor --locked
 
 # Full optimized website assembly and publication run separately.
 [group('website')]
-ci-site: py-docs
+ci-site: py-docs ci-web
+
+[group('website')]
+ci-web:
     # Keep the standalone worker ABI out of the editor's feature set.
     cargo check -p bloq_editor --target wasm32-unknown-unknown --locked
     cargo check -p bloq_editor_worker --target wasm32-unknown-unknown --locked
 
-# Tests and docs share one editable extension build and Python environment.
 [group('python')]
-ci-python: py-lint py-typecheck py-docs
-    uv run --project bloq_py --no-sync pytest bloq_py/tests
+ci-python: py-lint py-check
+
+# The docs group includes the default dev group. Keep Sphinx available to pytest.
+[group('python')]
+py-check: py-docs _py-typecheck _py-test
 
 # release build for the full matrix, including slow Stim distance searches
 [group('development')]
 test-full:
-    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run --release --workspace --exclude bloq_py --all-features --locked --run-ignored all --no-fail-fast
-    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run --release -p bloq_py --all-features --locked --run-ignored all --no-fail-fast
+    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run --release --workspace --all-features --locked --run-ignored all --no-fail-fast
 
 # Signed Clifford flows, small exact maps, factories and the native stabilizer sweep.
 [group('development')]
@@ -221,7 +233,9 @@ py-lint:
     UV_PROJECT_ENVIRONMENT="{{ justfile_directory() }}/target/py-lint" uv run --project bloq_py --locked --only-group dev ruff check --config bloq_py/pyproject.toml bloq_py/python bloq_py/tests bloq_py/examples tools bloq_editor/desktop
 
 [group('python')]
-py-typecheck: py-develop
+py-typecheck: py-develop _py-typecheck
+
+_py-typecheck:
     uv run --project bloq_py --no-sync mypy --config-file bloq_py/pyproject.toml
 
 [group('python')]
@@ -240,7 +254,9 @@ py-stub:
     find bloq_py/python/bloq -name '*.pyi' -exec perl -pi -e 's/[ \t]+$//' {} +
 
 [group('python')]
-py-test: py-develop
+py-test: py-develop _py-test
+
+_py-test:
     uv run --project bloq_py --no-sync pytest bloq_py/tests
 
 # build the Python API reference: reread autodoc after rebuilding Rust docstrings

@@ -18,8 +18,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Bevy and the native test binaries otherwise overflow hosted-runner storage.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   quick:
@@ -31,8 +29,10 @@ jobs:
       pull-requests: read
     outputs:
       checks: ${{ steps.suites.outputs.checks }}
+      windows: ${{ steps.suites.outputs.windows }}
       site: ${{ steps.suites.outputs.site }}
-      python: ${{ steps.filter.outputs.python }}
+      web: ${{ steps.suites.outputs.web }}
+      python: ${{ steps.suites.outputs.python }}
       packages: ${{ steps.suites.outputs.packages }}
       heavy: ${{ steps.suites.outputs.heavy }}
     steps:
@@ -61,27 +61,8 @@ jobs:
       - name: Select suites
         id: suites
         env:
-          RUST_CHANGED: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
-          DOCS_CHANGED: ${{ steps.filter.outputs.doctests == 'true' }}
-          SITE_CHANGED: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.site == 'true' || steps.filter.outputs.python == 'true' }}
-          PACKAGES_CHANGED: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.packages == 'true' }}
-        run: |
-          suites='[]'
-          if [ "$RUST_CHANGED" = true ]; then
-            suites='["ci-rust","msrv"]'
-          elif [ "$DOCS_CHANGED" = true ]; then
-            suites='["doc-test"]'
-          fi
-          {
-            echo "checks=$suites"
-            echo "site=$SITE_CHANGED"
-            echo "packages=$PACKAGES_CHANGED"
-            if [ "$suites" != '[]' ] || [ "$SITE_CHANGED" = true ] || [ "$PACKAGES_CHANGED" = true ]; then
-              echo "heavy=true"
-            else
-              echo "heavy=false"
-            fi
-          } >> "$GITHUB_OUTPUT"
+          CI_CHANGES: ${{ steps.filter.outputs.changes }}
+        run: python3 tools/check_ci.py --select >> "$GITHUB_OUTPUT"
 
   approve:
     name: Approve heavy PR checks
@@ -172,11 +153,13 @@ jobs:
     if: >-
       !cancelled() && needs.quick.result == 'success' &&
       (needs.approve.result == 'success' || (github.event_name != 'pull_request' && needs.approve.result == 'skipped')) &&
-      contains(needs.quick.outputs.checks, 'ci-rust')
+      needs.quick.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
-    # Smoke tests need linked binaries; release workflows retain production LTO.
-    env:
+    # Link the smoke binaries and editable Python extension in release mode.
+    # Distribution builds keep their normal optimization and LTO settings.
+    env: &smoke_profile
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
     steps:
@@ -190,7 +173,7 @@ jobs:
         run: uv run --no-project python tools/release_build.py --github-env
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: bloq-windows-${{ runner.os }}-v1
+          shared-key: bloq-windows-${{ runner.os }}-v2
       - name: Build CLI and editor
         run: cargo build --locked --release -p bloq-cli -p bloq_editor
       - name: Check CLI
@@ -200,6 +183,7 @@ jobs:
 
   site:
     name: Website and Python
+    env: *smoke_profile
     needs: [quick, approve]
     if: >-
       !cancelled() && needs.quick.result == 'success' &&
@@ -209,25 +193,30 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Install Rust and WebAssembly target
-        run: |
-          rustup toolchain install
-          rustup target add wasm32-unknown-unknown
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Install WebAssembly target
+        if: needs.quick.outputs.web == 'true'
+        run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: bloq-site-check-${{ runner.os }}-v1
+          shared-key: bloq-site-check-${{ runner.os }}-v2
+          # A partial run must not seed a cache missing half the dependencies.
+          save-if: ${{ needs.quick.outputs.python == 'true' && needs.quick.outputs.web == 'true' }}
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: just
       - uses: astral-sh/setup-uv@v10.4.2
+        if: needs.quick.outputs.python == 'true'
         with:
           python-version: '3.12'
-      - name: Check Python bindings
-        if: github.event_name == 'workflow_dispatch' || needs.quick.outputs.python == 'true'
-        run: just py-typecheck py-test
-      - name: Check documentation and web editor
-        run: just ci-site
+      - name: Check Python bindings and documentation
+        if: needs.quick.outputs.python == 'true'
+        run: just py-check
+      - name: Check web editor and worker
+        if: needs.quick.outputs.web == 'true'
+        run: just ci-web
 
   packages:
     name: Python packages
@@ -246,6 +235,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/check_ci.py
+          sparse-checkout-cone-mode: false
       - name: Require all selected checks to pass
         env:
           CI_EVENT: ${{ github.event_name }}
