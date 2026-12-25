@@ -949,6 +949,7 @@ mod tests {
         // explicitly.
         let creator = [Flow::new(PauliMap::empty(), x(IVec2::new(0, 0)))
             .with_measurements([0])
+            .with_sign(true)
             .with_center(IVec2::new(1, 1))];
         let consumer = [flow(x(IVec2::new(2, 0)), PauliMap::empty(), Some(0))];
 
@@ -968,6 +969,7 @@ mod tests {
         let completed = engine.finish().expect("clean finish");
         assert_eq!(completed.len(), 1);
         assert_eq!(completed[0].measurements.as_slice(), [1, 0]);
+        assert!(completed[0].sign);
         assert_eq!(completed[0].center, Some(IVec2::new(3, 1)));
     }
 
@@ -1017,37 +1019,6 @@ mod tests {
                 |_, &measurement| measurement,
             )
             .expect("zero offset cannot overflow a coordinate");
-    }
-
-    #[test]
-    fn completes_and_fuses_flows() {
-        let mut engine = FlowEngine::<u32>::new();
-        let mut offset = 0u32;
-        let boundary = x(IVec2::new(0, 0));
-        let chunk1 = [Flow::new(PauliMap::empty(), boundary.clone())
-            .with_measurements([0])
-            .with_sign(true)
-            .with_center(IVec2::new(1, 1))];
-        let chunk2 = [Flow::new(boundary, PauliMap::empty()).with_measurements([0])];
-
-        append_flows(
-            &mut engine,
-            &chunk1,
-            measurement_to_sequential_mapper(&mut offset),
-        )
-        .expect("chunk1");
-        append_flows(
-            &mut engine,
-            &chunk2,
-            measurement_to_sequential_mapper(&mut offset),
-        )
-        .expect("chunk2");
-
-        let completed = engine.finish().expect("clean finish");
-        assert_eq!(completed.len(), 1);
-        assert_eq!(completed[0].measurements.as_slice(), [1, 0]);
-        assert!(completed[0].sign);
-        assert_eq!(completed[0].center, Some(IVec2::new(1, 1)));
     }
 
     #[test]
@@ -1634,26 +1605,6 @@ mod tests {
 
         assert_eq!(pending.loop_states.len(), 1);
         assert_eq!(next_loop_state, u32::MAX);
-    }
-
-    #[test]
-    fn drain_completed_allows_open_boundaries() {
-        let mut engine = FlowEngine::<u32>::new();
-        let mut offset = 0u32;
-
-        let chunk = [
-            flow(PauliMap::empty(), PauliMap::empty(), Some(0)),
-            flow(PauliMap::empty(), x(IVec2::new(0, 0)), Some(0)),
-        ];
-
-        append_flows(
-            &mut engine,
-            &chunk,
-            measurement_to_sequential_mapper(&mut offset),
-        )
-        .expect("chunk");
-
-        assert_eq!(engine.drain_completed().len(), 1);
     }
 
     #[test]

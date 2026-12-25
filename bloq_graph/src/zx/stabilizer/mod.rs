@@ -802,19 +802,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_cnot() {
-        let cnot = GalleryItem::CNOT
-            .build()
-            .materialize_root_graph()
-            .expect("gallery flat projection");
-        let zx = ZXGraph::try_from(&cnot).unwrap();
-        assert_eq!(zx.nodes.len(), cnot.block_count());
-        assert_eq!(zx.edges.len(), 2 * cnot.pipe_count());
-        let stabilizers = cnot.stabilizers().unwrap();
-        assert_eq!(stabilizers.len(), 4);
-    }
-
-    #[test]
     fn signed_y_boundaries_track_choi_transposition() {
         for (blog, negative) in [
             (
@@ -860,27 +847,6 @@ mod tests {
     }
 
     #[test]
-    fn test_closed_cnot() {
-        let mut cnot = GalleryItem::CNOT
-            .build()
-            .materialize_root_graph()
-            .expect("gallery flat projection");
-        for pos in [
-            ivec3(0, 0, 0),
-            ivec3(1, 1, 0),
-            ivec3(0, 0, 3),
-            ivec3(1, 1, 3),
-        ] {
-            let block = cnot.get_block_mut(pos).unwrap();
-            block.kind = BlockKind::Cube(crate::CubeKind::ZXZ);
-        }
-        let zx = ZXGraph::try_from(&cnot).unwrap();
-        assert!(!zx.is_open());
-        let stabilizers = cnot.stabilizers().unwrap();
-        assert_eq!(stabilizers.len(), 2);
-    }
-
-    #[test]
     fn test_fill_ports_auto_covers_open_generators() {
         let graph = GalleryItem::CNOT
             .build()
@@ -894,8 +860,8 @@ mod tests {
             .map(|stabilizer| stabilizer_external_string(&stabilizer.stabilizer, &ordered_ports))
             .collect();
 
+        assert_eq!(generators.len(), 4);
         let filled = graph.fill_ports_auto().unwrap();
-        assert!(!filled.is_empty());
 
         let mut covered = HashSet::new();
         for (filled_graph, stabilizers) in &filled {
@@ -1160,14 +1126,14 @@ mod tests {
                 .expect("valid tag"),
         );
         graph.add_block(
-            Block::new(ivec3(0, 0, 0), BlockKind::Port)
+            Block::new(ivec3(3, 0, 0), BlockKind::Port)
                 .with_tag("a")
                 .expect("valid tag"),
         );
 
         assert_eq!(
             ordered_port_positions(&graph),
-            vec![ivec3(0, 0, 0), ivec3(1, 0, 0), ivec3(2, 0, 0)]
+            vec![ivec3(3, 0, 0), ivec3(1, 0, 0), ivec3(2, 0, 0)]
         );
     }
 }

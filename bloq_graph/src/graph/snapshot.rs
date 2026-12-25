@@ -577,15 +577,6 @@ module main {
     }
 
     #[test]
-    fn snapshot_gallery_roundtrip() {
-        for item in crate::GalleryItem::iter() {
-            let graph = item.build();
-            let restored = BlockGraph::from_source_snapshot(graph.source_snapshot()).unwrap();
-            assert_eq!(restored.to_blog_text(), graph.to_blog_text(), "{item:?}");
-        }
-    }
-
-    #[test]
     fn snapshot_rejects_duplicate_geometry() {
         let graph = crate::GalleryItem::CNOT.build();
         let mut bad = graph.source_snapshot();

@@ -181,12 +181,6 @@ impl Patch {
         set
     }
 
-    /// X-basis tiles.
-    #[cfg(test)]
-    pub(super) fn x_tiles(&self) -> impl Iterator<Item = &Tile> {
-        self.tiles.iter().filter(|t| t.basis() == Basis::X)
-    }
-
     /// Z-basis tiles.
     pub(super) fn z_tiles(&self) -> impl Iterator<Item = &Tile> {
         self.tiles.iter().filter(|t| t.basis() == Basis::Z)
@@ -198,34 +192,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_tile_accessors_and_active_data_are_deduplicated() {
+    fn tile_pauli_map_skips_empty_and_duplicate_data_slots() {
         let tile = Tile::new(
             Basis::Z,
-            IVec2::new(2, 2),
-            vec![
-                Some(IVec2::new(1, 3)),
-                Some(IVec2::new(3, 3)),
-                None,
-                Some(IVec2::new(1, 3)),
-                Some(IVec2::new(3, 1)),
-            ],
+            IVec2::ZERO,
+            vec![Some(IVec2::ONE), None, Some(IVec2::ONE)],
         );
-        assert_eq!(tile.basis(), Basis::Z);
-        assert_eq!(tile.measure_qubit(), IVec2::new(2, 2));
-        assert_eq!(tile.active_data_qubits().len(), 3);
-    }
-
-    #[test]
-    fn test_tile_pauli_map() {
-        let tile = Tile::new(
-            Basis::X,
-            IVec2::new(0, 0),
-            vec![Some(IVec2::new(1, 1)), Some(IVec2::new(-1, -1))],
+        assert_eq!(
+            tile.pauli_map(),
+            [(IVec2::ONE, Pauli::Z)].into_iter().collect()
         );
-        let pm = tile.pauli_map();
-        assert_eq!(pm.len(), 2);
-        assert_eq!(pm.get(&IVec2::new(1, 1)), Some(&Pauli::X));
-        assert_eq!(pm.get(&IVec2::new(-1, -1)), Some(&Pauli::X));
     }
 
     #[test]
@@ -238,41 +214,5 @@ mod tests {
         let mut tiles = vec![t4.clone(), t3.clone(), t2.clone(), t1.clone()];
         tiles.sort();
         assert_eq!(tiles, vec![t1, t2, t3, t4]);
-    }
-
-    #[test]
-    fn test_single_tile_patch() {
-        let tile = Tile::new(
-            Basis::Z,
-            IVec2::new(2, 2),
-            vec![
-                Some(IVec2::new(1, 3)),
-                Some(IVec2::new(3, 3)),
-                Some(IVec2::new(1, 1)),
-                Some(IVec2::new(3, 1)),
-            ],
-        );
-        let patch = Patch::new(vec![tile]);
-        assert_eq!(patch.len(), 1);
-        assert_eq!(patch.data_set().len(), 4);
-        assert_eq!(patch.used_set().len(), 5);
-    }
-
-    #[test]
-    fn test_patch_sorted_on_construction() {
-        let t1 = Tile::new(Basis::X, IVec2::new(4, 2), vec![]);
-        let t2 = Tile::new(Basis::Z, IVec2::new(2, 2), vec![]);
-        let patch = Patch::new(vec![t1.clone(), t2.clone()]);
-        assert_eq!(patch.tiles()[0], t2); // y=2,x=2 before y=2,x=4
-        assert_eq!(patch.tiles()[1], t1);
-    }
-
-    #[test]
-    fn test_x_z_tile_filters() {
-        let tx = Tile::new(Basis::X, IVec2::new(2, 2), vec![]);
-        let tz = Tile::new(Basis::Z, IVec2::new(4, 2), vec![]);
-        let patch = Patch::new(vec![tx, tz]);
-        assert_eq!(patch.x_tiles().count(), 1);
-        assert_eq!(patch.z_tiles().count(), 1);
     }
 }

@@ -561,10 +561,11 @@ fn deep_shared_binding_recipes_keep_multiplicity_and_phase() {
 
 #[test]
 fn rus_declared_result_is_independent_of_its_restart_source() {
-    let bloq = Bloq::from_text(
+    let mut bloq = Bloq::from_text(
         "BLOQIR 2\ngraph {\n n0 rus in0 source n0 {\n   body {\n     n0 compute 0\n     n1 compute 1\n     n2 compute !in0\n     n3 compute 0\n     n1 -> n2 value 0\n     result n1\n   }\n }\n n1 observable 0\n n0 -> n1 value 0\n}",
     )
     .unwrap();
+    bloq.optimize().unwrap();
     let legacy = run_bloq(&bloq, 1, 7).unwrap();
     let dynamic = run_dynamic(&bloq);
     assert_eq!(legacy.observables[0].per_shot, [true]);

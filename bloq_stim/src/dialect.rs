@@ -151,19 +151,13 @@ mod tests {
 
     #[test]
     fn honest_t_round_trips_through_stim() {
-        let clifft = "QUBIT_COORDS(0, 0) 0\nT 0\nREPEAT 3 {\n    T_DAG 0\n    S 0\n}\nM 0\n";
+        let clifft = "T_XZ 0\nTICK\nS 0\nS_DAG 1\nREPEAT 3 {\n    T_DAG 0\n}\nT 0";
 
         let stim = clifft_to_stim_text(clifft);
 
-        assert!(stim.contains("S[HONEST_T] 0"));
+        assert!(stim.ends_with("S[HONEST_T] 0"));
         assert!(stim.contains("    S_DAG[HONEST_T] 0"), "indent preserved");
         assert_eq!(stim_to_clifft_text(&stim), clifft);
-    }
-
-    #[test]
-    fn only_tagged_s_gates_become_t_gates() {
-        // `S_DAG` is checked before `S`, and a plain `S` is a real Clifford.
-        assert_eq!(stim_to_clifft_text("S 0\nS_DAG 1\n"), "S 0\nS_DAG 1\n");
     }
 
     #[test]
@@ -174,20 +168,5 @@ mod tests {
             stim_to_clifft_text(stim),
             "# S[HONEST_T] is documentation\nT 0\n    T_DAG 1\n"
         );
-    }
-
-    /// A gate name that merely starts with `T` is not a `T` gate.
-    #[test]
-    fn longer_gate_names_are_not_mistaken_for_t() {
-        let clifft = "T_XZ 0\nTICK\n";
-
-        assert_eq!(clifft_to_stim_text(clifft), clifft);
-    }
-
-    #[test]
-    fn conversion_preserves_the_absence_of_a_trailing_newline() {
-        assert_eq!(clifft_to_stim_text("T 0"), "S[HONEST_T] 0");
-        assert_eq!(clifft_to_stim_text("T 0\n"), "S[HONEST_T] 0\n");
-        assert_eq!(clifft_to_stim_text(""), "");
     }
 }

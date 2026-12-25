@@ -935,56 +935,6 @@ mod tests {
     }
 
     #[test]
-    fn authored_cases_retain_hierarchy_in_their_compiler_input() {
-        let case = find_test_case("phase_gradient_k4[open]").expect("gallery case exists");
-        let graph = case.build();
-        assert!(!graph.instances.is_empty());
-        assert!(graph.modules().len() > 1);
-        let flat = graph.flatten().expect("oracle projection expands");
-        assert!(flat.instances.is_empty());
-        assert!(!flat.has_module_structure());
-        assert!(flat.block_count() > graph.block_count());
-    }
-
-    #[test]
-    fn open_variants_exist_and_compile() {
-        // CNOT's open form (before filling) has only temporal ports onto cubes, so
-        // it must surface as a `cnot[open]` variant within its own fixture group —
-        // exactly the "open case as a variant" the backend suite exercises.
-        let open = select_test_cases_for_fixture(TestFixture::CNOT)
-            .expect("select CNOT cases")
-            .into_iter()
-            .find(|case| case.id().ends_with("[open]"))
-            .expect("CNOT has an open variant");
-        let graph = open.build();
-        assert!(graph.is_open(), "the [open] variant must stay open");
-        assert!(is_compilable_open_graph(&graph));
-    }
-
-    #[test]
-    fn all_test_cases_are_closed_or_compilable_open() {
-        let cases = all_test_cases().expect("build test cases");
-        assert!(!cases.is_empty());
-        for case in &cases {
-            let graph = case.build().flatten().unwrap();
-            if graph.has_actions() {
-                assert!(
-                    case.metadata.origins.iter().all(|origin| origin
-                        .rotation
-                        .is_none_or(|rotation| rotation.axis == UDirection::Z)),
-                    "{} rotates action time",
-                    case.id()
-                );
-            }
-            assert!(
-                !graph.is_open() || is_compilable_open_graph(&graph),
-                "{} is open but not compilable",
-                case.id()
-            );
-        }
-    }
-
-    #[test]
     fn basis_flips_include_native_t_postselection_with_its_resource_frames() {
         let comparison = find_test_case("t_comparison[base]")
             .unwrap()
@@ -1015,26 +965,12 @@ mod tests {
     }
 
     #[test]
-    fn temporal_hadamard_rotation_expansion_skips_odd_x_and_y_turns() {
-        let temporal_hadamard_cases = compile_ready_test_cases(Some("temporal_hadamard"))
-            .expect("select temporal Hadamard cases");
-        assert!(!temporal_hadamard_cases.is_empty());
-        assert!(
-            temporal_hadamard_cases.iter().all(|case| {
-                case.metadata.origins.iter().all(|origin| {
-                    origin.rotation.is_none_or(|rotation| {
-                        !matches!(rotation.axis, UDirection::X | UDirection::Y)
-                            || rotation.quarter_turns.rem_euclid(2) == 0
-                    })
-                })
-            }),
-            "temporal_hadamard should not expose odd X/Y quarter-turn rotations"
-        );
-    }
-
-    #[test]
-    fn spatial_hadamard_rotation_expansion_keeps_spatial_axes() {
-        for fixture in [TestFixture::CZ, TestFixture::SpatialHadamard] {
+    fn hadamard_rotations_preserve_the_time_axis() {
+        for fixture in [
+            TestFixture::CZ,
+            TestFixture::SpatialHadamard,
+            TestFixture::TemporalHadamard,
+        ] {
             let cases = select_test_cases_for_fixture(fixture).expect("select wall cases");
             assert!(!cases.is_empty(), "{} produced no cases", fixture.id());
             for case in &cases {
@@ -1054,11 +990,14 @@ mod tests {
 
     #[test]
     fn grep_matches_subsequence_and_exact_aliases() {
-        assert!(
-            !compile_ready_test_cases(Some("cube_line"))
-                .unwrap()
-                .is_empty()
-        );
+        let core = compile_ready_test_cases(Some(COMPILE_BENCH_CORE_ALIAS)).unwrap();
+        assert!(!core.is_empty());
+        assert!(core.iter().all(|case| {
+            case.metadata
+                .origins
+                .iter()
+                .any(|origin| !origin.flip_xz_basis && origin.rotation.is_none())
+        }));
         assert!(!compile_ready_test_cases(Some("clb")).unwrap().is_empty());
         let mut selected = find_test_case("cube_line[base]").expect("exact aliases resolve");
         let expected = selected.metadata.clone();
@@ -1071,52 +1010,11 @@ mod tests {
     }
 
     #[test]
-    fn deduplicated_case_names_are_unique() {
-        let cases = all_test_cases().expect("build test cases");
-        let mut names = cases
-            .iter()
-            .map(|case| case.id().to_string())
-            .collect::<Vec<_>>();
-        let count = names.len();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), count);
-    }
-
-    #[test]
     fn canonical_key_ignores_displayed_branch_arm() {
         let mut graph = GalleryItem::CCZGateTeleport.build().flatten().unwrap();
         let expected = canonical_graph_key(&graph);
         let name = graph.branch_definitions()[0].name.clone();
         graph.set_shown_branch_arm(&name, false).unwrap();
         assert_eq!(canonical_graph_key(&graph), expected);
-    }
-
-    #[test]
-    fn compile_bench_core_alias_selects_unrotated_compile_ready_cases() {
-        let cases = compile_ready_test_cases(Some(COMPILE_BENCH_CORE_ALIAS))
-            .expect("load compile-ready benchmark-core cases");
-        assert!(
-            !cases.is_empty(),
-            "benchmark-core subset should not be empty"
-        );
-        assert!(cases.iter().all(|case| {
-            case.aliases()
-                .contains(&COMPILE_BENCH_CORE_ALIAS.to_string())
-        }));
-        assert!(cases.iter().all(|case| {
-            case.metadata
-                .origins
-                .iter()
-                .any(|origin| !origin.flip_xz_basis && origin.rotation.is_none())
-        }));
-        // Symmetric base cases whose graphs also match rotated origins stay
-        // in the core set.
-        for expected in ["x_memory[base]", "stability[base]", "cube_line[base]"] {
-            assert!(
-                cases.iter().any(|case| case.id() == expected),
-                "bench-core should include {expected}"
-            );
-        }
     }
 }

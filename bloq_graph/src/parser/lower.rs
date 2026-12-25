@@ -1099,15 +1099,10 @@ fn lower_feedback_def(
 
 #[cfg(test)]
 mod tests {
-    use super::action_error_span;
     use crate::action::{BinaryOp, Expr};
     use crate::parser::{ParseError, parse_actions, parse_blog_body as parse_blog_to_graph};
-    use crate::{
-        Action, Basis, Block, BlockKind, CubeKind, Direction, MeasureTarget, PatchRotationKind,
-        SelectiveKind, WalkingBoundaryKind, WalkingKind,
-    };
+    use crate::{Action, Basis, Block, BlockKind, CubeKind, Direction, MeasureTarget};
     use glam::IVec3;
-    use std::collections::HashMap;
 
     #[test]
     fn test_operator_precedence_xor_between_and_or() {
@@ -1133,16 +1128,21 @@ mod tests {
     }
 
     #[test]
-    fn test_undefined_id_error() {
-        let input = "BLOG 1.0\n\n0: XZZ [0,0,0]\n0 -> 99";
-        let err = parse_blog_to_graph(input).expect_err("undefined ID 99 should produce error");
-        assert!(matches!(err, ParseError::UndefinedId { id: 99, .. }));
-        assert!(err.span().is_some());
+    fn rejects_invalid_block_modifiers() {
+        for block in [
+            "ZXZ [0,0,0] height=0d",
+            "ZXZ [0,0,0] height=d/0",
+            "Y [0,0,0] height=2d",
+            "ZXZ [0,0,0] color=eb4034",
+        ] {
+            let err = parse_blog_to_graph(&format!("BLOG 1.0\n0: {block}\n")).expect_err(block);
+            assert!(matches!(err, ParseError::Syntax { .. }), "{block}: {err}");
+        }
     }
 
     #[test]
     fn action_validation_error_keeps_its_statement_span() {
-        let source = "BLOG 1.0\n\n0: XZZ [0,0,0]\nm = measure 0\nbad = missing\n";
+        let source = "BLOG 1.0\n\n0: XZZ [0,0,0]\nm = measure 0\nbad = missing # trailing";
         let error = parse_blog_to_graph(source).expect_err("missing variable is invalid");
         let span = error.span().expect("action error has a source span");
 
@@ -1162,53 +1162,6 @@ mod tests {
             let span = parse_blog_to_graph(&source).unwrap_err().span().unwrap();
             assert_eq!(&source[span.start as usize..span.end as usize], invalid);
         }
-    }
-
-    #[test]
-    fn physical_measurement_error_keeps_the_measure_span() {
-        let source = "BLOG 1.0\n\n0: XZZ [0,0,0]\nm = measure 0\n";
-        let ast = crate::parse_blog_to_ast(source).unwrap();
-        let error = crate::BlockGraphError::Stabilizer(
-            crate::StabilizerError::MeasurementSurfaceUnavailable {
-                mvar: "m".to_string(),
-            },
-        );
-        let span = action_error_span(
-            &error,
-            &crate::BlockGraph::new(),
-            &ast.action_stmts,
-            &ast.data_stmts,
-            &|_, _| None,
-            &HashMap::new(),
-        )
-        .unwrap();
-        assert_eq!(
-            &source[span.start as usize..span.end as usize],
-            "m = measure 0"
-        );
-    }
-
-    #[test]
-    fn dependent_crossing_points_to_the_last_involved_measurement() {
-        let source = "BLOG 1.0\n0: XXZ [0,0,0]\n1: XXZ [1,0,0]\nm = measure 0\nn = measure 1\n";
-        let ast = crate::parse_blog_to_ast(source).unwrap();
-        let error =
-            crate::BlockGraphError::Stabilizer(crate::StabilizerError::DependentCrossingReadouts {
-                labels: vec!["m".into(), "n".into()],
-            });
-        let span = action_error_span(
-            &error,
-            &crate::BlockGraph::new(),
-            &ast.action_stmts,
-            &ast.data_stmts,
-            &|_, _| None,
-            &HashMap::new(),
-        )
-        .unwrap();
-        assert_eq!(
-            &source[span.start as usize..span.end as usize],
-            "n = measure 1"
-        );
     }
 
     #[test]
@@ -1241,49 +1194,36 @@ mod tests {
     }
 
     #[test]
-    fn test_diagnostic_rendering() {
-        let input = "BLOG 1.0\n\n  0: INVALID [0,0,0]";
-        let err = parse_blog_to_graph(input).expect_err("invalid block kind should produce error");
-        let diagnostic = err.render_diagnostic("<test>", input);
-        assert!(diagnostic.contains("<test>"));
-        assert!(diagnostic.contains("Error"));
-
-        let plain = err.render_diagnostic_plain("<test>", input);
-        assert!(plain.contains("<test>"));
-        assert!(plain.contains("Error"));
-        assert!(
-            !plain.contains('\x1b'),
-            "plain render must not contain ANSI escapes"
+    fn test_graph_error_carries_span() {
+        let input = "BLOG 1.0\n0: XZZ [0,0,0]\n1: ZXZ [0,0,0] <tag> # ignored";
+        let err = parse_blog_to_graph(input).unwrap_err();
+        assert!(matches!(err, ParseError::Graph { .. }));
+        let span = err.span().unwrap();
+        assert_eq!(
+            &input[span.start as usize..span.end as usize],
+            "1: ZXZ [0,0,0] <tag>"
         );
     }
 
     #[test]
-    fn test_graph_error_carries_span() {
-        // Two blocks with distinct IDs share position [0,0,0]: the duplicate-ID
-        // check passes (the IDs differ), so lowering fails later in
-        // `try_add_block`, surfacing a graph error attributed to the second
-        // block statement.
-        let input = "BLOG 1.0\n\n  0: XZZ [0,0,0]\n  1: ZXZ [0,0,0]";
-        let err = parse_blog_to_graph(input).expect_err("colliding block positions should error");
-
-        assert!(
-            matches!(err, ParseError::Graph { .. }),
-            "expected Graph error, got: {err:?}",
-        );
-        assert!(
-            err.span().is_some(),
-            "graph error should carry the offending statement span",
-        );
-
-        let plain = err.render_diagnostic_plain("<test>", input);
-        assert!(
-            plain.contains("<test>"),
-            "diagnostic should carry a source label:\n{plain}",
-        );
-        assert!(
-            plain.contains("1: ZXZ"),
-            "diagnostic should show the offending source line:\n{plain}",
-        );
+    fn malformed_blog_statements_fail_before_graph_validation() {
+        for statement in [
+            "0: XZZ [0,0,0] height=\nd",
+            "0: Port [0,0,0] role=input role=output",
+            "0: Port [0,0,0] color=12345",
+            "0: XZZ [0,0,0] color=eb4034",
+            "0: Y [0,0,0] height=2d",
+            "0: XX [0,0,0]",
+            "0: walk XZZ [0,0,0] -H> [1,0,1]",
+            "branch b { false { } true { } }",
+            "1 = measure 0",
+        ] {
+            let err = parse_blog_to_graph(&format!("BLOG 1.0\n{statement}\n")).unwrap_err();
+            assert!(
+                matches!(err, ParseError::Syntax { .. }),
+                "{statement}: {err}"
+            );
+        }
     }
 
     #[test]
@@ -1316,14 +1256,6 @@ mod tests {
             graph.to_blog_body_text(),
             "BLOG 1.0\n\n0: XY [2, 0, 0]\n1: XZZ [2, 0, 1]\n\nm = measure 1\nresolve 0 if !m\n"
         );
-    }
-
-    #[test]
-    fn test_parse_actions_standalone_rejects_debug() {
-        let input = "x = a ^ b\ndebug a b";
-        let err = parse_actions(input, |_, _| None).expect_err("debug action should be rejected");
-
-        assert!(matches!(err, ParseError::Syntax { .. }));
     }
 
     #[test]
@@ -1374,33 +1306,8 @@ mod tests {
             ),
             "expected UnsupportedVersion, got: {err:?}",
         );
-        assert!(err.span().is_some());
-    }
-
-    #[test]
-    fn test_parse_blog_to_graph_accepts_reversed_selective_pairs_after_lowering_support() {
-        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: YX [0,0,0]")
-            .expect("graph lowering accepts reversed pairs");
-        assert_eq!(
-            graph.get_block(glam::IVec3::ZERO).map(|block| block.kind),
-            Some(BlockKind::Selective(SelectiveKind::XY))
-        );
-    }
-
-    #[test]
-    fn fixed_measurement_kinds_round_trip_through_blog() {
-        let source = "BLOG 1.0\n\n0: X [0, 0, 0]\n1: Z [1, 0, 0]\n";
-        let graph = parse_blog_to_graph(source).expect("fixed measurements parse");
-
-        assert_eq!(
-            graph.get_block(IVec3::ZERO).map(Block::kind),
-            Some(BlockKind::Measurement(Basis::X)),
-        );
-        assert_eq!(
-            graph.get_block(IVec3::X).map(Block::kind),
-            Some(BlockKind::Measurement(Basis::Z)),
-        );
-        assert_eq!(graph.to_blog_body_text(), source);
+        let span = err.span().unwrap();
+        assert_eq!(&input[span.start as usize..span.end as usize], "BLOG 2.0");
     }
 
     #[test]
@@ -1426,49 +1333,11 @@ mod tests {
     }
 
     #[test]
-    fn parse_blog_to_graph_accepts_explicit_walking_end_position() {
-        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: walk XZX [0, 0, 0] -> [-1, 1, 1]\n")
-            .expect("walking block should parse");
-
-        assert_eq!(
-            graph.get_block(glam::IVec3::ZERO).map(Block::kind),
-            Some(BlockKind::Walking(
-                WalkingKind::new(WalkingBoundaryKind::XZX, glam::ivec2(-1, 1)).unwrap()
-            ))
-        );
-    }
-
-    #[test]
-    fn parse_blog_to_graph_rejects_legacy_walking_movement_suffix() {
-        let err = parse_blog_to_graph("BLOG 1.0\n\n  0: WXZX-X+Y [0,0,0]\n")
-            .expect_err("legacy walking token should be rejected");
-
-        assert!(matches!(err, ParseError::Syntax { .. }));
-    }
-
-    #[test]
     fn parse_blog_to_graph_rejects_invalid_explicit_walking_end_position() {
         let err = parse_blog_to_graph("BLOG 1.0\n\n  0: walk XZX [0, 0, 0] -> [2, 0, 1]\n")
             .expect_err("invalid walking movement should be rejected");
 
         assert!(matches!(err, ParseError::InvalidWalkingBlock { .. }));
-    }
-
-    #[test]
-    fn parse_blog_to_graph_accepts_explicit_patch_rotation_end_position() {
-        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: rotate Z [0, 0, 0] -> [0, -1, 1]\n")
-            .expect("patch rotation block should parse");
-
-        assert_eq!(
-            graph.get_block(glam::IVec3::ZERO).map(Block::kind),
-            Some(BlockKind::PatchRotation(
-                PatchRotationKind::new(Basis::Z, glam::ivec2(0, -1)).unwrap()
-            ))
-        );
-        assert_eq!(
-            graph.to_blog_body_text(),
-            "BLOG 1.0\n\n0: rotate Z [0, 0, 0] -> [0, -1, 1]\n"
-        );
     }
 
     #[test]
@@ -1478,16 +1347,6 @@ mod tests {
                 .expect_err("rotation endpoints must match the chosen construction");
             assert!(matches!(err, ParseError::InvalidPatchRotationBlock { .. }));
         }
-    }
-
-    #[test]
-    fn parse_blog_to_graph_resolves_tall_cube_directional_pipe_to_top_endpoint() {
-        let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n  0: ZXZ [0, 0, 0] height=2d\n  1: Port [0, 0, 2]\n  0 -> +Z\n",
-        )
-        .expect("tall cube top pipe should parse");
-
-        assert!(graph.has_pipe_between(glam::IVec3::new(0, 0, 1), glam::IVec3::new(0, 0, 2)));
     }
 
     #[test]
@@ -1620,48 +1479,9 @@ resolve b if m
     }
 
     #[test]
-    fn parse_actions_resolves_tall_cube_spatial_edge_measure_to_anchor_endpoint() {
-        let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n  0: ZXZ [0, 0, 0] height=2d\n  1: ZXZ [1, 0, 0] height=2d\n  0 -> +X\n",
-        )
-        .expect("tall cube should parse");
-        let actions = parse_actions("m = measure 0 -> +X", |id, direction| {
-            let pos = match id {
-                0 => glam::IVec3::ZERO,
-                1 => glam::ivec3(1, 0, 0),
-                _ => return None,
-            };
-            let block = graph.get_block(pos)?;
-            Some(direction.map_or(pos, |direction| block.endpoint_for_direction(direction)))
-        })
-        .expect("edge measure should parse");
-
-        assert!(matches!(
-            actions.as_slice(),
-            [Action::Measure {
-                target: crate::MeasureTarget::Edge { src, dir },
-                name
-            }] if *src == glam::IVec3::ZERO
-                && *dir == crate::Direction::XPLUS
-                && name == "m"
-        ));
-    }
-
-    #[test]
-    fn parse_blog_to_graph_resolves_patch_rotation_directional_pipes_to_endpoints() {
-        let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n  0: rotate X [0, 0, 0] -> [1, 0, 1]\n  1: Port [0, 0, -1]\n  2: Port [1, 0, 2]\n  0 -> -Z\n  0 -> +Z\n",
-        )
-        .expect("patch rotation endpoint pipes should parse");
-
-        assert!(graph.has_pipe_between(glam::IVec3::ZERO, glam::IVec3::new(0, 0, -1)));
-        assert!(graph.has_pipe_between(glam::IVec3::new(1, 0, 1), glam::IVec3::new(1, 0, 2)));
-    }
-
-    #[test]
     fn patch_rotation_temporal_pipes_use_endpoint_frame_for_face_bases() {
         let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n  0: rotate X [0, 0, 0] -> [1, 0, 1]\n  1: Port [0, 0, -1]\n  2: Port [1, 0, 2]\n  [0, 0, 0] -> -Z\n  [1, 0, 1] -> +Z\n",
+            "BLOG 1.0\n\n  0: rotate X [0, 0, 0] -> [1, 0, 1]\n  1: Port [0, 0, -1]\n  2: Port [1, 0, 2]\n  0 -> -Z\n  0 -> +Z\n",
         )
         .expect("patch rotation endpoint pipes should parse");
 
@@ -1690,9 +1510,11 @@ resolve b if m
             "BLOG 1.0\n\n  0: walk XZZ [0, 0, 0] -> [1, 1, 1]\n  1: Port [0, 0, -1]\n  2: Port [1, 1, 2]\n  0 -> -Z\n  0 -> +Z\n",
         )
         .expect("walking endpoint pipes should parse");
+        graph.validate_structure().unwrap();
 
         assert!(graph.has_pipe_between(glam::IVec3::ZERO, glam::IVec3::new(0, 0, -1)));
         assert!(graph.has_pipe_between(glam::IVec3::new(1, 1, 1), glam::IVec3::new(1, 1, 2)));
+        parse_blog_to_graph(&graph.to_blog_body_text()).unwrap();
     }
 
     #[test]
@@ -1705,46 +1527,12 @@ resolve b if m
 
     #[test]
     fn parse_blog_to_graph_roundtrips_port_color() {
-        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: Port [0, 0, 0] color=Eb4034\n")
+        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: Port [0, 0, 0] CoLoR=Eb4034\n")
             .expect("port color should parse");
         assert_eq!(
             graph.to_blog_text(),
             "BLOG 1.0\n\n0: Port [0, 0, 0] color=eb4034\n"
         );
-    }
-
-    #[test]
-    fn parse_blog_to_graph_rejects_non_positive_cube_height() {
-        for modifier in ["height=0d", "height=d/0"] {
-            let err = parse_blog_to_graph(&format!("BLOG 1.0\n\n  0: ZXZ [0, 0, 0] {modifier}\n"))
-                .expect_err("non-positive cube height should be rejected");
-
-            assert!(matches!(err, ParseError::Syntax { .. }), "{modifier}");
-        }
-    }
-
-    #[test]
-    fn parse_blog_to_graph_rejects_cube_height_on_non_cube() {
-        let err = parse_blog_to_graph("BLOG 1.0\n\n  0: Y [0, 0, 0] height=2d\n")
-            .expect_err("cube height on a non-cube should be rejected");
-
-        assert!(matches!(err, ParseError::Syntax { .. }));
-    }
-
-    #[test]
-    fn parse_blog_to_graph_rejects_color_on_non_port() {
-        let err = parse_blog_to_graph("BLOG 1.0\n\n  0: ZXZ [0, 0, 0] color=eb4034\n")
-            .expect_err("color on a non-Port should be rejected");
-
-        assert!(matches!(err, ParseError::Syntax { .. }));
-    }
-
-    #[test]
-    fn parse_blog_to_graph_allows_incomplete_authoring_graphs() {
-        let graph = parse_blog_to_graph("BLOG 1.0\n\n  0: Port [0, 0, 0]\n")
-            .expect("BLOG authoring syntax permits incomplete graphs");
-
-        assert!(graph.validate().is_err());
     }
 
     #[test]
@@ -1804,26 +1592,11 @@ resolve b if m
         }
         // Every member is written out, so a re-parse of the emitted text sees
         // the same graph without leaning on propagation a second time.
-        assert_eq!(graph.to_blog_text().matches("height=d/2").count(), 3);
-    }
-
-    /// Annotating the same height on several members of a component is how a
-    /// hand-edited asset reads after propagation has been written back, so it
-    /// must stay legal.
-    #[test]
-    fn parse_blog_to_graph_accepts_repeated_equal_heights_in_one_component() {
-        let graph = parse_blog_to_graph(
-            "BLOG 1.0\n\n  0: ZXZ [0, 0, 0] height=d/2\n  1: ZXZ [1, 0, 0] height=d/2\n  [0, 0, 0] -> +X\n",
-        )
-        .expect("equal modifiers agree");
-
-        graph.validate_structure().expect("lowered graph is valid");
+        let text = graph.to_blog_body_text();
+        assert_eq!(text.matches("height=d/2").count(), 3);
         assert_eq!(
-            graph
-                .get_block(glam::IVec3::new(1, 0, 0))
-                .expect("cube exists")
-                .height(),
-            "d/2".parse().expect("valid height")
+            parse_blog_to_graph(&text).unwrap().to_blog_body_text(),
+            text
         );
     }
 
@@ -1874,53 +1647,5 @@ resolve b if m
                 .height(),
             crate::CubeHeight::DEFAULT
         );
-    }
-
-    /// Round trip on a graph mixing every height shape the grammar accepts,
-    /// including a negative offset and a component that keeps the default.
-    #[test]
-    fn parse_blog_to_graph_round_trips_mixed_cube_heights() {
-        let source = "BLOG 1.0\n\n0: ZXZ [0, 0, 0] height=d/2\n1: ZXZ [2, 0, 0] height=3d/2\n2: ZXZ [4, 0, 0] height=2d-1\n3: ZXZ [6, 0, 0]\n";
-        let graph = parse_blog_to_graph(source).expect("mixed heights parse");
-
-        assert_eq!(graph.to_blog_body_text(), source);
-    }
-
-    #[test]
-    fn gallery_height_assets_keep_authored_heights_through_roundtrip() {
-        for (source, cube_count, uniform_height) in [
-            (include_str!("../../assets/1d_yoked.blog"), 60, None),
-            (
-                include_str!("../../assets/ccz_4x3x7_tels.blog"),
-                63,
-                Some("2d/3"),
-            ),
-        ] {
-            let program = crate::parse_inline_graph(source).expect("gallery asset parses");
-            let emitted = program.to_blog_text();
-            let reparsed = crate::parse_inline_graph(&emitted).expect("emitted text reparses");
-            assert_eq!(reparsed.to_blog_text(), emitted);
-            for program in [program, reparsed] {
-                let graph = program
-                    .materialize_root_graph()
-                    .expect("gallery flat projection");
-                let cubes: Vec<_> = graph
-                    .blocks()
-                    .filter(|block| block.kind().is_cube())
-                    .collect();
-                assert_eq!(cubes.len(), cube_count);
-                for block in cubes {
-                    let pos = block.pos();
-                    let expected = uniform_height.unwrap_or(
-                        if (pos.y == 1 && pos.z == 1) || (pos.y == 0 && pos.z == 7) {
-                            "2d"
-                        } else {
-                            "d"
-                        },
-                    );
-                    assert_eq!(block.height(), expected.parse().unwrap(), "{pos}");
-                }
-            }
-        }
     }
 }

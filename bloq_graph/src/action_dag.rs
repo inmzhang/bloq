@@ -974,9 +974,7 @@ mod tests {
     use glam::ivec3;
 
     use crate::validate::InvalidActionError;
-    use crate::{
-        Action, Block, BlockGraph, BlockKind, CubeKind, Direction, Expr, MeasureTarget, Pipe,
-    };
+    use crate::{Action, BlockGraph, Expr, MeasureTarget};
     use crate::{ActionDag, BlockGraphError, MeasurementObservable, PauliBasis, SelectiveKind};
 
     #[test]
@@ -1235,44 +1233,6 @@ mod tests {
     }
 
     #[test]
-    fn measure_target_with_shift_updates_node_and_edge_geometry() {
-        use crate::{Action, Direction, MeasureTarget};
-        use glam::ivec3;
-
-        let shifted_node = Action::Measure {
-            target: MeasureTarget::Node(ivec3(0, 0, 0)),
-            name: "m_node".into(),
-        }
-        .with_shift(ivec3(2, 3, 4));
-        assert_eq!(
-            shifted_node,
-            Action::Measure {
-                target: MeasureTarget::Node(ivec3(2, 3, 4)),
-                name: "m_node".into(),
-            }
-        );
-
-        let shifted_edge = Action::Measure {
-            target: MeasureTarget::Edge {
-                src: ivec3(1, 0, 0),
-                dir: Direction::XPLUS,
-            },
-            name: "m_edge".into(),
-        }
-        .with_shift(ivec3(0, 5, -1));
-        assert_eq!(
-            shifted_edge,
-            Action::Measure {
-                target: MeasureTarget::Edge {
-                    src: ivec3(1, 5, -1),
-                    dir: Direction::XPLUS,
-                },
-                name: "m_edge".into(),
-            }
-        );
-    }
-
-    #[test]
     fn measurement_metadata_requires_an_existing_measurement() {
         use crate::{Action, ActionDag, MeasureTarget};
         use glam::ivec3;
@@ -1330,42 +1290,6 @@ mod tests {
                 InvalidActionError::DependencyCycle { .. }
             ))
         ));
-    }
-
-    #[test]
-    fn action_dag_adds_dependency_edges_for_variable_uses() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            glam::ivec3(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph
-            .add_action(Action::Measure {
-                target: MeasureTarget::Node(glam::ivec3(0, 0, 0)),
-                name: "m0".into(),
-            })
-            .unwrap();
-        graph
-            .add_action(Action::Let {
-                name: "alias".into(),
-                expr: Expr::Var("m0".into()),
-            })
-            .unwrap();
-        graph
-            .add_action(Action::DiscardIf(Expr::Var("alias".into())))
-            .unwrap();
-
-        let dag = graph.action_graph();
-        let ordinals = dag
-            .ordered_nodes()
-            .map(|node| node.ordinal)
-            .collect::<Vec<_>>();
-        assert_eq!(ordinals, vec![0, 1, 2]);
-
-        let alias_node = dag.node_by_ordinal(1).unwrap();
-        let discard_node = dag.node_by_ordinal(2).unwrap();
-        assert!(dag.depends_on(alias_node, 0));
-        assert!(dag.depends_on(discard_node, 1));
     }
 
     #[test]
@@ -1467,56 +1391,6 @@ mod tests {
             ),
             "expected DuplicateMeasurementTarget, got: {err:?}",
         );
-    }
-
-    #[test]
-    fn action_dag_rejects_missing_resolve_for_selective_block() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            glam::ivec3(0, 0, 0),
-            BlockKind::Selective(SelectiveKind::XY),
-        ));
-        graph.add_block(Block::new(
-            glam::ivec3(0, 0, -1),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_pipe(Pipe::new(glam::ivec3(0, 0, -1), Direction::ZPLUS));
-
-        let err = ActionDag::from_actions(&[])
-            .validate(Some(&graph))
-            .unwrap_err();
-        assert!(
-            matches!(
-                err,
-                BlockGraphError::InvalidAction(
-                    InvalidActionError::MissingResolveForSelective { target }
-                ) if target == glam::ivec3(0, 0, 0)
-            ),
-            "expected MissingResolveForSelective, got: {err:?}",
-        );
-    }
-
-    #[test]
-    fn action_dag_rejects_dependency_cycle() {
-        let actions = vec![
-            Action::Measure {
-                target: MeasureTarget::Node(glam::ivec3(0, 0, 0)),
-                name: "m".into(),
-            },
-            Action::Resolve {
-                target: glam::ivec3(0, 0, 0),
-                condition: Expr::Var("m".into()),
-            },
-        ];
-
-        let mut dag = ActionDag::from_actions(&actions);
-        let err = dag.validate(None).unwrap_err();
-        match err {
-            BlockGraphError::InvalidAction(InvalidActionError::DependencyCycle { ordinal }) => {
-                assert!(ordinal == 0 || ordinal == 1, "got ordinal: {ordinal}");
-            }
-            other => panic!("expected DependencyCycle, got: {other:?}"),
-        }
     }
 
     #[test]

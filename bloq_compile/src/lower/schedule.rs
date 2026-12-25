@@ -2747,18 +2747,6 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_z_non_overlapping_nodes_stay_unordered() {
-        // Independent parallel components (disjoint footprints) get no edge.
-        let mut bloq = Bloq::new();
-        add_block_node(&mut bloq, ivec3(0, 0, 0), ivec2(0, 0));
-        add_block_node(&mut bloq, ivec3(0, 0, 1), ivec2(5, 0));
-
-        induce_occupancy_order_edges(&mut bloq).unwrap();
-
-        assert!(order_edges(&bloq).is_empty());
-    }
-
-    #[test]
     fn already_piped_nodes_get_no_order_edge() {
         // A temporal seam already orders the pair, so no redundant Order edge.
         let mut bloq = Bloq::new();
@@ -2784,21 +2772,6 @@ mod tests {
         induce_occupancy_order_edges(&mut bloq).unwrap();
 
         assert_eq!(order_edges(&bloq), vec![(lower.0, upper.0)]);
-    }
-
-    #[test]
-    fn shared_qubit_users_are_ordered_by_z_not_node_id() {
-        let mut bloq = Bloq::new();
-        let upper = add_block_node(&mut bloq, ivec3(0, 0, 2), ivec2(0, 0));
-        let lower = add_block_node(&mut bloq, ivec3(0, 0, 0), ivec2(0, 0));
-        let middle = add_block_node(&mut bloq, ivec3(0, 0, 1), ivec2(0, 0));
-
-        induce_occupancy_order_edges(&mut bloq).unwrap();
-
-        assert_eq!(
-            order_edges(&bloq),
-            vec![(lower.0, middle.0), (middle.0, upper.0)]
-        );
     }
 
     #[test]

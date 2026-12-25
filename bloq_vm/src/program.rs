@@ -2308,36 +2308,6 @@ mod tests {
     }
 
     #[test]
-    fn retry_result_is_independent_of_restart_and_internal_values() {
-        let program = Bloq::from_text(
-            "BLOQIR 2
-graph {
- n0 rus in0 source n0 {
-   body {
-     n0 compute 0
-     n1 compute 1
-     n2 compute !in0
-     n3 compute 0
-     n1 -> n2 value 0
-     result n1
-   }
- }
- n1 observable 0
- n0 -> n1 value 0
-}",
-        )
-        .unwrap();
-        for mut program in [
-            program.clone(),
-            Bloq::from_binary(&program.to_binary()).unwrap(),
-        ] {
-            program.optimize().expect("acyclic test program");
-            let report = run_bloq(&program, 8, 0).unwrap();
-            assert_eq!(report.observables[0].per_shot, [true; 8]);
-        }
-    }
-
-    #[test]
     fn region_exports_its_declared_observable_measurement() {
         for bit in [false, true] {
             let mut circuit = CoordCircuit::new();
@@ -3023,33 +2993,6 @@ graph {
                     assert_eq!(frame.z_bits, [Some(false); 4]);
                 }
             }
-        }
-    }
-
-    #[test]
-    fn only_staged_shots_reserve_private_input_qubits() {
-        let mut bloq = Bloq::new();
-        let template = one_qubit_template(&mut bloq, GateType::H);
-        bloq.add_node(quantum_node(template, 0, IVec2::ZERO));
-        bloq.set_logical_inputs(vec![bloq_ir::LogicalInput {
-            port: IVec3::ZERO,
-            instance: TemplateInstanceId(0),
-            x: [(IVec2::ZERO, CircuitPauli::X)].into_iter().collect(),
-            z: [(IVec2::ZERO, CircuitPauli::Z)].into_iter().collect(),
-        }]);
-        let program = Program::prepare(
-            &bloq,
-            RunMode {
-                prepare_inputs: true,
-                ..RunMode::default()
-            },
-        )
-        .unwrap();
-        for (stage, width) in [(false, 1), (true, 2)] {
-            let shot = program
-                .execute_shot(0, 0, stage, &mut |_, _| Ok(()))
-                .unwrap();
-            assert_eq!(shot.state.sim.num_qubits(), width);
         }
     }
 

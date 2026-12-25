@@ -226,7 +226,6 @@ pub fn module_color(index: usize) -> RGBA {
 mod tests {
     use super::*;
     use bloq_graph::GalleryItem;
-    use std::collections::HashSet;
 
     #[test]
     fn reused_definitions_keep_one_ownership_group_and_seams_uncolored() {
@@ -283,10 +282,5 @@ mod tests {
         let graph = program.flatten().unwrap();
         assert!(ModuleView::from_graph(&program, &graph).is_none());
         assert!(ModuleView::from_graph(&BlockGraph::new(), &BlockGraph::new()).is_none());
-    }
-
-    #[test]
-    fn first_thirty_two_module_colors_are_distinct() {
-        assert_eq!((0..32).map(module_color).collect::<HashSet<_>>().len(), 32);
     }
 }

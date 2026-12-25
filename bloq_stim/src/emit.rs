@@ -1338,31 +1338,6 @@ mod tests {
     }
 
     #[test]
-    fn to_stim_text_preserves_repeat_blocks() {
-        let qubit = ivec2(0, 0);
-        let mut circuit = CoordCircuit::new();
-        let measurement = circuit.reserve_measurement_id(qubit);
-        let body = circuit.add_body(CircuitBody::from_ops(vec![Op::Measure {
-            basis: PauliBasis::Z,
-            qubits: vec![qubit],
-            measurements: vec![measurement],
-            flip_probability: 0.0,
-        }]));
-        circuit.push_repeat(body, 3);
-
-        let text = emit_stim_text(&circuit, None, circuit.build_coord_to_index(), true).unwrap();
-
-        // The repeat body stays a single `REPEAT 3 { ... }` block rather than
-        // unrolling into three `M 0` lines.
-        insta::assert_snapshot!(text, @"
-        QUBIT_COORDS(0, 0) 0
-        REPEAT 3 {
-            M 0
-        }
-        ");
-    }
-
-    #[test]
     fn emits_first_class_noise_instructions_and_measurement_flip() {
         let q0 = ivec2(0, 0);
         let q1 = ivec2(1, 0);

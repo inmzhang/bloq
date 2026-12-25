@@ -22,7 +22,7 @@
 
 use bloq_compile::{CompileConfig, compile_clifford_proxy};
 use bloq_graph::{BlockGraph, BlockKind, GalleryCategory, PauliBasis};
-use bloq_test::{TestFixture, compile_fixtures, select_test_cases_for_fixture};
+use bloq_test::{TestFixture, compile_fixtures};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod common;
@@ -116,20 +116,11 @@ fn gallery_proxy_distances(distance: u32, samples: usize) {
             && *fixture != TestFixture::TenBitAdder
             && !(distance == 7 && *fixture == TestFixture::ThreeBitAdder)
     }) {
-        let case = select_test_cases_for_fixture(fixture)
-            .expect("fixture cases")
-            .into_iter()
-            .find(|case| {
-                case.metadata.origins.iter().any(|origin| {
-                    origin.fixture == fixture
-                        && origin.fill_variant.is_none()
-                        && !origin.flip_xz_basis
-                        && origin.rotation.is_none()
-                })
-            })
-            .expect("native gallery case in shared corpus");
-        eprintln!("{} d{distance}", case.id());
-        let program = case.build();
+        let program = fixture
+            .gallery_item()
+            .expect("native gallery fixture")
+            .build();
+        eprintln!("{} d{distance}", fixture.id());
         let graph = program.flatten().expect("gallery source flattens");
         // ponytail: enumerate selector tuples, never all projected graphs;
         // sample the Boolean domain directly if galleries outgrow this bound.
@@ -154,9 +145,6 @@ fn gallery_proxy_distances(distance: u32, samples: usize) {
             .iter()
             .enumerate()
             .map(|(index, assignment)| {
-                let projection = graph
-                    .project_branches_deferred(assignment.iter().copied())
-                    .expect("reachable structural projection");
                 let projected = if program.has_module_structure() {
                     let mut modules = program
                         .modules()
@@ -173,7 +161,9 @@ fn gallery_proxy_distances(distance: u32, samples: usize) {
                     BlockGraph::from_definitions(modules)
                         .expect("reachable root projection preserves the module interface")
                 } else {
-                    projection
+                    graph
+                        .project_branches_deferred(assignment.iter().copied())
+                        .expect("reachable structural projection")
                 };
                 min_proxy_distance(
                     &projected,
@@ -192,7 +182,7 @@ fn gallery_proxy_distances(distance: u32, samples: usize) {
         if actual != expected as usize {
             failures.push(format!(
                 "{} d{distance}: expected {expected}, measured {actual}",
-                case.id()
+                fixture.id()
             ));
         }
         checked += 1;

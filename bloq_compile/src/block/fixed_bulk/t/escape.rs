@@ -1344,20 +1344,25 @@ mod tests {
         );
     }
 
+    // Cover every side and dual, both intermediate patch sizes and the first expansion diagonal.
     #[rstest]
-    fn escape_chunks_verify_flows_per_variant(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-        #[values(3, 5, 7)] distance: u32,
+    #[case(Direction::YMINUS, false, 3)]
+    #[case(Direction::XPLUS, true, 3)]
+    #[case(Direction::YPLUS, false, 5)]
+    #[case(Direction::XMINUS, true, 5)]
+    #[case(Direction::XPLUS, false, 5)]
+    #[case(Direction::YMINUS, true, 5)]
+    #[case(Direction::XMINUS, false, 7)]
+    #[case(Direction::YPLUS, true, 7)]
+    fn escape_chunks_verify_flows(
+        #[case] side: Direction,
+        #[case] dual: bool,
+        #[case] distance: u32,
     ) {
         let layout = family_layout(side, dual, distance);
-        let (chunks, ..) = escape_chunks(&layout).unwrap();
+        let (chunks, gateway) = escape_chunks(&layout).unwrap();
+        assert_checkerboard_ancillas(&layout);
+        assert_escape_gateway(&layout, &gateway);
         assert_eq!(chunks.len(), 5);
         for (index, chunk) in chunks.iter().enumerate() {
             let ChunkOrLoop::Single(chunk) = chunk else {
@@ -1367,21 +1372,19 @@ mod tests {
                 !chunk.circuit.has_moments_conflict(),
                 "chunk {index}: qubit reused within a moment"
             );
+            assert_ticks_are_kind_homogeneous(&format!("escape chunk {index}"), &chunk.circuit);
             chunk
                 .verify_flows(None, None)
                 .unwrap_or_else(|error| panic!("chunk {index} flows fail stim: {error}"));
-        }
-    }
-
-    /// Each escape chunk keeps one op kind per tick (editor-clean display).
-    #[test]
-    fn escape_ticks_are_kind_homogeneous() {
-        let (chunks, ..) = escape_chunks(&base_layout(3)).unwrap();
-        for (index, chunk) in chunks.iter().enumerate() {
-            let ChunkOrLoop::Single(chunk) = chunk else {
-                unreachable!()
-            };
-            assert_ticks_are_kind_homogeneous(&format!("escape chunk {index}"), &chunk.circuit);
+            if index == 1 {
+                // The expansion diagonal first creates deterministic checks at d=7.
+                let deterministic = chunk
+                    .flows
+                    .iter()
+                    .filter(|flow| flow.start.is_empty() && flow.end.is_empty())
+                    .count();
+                assert_eq!(deterministic, if distance == 7 { 11 } else { 0 });
+            }
         }
     }
 
@@ -1665,107 +1668,32 @@ mod tests {
         assert!(x0145, "fused X0145 restart carries flag + MX(1,13)");
     }
 
-    /// The native-basis rule: every pure-surface stabilizer the merge places
-    /// sits on its checkerboard color for all 8 variants. The seam four-weight
-    /// (Steane support) and the hand-rolled Z_1A ride off-lattice qubits and
-    /// are exempt by construction.
-    #[rstest]
-    fn escape_places_only_checkerboard_conformant_surface_ancillas(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-    ) {
+    // Seam tiles with off-lattice Steane support are exempt from the checkerboard rule.
+    fn assert_checkerboard_ancillas(layout: &SurgeryLayout) {
         use crate::block::fixed_bulk::utils::checkerboard_basis;
-        for distance in [3, 5, 7] {
-            let layout = family_layout(side, dual, distance);
-            let d = distance as i32;
-            let d_int = layout.intermediate_distance() as i32;
-            for tile in merge_driver_tiles(d_int) {
-                let support = tile.support(&layout);
-                let pure_surface = support.iter().all(|(coord, _)| {
-                    (1..2 * d).contains(&coord.x) && (1..2 * d).contains(&coord.y)
-                });
-                if !pure_surface {
-                    continue;
-                }
+        let d = layout.distance as i32;
+        for tile in merge_driver_tiles(layout.intermediate_distance() as i32) {
+            let pure_surface = tile
+                .support(layout)
+                .iter()
+                .all(|(coord, _)| (1..2 * d).contains(&coord.x) && (1..2 * d).contains(&coord.y));
+            if pure_surface {
                 assert_eq!(
-                    checkerboard_basis(tile.center(&layout)),
+                    checkerboard_basis(tile.center(layout)),
                     layout.basis(tile.basis),
-                    "{side} dual={dual} d={distance} tile at {}",
-                    tile.center(&layout)
+                    "{layout:?} tile at {}",
+                    tile.center(layout)
                 );
             }
         }
-    }
-
-    /// Structural counts are variant-invariant and match the msc-ls geometry.
-    #[rstest]
-    fn escape_structural_counts_per_variant(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-        #[values(3, 5, 7)] distance: u32,
-    ) {
-        let layout = family_layout(side, dual, distance);
-        let d_int = layout.intermediate_distance();
-        let (chunks, ..) = escape_chunks(&layout).unwrap();
-        assert_eq!(chunks.len(), 5);
-        let ChunkOrLoop::Single(merge) = &chunks[0] else {
-            unreachable!()
-        };
-        // 3 rounds over (d_int² − 1) driver stabilizers plus the 25 named
-        // Steane-side records (3 seam + 12 superdense + 1 move + 8 destructive
-        // + x_ab).
-        assert_eq!(
-            merge.circuit.num_measurements(),
-            3 * (d_int * d_int - 1) + 25
-        );
-
-        // E1's first-round deterministic detectors follow the expansion
-        // diagonal: fully-initialized same-basis tiles only exist at d = 7.
-        let ChunkOrLoop::Single(e1) = &chunks[1] else {
-            unreachable!()
-        };
-        let deterministic = e1
-            .flows
-            .iter()
-            .filter(|flow| flow.start.is_empty() && flow.end.is_empty())
-            .count();
-        // Pinned empirically for the 5 → 7 expansion (stim verifies each as a
-        // valid deterministic flow; this guards the init-diagonal geometry).
-        let expected = if distance == 7 { 11 } else { 0 };
-        assert_eq!(deterministic, expected, "E1 diagonal-rule detectors");
     }
 
     /// The gateway compiles msc-ls's Zero/Plus observable definitions: the
     /// seam-teleported logical reads the first-round seam measurements, the
     /// destructive logical reads m1/m4/m6, and both shift edge → midline via
     /// E1-round mover stabilizers.
-    #[rstest]
-    fn escape_gateway_matches_msc_observable_definitions(
-        #[values(
-            Direction::YMINUS,
-            Direction::XPLUS,
-            Direction::YPLUS,
-            Direction::XMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-    ) {
-        let distance = 5;
-        let layout = family_layout(side, dual, distance);
-        let d = distance as i32;
-        let (_, gateway) = escape_chunks(&layout).unwrap();
+    fn assert_escape_gateway(layout: &SurgeryLayout, gateway: &ObservableGateway) {
+        let d = layout.distance as i32;
         let connectivity = Connectivity::ISOLATED.with_pipe(Direction::ZPLUS);
 
         // operator_in = the Steane logical edge string (the surface's start

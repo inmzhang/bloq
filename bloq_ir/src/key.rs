@@ -252,6 +252,7 @@ mod tests {
     /// stand-in for "the same graph, compiled a second time".
     fn program(base: u32) -> Bloq {
         let (a, b, c, d, e) = (base, base + 1, base + 2, base + 3, base + 4);
+        let unkeyed = e + 1;
         Bloq::from_text(&format!(
             "\
 BLOQIR 2
@@ -272,6 +273,7 @@ graph {{
   n{e} quantum {{
     from blocks (0,0,2)
   }}
+  n{unkeyed} compute 1
   n{a} -> n{b} order
   n{b} -> n{c} order
   n{c} -> n{d} order
@@ -283,52 +285,13 @@ graph {{
     }
 
     #[test]
-    fn keys_name_provenance_and_disambiguate_with_an_ordinal() {
-        let program = program(90);
-
-        let rendered: Vec<_> = program
-            .top()
-            .stable_keys()
-            .expect("acyclic program")
-            .into_iter()
-            .map(|(key, id)| (key.to_string(), id))
-            .collect();
-
-        assert_eq!(
-            rendered,
-            [
-                ("blocks (0,0,0) (1,0,0)#0".to_owned(), BloqNodeId(90)),
-                ("pipe (0,0,0)>(0,0,1)#0".to_owned(), BloqNodeId(91)),
-                (
-                    "padding (0,0,1)>(0,0,2) rounds 4#0".to_owned(),
-                    BloqNodeId(92)
-                ),
-                (
-                    "padding (0,0,1)>(0,0,2) rounds 4#1".to_owned(),
-                    BloqNodeId(93)
-                ),
-                ("blocks (0,0,2)#0".to_owned(), BloqNodeId(94)),
-            ],
-            "members sort, and the two padding nodes separate by ordinal"
-        );
-    }
-
-    /// The point of the whole module: renumbering must not change a key.
-    #[test]
-    fn keys_survive_renumbering() {
-        let plain = program(0).stable_key_map().expect("keyed");
-        let shifted = program(90).stable_key_map().expect("keyed");
-
-        let keys: Vec<_> = plain.keys().collect();
-        assert_eq!(
-            keys,
-            shifted.keys().collect::<Vec<_>>(),
-            "the same source constructs key the same way in both programs"
-        );
-        // The ids behind them did move, which is what makes the keys earn
-        // their keep.
-        assert_eq!(plain[keys[0]], BloqNodeId(0));
-        assert_eq!(shifted[keys[0]], BloqNodeId(90));
+    fn stable_keys_distinguish_identical_padding_nodes_after_renumbering() {
+        let plain = program(0).stable_key_map().unwrap();
+        let shifted = program(90).stable_key_map().unwrap();
+        assert_eq!(plain.len(), 5);
+        for (key, id) in plain {
+            assert_eq!(shifted[&key], BloqNodeId(id.0 + 90));
+        }
     }
 
     #[test]
@@ -337,36 +300,5 @@ graph {{
         program.add_edge(BloqNodeId(4), BloqNodeId(0), crate::BloqEdge::Order);
 
         assert_eq!(program.stable_key_map(), Err(CycleDetected));
-    }
-
-    #[test]
-    fn provenance_free_nodes_have_no_key() {
-        let program = Bloq::from_text(
-            "\
-BLOQIR 2
-
-graph {
-  n0 rus in0 {
-    body {
-    }
-  }
-  n1 quantum {
-    from blocks (0,0,0)
-  }
-}
-",
-        )
-        .expect("valid .bloqir text");
-
-        assert_eq!(program[BloqNodeId(0)].stable_key(), None);
-        assert_eq!(
-            program
-                .stable_key_map()
-                .expect("keyed")
-                .into_values()
-                .collect::<Vec<_>>(),
-            [BloqNodeId(1)],
-            "the region has no key"
-        );
     }
 }

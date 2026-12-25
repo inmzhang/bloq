@@ -249,94 +249,40 @@ mod tests {
 
     use super::*;
 
-    fn pipe_dir(is_input: bool) -> Direction {
-        if is_input {
-            Direction::ZPLUS
-        } else {
-            Direction::ZMINUS
-        }
-    }
-
     #[rstest]
-    fn test_compile_port_emits_single_mpp_chunk(
-        #[values(Basis::X, Basis::Z)] boundary_basis: Basis,
-        #[values(3, 5, 7)] distance: u32,
-        #[values(true, false)] is_input: bool,
+    fn temporal_port_measures_stabilizers_and_passes_logical_operators(
+        #[values(Basis::X, Basis::Z)] basis: Basis,
+        #[values(Direction::ZPLUS, Direction::ZMINUS)] direction: Direction,
     ) {
-        let connectivity = Connectivity::ISOLATED.with_pipe(pipe_dir(is_input));
-        let template = compile_port(boundary_basis, connectivity, distance).expect("port compiles");
-
-        // Exactly one stabilizer measurement per patch tile, all from a single MPP.
-        let patch = make_normal_surface_code_patch(distance, boundary_basis);
-        let circuit = &template.program_template.circuit;
+        let connectivity = Connectivity::ISOLATED.with_pipe(direction);
+        let template = compile_port(basis, connectivity, 3).unwrap();
+        let program = &template.program_template;
+        let circuit = &program.circuit;
+        let ops = circuit.body(circuit.entry_body()).unwrap().ops();
         assert_eq!(
-            circuit.num_measurements() as usize,
-            patch.tiles().len(),
-            "one MPP record per patch stabilizer"
+            ops.iter().filter(|op| matches!(op, Op::MPP { .. })).count(),
+            1
         );
-        let mpp_count = circuit
-            .body(circuit.entry_body())
-            .expect("entry body exists")
-            .ops()
-            .iter()
-            .filter(|op| matches!(op, Op::MPP { .. }))
-            .count();
-        assert_eq!(mpp_count, 1, "all stabilizers ride one MPP instruction");
-    }
-
-    #[rstest]
-    fn test_port_gateway_is_passthrough(
-        #[values(Basis::X, Basis::Z)] boundary_basis: Basis,
-        #[values(true, false)] is_input: bool,
-    ) {
-        let connectivity = Connectivity::ISOLATED.with_pipe(pipe_dir(is_input));
-        let template = compile_port(boundary_basis, connectivity, 3).expect("port compiles");
-        let gateway = &template.observable_gateway;
-        assert_eq!(gateway.len(), 2, "one passthrough key per logical basis");
-
-        for pauli in [Pauli::X, Pauli::Z] {
-            let key = LocalStabilizer::new(pauli, connectivity);
-            assert!(
-                gateway.contains_key(&key),
-                "missing {pauli} passthrough key"
-            );
-            let entry = &gateway[&key];
-            assert!(
-                entry.measurements.is_empty(),
-                "gateway carries operators only"
+        // One open flow per stabilizer on the d=3 patch.
+        assert_eq!(circuit.num_measurements(), 8);
+        assert_eq!(program.boundary_flows.len(), 8);
+        for flow in &program.boundary_flows {
+            assert_eq!(
+                flow.start.is_empty(),
+                direction == Direction::ZPLUS,
+                "{flow}"
             );
             assert_eq!(
-                entry.operator_in, entry.operator_out,
-                "{pauli} face operators must be a passthrough"
-            );
-            assert!(
-                !entry.operator_in.is_empty(),
-                "{pauli} operator is non-empty"
+                flow.end.is_empty(),
+                direction == Direction::ZMINUS,
+                "{flow}"
             );
         }
-    }
-
-    #[rstest]
-    fn test_standalone_port_chunk_has_open_boundary_flow(
-        #[values(Basis::X, Basis::Z)] boundary_basis: Basis,
-        #[values(true, false)] is_input: bool,
-    ) {
-        // The single MPP chunk is open on one temporal face (it composes with
-        // the neighbouring cube), so every flow survives as boundary residual:
-        // an input port flows out toward the future cube (`start` empty), an
-        // output port flows in from the past cube (`end` empty).
-        let patch = make_normal_surface_code_patch(3, boundary_basis);
-        let chunk = make_port_mpp_chunk(&patch, is_input).unwrap();
-        let chunks = vec![ChunkOrLoop::Single(Box::new(chunk))];
-        let template = LoweringTemplate::from_chunks(chunks, ObservableGateway::new()).unwrap();
-        let boundary = &template.program_template.boundary_flows;
-        assert_eq!(boundary.len(), patch.tiles().len());
-        for flow in boundary {
-            if is_input {
-                assert!(flow.start.is_empty() && !flow.end.is_empty(), "{flow}");
-            } else {
-                assert!(!flow.start.is_empty() && flow.end.is_empty(), "{flow}");
-            }
+        for pauli in [Pauli::X, Pauli::Z] {
+            let entry = &template.observable_gateway[&LocalStabilizer::new(pauli, connectivity)];
+            assert!(entry.measurements.is_empty());
+            assert!(!entry.operator_in.is_empty());
+            assert_eq!(entry.operator_in, entry.operator_out);
         }
     }
 

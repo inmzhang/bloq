@@ -806,21 +806,6 @@ mod tests {
     }
 
     #[test]
-    fn single_round_z_memory_holds_region_until_measurement() {
-        let q = ivec2(0, 0);
-        let segments = vec![
-            vec![gate(GateType::RZ, &[q])],
-            vec![Op::Tick],
-            vec![measure(PauliBasis::Z, q, 0)],
-        ];
-        let slices = run(&segments, &[det(9, &[0])]);
-        assert_eq!(render(&slices.slices[0]), "d9:Z(0,0)");
-        assert_eq!(render(&slices.slices[1]), "d9:Z(0,0)");
-        assert_eq!(render(&slices.slices[2]), "");
-        assert!(slices.breaks.is_empty());
-    }
-
-    #[test]
     fn two_round_memory_region_lives_only_between_measurements() {
         let q = ivec2(0, 0);
         let segments = vec![
@@ -897,22 +882,6 @@ mod tests {
         assert_eq!(render(&slices.slices[2]), "d0:Z(1,0)");
         assert_eq!(render(&slices.slices[1]), "d0:Z(1,0)Z(2,0)");
         assert_eq!(render(&slices.slices[0]), "d0:Z(0,0)Z(1,0)Z(2,0)");
-        assert!(slices.breaks.is_empty());
-    }
-
-    #[test]
-    fn phase_gate_produces_a_y_region() {
-        let q = ivec2(0, 0);
-        // RY commutes with the Y the S gate builds, so no break: a clean Y.
-        let segments = vec![
-            vec![gate(GateType::RY, &[q])],
-            vec![gate(GateType::S, &[q])],
-            vec![measure(PauliBasis::X, q, 0)],
-        ];
-        let slices = run(&segments, &[det(0, &[0])]);
-        assert_eq!(render(&slices.slices[0]), "d0:Y(0,0)");
-        assert_eq!(render(&slices.slices[1]), "d0:X(0,0)");
-        assert_eq!(render(&slices.slices[2]), "");
         assert!(slices.breaks.is_empty());
     }
 

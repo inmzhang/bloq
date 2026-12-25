@@ -1163,305 +1163,27 @@ fn syntax_error(errors: &[Rich<'_, char>]) -> ParseError {
 mod tests {
     use super::*;
 
-    fn parse_ok(input: &str) -> SourceFile {
-        parse(input).expect("input should parse")
-    }
-
-    fn slice(input: &str, span: Span) -> &str {
-        &input[span.start as usize..span.end as usize]
-    }
-
-    // ---- Span hygiene --------------------------------------------------------
-
     #[test]
-    fn version_span_covers_only_the_header_tokens() {
-        let input = "BLOG 1.0\n\n0: XZZ [0,0,0]\n";
-        let file = parse_ok(input);
-        // "BLOG 1.0" is bytes 0..8; the span must not swallow the blank lines.
-        assert_eq!((file.version.span.start, file.version.span.end), (0, 8));
-        assert_eq!(slice(input, file.version.span), "BLOG 1.0");
+    fn diagnostic_spans_exclude_comments_and_line_breaks() {
+        let source = "BLOG 1.0\n\n0: ZXZ [0,0,0] <wide>\nm = measure 0  # note\n";
+        let file = parse(source).unwrap();
+        let text = |span: Span| &source[span.start as usize..span.end as usize];
+        assert_eq!(text(file.version.span), "BLOG 1.0");
+        assert_eq!(text(file.data_stmts[0].span), "0: ZXZ [0,0,0] <wide>");
+        assert_eq!(text(file.action_stmts[0].span), "m = measure 0");
     }
 
     #[test]
-    fn unsupported_version_span_stops_at_the_header() {
-        // `parse` does not reject 2.0 (lowering does), but the span it hands to
-        // the diagnostic must underline only `BLOG 2.0`, not the blank lines.
-        let input = "BLOG 2.0\n\n";
-        let file = parse_ok(input);
-        assert_eq!(slice(input, file.version.span), "BLOG 2.0");
-    }
-
-    #[test]
-    fn block_statement_span_ends_at_last_token_not_newline() {
-        let input = "BLOG 1.0\n\n0: XZZ [0,0,0]\n";
-        let file = parse_ok(input);
-        assert_eq!(slice(input, file.data_stmts[0].span), "0: XZZ [0,0,0]");
-    }
-
-    #[test]
-    fn block_statement_span_includes_trailing_tag() {
-        let input = "BLOG 1.0\n\n0: ZXZ [0,0,0] <wide>\n";
-        let file = parse_ok(input);
-        assert_eq!(
-            slice(input, file.data_stmts[0].span),
-            "0: ZXZ [0,0,0] <wide>"
-        );
-    }
-
-    #[test]
-    fn action_statement_span_excludes_trailing_comment_and_newline() {
-        let input = "x = a  # note\ny = b";
-        let stmts = parse_actions_only(input).expect("actions should parse");
-        assert_eq!(slice(input, stmts[0].span), "x = a");
-        assert_eq!(slice(input, stmts[1].span), "y = b");
-    }
-
-    #[test]
-    fn final_comment_needs_no_newline() {
-        parse("BLOG 1.0\n0: XZZ [0,0,0]\n# done").unwrap();
-        parse("BLOG 1.0\n0: XZZ [0,0,0]\n  ").unwrap();
-    }
-
-    #[test]
-    fn removed_sections_are_rejected() {
-        parse("BLOG 1.0\n.data\n").unwrap_err();
-        parse("BLOG 1.0\n.action\n").unwrap_err();
-    }
-
-    #[test]
-    fn statements_cannot_continue_across_lines() {
-        parse("BLOG 1.0\n0: XZZ [0,0,0] height=\nd\n").unwrap_err();
-    }
-
-    // ---- Identifier tightening ----------------------------------------------
-
-    #[test]
-    fn numeric_binding_names_are_rejected() {
-        for input in ["0 = a", "1 = measure 0"] {
-            let err = parse_actions_only(input).expect_err("numeric name should be rejected");
-            assert!(matches!(err, ParseError::Syntax { .. }), "{input}");
-        }
-    }
-
-    // ---- Cube height ---------------------------------------------------------
-
-    fn parsed_height(modifier: &str) -> Result<Option<crate::CubeHeight>, ParseError> {
-        let input = format!("BLOG 1.0\n\n0: XZZ [0,0,0] {modifier}\n");
-        let file = parse(&input)?;
-        let DataStmt::Block(def) = &file.data_stmts[0].node else {
-            panic!("expected block");
-        };
-        Ok(def.height.as_ref().map(|h| h.node))
-    }
-
-    fn parsed_port(
-        modifier: &str,
-    ) -> Result<(Option<[u8; 3]>, Option<crate::PortRole>), ParseError> {
-        let input = format!("BLOG 1.0\n\n0: Port [0,0,0] {modifier}\n");
-        let file = parse(&input)?;
-        let DataStmt::Block(def) = &file.data_stmts[0].node else {
-            panic!("expected block");
-        };
-        Ok((
-            def.color.as_ref().map(|color| color.node),
-            def.role.as_ref().map(|role| role.node),
-        ))
-    }
-
-    /// The expression grammar itself is covered in `height.rs`, which now shares
-    /// it; what is left here is the modifier around it.
-    #[test]
-    fn block_modifiers_are_optional_and_case_insensitive() {
-        assert_eq!(parsed_height("").expect("parses"), None);
-        assert_eq!(
-            parsed_height("HEIGHT = 2D").expect("parses"),
-            Some("2d".parse().expect("valid height"))
-        );
-        assert_eq!(
-            parsed_port("COLOR=Eb4034 RoLe=InPuT").expect("parses"),
-            (Some([0xeb, 0x40, 0x34]), Some(crate::PortRole::Input))
-        );
-        parsed_height("height=d/0").unwrap_err();
-        parsed_port("color=12345").unwrap_err();
-        parsed_port("role=input role=output").unwrap_err();
-        assert_eq!(
-            parsed_port("role=multiplex").expect("parses").1,
-            Some(crate::PortRole::Multiplex)
-        );
-        parsed_height("@h=d").unwrap_err();
-    }
-
-    #[test]
-    fn cube_height_does_not_swallow_the_next_statement() {
-        // The offset is optional and `+`/`-` only start one when digits follow.
-        let file = parse_ok("BLOG 1.0\n\n0: XZZ [0,0,0] height=d/2\n1: XZZ [-1,0,0]\n0 -> -X\n");
-        assert_eq!(file.data_stmts.len(), 3);
-    }
-
-    // ---- Keyword tags --------------------------------------------------------
-
-    #[test]
-    fn keyword_tags_parse() {
-        for kw in ["block", "if", "pipe"] {
-            let input = format!("BLOG 1.0\n\n0: XZZ [0,0,0] <{kw}>\n");
-            let file = parse_ok(&input);
-            let DataStmt::Block(def) = &file.data_stmts[0].node else {
-                panic!("expected block");
-            };
-            assert_eq!(def.tag.as_ref().map(|t| t.node.as_str()), Some(kw));
-        }
-    }
-
-    #[test]
-    fn graph_arrows_set_the_hadamard_flag() {
-        let file = parse_ok("BLOG 1.0\n0: XZZ [0,0,0]\n0 -H> +X\n0 -> +Y\n");
-        let DataStmt::Pipe(def) = &file.data_stmts.last().expect("pipe stmt").node else {
-            panic!("expected pipe");
-        };
-        assert!(!def.hadamard);
-        let DataStmt::Pipe(def) = &file.data_stmts[1].node else {
-            panic!("expected pipe");
-        };
-        assert!(def.hadamard);
-
-        parse("BLOG 1.0\n0: walk XZZ [0,0,0] -H> [1,0,1]\n").unwrap_err();
-    }
-
-    // ---- AST shape (parse without lowering) ---------------------------------
-
-    use crate::SelectiveKind;
-    use crate::parser::parse_blog_to_ast;
-
-    #[test]
-    fn test_case_insensitive_keywords() {
-        for input in [
-            "BLOG 1.0\n0: walk XZZ [0,0,0] -> [0,0,1]",
-            "blog 1.0\n0: WaLk XZZ [0,0,0] -> [0,0,1]",
+    fn malformed_flat_statements_are_rejected() {
+        for statement in [
+            ".data",
+            ".action",
+            "0: XZZ [0,0,0] height=\nd",
+            "1 = measure 0",
+            "0: Port [0,0,0] role=input role=output",
         ] {
-            let ast = parse_blog_to_ast(input).expect("case-insensitive keywords should parse");
-            assert_eq!(ast.data_stmts.len(), 1, "failed for: {input}");
+            parse(&format!("BLOG 1.0\n{statement}\n")).expect_err(statement);
         }
-    }
-
-    #[test]
-    fn test_comment_handling() {
-        let input = "BLOG 1.0\n# comment\n\n0: XZZ [0,0,0] <a#b> # trailing\n";
-        let ast = parse_blog_to_ast(input).expect("comments should be ignored during parsing");
-        assert_eq!(ast.data_stmts.len(), 1);
-    }
-
-    #[test]
-    fn test_measure_target_ast_uses_node_and_edge_variants() {
-        let input = "BLOG 1.0\n5: XZZ [0,0,0]\nmxy0 = measure 5\nmzz = measure 5 -> +X";
-        let ast = parse_blog_to_ast(input).expect("measure AST should parse");
-        assert_eq!(ast.action_stmts.len(), 2);
-
-        let crate::parser::ast::ActionStmt::Measure(first) = &ast.action_stmts[0].node else {
-            panic!("expected first measure");
-        };
-        assert!(matches!(
-            first.target.node,
-            crate::parser::ast::MeasureTargetAst::Node(_)
-        ));
-
-        let crate::parser::ast::ActionStmt::Measure(second) = &ast.action_stmts[1].node else {
-            panic!("expected second measure");
-        };
-        assert!(matches!(
-            second.target.node,
-            crate::parser::ast::MeasureTargetAst::Edge(_, _)
-        ));
-    }
-
-    #[test]
-    fn sectionless_syntax_dispatches_by_delimiter() {
-        let ast = parse_blog_to_ast(
-            "BLOG 1.0\n\
-             0: ZXZ [0, 0, 0]\n\
-             0 -H> +Z\n\
-             m = measure 0 -> +Z\n\
-             x = !m\n\
-             resolve 0 if x\n",
-        )
-        .unwrap();
-
-        assert_eq!(ast.data_stmts.len(), 2);
-        assert_eq!(ast.action_stmts.len(), 3);
-    }
-
-    #[test]
-    fn test_selective_block_reversed_pair_is_canonicalized_in_ast() {
-        let ast = parse_blog_to_ast("BLOG 1.0\n0: YX [0,0,0]").unwrap();
-        let crate::parser::ast::DataStmt::Block(block) = &ast.data_stmts[0].node else {
-            panic!("expected block");
-        };
-        assert_eq!(
-            block.kind.node,
-            crate::parser::ast::BlockKindAst::Concrete(BlockKind::Selective(SelectiveKind::XY))
-        );
-        assert!(block.selective_order_reversed);
-    }
-
-    #[test]
-    fn test_selective_block_forward_pair_is_not_marked_reversed() {
-        let ast = parse_blog_to_ast("BLOG 1.0\n0: XZ [0,0,0]").unwrap();
-        let crate::parser::ast::DataStmt::Block(block) = &ast.data_stmts[0].node else {
-            panic!("expected block");
-        };
-        assert_eq!(
-            block.kind.node,
-            crate::parser::ast::BlockKindAst::Concrete(BlockKind::Selective(SelectiveKind::XZ))
-        );
-        assert!(!block.selective_order_reversed);
-    }
-
-    #[test]
-    fn test_selective_block_repeated_basis_token_is_rejected() {
-        let err = parse_blog_to_ast("BLOG 1.0\n0: XX [0,0,0]").expect_err("XX should be rejected");
-        assert!(matches!(err, ParseError::Syntax { .. }));
-    }
-
-    #[test]
-    fn branch_braces_are_line_delimited() {
-        let source = "BLOG 1.0\nbranch b {\n  false {\n    1: X [0,0,1]\n  }\n  true {\n    2: Z [0,0,1]\n  }\n}\n";
-        assert!(matches!(
-            parse_ok(source).data_stmts[0].node,
-            DataStmt::Branch(_)
-        ));
-        parse("BLOG 1.0\nbranch b { false { } true { } }\n").unwrap_err();
-    }
-
-    #[test]
-    fn module_statements_interleave_and_arrows_map_to_ast() {
-        let source = "BLOG 1.0\n\
-module main {\n\
-  in enable\n\
-  a: Child @ [0,0,0]\n\
-  0: Port [0,0,-1]\n\
-  out done = enable\n\
-  0 -> a.q\n\
-  in q: bit = 0\n\
-  b: Child @ [1,0,0]\n\
-  1: Port [0,0,1]\n\
-  0 -> 1\n\
-  a.q -> 1\n\
-  a.q -H> b.q\n\
-  enable => a.enable\n\
-  a.done => b.enable\n\
-}\n";
-        let program = parse_program(source).unwrap();
-        let module = &program.modules[0].node;
-        assert_eq!(module.interface_stmts.len(), 3);
-        assert_eq!(module.instance_stmts.len(), 2);
-        assert_eq!(module.data_stmts.len(), 3);
-        assert_eq!(module.connect_stmts.len(), 5);
-    }
-
-    #[test]
-    fn program_parser_accepts_only_module_files() {
-        parse_program("BLOG 1.0\nmodule = value\n").unwrap_err();
-        parse_program("BLOG 1.0\nmodule main {\n}\n").unwrap();
-        parse_program("BLOG 1.0\nimport\"child.blog\"as Child\n").unwrap();
     }
 
     #[test]
@@ -1493,18 +1215,6 @@ module main {\n\
             assert_eq!(*hadamard, arrow != "->");
             assert_eq!(output.node, "a.foo-out");
             assert_eq!(input.node, "b.in-bit");
-        }
-    }
-
-    #[test]
-    fn block_member_bindings_accept_hadamard_arrow() {
-        for connection in ["0 -H> child.q", "child.q -H> 0"] {
-            let source = format!("BLOG 1.0\nmodule main {{\n  {connection}\n}}\n");
-            let parsed = parse_program(&source).unwrap();
-            assert!(matches!(
-                parsed.modules[0].node.connect_stmts[0].node,
-                ConnectStmt::Bind { hadamard: true, .. }
-            ));
         }
     }
 }

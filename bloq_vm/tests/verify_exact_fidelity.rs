@@ -10,7 +10,7 @@
 //!
 //! This verifies normalized sampled branches, not their probabilities. Large
 //! stabilizer instruments use the scalable source-correlation Choi runner.
-//! Both CCZ factories run via `just fidelity` / `--run-ignored all`.
+//! Both CCZ factories use ideal T sources and run in the default suite.
 
 use std::collections::BTreeSet;
 
@@ -20,6 +20,7 @@ use bloq_graph::{
     Pipe,
 };
 use bloq_vm::run_bloq;
+use bloq_vm::verify::{ccz_orbit_signatures, logical_signature, signatures_match};
 use glam::ivec3;
 
 mod common;
@@ -381,8 +382,12 @@ fn phase_gradient_k4_frame_stays_evaluable() {
 // CCZ factories: absolute magic-state target
 // ==============================================================================
 
-/// Assert each frame-corrected logical state equals the ideal `CCZ|+++⟩`.
-fn assert_ccz_recovers_plus(item: GalleryItem, batches: &[(usize, u64)]) {
+/// Check each raw byproduct and the frame-corrected `CCZ|+++⟩` on the same shots.
+/// Seed 0x9 exercises the standard factory's measurement aliasing regression.
+#[rstest::rstest]
+#[case::standard(GalleryItem::CCZ4x3_6, &[(12, 0x21), (2, 0x9)])]
+#[case::tels(GalleryItem::CCZFactoryWithTels, &[(12, 0x21)])]
+fn ccz_factory_frame_recovers_plus(#[case] item: GalleryItem, #[case] batches: &[(usize, u64)]) {
     let bloq = compile_gallery(item);
     let outputs = bloq
         .logical_outputs()
@@ -397,8 +402,26 @@ fn assert_ccz_recovers_plus(item: GalleryItem, batches: &[(usize, u64)]) {
         sim.ccz(0, 1, 2)?;
         Ok(())
     });
+    let orbit = ccz_orbit_signatures();
+    let mut byproducts = BTreeSet::new();
     for &(shots, seed) in batches {
-        let report = oracle.run(&bloq, shots, seed, |_, _| Ok(()));
+        let report = oracle.run(&bloq, shots, seed, |sim, ctx| {
+            // Independently score the raw state without using compiler frames.
+            let raw: Vec<_> = ctx
+                .outputs
+                .iter()
+                .map(|out| (out, (false, false)))
+                .collect();
+            let signature = logical_signature(sim, &raw)?;
+            let member = orbit
+                .iter()
+                .position(|candidate| signatures_match(candidate, &signature))
+                .unwrap_or_else(|| {
+                    panic!("{item:?} seed={seed} shot={}: outside CCZ orbit", ctx.shot)
+                });
+            byproducts.insert(member);
+            Ok(())
+        });
         // Eight T factories share measurements at seams. Preserve the aliasing
         // regression: no MissingRecord, constant and non-vacuous detectors.
         assert!(
@@ -413,23 +436,10 @@ fn assert_ccz_recovers_plus(item: GalleryItem, batches: &[(usize, u64)]) {
             "{item:?}: no detector was evaluated"
         );
     }
-}
-
-#[test]
-#[ignore = "heavy physical fidelity (post-selecting CCZ factory, ~2s/shot \
-            debug); passes since D5 resolved ledger §8.1 — run via \
-            `just fidelity` / --run-ignored all"]
-fn ccz_4x3x6_frame_recovers_plus() {
-    // Preserve the separate aliasing regression's seed alongside fidelity shots.
-    assert_ccz_recovers_plus(GalleryItem::CCZ4x3_6, &[(12, 0x21), (2, 0x9)]);
-}
-
-#[test]
-#[ignore = "heavy physical fidelity (post-selecting CCZ factory with \
-            teleports, ~2s/shot debug); passes since D5 resolved ledger §8.1 — \
-            run via `just fidelity` / --run-ignored all"]
-fn ccz_4x3x7_tels_frame_recovers_plus() {
-    assert_ccz_recovers_plus(GalleryItem::CCZFactoryWithTels, &[(12, 0x21)]);
+    assert!(
+        byproducts.len() > 1,
+        "{item:?}: Pauli byproduct never varied"
+    );
 }
 
 // ==============================================================================
@@ -440,7 +450,8 @@ fn ccz_4x3x7_tels_frame_recovers_plus() {
 /// The compilable programs whose compiled form terminates no output worldline
 /// (spatial-port graphs close via `fill_ports_auto`; the memory/stability
 /// experiments measure everything out).
-const CLOSED_PROGRAMS: [GalleryItem; 6] = [
+const CLOSED_PROGRAMS: [GalleryItem; 7] = [
+    GalleryItem::CNOT,
     GalleryItem::ThreeCNOTs,
     GalleryItem::SteaneEncoding,
     GalleryItem::XMemory,
@@ -471,6 +482,17 @@ fn closed_programs_have_deterministic_observables() {
             "{item:?}: expected no output frames (closed program)",
         );
         let report = run_bloq(&bloq, SHOTS, SEEDS[0]).expect("run_bloq");
+        // CNOT aliases several instance measurements to one physical record.
+        // A missing alias must not silently drop all detector evaluations.
+        assert_eq!(report.discarded, 0, "{item:?}");
+        assert!(
+            report.all_detectors_constant(),
+            "{item:?}: varying detector"
+        );
+        assert!(
+            report.detectors.iter().any(|d| d.per_shot.len() == SHOTS),
+            "{item:?}: no detector evaluated in every shot"
+        );
         assert!(
             !report.observables.is_empty(),
             "{item:?}: a closed program has at least one observable row",
@@ -478,7 +500,7 @@ fn closed_programs_have_deterministic_observables() {
         for (index, observable) in report.observables.iter().enumerate() {
             assert!(
                 observable.per_shot.iter().all(|&value| !value),
-                "{item:?}: observable {index} is not deterministically false                  ({:?}) — its compiled record parity does not reproduce the                  stabilizer row",
+                "{item:?}: observable {index} is not deterministically false: {:?}",
                 observable.per_shot,
             );
         }

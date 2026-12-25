@@ -18,68 +18,23 @@ const DISTANCE: u32 = 3;
 const PHYSICAL_ERROR_PROBABILITY: f64 = 1e-3;
 
 #[test]
-fn clean_segment_text_is_unchanged() {
-    let segments = emit_bloq_stim_segments(&compile_two_cubes(DISTANCE)).expect("segments emit");
-
-    insta::assert_snapshot!("clean_segments", segments.to_text());
-}
-
-/// The two options are independent knobs on one emission, which is the whole
-/// reason they share a type: the per-function spelling could not express
-/// "noisy *and* checked" at all.
-#[test]
-fn noise_and_trust_compose_on_one_emission() {
+fn segment_pair_matches_snapshots_and_single_emissions() {
     let program = compile_two_cubes(DISTANCE);
     let noise = NoiseModel::uniform_depolarizing(PHYSICAL_ERROR_PROBABILITY);
+    let (clean, noisy) = emit_bloq_stim_segments_pair(&program, &noise).unwrap();
+    insta::assert_snapshot!("clean_segments", clean.to_text());
+    insta::assert_snapshot!("noisy_segments", noisy.to_text());
+
     let checked_noisy = BloqStimOptions::new()
         .with_noise(&noise)
         .with_trust(bloq_stim::InputTrust::Checked);
-
-    assert_eq!(
-        emit_bloq_stim_segments_with(&program, &checked_noisy)
-            .expect("checked noisy emits")
-            .to_text(),
-        emit_bloq_stim_segments_with(&program, &BloqStimOptions::new().with_noise(&noise))
-            .expect("trusted noisy emits")
-            .to_text(),
-    );
-    assert_eq!(
-        emit_bloq_stim_segments(&program).unwrap().to_text(),
-        emit_bloq_stim_segments_with(&program, &BloqStimOptions::new())
-            .unwrap()
-            .to_text(),
-    );
-}
-
-#[test]
-fn noisy_segment_text_is_unchanged() {
-    let noise = NoiseModel::uniform_depolarizing(PHYSICAL_ERROR_PROBABILITY);
-    let segments = emit_bloq_stim_segments_with(
-        &compile_two_cubes(DISTANCE),
-        &BloqStimOptions::new().with_noise(&noise),
-    )
-    .expect("segments emit");
-
-    insta::assert_snapshot!("noisy_segments", segments.to_text());
-}
-
-/// The pair entry point exists so callers stop emitting twice and asserting
-/// alignment afterwards; it must produce exactly what the two single emissions
-/// do.
-#[test]
-fn segment_pair_matches_the_two_single_emissions() {
-    let program = compile_two_cubes(DISTANCE);
-    let noise = NoiseModel::uniform_depolarizing(PHYSICAL_ERROR_PROBABILITY);
-
-    let (clean, noisy) = emit_bloq_stim_segments_pair(&program, &noise).expect("pair emits");
-
     assert_eq!(
         clean.to_text(),
         emit_bloq_stim_segments(&program).unwrap().to_text()
     );
     assert_eq!(
         noisy.to_text(),
-        emit_bloq_stim_segments_with(&program, &BloqStimOptions::new().with_noise(&noise))
+        emit_bloq_stim_segments_with(&program, &checked_noisy)
             .unwrap()
             .to_text()
     );

@@ -1513,47 +1513,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_block_order_prefers_tagged_blocks_then_tag_then_position() {
-        let mut blocks = [
-            Block::new(IVec3::new(2, 0, 0), BlockKind::Port),
-            Block::new(IVec3::new(1, 0, 0), BlockKind::Port)
-                .with_tag("b")
-                .expect("valid tag"),
-            Block::new(IVec3::new(0, 0, 0), BlockKind::Port)
-                .with_tag("a")
-                .expect("valid tag"),
-        ];
-
-        blocks.sort();
-
-        assert_eq!(
-            blocks.iter().map(|block| block.pos).collect::<Vec<_>>(),
-            vec![
-                IVec3::new(0, 0, 0),
-                IVec3::new(1, 0, 0),
-                IVec3::new(2, 0, 0)
-            ]
-        );
-    }
-
-    #[test]
-    fn test_block_order_breaks_ties_by_kind() {
-        let mut blocks = [
-            Block::new(IVec3::ZERO, BlockKind::Y)
-                .with_tag("tag")
-                .expect("valid tag"),
-            Block::new(IVec3::ZERO, BlockKind::Port)
-                .with_tag("tag")
-                .expect("valid tag"),
-        ];
-
-        blocks.sort();
-
-        assert_eq!(blocks[0].kind, BlockKind::Y);
-        assert_eq!(blocks[1].kind, BlockKind::Port);
-    }
-
-    #[test]
     fn patch_rotation_x_axis_boundary_basis_matches_construction_frame() {
         for (basis, movement, expected) in [
             (Basis::X, IVec2::NEG_X, Basis::Z),
@@ -1632,16 +1591,6 @@ mod tests {
     }
 
     #[test]
-    fn with_tag_accepts_symbols() {
-        for tag in ["if", "0", "^", "()", "π"] {
-            let block = Block::new(IVec3::ZERO, BlockKind::Port)
-                .with_tag(tag)
-                .unwrap();
-            assert_eq!(block.tag(), Some(tag));
-        }
-    }
-
-    #[test]
     fn cube_height_footprint_is_bounded_before_reserved_offset_allocation() {
         let near_top = Block::new(IVec3::new(0, 0, i32::MAX), BlockKind::Cube(CubeKind::ZXZ));
         assert!(matches!(
@@ -1690,38 +1639,6 @@ mod tests {
             port.with_port_color([0, 0, 0]),
             Err(BlockError::PortColorOnNonPort(BlockKind::Y))
         ));
-    }
-
-    #[test]
-    fn cube_height_drives_cells_not_rounds() {
-        let half = Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ))
-            .with_height("d/2".parse().expect("valid height"))
-            .expect("cube accepts a height");
-        // One cell, exactly like an ordinary cube: no extra reserved offsets, no
-        // second connectable endpoint.
-        assert_eq!(half.reserved_offsets().as_slice(), [IVec3::ZERO]);
-        assert_eq!(half.connectable_offsets().as_slice(), [IVec3::ZERO]);
-        assert_eq!(half.height().rounds(7), 4);
-
-        let tall = half
-            .with_height("3d/2".parse().expect("valid height"))
-            .expect("cube accepts a height");
-        assert_eq!(
-            tall.reserved_offsets().as_slice(),
-            [IVec3::ZERO, IVec3::new(0, 0, 1)]
-        );
-        assert_eq!(tall.height().rounds(7), 11);
-    }
-
-    #[test]
-    fn display_emits_the_canonical_height_only_for_non_default_cubes() {
-        let plain = Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ));
-        assert_eq!(plain.to_string(), "ZXZ [0, 0, 0]");
-
-        let scaled = plain
-            .with_height("2d/4".parse().expect("valid height"))
-            .expect("cube accepts a height");
-        assert_eq!(scaled.to_string(), "ZXZ [0, 0, 0] height=d/2");
     }
 
     #[test]

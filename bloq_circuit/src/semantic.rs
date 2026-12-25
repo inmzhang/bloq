@@ -618,16 +618,7 @@ mod tests {
     #[test]
     fn deserialize_recomputes_next_id_and_rejects_unsorted_records() {
         let mut registry = MeasRegistry::new();
-        registry.reserve(3, ivec2(0, 0));
-        registry.reserve(7, ivec2(1, 0));
-        let bytes = postcard::to_allocvec(&registry).expect("registry encodes into a Vec");
-        let mut restored: MeasRegistry = postcard::from_bytes(&bytes).expect("registry decodes");
-        assert_eq!(restored, registry);
-        assert_eq!(restored.record(7).unwrap().qubit, ivec2(1, 0));
-        assert!(restored.record(1).is_none());
-        assert_eq!(restored.allocate([ivec2(2, 0)]), vec![8]);
-
-        let unsorted = vec![
+        let mut records = [
             MeasRecord {
                 id: 7,
                 qubit: ivec2(1, 0),
@@ -637,46 +628,15 @@ mod tests {
                 qubit: ivec2(0, 0),
             },
         ];
-        let bytes = postcard::to_allocvec(&unsorted).expect("test wire encodes into a Vec");
-        postcard::from_bytes::<MeasRegistry>(&bytes).unwrap_err();
-    }
-
-    #[test]
-    fn meas_registry_reserves_many_in_sorted_order() {
-        let mut registry = MeasRegistry::new();
-        let mut records = vec![
-            MeasRecord {
-                id: 2,
-                qubit: ivec2(2, 0),
-            },
-            MeasRecord {
-                id: 0,
-                qubit: ivec2(0, 0),
-            },
-            MeasRecord {
-                id: 1,
-                qubit: ivec2(1, 0),
-            },
-        ];
+        let unsorted = postcard::to_allocvec(records.as_slice()).unwrap();
+        postcard::from_bytes::<MeasRegistry>(&unsorted).unwrap_err();
 
         registry.reserve_many(&mut records);
-
-        assert_eq!(
-            registry.records(),
-            &[
-                MeasRecord {
-                    id: 0,
-                    qubit: ivec2(0, 0)
-                },
-                MeasRecord {
-                    id: 1,
-                    qubit: ivec2(1, 0)
-                },
-                MeasRecord {
-                    id: 2,
-                    qubit: ivec2(2, 0)
-                },
-            ]
-        );
+        let bytes = postcard::to_allocvec(&registry).expect("registry encodes into a Vec");
+        let mut restored: MeasRegistry = postcard::from_bytes(&bytes).expect("registry decodes");
+        assert_eq!(restored, registry);
+        assert_eq!(restored.record(7).unwrap().qubit, ivec2(1, 0));
+        assert!(restored.record(1).is_none());
+        assert_eq!(restored.allocate([ivec2(2, 0)]), vec![8]);
     }
 }

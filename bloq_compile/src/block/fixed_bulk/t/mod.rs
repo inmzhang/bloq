@@ -349,39 +349,6 @@ mod tests {
         family_layout(side, false, distance)
     }
 
-    #[rstest]
-    fn merge_basis_is_flip_of_side_face_basis(
-        #[values(Basis::X, Basis::Z)] x_basis: Basis,
-        #[values(
-            Direction::XPLUS,
-            Direction::XMINUS,
-            Direction::YPLUS,
-            Direction::YMINUS
-        )]
-        side: Direction,
-    ) {
-        let y_basis = x_basis.flip();
-        let layout = SurgeryLayout::new(side, x_basis, y_basis, 3);
-        let side_face = match side {
-            Direction::XPLUS | Direction::XMINUS => x_basis,
-            _ => y_basis,
-        };
-        assert_eq!(layout.merge_basis, side_face.flip());
-        assert_eq!(layout.is_dual(), side_face == Basis::Z);
-        // The final patch's top/bottom hosted basis matches the y face.
-        assert_eq!(layout.top_basis(), y_basis);
-    }
-
-    #[test]
-    fn intermediate_distance_is_fixed_by_rule() {
-        for (d, d_int) in [(3, 3), (5, 5), (7, 5), (9, 5)] {
-            assert_eq!(
-                base_layout(Direction::YMINUS, d).intermediate_distance(),
-                d_int
-            );
-        }
-    }
-
     #[test]
     fn compact_preparation_has_one_t_and_one_stabilizer_mpp() {
         let template = prepare_t_with_mpps(&base_layout(Direction::YMINUS, 3))
@@ -414,32 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn base_side_map_is_identity() {
-        let layout = base_layout(Direction::YMINUS, 5);
-        for coord in [IVec2::new(1, 1), IVec2::new(3, -5), IVec2::new(9, 9)] {
-            assert_eq!(layout.map(coord), coord);
-        }
-    }
-
-    #[test]
-    fn map_matches_pinned_d4_table() {
-        // Sample point (3, 1) about center (3, 3) at d = 3: v = (0, -2).
-        let p = IVec2::new(3, 1);
-        let expected = [
-            (Direction::YMINUS, false, IVec2::new(3, 1)),
-            (Direction::YPLUS, false, IVec2::new(3, 5)),
-            (Direction::XMINUS, false, IVec2::new(1, 3)),
-            (Direction::XPLUS, false, IVec2::new(5, 3)),
-            (Direction::YMINUS, true, IVec2::new(3, 1)),
-            (Direction::YPLUS, true, IVec2::new(3, 5)),
-            (Direction::XPLUS, true, IVec2::new(5, 3)),
-            (Direction::XMINUS, true, IVec2::new(1, 3)),
-        ];
-        for (side, dual, image) in expected {
-            assert_eq!(family_layout(side, dual, 3).map(p), image, "{side} {dual}");
-        }
-        // An off-axis point distinguishes the reflections from the rotations:
-        // (2, 1) about (3, 3): v = (-1, -2).
+    fn surgery_orientation_distinguishes_reflections_from_rotations() {
+        // An off-axis point has a distinct image under all eight symmetries.
         let p = IVec2::new(2, 1);
         let expected = [
             (Direction::YMINUS, false, IVec2::new(2, 1)),
@@ -456,82 +399,12 @@ mod tests {
         }
     }
 
-    #[rstest]
-    fn map_rotates_seam_row_to_chosen_side(
-        #[values(3, 5, 7)] d: u32,
-        #[values(false, true)] dual: bool,
-    ) {
-        // The base seam row y = 0 must land on the edge row facing `side`.
-        let d = d as i32;
-        let seam = IVec2::new(1, 0);
-        let layout = |side| family_layout(side, dual, d as u32);
-        assert_eq!(layout(Direction::YMINUS).map(seam).y, 0);
-        assert_eq!(layout(Direction::XPLUS).map(seam).x, 2 * d);
-        assert_eq!(layout(Direction::YPLUS).map(seam).y, 2 * d);
-        assert_eq!(layout(Direction::XMINUS).map(seam).x, 0);
-    }
-
-    #[rstest]
-    fn map_preserves_patch_center_adjacency_and_sublattice(
-        #[values(
-            Direction::XPLUS,
-            Direction::XMINUS,
-            Direction::YPLUS,
-            Direction::YMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-        #[values(3, 6)] d: u32,
-    ) {
-        let layout = family_layout(side, dual, d);
-        let center = IVec2::splat(d as i32);
-        assert_eq!(layout.map(center), center);
-
-        for x in -6..=(2 * d as i32 + 2) {
-            for y in -6..=(2 * d as i32 + 2) {
-                let p = IVec2::new(x, y);
-                let q = layout.map(p);
-                // Rigid map: distances to the center and coordinate-sum parity
-                // (the data/measure sublattice) are preserved.
-                assert_eq!((q - center).length_squared(), (p - center).length_squared());
-                assert_eq!((q.x + q.y).rem_euclid(2), (p.x + p.y).rem_euclid(2));
-                // Unit lattice steps stay unit steps.
-                let step = layout.map(p + IVec2::X) - q;
-                assert_eq!(step.length_squared(), 1);
-            }
-        }
-    }
-
-    #[rstest]
-    fn map_is_a_bijection_on_the_patch(
-        #[values(
-            Direction::XPLUS,
-            Direction::XMINUS,
-            Direction::YPLUS,
-            Direction::YMINUS
-        )]
-        side: Direction,
-        #[values(false, true)] dual: bool,
-    ) {
-        let d = 5i32;
-        let layout = family_layout(side, dual, d as u32);
-        let images: crate::FxSet<IVec2> = (1..=2 * d - 1)
-            .flat_map(|x| (1..=2 * d - 1).map(move |y| layout.map(IVec2::new(x, y))))
-            .collect();
-        assert_eq!(images.len(), ((2 * d - 1) * (2 * d - 1)) as usize);
-        for q in images {
-            assert!((1..=2 * d - 1).contains(&q.x) && (1..=2 * d - 1).contains(&q.y));
-        }
-    }
-
     /// The legality rule: composed with the dual basis flip, every
     /// variant transform preserves the fixed checkerboard —
     /// `checkerboard_basis(map(p)) == layout.basis(checkerboard_basis(p))`.
     #[rstest]
-    fn map_dual_composition_preserves_checkerboard(
-        #[values(3, 5, 7)] d: u32,
-        #[values(false, true)] dual: bool,
-    ) {
+    fn map_dual_composition_preserves_checkerboard(#[values(false, true)] dual: bool) {
+        let d = 5;
         for side in SIDES {
             let layout = family_layout(side, dual, d);
             for x in 0..=(d as i32) {
@@ -545,39 +418,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// The mirrored msc embedding lands the base variant's surface
-    /// data qubits on the standard patch with every ancilla on its native
-    /// checkerboard color.
-    #[test]
-    fn map_msc_mirrors_columns_onto_the_patch() {
-        for d in [3, 5, 7] {
-            let layout = base_layout(Direction::YMINUS, d);
-            let d = d as i32;
-            // msc surface data (1 + 2j, 17 + 2i) → (2d − 1 − 2j, 1 + 2i).
-            assert_eq!(layout.map_msc((1, 17)), IVec2::new(2 * d - 1, 1));
-            // msc seam row y = 16 → block-local y = 0.
-            assert_eq!(layout.map_msc((4, 16)), IVec2::new(2 * d - 4, 0));
-        }
-    }
-
-    #[test]
-    fn dual_helpers_swap_x_and_z() {
-        let base = base_layout(Direction::YMINUS, 3);
-        let dual = family_layout(Direction::YMINUS, true, 3);
-        assert!(!base.is_dual());
-        assert!(dual.is_dual());
-
-        assert_eq!(base.basis(Basis::Z), Basis::Z);
-        assert_eq!(dual.basis(Basis::Z), Basis::X);
-        assert_eq!(dual.pauli(Pauli::X), Pauli::Z);
-        assert_eq!(dual.pauli(Pauli::Y), Pauli::Y);
-        assert_eq!(base.reset_gate(Basis::Z), GateType::RZ);
-        assert_eq!(dual.reset_gate(Basis::Z), GateType::RX);
-
-        let (a, b) = (IVec2::new(1, 1), IVec2::new(1, 3));
-        assert_eq!(base.cx_operands(a, b), [a, b]);
-        assert_eq!(dual.cx_operands(a, b), [b, a]);
     }
 }

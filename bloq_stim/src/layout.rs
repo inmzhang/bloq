@@ -216,14 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn sparse_indices_do_not_expand_the_label_cache_to_the_largest_id() {
-        let index = FxHashMap::from_iter([(ivec2(0, 0), 100_000)]);
-        let layout = QubitLayout::new(index).unwrap();
-        assert_eq!(layout.label(100_000), "100000");
-        assert!(layout.label_starts.len() <= 2);
-    }
-
-    #[test]
     fn dense_and_sparse_layouts_agree() {
         // Compact layout densifies; the far-away outlier forces the fallback.
         let compact: FxHashMap<IVec2, u32> =

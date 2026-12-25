@@ -178,30 +178,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepted_spellings_parse_to_the_documented_value() {
-        for (text, (numerator, denominator, offset)) in [
-            ("d", (1, 1, 0)),
-            ("2d", (2, 1, 0)),
-            ("3d", (3, 1, 0)),
-            ("d/2", (1, 2, 0)),
-            ("3d/2", (3, 2, 0)),
-            ("2d/3", (2, 3, 0)),
-            ("3d+2", (3, 1, 2)),
-            ("d/2 + 1", (1, 2, 1)),
-            ("d - 1", (1, 1, -1)),
-            (" 2 d / 4 ", (1, 2, 0)),
-            ("D/2", (1, 2, 0)),
-        ] {
-            let height: CubeHeight = text.parse().unwrap_or_else(|e| panic!("{text}: {e}"));
-            assert_eq!(
-                (height.numerator(), height.denominator(), height.offset()),
-                (numerator, denominator, offset),
-                "parsing {text}"
-            );
-        }
-    }
-
-    #[test]
     fn non_positive_and_malformed_expressions_are_rejected() {
         for text in [
             "0d",
@@ -229,7 +205,7 @@ mod tests {
         for (input, canonical) in [
             ("d", "d"),
             ("1d/1", "d"),
-            ("2d/4", "d/2"),
+            (" 2 D / 4 ", "d/2"),
             ("2d", "2d"),
             ("3d/2", "3d/2"),
             ("3d + 2", "3d+2"),

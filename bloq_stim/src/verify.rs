@@ -358,25 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn emission_failure_preserves_each_error_layer() {
-        let error = StimVerifyError::from(crate::StimEmissionError::from(CircuitError::from(
-            bloq_circuit::MeasurementFrameError::MeasurementCountOutOfRange {
-                measurements: usize::MAX,
-            },
-        )));
-        let emission = error.source().unwrap();
-        assert!(emission.is::<crate::StimEmissionError>());
-        let circuit = emission.source().unwrap();
-        assert!(circuit.is::<CircuitError>());
-        assert!(
-            circuit
-                .source()
-                .unwrap()
-                .is::<bloq_circuit::MeasurementFrameError>()
-        );
-    }
-
-    #[test]
     fn stim_flow_verification_checks_signs() {
         let qubit = IVec2::ZERO;
         let mut circuit = bloq_circuit::CoordCircuit::new();

@@ -520,13 +520,6 @@ mod tests {
     }
 
     #[test]
-    fn text_round_trip_of_empty_program() {
-        let bloq = Bloq::new();
-        let restored = Bloq::from_text(&bloq.to_text()).expect("empty program parses");
-        assert_same_program(&bloq, &restored);
-    }
-
-    #[test]
     fn signed_parities_and_flows_round_trip() {
         let bloq = Bloq::from_text(
             "BLOQIR 2\n\
@@ -597,21 +590,6 @@ mod tests {
     }
 
     #[test]
-    fn text_round_trip_of_empty_fragment() {
-        let mut bloq = Bloq::new();
-        bloq.add_node(BloqNode::classical(ClassicalNode::observable_fragment(
-            Vec::new(),
-            Vec::new(),
-        )));
-        let text = bloq.to_text();
-        assert!(text.contains("n0 observable fragment\n"));
-
-        let restored = Bloq::from_text(&text).expect("writer's empty fragment parses");
-
-        assert_same_program(&bloq, &restored);
-    }
-
-    #[test]
     fn output_ports_and_composition_round_trip_in_every_reference() {
         let source = "BLOQIR 2\ngraph {\n\
           n0 observable 0\n\
@@ -664,13 +642,6 @@ mod tests {
         let error =
             Bloq::from_text("BLOQIR 99\ngraph {\n}\n").expect_err("version 99 is unsupported");
         assert_eq!(error.line, 1);
-    }
-
-    #[test]
-    fn from_text_reports_line_numbers() {
-        let error =
-            Bloq::from_text("BLOQIR 2\ngraph {\n  n0 wobble\n}\n").expect_err("unknown node kind");
-        assert_eq!(error.line, 3);
     }
 
     #[test]

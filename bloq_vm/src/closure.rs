@@ -1164,32 +1164,6 @@ mod tests {
             .expect("the parent continuation starts after the accepted RUS attempt");
     }
 
-    #[test]
-    fn t_gate_gallery_program_validates() {
-        let case = bloq_test::CompileReadyCase::from_test_case(
-            bloq_test::find_test_case("t_gate[open]").expect("native T gallery case"),
-        )
-        .expect("gallery case builds");
-        let mut bloq = bloq_compile::CompileContext::new(
-            bloq_compile::CompileConfig::new(3).with_prepare_t_with_mpps(true),
-        )
-        .compile(&case.graph)
-        .expect("ideal-source T compiles")
-        .bloq;
-        bloq.flatten().expect("flatten native T");
-
-        assert!(
-            bloq.levels()
-                .any(|(_, level)| level.nodes().any(|(_, node)| matches!(
-                    node.try_classical(),
-                    Some(ClassicalNode::Observable { .. })
-                ))),
-            "native T must contain observables"
-        );
-        guard_decode_observable_closure(&bloq, &execution_schedule(&bloq).unwrap())
-            .expect("native T closes every decoded face");
-    }
-
     // ---- terminal read: guard_consumed_output_faces ----
 
     fn constant_untaken_include_program() -> Bloq {

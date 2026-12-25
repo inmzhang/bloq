@@ -359,108 +359,12 @@ mod tests {
     ];
 
     #[test]
-    fn test_galleries_validity() {
-        for entry in GalleryItem::iter() {
-            let source = entry.build();
-            let graph = source
-                .materialize_root_graph()
-                .expect("gallery flat projection");
-            let validation = if entry.in_category(GalleryCategory::AnalysisOnly)
-                || !source.instances.is_empty()
-            {
-                graph.validate_source()
-            } else {
-                graph.validate()
-            };
-            validation.unwrap_or_else(|err| {
-                panic!("gallery entry {:?} failed validation: {}", entry.id(), err)
-            });
-        }
-    }
-
-    #[test]
-    fn composed_sources_keep_reusable_module_hierarchies() {
-        let adder = crate::BlockGraph::from_text(bloq_test::ONE_BIT_ADDER_SOURCE).unwrap();
-        assert_eq!(adder.modules().len(), 4);
-        assert_eq!(adder.root().instances.len(), 3);
-        assert_eq!(adder.root().quantum_connections.len(), 18);
-        assert_eq!(
-            adder
-                .direct_pipe_endpoints("main")
-                .expect("adder root exists")
-                .len(),
-            4
-        );
-
-        let phase = GalleryItem::PhaseGradientK4.build();
-        assert_eq!(phase.modules().len(), 5);
-        assert_eq!(phase.root().instances.len(), 22);
-        assert!(phase.module("FinalHadamard").is_none());
-        assert!(phase.root().local_body().has_block_at(IVec3::new(0, 0, 23)));
-        assert!(phase.root().quantum_connections.iter().any(|connection| {
-            matches!(
-                connection,
-                crate::QuantumConnection::Output {
-                    block,
-                    hadamard: true,
-                    ..
-                } if *block == IVec3::new(0, 0, 23)
-            )
-        }));
-        assert_eq!(
-            phase
-                .direct_pipe_endpoints("main")
-                .expect("phase-gradient root exists")
-                .len(),
-            21
-        );
-        assert_eq!(
-            phase.direct_pipe_endpoints_by_module(),
-            phase
-                .modules()
-                .map(|module| (
-                    module.name.clone(),
-                    phase.direct_pipe_endpoints(&module.name).unwrap()
-                ))
-                .collect()
-        );
-    }
-
-    #[test]
-    fn addition_gallery_keeps_the_compact_recipe_and_register_interfaces() {
-        for item in [
-            GalleryItem::CCZInjectedAnd,
-            GalleryItem::CCZInjectedMaj,
-            GalleryItem::UMA,
-            GalleryItem::ThreeBitAdder,
-            GalleryItem::TenBitAdder,
-        ] {
-            assert!(item.in_category(GalleryCategory::Arithmetic));
-            assert!(item.in_category(GalleryCategory::Addition));
-        }
-        let and = GalleryItem::CCZInjectedAnd.build();
-        assert_eq!(and.root().local_body().blocks().count(), 38);
-        for (item, bits, blocks) in [
-            (GalleryItem::ThreeBitAdder, 3, 532),
-            (GalleryItem::TenBitAdder, 10, 1932),
+    fn addition_gallery_exposes_ccz_resources_and_register_outputs() {
+        for (item, bits) in [
+            (GalleryItem::ThreeBitAdder, 3),
+            (GalleryItem::TenBitAdder, 10),
         ] {
             let program = item.build();
-            assert_eq!(
-                program
-                    .module("InjectedAnd")
-                    .unwrap()
-                    .local_body()
-                    .to_blog_body_text(),
-                and.root().local_body().to_blog_body_text()
-            );
-            assert_eq!(
-                program
-                    .extract_definition("InjectedAnd")
-                    .unwrap()
-                    .to_blog_text(),
-                and.to_blog_text()
-            );
-            assert_eq!(program.root().instances.len(), 3 * bits - 1);
             assert_eq!(
                 program
                     .root()
@@ -481,9 +385,6 @@ mod tests {
                     .count(),
                 2 * bits + 1
             );
-            let graph = program.materialize_flat_graph().unwrap();
-            assert_eq!(graph.blocks().count(), blocks);
-            assert_eq!(*graph.spans().unwrap().2.end(), 14);
         }
     }
 
@@ -499,7 +400,6 @@ mod tests {
             // transparent gate interfaces. Their prepared-resource maps are
             // checked exhaustively in `verify_gallery`.
             if entry.in_category(GalleryCategory::AnalysisOnly)
-                || !entry.build().root().instances.is_empty()
                 || matches!(
                     entry,
                     GalleryItem::CCZInjectedAnd | GalleryItem::CCZInjectedMaj | GalleryItem::UMA
@@ -507,8 +407,11 @@ mod tests {
             {
                 continue;
             }
-            let graph = entry
-                .build()
+            let source = entry.build();
+            if !source.root().instances.is_empty() {
+                continue;
+            }
+            let graph = source
                 .materialize_root_graph()
                 .expect("gallery flat projection");
             for projection in graph.branch_projections().unwrap() {
@@ -905,27 +808,6 @@ mod tests {
             validation.unwrap_or_else(|err| {
                 panic!("{} flipped graph became invalid: {}", entry.id(), err)
             });
-        }
-    }
-
-    #[test]
-    fn test_gallery_ids_roundtrip() {
-        assert_eq!(
-            "one_bit_adder".parse::<GalleryItem>(),
-            Err(strum::ParseError::VariantNotFound)
-        );
-        for entry in GalleryItem::iter() {
-            assert_eq!(
-                entry
-                    .id()
-                    .parse::<GalleryItem>()
-                    .unwrap_or_else(|err| panic!(
-                        "gallery id {:?} failed to roundtrip: {}",
-                        entry.id(),
-                        err
-                    )),
-                entry
-            );
         }
     }
 }

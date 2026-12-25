@@ -1973,128 +1973,61 @@ graph {
     fn measurement_controlled_pauli_stays_before_a_following_reset() {
         let control = ivec2(0, 0);
         let target = ivec2(1, 0);
-        let spectator = ivec2(2, 0);
-        let mut circuit = CoordCircuit::new();
-        circuit.do_gate(GateType::RX, [control]).unwrap();
-        let m0 = circuit.measure(PauliBasis::Z, [control])[0];
-        circuit.tick();
-        circuit.measure(PauliBasis::Z, [spectator]);
-        circuit
-            .body_mut(circuit.entry_body())
-            .unwrap()
-            .ops_mut()
-            .push(Op::ConditionalPauli(vec![ConditionalCorrection {
-                pauli: PauliBasis::X,
-                control: m0,
-                target,
-            }]));
-        circuit.do_gate(GateType::RZ, [target]).unwrap();
-        circuit.tick();
-        let final_measurement = circuit.measure(PauliBasis::Z, [target])[0];
+        for same_tick in [true, false] {
+            let mut circuit = CoordCircuit::new();
+            circuit.do_gate(GateType::RX, [control]).unwrap();
+            if same_tick {
+                circuit.tick();
+            }
+            let m0 = circuit.measure(PauliBasis::Z, [control])[0];
+            if !same_tick {
+                circuit.tick();
+                circuit.measure(PauliBasis::Z, [ivec2(2, 0)]);
+            }
+            circuit
+                .body_mut(circuit.entry_body())
+                .unwrap()
+                .ops_mut()
+                .push(Op::ConditionalPauli(vec![ConditionalCorrection {
+                    pauli: PauliBasis::X,
+                    control: m0,
+                    target,
+                }]));
+            circuit.do_gate(GateType::RZ, [target]).unwrap();
+            circuit.tick();
+            let final_measurement = circuit.measure(PauliBasis::Z, [target])[0];
 
-        let ops = circuit
-            .body(circuit.entry_body())
-            .expect("entry body")
-            .ops();
-        let moments = moment_segments(ops);
-        assert!(matches!(
-            moments[2].ops.as_slice(),
-            [Op::Measure { .. }, Op::ConditionalPauli(_)]
-        ));
-        assert!(matches!(
-            moments[3].ops.as_slice(),
-            [Op::Gate {
-                gate: GateType::RZ,
-                ..
-            }]
-        ));
-
-        let mut bloq = Bloq::new();
-        let template = bloq.add_template(BloqTemplate::new(circuit));
-        let mut node = BloqNode::from_members(vec![]);
-        node.expect_quantum_mut().instances = single_instance(0, template);
-        node.expect_quantum_mut().detectors = vec![crate::NodeDetector {
-            parity: DetectorParity::from_measurements([instance_measurement(0, final_measurement)]),
-            coords: None,
-        }];
-        let node = bloq.add_node(node);
-
-        let slices = program_detector_slices(&bloq).unwrap();
-        assert!(slices.breaks.is_empty());
-        let timeline = &slices.per_node[&NodeRef::top_level(node)].0;
-        assert_eq!(timeline.len(), 5, "feedforward adds no visible moment");
-        assert!(timeline[..3].iter().all(Vec::is_empty));
-        assert_eq!(
-            timeline[3][0].terms,
-            vec![RegionTerm {
-                qubit: target,
-                pauli: PauliBasis::Z,
-            }],
-            "the reset erases the earlier correction before it can depend on m0"
-        );
-    }
-
-    #[test]
-    fn same_tick_measurement_control_stays_before_a_following_reset() {
-        let control = ivec2(0, 0);
-        let target = ivec2(1, 0);
-        let mut circuit = CoordCircuit::new();
-        circuit.do_gate(GateType::RX, [control]).unwrap();
-        circuit.tick();
-        let m0 = circuit.measure(PauliBasis::Z, [control])[0];
-        circuit
-            .body_mut(circuit.entry_body())
-            .unwrap()
-            .ops_mut()
-            .push(Op::ConditionalPauli(vec![ConditionalCorrection {
-                pauli: PauliBasis::X,
-                control: m0,
-                target,
-            }]));
-        circuit.do_gate(GateType::RZ, [target]).unwrap();
-        circuit.tick();
-        let final_measurement = circuit.measure(PauliBasis::Z, [target])[0];
-
-        let ops = circuit
-            .body(circuit.entry_body())
-            .expect("entry body")
-            .ops();
-        let moments = moment_segments(ops);
-        assert!(matches!(
-            moments[1].ops.as_slice(),
-            [Op::Measure { .. }, Op::ConditionalPauli(_)]
-        ));
-        assert!(matches!(
-            moments[2].ops.as_slice(),
-            [Op::Gate {
-                gate: GateType::RZ,
-                ..
-            }]
-        ));
-
-        let mut bloq = Bloq::new();
-        let template = bloq.add_template(BloqTemplate::new(circuit));
-        let mut node = BloqNode::from_members(vec![]);
-        node.expect_quantum_mut().instances = single_instance(0, template);
-        node.expect_quantum_mut().detectors = vec![crate::NodeDetector {
-            parity: DetectorParity::from_measurements([instance_measurement(0, final_measurement)]),
-            coords: None,
-        }];
-        let node = bloq.add_node(node);
-
-        let slices = program_detector_slices(&bloq).unwrap();
-        assert!(slices.breaks.is_empty());
-        let timeline = &slices.per_node[&NodeRef::top_level(node)].0;
-        assert_eq!(timeline.len(), 4, "feedforward adds no visible moment");
-        assert!(timeline[..2].iter().all(Vec::is_empty));
-        assert_eq!(
-            timeline[2][0].terms,
-            vec![RegionTerm {
-                qubit: target,
-                pauli: PauliBasis::Z,
-            }],
-            "the reset erases the correction before it can depend on m0"
-        );
+            let mut bloq = Bloq::new();
+            let template = bloq.add_template(BloqTemplate::new(circuit));
+            let mut node = BloqNode::from_members(vec![]);
+            node.expect_quantum_mut().instances = single_instance(0, template);
+            node.expect_quantum_mut().detectors = vec![crate::NodeDetector {
+                parity: DetectorParity::from_measurements([instance_measurement(
+                    0,
+                    final_measurement,
+                )]),
+                coords: None,
+            }];
+            let node = bloq.add_node(node);
+            let slices = program_detector_slices(&bloq).unwrap();
+            assert!(slices.breaks.is_empty());
+            let timeline = &slices.per_node[&NodeRef::top_level(node)].0;
+            let reset = if same_tick { 2 } else { 3 };
+            assert_eq!(
+                timeline.len(),
+                reset + 2,
+                "feedforward adds no visible moment"
+            );
+            assert!(timeline[..reset].iter().all(Vec::is_empty));
+            assert_eq!(
+                timeline[reset][0].terms,
+                [RegionTerm {
+                    qubit: target,
+                    pauli: PauliBasis::Z
+                }],
+                "the reset erases the earlier correction before it can depend on m0"
+            );
+        }
     }
 
     #[test]

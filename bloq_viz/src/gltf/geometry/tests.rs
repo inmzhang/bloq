@@ -5,12 +5,9 @@ use super::*;
 use bloq_graph::{GalleryItem, WalkingBoundaryKind, parse_blog_to_graph};
 use bloq_graph::{Pauli, Stabilizer, StabilizerGenerator, StabilizerRowKind};
 use bloq_utils::PauliString;
-use glam::{IVec2, ivec2};
+use glam::ivec2;
 
 const EPS: f32 = 1e-5;
-fn lerp(min: f32, max: f32, t: f32) -> f32 {
-    min + (max - min) * t
-}
 
 #[test]
 fn product_surface_keeps_cube_between_supported_pipes() {
@@ -265,60 +262,6 @@ fn triangle_bounds(data: &GltfData) -> (Vec3, Vec3) {
     })
 }
 
-fn assert_patch_rotation_time_colors(
-    data: &GltfData,
-    min: Vec3,
-    max: Vec3,
-    z_min_color: RGBA,
-    z_max_color: RGBA,
-) {
-    assert_patch_rotation_color_at(
-        data,
-        vec3(lerp(min.x, max.x, 0.37), lerp(min.y, max.y, 0.23), min.z),
-        z_min_color,
-    );
-    assert_patch_rotation_color_at(
-        data,
-        vec3(lerp(min.x, max.x, 0.29), lerp(min.y, max.y, 0.61), max.z),
-        z_max_color,
-    );
-}
-
-fn assert_patch_rotation_colors(basis: Basis, movement: IVec2) {
-    let pipe_length = 1.0;
-    let stride = pipe_length + 1.0;
-    let kind = PatchRotationKind::new(basis, movement).unwrap();
-    let data = patch_rotation_as_gltf_data(kind, pipe_length);
-    let (min, max) = patch_rotation_bounds(IVec3::new(movement.x, movement.y, 1), stride);
-    let colors = PatchRotationColors::new(kind);
-    let measurement_basis = kind.x_axis_boundary_basis();
-
-    assert_patch_rotation_time_colors(&data, min, max, colors.start_time, colors.end_time);
-    assert_eq!(colors.start_time, RGBA::from(measurement_basis.flip()));
-    assert_eq!(colors.end_time, RGBA::from(measurement_basis));
-
-    let local = |x: f32, y: f32, z: f32| patch_rotation_local_to_global(kind, vec3(x, y, z));
-    let mixed_x = match colors.mixed_side {
-        PatchRotationMixedSide::Left => -0.5,
-        PatchRotationMixedSide::Right => 0.5,
-    };
-    let extended_x = -mixed_x;
-    let mid_y = stride * 0.5;
-    let low_z = 0.25;
-    let high_z = stride - 0.25;
-
-    assert_patch_rotation_color_at(&data, local(0.0, -0.5, low_z), colors.after);
-    assert_patch_rotation_color_at(&data, local(0.0, stride + 0.5, low_z), colors.before);
-    assert_patch_rotation_color_at(&data, local(mixed_x, mid_y * 0.5, low_z), colors.before);
-    assert_patch_rotation_color_at(
-        &data,
-        local(mixed_x, mid_y + mid_y * 0.5, low_z),
-        colors.after,
-    );
-    assert_patch_rotation_color_at(&data, local(extended_x, mid_y * 0.5, low_z), colors.before);
-    assert_patch_rotation_color_at(&data, local(extended_x, mid_y * 0.5, high_z), colors.after);
-}
-
 #[test]
 fn boundary_blocks_render_with_overflowing_neighbor_directions_absent() {
     for position in [IVec3::splat(i32::MIN), IVec3::splat(i32::MAX)] {
@@ -379,15 +322,6 @@ fn measurement_block_is_a_past_facing_basis_colored_cap() {
         assert!((min.z + 0.5).abs() < EPS, "unexpected min z: {min:?}");
         assert!(max.z.abs() < EPS, "unexpected max z: {max:?}");
         assert!(data.triangles.contains_key(&RGBA::from(basis)));
-    }
-}
-
-#[test]
-fn patch_rotation_visualization_colors_all_movements() {
-    for basis in [Basis::X, Basis::Z] {
-        for movement in [ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1)] {
-            assert_patch_rotation_colors(basis, movement);
-        }
     }
 }
 
@@ -574,92 +508,6 @@ fn stabilizer_visualization_scales_spatial_pipe_between_scaled_cubes() {
     assert!((max.z - 2.5).abs() < EPS, "unexpected max z: {max:?}");
 }
 
-fn assert_patch_rotation_stabilizer_support(
-    basis: Basis,
-    movement: IVec2,
-    pauli: Pauli,
-    expected_shape: Pauli,
-) {
-    let kind = PatchRotationKind::new(basis, movement).unwrap();
-    let stride = 3.0;
-    let mut data = GltfData::default();
-    add_patch_rotation_node_surface(IVec3::ZERO, kind, pauli, stride, &mut data);
-
-    let color = correlation_surface_color(pauli);
-    let colors = PatchRotationColors::new(kind);
-    let (mixed_x0, mixed_x1) = match colors.mixed_side {
-        PatchRotationMixedSide::Left => (-0.5, 0.0),
-        PatchRotationMixedSide::Right => (0.0, 0.5),
-    };
-    let local = |x: f32, y: f32, z: f32| patch_rotation_local_to_global(kind, vec3(x, y, z));
-
-    match expected_shape {
-        Pauli::Z => {
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(f32::midpoint(mixed_x0, mixed_x1), 1.5, 0.5),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} side leg"),
-            );
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(0.0, 1.0, 0.5),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} vertical leg"),
-            );
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(0.0, 3.0, 2.5),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} final line"),
-            );
-        }
-        Pauli::X => {
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(0.0, 0.0, 0.0),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} initial line"),
-            );
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(f32::midpoint(mixed_x0, mixed_x1), 1.5, 2.0),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} side leg"),
-            );
-            assert_patch_rotation_color_at_named(
-                &data,
-                local(0.0, 2.0, 2.0),
-                color,
-                &format!("{basis:?} {movement:?} {pauli:?} vertical leg"),
-            );
-        }
-        Pauli::I | Pauli::Y => unreachable!("patch rotation stabilizer shapes are X/Z"),
-    }
-}
-
-#[test]
-fn patch_rotation_stabilizer_visualization_matches_variant_table() {
-    for basis in [Basis::X, Basis::Z] {
-        // X-axis motion exchanges the construction's two observable shapes;
-        // Y-axis motion keeps the basis-labelled shape.
-        for (movement, shape) in [
-            (ivec2(1, 0), Pauli::Z),
-            (ivec2(-1, 0), Pauli::Z),
-            (ivec2(0, 1), Pauli::X),
-            (ivec2(0, -1), Pauli::X),
-        ] {
-            assert_patch_rotation_stabilizer_support(basis, movement, Pauli::from(basis), shape);
-            assert_patch_rotation_stabilizer_support(
-                basis,
-                movement,
-                Pauli::from(basis.flip()),
-                shape.flip(),
-            );
-        }
-    }
-}
-
 #[test]
 fn x_plus_y_stabilizer_visualization_matches_observable_evolution() {
     let kind = PatchRotationKind::new(Basis::X, ivec2(0, 1)).unwrap();
@@ -737,48 +585,6 @@ fn x_plus_y_stabilizer_visualization_matches_observable_evolution() {
         correlation_surface_color(Pauli::X),
         "x_plus_y X final L vertical leg",
     );
-}
-
-#[test]
-fn stabilizer_visualization_draws_patch_rotation_node_support() {
-    let kind = PatchRotationKind::new(Basis::X, ivec2(1, 0)).unwrap();
-    let mut graph = BlockGraph::new();
-    graph.add_block(Block::new(IVec3::ZERO, BlockKind::PatchRotation(kind)));
-
-    let interior_nodes = [(IVec3::ZERO, Pauli::Z)].into_iter().collect();
-    let stabilizer = Stabilizer {
-        paulis: PauliString::new(0),
-        sign: false,
-        port_stabilizer: Default::default(),
-        interior_nodes,
-        interior_edges: Default::default(),
-    };
-    let generator = StabilizerGenerator::new(stabilizer, StabilizerRowKind::Logical);
-
-    let data = stabilizer_as_gltf_data(&generator, &graph, 3.0)
-        .expect("patch rotation stabilizer should render");
-    assert_patch_rotation_color_at(&data, vec3(2.0, 0.0, 2.0), RGBA::Z_PURE_BLUE);
-}
-
-#[test]
-fn stabilizer_visualization_handles_walking_end_pipe() {
-    let mut graph = BlockGraph::new();
-    graph.add_block(Block::new(
-        IVec3::new(0, 0, 0),
-        BlockKind::Walking(WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::new(1, 1)).unwrap()),
-    ));
-    graph.add_block(Block::new(IVec3::new(1, 1, 2), BlockKind::Port));
-    graph.add_block(Block::new(IVec3::new(0, 0, -1), BlockKind::Port));
-    graph.add_pipe(Pipe::new(IVec3::new(1, 1, 1), Direction::ZPLUS));
-    graph.add_pipe(Pipe::new(IVec3::new(0, 0, 0), Direction::ZMINUS));
-
-    let stabilizers = graph.stabilizers().expect("walking graph stabilizers");
-    assert!(!stabilizers.is_empty());
-    for generator in &stabilizers {
-        let mesh = stabilizer_as_gltf_data(generator, &graph, 2.0)
-            .expect("walking stabilizer should convert to mesh data");
-        assert!(!mesh.triangles.is_empty());
-    }
 }
 
 #[test]

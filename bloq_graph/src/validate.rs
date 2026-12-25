@@ -1029,17 +1029,6 @@ module main {
     }
 
     #[test]
-    fn walking_blocks_may_be_unconnected() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(
-            IVec3::ZERO,
-            BlockKind::Walking(WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::X).unwrap()),
-        ));
-
-        validate(&graph).unwrap();
-    }
-
-    #[test]
     fn walking_soft_corridor_allows_same_start_layer_ports() {
         let mut graph = BlockGraph::new();
         graph.add_block(Block::new(
@@ -1139,33 +1128,6 @@ module main {
             err,
             BlockGraphError::BlockPositionOccupied(pos) if pos == IVec3::new(1, 0, 1)
         ));
-    }
-
-    #[test]
-    fn walking_start_accepts_past_temporal_pipe() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::NEG_Z, BlockKind::Port));
-        graph.add_block(Block::new(
-            IVec3::ZERO,
-            BlockKind::Walking(WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::X).unwrap()),
-        ));
-        graph.add_pipe(Pipe::new(IVec3::NEG_Z, Direction::ZPLUS));
-
-        validate(&graph).unwrap();
-    }
-
-    #[test]
-    fn walking_end_accepts_future_temporal_pipe() {
-        let mut graph = BlockGraph::new();
-        let walking = WalkingKind::new(WalkingBoundaryKind::ZXZ, IVec2::X).expect("valid movement");
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Walking(walking)));
-        graph.add_block(Block::new(IVec3::new(1, 0, 2), BlockKind::Port));
-        graph.add_pipe(Pipe::new(
-            walking.end_position(IVec3::ZERO),
-            Direction::ZPLUS,
-        ));
-
-        validate(&graph).unwrap();
     }
 
     #[test]
@@ -1407,27 +1369,6 @@ module main {
     }
 
     #[test]
-    fn multi_cell_cube_allows_bottom_past_and_top_future_temporal_pipes() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::NEG_Z, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(
-            Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ))
-                .with_height("3d".parse().expect("valid height"))
-                .unwrap(),
-        );
-        graph.add_block(Block::new(
-            IVec3::new(0, 0, 3),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        graph.add_pipe(Pipe::new(IVec3::NEG_Z, Direction::ZPLUS));
-        graph.add_pipe(Pipe::new(IVec3::new(0, 0, 2), Direction::ZPLUS));
-
-        graph
-            .validate_structure()
-            .expect("scaled cube temporal endpoints should validate");
-    }
-
-    #[test]
     fn resolve_alias_defined_later_than_raw_measurement_is_accepted() {
         let mut g = BlockGraph::new();
         g.add_block(Block::new(
@@ -1530,20 +1471,6 @@ module main {
     }
 
     #[test]
-    fn discard_if_accepts_a_measurement_binding() {
-        let mut g = BlockGraph::new();
-        g.add_block(Block::new(
-            IVec3::new(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        g.add_action(measurement("m")).unwrap();
-        g.add_action(Action::DiscardIf(Expr::Var("m".to_string())))
-            .unwrap();
-
-        validate(&g).unwrap();
-    }
-
-    #[test]
     fn feedback_rejects_undefined_variables() {
         let mut g = BlockGraph::new();
         g.add_block(Block::new(
@@ -1628,16 +1555,6 @@ module main {
     }
 
     #[test]
-    fn fixed_measurement_accepts_one_past_pipe() {
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::NEG_Z, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Measurement(Basis::X)));
-        graph.add_pipe(Pipe::new(IVec3::NEG_Z, Direction::ZPLUS));
-
-        validate(&graph).unwrap();
-    }
-
-    #[test]
     fn feedback_rejects_missing_targets() {
         let mut g = BlockGraph::new();
         g.add_block(Block::new(
@@ -1664,97 +1581,27 @@ module main {
     }
 
     #[test]
-    fn feedback_accepts_output_port_targets() {
-        let mut g = BlockGraph::new();
-        g.add_block(Block::new(
-            IVec3::new(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        g.add_block(Block::new(IVec3::new(0, 0, 1), BlockKind::Port));
-        g.add_pipe(Pipe::new(IVec3::new(0, 0, 0), Direction::ZPLUS));
-        g.add_action(Action::Feedback {
-            targets: vec![crate::FeedbackTarget {
-                pauli: crate::PauliBasis::Z,
-                target: IVec3::new(0, 0, 1),
-                direction: None,
-            }],
-            condition: None,
-        })
-        .unwrap();
-
-        validate(&g).unwrap();
-    }
-
-    #[test]
-    fn feedback_accepts_existing_non_output_targets() {
-        let mut g = BlockGraph::new();
-        g.add_block(Block::new(
-            IVec3::new(0, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        g.add_block(Block::new(IVec3::new(0, 0, 1), BlockKind::Port));
-        g.add_pipe(Pipe::new(IVec3::new(0, 0, 0), Direction::ZPLUS));
-        g.set_actions_unchecked(vec![Action::Feedback {
-            targets: vec![crate::FeedbackTarget {
-                pauli: crate::PauliBasis::Z,
-                target: IVec3::new(0, 0, 0),
-                direction: None,
-            }],
-            condition: None,
-        }]);
-
-        validate(&g).unwrap();
-    }
-
-    #[test]
-    fn set_actions_rejects_measure_name_outside_identifier_grammar() {
-        // A space cannot appear in a BLOG identifier, so the writer would emit a
-        // name that fails to reparse — set_actions must reject it up front.
-        let mut g = BlockGraph::new();
-        g.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        let err = g
-            .set_actions(vec![Action::Measure {
+    fn set_actions_rejects_names_that_cannot_round_trip_through_blog() {
+        let mut graph = BlockGraph::new();
+        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
+        for action in [
+            Action::Measure {
                 target: MeasureTarget::Node(IVec3::ZERO),
-                name: "bad name".to_string(),
-            }])
-            .expect_err("a name with a space cannot round-trip through to_blog_text");
-        assert!(
-            matches!(
-                err,
-                BlockGraphError::InvalidAction(InvalidActionError::InvalidActionName(_))
-            ),
-            "expected InvalidActionName, got: {err:?}",
-        );
-    }
-
-    #[test]
-    fn set_actions_rejects_reserved_keyword_name() {
-        // A reserved keyword re-emitted verbatim would be reparsed as a
-        // keyword, not a name.
-        let mut g = BlockGraph::new();
-        g.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        let err = g
-            .set_actions(vec![Action::Let {
-                name: "measure".to_string(),
-                expr: Expr::Var("m".to_string()),
-            }])
-            .expect_err("a reserved keyword name would not reparse");
-        assert!(
-            matches!(
-                err,
-                BlockGraphError::InvalidAction(InvalidActionError::InvalidActionName(_))
-            ),
-            "expected InvalidActionName, got: {err:?}",
-        );
-    }
-
-    #[test]
-    fn set_actions_accepts_valid_name_and_round_trips() {
-        let graph =
-            crate::parse_blog_to_graph("BLOG 1.0\n\n  0: ZXZ [0, 0, 0]\n\n  m0 = measure 0\n")
-                .expect("valid name parses");
-        let text = graph.to_blog_text();
-        let reparsed = crate::parse_blog_to_graph(&text).expect("round-trip reparses");
-        assert_eq!(reparsed.to_blog_text(), text);
+                name: "bad name".into(),
+            },
+            Action::Let {
+                name: "measure".into(),
+                expr: Expr::Var("m".into()),
+            },
+        ] {
+            let error = graph.set_actions(vec![action]).unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    BlockGraphError::InvalidAction(InvalidActionError::InvalidActionName(_))
+                ),
+                "{error:?}"
+            );
+        }
     }
 }

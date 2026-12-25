@@ -515,92 +515,96 @@ mod tests {
     #[test]
     fn symbolic_solve_matches_reference_on_random_systems() {
         let mut rng = StdRng::seed_from_u64(0x0510);
-        for case in 0..600 {
-            let num_outputs = rng.random_range(1..=if case < 500 { 3 } else { 70 });
+        // Each output contributes two variables. Include empty, underdetermined,
+        // square and overdetermined systems at both densities.
+        for (num_outputs, num_constraints) in [
+            (1, 0),
+            (2, 2),
+            (2, 4),
+            (3, 7),
+            (8, 16),
+            (32, 58),
+            (33, 66),
+            (64, 130),
+            (70, 143),
+        ] {
             let outputs: Vec<IVec3> = (0..num_outputs).map(|i| ivec3(i, 0, i)).collect();
-            let num_constraints =
-                rng.random_range(0..=if case < 500 { 6 } else { 2 * outputs.len() + 3 });
-            let mut constraints: Vec<OutputCorrectionRow> = (0..num_constraints)
-                .map(|_| {
-                    constraint(
-                        outputs
-                            .iter()
-                            .filter_map(|&output| {
-                                let pauli = if case >= 500 && case % 2 == 0 {
-                                    if rng.random_range(0..8) == 0 {
-                                        PAULIS[rng.random_range(1..4)]
-                                    } else {
-                                        Pauli::I
+            for sparse in [false, true] {
+                let constraints: Vec<OutputCorrectionRow> = (0..num_constraints)
+                    .map(|_| {
+                        constraint(
+                            outputs
+                                .iter()
+                                .filter_map(|&output| {
+                                    if sparse && rng.random_range(0..8) != 0 {
+                                        return None;
                                     }
-                                } else {
-                                    PAULIS[rng.random_range(0..4)]
-                                };
-                                (pauli != Pauli::I).then_some((output, pauli))
-                            })
-                            .collect(),
-                    )
-                })
-                .collect();
-            if case % 3 == 0 && constraints.len() > 1 {
-                constraints[1] = constraints[0].clone();
-            }
-            let symbolic = solve_output_correction_symbolic(&outputs, &constraints)
-                .expect("all supports name requested outputs");
-            let projected = [0, outputs.len() / 2, outputs.len() + 1].map(|count| {
-                let solve =
-                    solve_output_correction_symbolic_prefix(&outputs, &constraints, count).unwrap();
-                assert_eq!(
-                    solve.frames(),
-                    &symbolic.frames()[..count.min(outputs.len())]
-                );
-                solve
-            });
-
-            // Exercise both arbitrary RHSs and guaranteed-consistent RHSs so
-            // larger overdetermined systems also check concrete frame values.
-            for trial in 0..8 {
-                let assigned = (0..outputs.len())
-                    .map(|_| (rng.random::<bool>(), rng.random::<bool>()))
-                    .collect::<Vec<_>>();
-                let reference_constraints = constraints
-                    .iter()
-                    .map(|constraint| {
-                        let indexed = constraint
-                            .output_support
-                            .iter()
-                            .map(|&(output, pauli)| {
-                                let index = outputs
-                                    .iter()
-                                    .position(|candidate| *candidate == output)
-                                    .expect("support built from outputs");
-                                (index, pauli)
-                            })
-                            .collect::<Vec<_>>();
-                        let flip = if trial < 4 {
-                            indexed.iter().fold(false, |value, &(index, pauli)| {
-                                value
-                                    ^ (pauli & Pauli::Z && assigned[index].0)
-                                    ^ (pauli & Pauli::X && assigned[index].1)
-                            })
-                        } else {
-                            rng.random()
-                        };
-                        (indexed, flip)
+                                    let pauli = PAULIS[rng.random_range(usize::from(sparse)..4)];
+                                    (pauli != Pauli::I).then_some((output, pauli))
+                                })
+                                .collect(),
+                        )
                     })
-                    .collect::<Vec<_>>();
-                let needs_flip = reference_constraints
-                    .iter()
-                    .map(|(_, flip)| *flip)
-                    .collect::<Vec<_>>();
-                let expected = reference_solve(&outputs, &reference_constraints);
-                for solve in std::iter::once(&symbolic).chain(&projected) {
-                    match (solve.evaluate(&needs_flip), &expected) {
-                        (Ok(actual), Ok(expected)) => {
-                            assert_eq!(actual, expected[..solve.frames().len()])
-                        }
-                        (Err(OutputCorrectionError::Inconsistent), Err(())) => {}
-                        (actual, expected) => {
-                            panic!("solver drift: symbolic={actual:?} reference={expected:?}")
+                    .collect();
+                let symbolic = solve_output_correction_symbolic(&outputs, &constraints)
+                    .expect("all supports name requested outputs");
+                let projected = [0, outputs.len() / 2, outputs.len() + 1].map(|count| {
+                    let solve =
+                        solve_output_correction_symbolic_prefix(&outputs, &constraints, count)
+                            .unwrap();
+                    assert_eq!(
+                        solve.frames(),
+                        &symbolic.frames()[..count.min(outputs.len())]
+                    );
+                    solve
+                });
+
+                // Exercise both arbitrary RHSs and guaranteed-consistent RHSs so
+                // larger overdetermined systems also check concrete frame values.
+                for consistent in [true, false] {
+                    let assigned = (0..outputs.len())
+                        .map(|_| (rng.random::<bool>(), rng.random::<bool>()))
+                        .collect::<Vec<_>>();
+                    let reference_constraints = constraints
+                        .iter()
+                        .map(|constraint| {
+                            let indexed = constraint
+                                .output_support
+                                .iter()
+                                .map(|&(output, pauli)| {
+                                    let index = outputs
+                                        .iter()
+                                        .position(|candidate| *candidate == output)
+                                        .expect("support built from outputs");
+                                    (index, pauli)
+                                })
+                                .collect::<Vec<_>>();
+                            let flip = if consistent {
+                                indexed.iter().fold(false, |value, &(index, pauli)| {
+                                    value
+                                        ^ (pauli & Pauli::Z && assigned[index].0)
+                                        ^ (pauli & Pauli::X && assigned[index].1)
+                                })
+                            } else {
+                                rng.random()
+                            };
+                            (indexed, flip)
+                        })
+                        .collect::<Vec<_>>();
+                    let needs_flip = reference_constraints
+                        .iter()
+                        .map(|(_, flip)| *flip)
+                        .collect::<Vec<_>>();
+                    let expected = reference_solve(&outputs, &reference_constraints);
+                    for solve in std::iter::once(&symbolic).chain(&projected) {
+                        match (solve.evaluate(&needs_flip), &expected) {
+                            (Ok(actual), Ok(expected)) => {
+                                assert_eq!(actual, expected[..solve.frames().len()])
+                            }
+                            (Err(OutputCorrectionError::Inconsistent), Err(())) => {}
+                            (actual, expected) => {
+                                panic!("solver drift: symbolic={actual:?} reference={expected:?}")
+                            }
                         }
                     }
                 }

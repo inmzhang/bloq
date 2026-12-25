@@ -931,178 +931,79 @@ mod tests {
     }
 
     #[test]
-    fn test_bulk_round_flows() {
+    fn surface_code_round_flows_at_each_boundary() {
         let patch = two_tile_patch();
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        assert_eq!(chunk.flows.len(), 4);
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[test]
-    fn test_init_same_basis() {
-        let patch = two_tile_patch();
-        let init: crate::FxMap<IVec2, Basis> =
-            [(IVec2::new(1, 1), Basis::Z), (IVec2::new(1, 3), Basis::Z)]
+        let boundary = |basis| {
+            [IVec2::new(1, 1), IVec2::new(1, 3)]
                 .into_iter()
-                .collect();
-        let chunk = make_surface_code_chunk(&patch, Some(&init), None).unwrap();
-        assert_eq!(chunk.flows.len(), 3);
-        chunk.verify_flows(None, None).unwrap();
+                .map(|q| (q, basis))
+                .collect::<crate::FxMap<_, _>>()
+        };
+        let z = boundary(Basis::Z);
+        let x = boundary(Basis::X);
+        for (init, meas, flows) in [
+            (None, None, 4),
+            (Some(&z), None, 3),
+            (None, Some(&x), 3),
+            (Some(&z), Some(&z), 2),
+        ] {
+            let chunk = make_surface_code_chunk(&patch, init, meas).unwrap();
+            assert_eq!(chunk.flows.len(), flows, "init={init:?} meas={meas:?}");
+            chunk.verify_flows(None, None).unwrap();
+        }
     }
 
     #[test]
-    fn test_meas_same_basis() {
-        let patch = two_tile_patch();
-        let meas: crate::FxMap<IVec2, Basis> =
-            [(IVec2::new(1, 1), Basis::X), (IVec2::new(1, 3), Basis::X)]
-                .into_iter()
-                .collect();
-        let chunk = make_surface_code_chunk(&patch, None, Some(&meas)).unwrap();
-        assert_eq!(chunk.flows.len(), 3);
-        chunk.verify_flows(None, None).unwrap();
+    fn padded_tiles_mask_inactive_corners_without_reordering_cnot_layers() {
+        let left = [Corner::TL, Corner::BL];
+        for (corners, right) in [(&Corner::ALL[..], true), (&left[..], false)] {
+            let tile = make_cube_tile(
+                Basis::Z,
+                IVec2::new(2, 4),
+                corners,
+                true,
+                LayerSchedule::Padded,
+            );
+            assert_eq!(
+                tile.data_slots(),
+                &[
+                    Some(IVec2::new(1, 5)),
+                    None,
+                    Some(IVec2::new(1, 3)),
+                    right.then_some(IVec2::new(3, 5)),
+                    right.then_some(IVec2::new(3, 3)),
+                ]
+            );
+        }
     }
 
     #[test]
-    fn test_init_and_meas() {
-        let patch = two_tile_patch();
-        let init: crate::FxMap<IVec2, Basis> =
-            [(IVec2::new(1, 1), Basis::Z), (IVec2::new(1, 3), Basis::Z)]
-                .into_iter()
-                .collect();
-        let meas: crate::FxMap<IVec2, Basis> =
-            [(IVec2::new(1, 1), Basis::Z), (IVec2::new(1, 3), Basis::Z)]
-                .into_iter()
-                .collect();
-        let chunk = make_surface_code_chunk(&patch, Some(&init), Some(&meas)).unwrap();
-        assert_eq!(chunk.flows.len(), 2);
-        chunk.verify_flows(None, None).unwrap();
-    }
+    fn surface_code_patch_flows_cover_square_rectangular_and_mixed_boundaries() {
+        let square = make_normal_surface_code_patch(3, Basis::X);
+        assert_eq!(square.data_set().len(), 9);
+        assert_eq!(square.tiles().len(), 8);
 
-    #[test]
-    fn test_grid_to_coord() {
-        assert_eq!(grid_to_coord(0, 0, 4), IVec2::new(0, 6));
-        assert_eq!(grid_to_coord(0, 3, 4), IVec2::new(6, 6));
-        assert_eq!(grid_to_coord(3, 0, 4), IVec2::new(0, 0));
-        assert_eq!(grid_to_coord(3, 3, 4), IVec2::new(6, 0));
-    }
-
-    #[test]
-    fn test_make_cube_tile_vertical() {
-        let tile = make_cube_tile(
-            Basis::Z,
-            IVec2::new(2, 4),
-            &Corner::ALL,
-            true,
-            LayerSchedule::Padded,
-        );
-        assert_eq!(tile.basis(), Basis::Z);
-        assert_eq!(tile.measure_qubit(), IVec2::new(2, 4));
-        assert_eq!(tile.data_slots().len(), 5);
-        // Vertical: TL@0, NOP@1, BL@2, TR@3, BR@4
-        assert_eq!(tile.data_slots()[0], Some(IVec2::new(1, 5))); // TL
-        assert_eq!(tile.data_slots()[1], None); // NOP
-        assert_eq!(tile.data_slots()[2], Some(IVec2::new(1, 3))); // BL
-        assert_eq!(tile.data_slots()[3], Some(IVec2::new(3, 5))); // TR
-        assert_eq!(tile.data_slots()[4], Some(IVec2::new(3, 3))); // BR
-    }
-
-    #[test]
-    fn test_make_cube_tile_boundary() {
-        let tile = make_cube_tile(
-            Basis::Z,
-            IVec2::new(2, 4),
-            &[Corner::TL, Corner::BL],
-            true,
-            LayerSchedule::Padded,
-        );
-        assert_eq!(tile.data_slots()[0], Some(IVec2::new(1, 5))); // TL
-        assert_eq!(tile.data_slots()[1], None); // NOP
-        assert_eq!(tile.data_slots()[2], Some(IVec2::new(1, 3))); // BL
-        assert_eq!(tile.data_slots()[3], None); // TR inactive
-        assert_eq!(tile.data_slots()[4], None); // BR inactive
-    }
-
-    #[test]
-    fn test_5slot_chunk_builds() {
-        let tile = make_cube_tile(
-            Basis::Z,
-            IVec2::new(2, 2),
-            &Corner::ALL,
-            true,
-            LayerSchedule::Padded,
-        );
-        let patch = Patch::new(vec![tile]);
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        assert_eq!(chunk.flows.len(), 2);
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[test]
-    fn test_surface_code_measure_basis() {
-        // d=3 layout: verified against tile-grid checkerboard formula
-        assert_eq!(checkerboard_basis(IVec2::new(2, 4)), Basis::Z);
-        assert_eq!(checkerboard_basis(IVec2::new(4, 4)), Basis::X);
-        assert_eq!(checkerboard_basis(IVec2::new(2, 2)), Basis::X);
-        assert_eq!(checkerboard_basis(IVec2::new(4, 2)), Basis::Z);
-        // d=5 boundary qubits
-        assert_eq!(checkerboard_basis(IVec2::new(2, 8)), Basis::Z);
-        assert_eq!(checkerboard_basis(IVec2::new(0, 2)), Basis::Z);
-    }
-
-    #[test]
-    fn test_make_normal_surface_code_patch_d3() {
-        let patch = make_normal_surface_code_patch(3, Basis::X);
-        assert_eq!(patch.data_set().len(), 9);
-        assert_eq!(patch.tiles().len(), 8);
-        assert!(
-            patch
-                .tiles()
-                .iter()
-                .all(|tile| tile.data_slots().len() == 4)
-        );
-
-        // Bulk round should have valid flows.
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        chunk.verify_flows(None, None).unwrap();
-    }
-
-    #[test]
-    fn test_make_rectangular_surface_code_patch_degenerate() {
-        // Degenerate boundaries (Y-basis style): top=Z, bot=X, left=X, right=Z
-        let boundaries = EdgeBases {
+        let mixed = EdgeBases {
             top: Basis::Z,
             bottom: Basis::X,
             left: Basis::X,
             right: Basis::Z,
         };
-        let patch = make_rectangular_surface_code_patch(3, 3, &boundaries, Basis::X, false);
-        // Should produce a valid patch with fewer tiles than the standard layout.
-        assert!(!patch.tiles().is_empty());
-        assert!(
-            patch
-                .tiles()
-                .iter()
-                .all(|tile| tile.data_slots().len() == 4)
+        let degenerate = make_rectangular_surface_code_patch(3, 3, &mixed, Basis::X, false);
+        let rectangle = make_rectangular_surface_code_patch(
+            5,
+            3,
+            &EdgeBases::standard(Basis::Z),
+            Basis::X,
+            false,
         );
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        chunk.verify_flows(None, None).unwrap();
-    }
+        assert!(rectangle.data_set().contains(&IVec2::new(9, 5)));
+        assert!(!rectangle.data_set().contains(&IVec2::new(5, 9)));
 
-    #[test]
-    fn test_make_rectangular_surface_code_patch_non_square() {
-        let boundaries = EdgeBases::standard(Basis::Z);
-        let patch = make_rectangular_surface_code_patch(5, 3, &boundaries, Basis::X, false);
-
-        assert!(!patch.tiles().is_empty());
-        assert!(patch.data_set().contains(&IVec2::new(9, 5)));
-        assert!(!patch.data_set().contains(&IVec2::new(5, 9)));
-        assert!(
-            patch
-                .tiles()
-                .iter()
-                .all(|tile| tile.data_slots().len() == 4)
-        );
-        let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
-        chunk.verify_flows(None, None).unwrap();
+        for patch in [square, degenerate, rectangle] {
+            assert!(!patch.tiles().is_empty());
+            let chunk = make_surface_code_chunk(&patch, None, None).unwrap();
+            chunk.verify_flows(None, None).unwrap();
+        }
     }
 }
