@@ -109,29 +109,10 @@ pub(crate) fn is_broken_pipe(error: &Report) -> bool {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct BrokenPipe;
-
-    impl std::io::Write for BrokenPipe {
-        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn broken_pipe_is_recognized_through_wrapping() {
-        use color_eyre::eyre::WrapErr as _;
-
-        let error = write_output(BrokenPipe, b"output")
-            .wrap_err("write command output")
-            .expect_err("broken pipe is propagated");
-        assert!(is_broken_pipe(&error));
-    }
+#[test]
+fn only_wrapped_broken_pipes_are_silenced() {
+    use std::io::{Error, ErrorKind};
+    let wrapped = |kind| Report::new(Error::from(kind)).wrap_err("write command output");
+    assert!(is_broken_pipe(&wrapped(ErrorKind::BrokenPipe)));
+    assert!(!is_broken_pipe(&wrapped(ErrorKind::PermissionDenied)));
 }
