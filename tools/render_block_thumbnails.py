@@ -97,7 +97,7 @@ def thumbnail(graph, path, title, *, opaque=False, pipe_axis=None, view_side=1):
 def main():
     output = Path(__file__).resolve().parents[1] / "docs" / "assets" / "blocks"
     output.mkdir(parents=True, exist_ok=True)
-    kinds = {"regular-cube": "ZXZ", "spatial-cube": "ZZX", "port": "Port",
+    kinds = {"regular-cube": "ZXZ", "port": "Port",
              "y": "Y", "measurement": "X", "t": "T", "selective": "XY",
              "walking": bloq.BlockKind.walking("ZXZ", (1, 0)),
              "rotation": bloq.BlockKind.patch_rotation("Z", (0, 1))}
@@ -106,16 +106,15 @@ def main():
         graph.add_block(bloq.Block((0, 0, 0), kind))
         thumbnail(graph, output / f"{name}.svg", name.replace("-", " "), opaque=name == "port",
                   view_side=-1 if name == "rotation" else 1)
-    for name, direction, hadamard in (("pipe", "+X", False),
-                                      ("temporal-hadamard", "+Z", True),
-                                      ("spatial-hadamard", "+X", True)):
+    pipes = (("pipe", "+X", False), ("temporal-hadamard", "+Z", True))
+    for name, direction, hadamard in pipes:
         graph = bloq.BlockGraph()
         graph.add_block(bloq.Block((0, 0, 0), "ZXZ" if hadamard else "Port"))
         graph.add_block(bloq.Block((0, 0, 1) if direction == "+Z" else (1, 0, 0), "XZX" if hadamard else "Port"))
         graph.add_pipe(bloq.Pipe((0, 0, 0), direction, hadamard=hadamard))
         thumbnail(graph, output / f"{name}.svg", name.replace("-", " "), opaque=True,
                   pipe_axis=1 if direction == "+Z" else 0)
-    print(f"Rendered {len(kinds) + 3} native block and pipe thumbnails in {output}")
+    print(f"Rendered {len(kinds) + len(pipes)} native block and pipe thumbnails in {output}")
 
 
 if __name__ == "__main__":

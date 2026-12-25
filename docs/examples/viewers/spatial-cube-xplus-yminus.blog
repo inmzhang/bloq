@@ -1,7 +1,0 @@
-BLOG 1.0
-
-  0: ZZX [0, 0, 0]
-  1: Port [1, 0, 0] role=output
-  2: Port [0, -1, 0] role=output
-  [0, 0, 0] -> +X
-  [0, 0, 0] -> -Y
