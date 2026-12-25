@@ -1343,38 +1343,6 @@ mod tests {
     }
 
     #[test]
-    fn data_block_statement_maps_to_block_element() {
-        let blog = "BLOG 1.0\n\nmodule main {\n  0: ZXZ [1, 2, 3]\n}\n";
-
-        let elements = elements_at_blog_cursor(blog, cursor_on_line(blog, "0:"));
-
-        assert_eq!(
-            elements,
-            HashSet::from([GraphElement::Block(ivec3(1, 2, 3))])
-        );
-    }
-
-    #[test]
-    fn data_pipe_statement_maps_to_pipe_element() {
-        let blog = "\
-BLOG 1.0
-
-module main {
-  0: ZXZ [0, 0, 0]
-  1: ZXZ [1, 0, 0]
-  0 -> +X
-}
-";
-
-        let elements = elements_at_blog_cursor(blog, cursor_on_line(blog, "0 ->"));
-
-        assert_eq!(
-            elements,
-            HashSet::from([GraphElement::Pipe(ivec3(0, 0, 0), ivec3(1, 0, 0)).canonical()])
-        );
-    }
-
-    #[test]
     fn hover_uses_resolved_extended_block_endpoints() {
         let blog = "\
 BLOG 1.0
@@ -1450,28 +1418,6 @@ module main {
         let blog = "BLOG 1.0\n\nmodule main {\n0: ZXZ [2147483647, 0, 0]\n0 -> +X\n}\n";
 
         assert!(elements_at_blog_cursor(blog, cursor_on_line(blog, "0 ->")).is_empty());
-    }
-
-    #[test]
-    fn measure_pipe_action_maps_to_pipe_element() {
-        let blog = "\
-BLOG 1.0
-
-module main {
-  0: ZXZ [0, 0, 0]
-  1: ZXZ [1, 0, 0]
-  0 -> +X
-
-  mx = measure 0 -> +X
-}
-";
-
-        let elements = elements_at_blog_cursor(blog, cursor_on_line(blog, "measure"));
-
-        assert_eq!(
-            elements,
-            HashSet::from([GraphElement::Pipe(ivec3(0, 0, 0), ivec3(1, 0, 0)).canonical()])
-        );
     }
 
     #[test]

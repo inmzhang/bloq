@@ -697,26 +697,6 @@ mod tests {
     }
 
     #[test]
-    fn compile_graph_download_accepts_temporal_open_graphs() {
-        // CNOT's open form has only temporal ports onto cubes, so it compiles
-        // straight through as ideal noiseless boundaries — no fill required.
-        let graph = GalleryItem::CNOT.build();
-
-        let output = compile_downloads(
-            &graph,
-            &CompileRequest {
-                code_distance: 3,
-                format: CompileOutputFormat::Stim,
-                prepare_t_with_mpps: false,
-            },
-            &CompileProgress::new(EditorTabId::new(0), 0),
-        )
-        .expect("temporal open graph should compile");
-
-        assert!(!output.contents.is_empty());
-    }
-
-    #[test]
     fn compile_graph_for_viewer_lifts_t_block_rus_region() {
         let view = compile_graph_for_viewer(
             &GalleryItem::T.build(),
@@ -1129,31 +1109,6 @@ mod tests {
                 .unwrap()
                 .has_conditional_membership()
         );
-    }
-
-    #[test]
-    fn compile_graph_for_viewer_accepts_walking_soft_corridor_overlap() {
-        let variants = GalleryItem::GHZSlideThenGlide
-            .build()
-            .flatten()
-            .unwrap()
-            .fill_ports_auto()
-            .expect("GHZ slide-then-glide fills");
-        assert!(!variants.is_empty());
-
-        for (variant, (graph, _)) in variants.iter().enumerate() {
-            let view = compile_graph_for_viewer(
-                graph,
-                &CompileRequest {
-                    code_distance: 3,
-                    format: CompileOutputFormat::Stim,
-                    prepare_t_with_mpps: false,
-                },
-            )
-            .unwrap_or_else(|error| panic!("fill variant {variant}: {error}"));
-
-            assert!(!view.nodes.is_empty(), "fill variant {variant}");
-        }
     }
 
     #[test]

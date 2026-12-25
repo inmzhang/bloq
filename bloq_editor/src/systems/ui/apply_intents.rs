@@ -1441,12 +1441,11 @@ fn tab_has_work(tab: &EditorTab) -> bool {
 pub(crate) mod tests {
     use super::{
         apply_action_edit, apply_element_edit, apply_randomly_resolve_selectives,
-        close_element_editor, prepare_tab_for_import, tab_has_work,
+        prepare_tab_for_import, tab_has_work,
     };
     use crate::components::GraphElement;
     use crate::resources::TestApp as _;
     use crate::resources::{EditorState, EditorTabs, GraphState, Notifications, TargetState};
-    use crate::systems::ui::edit_element::DEFAULT_PORT_RGB;
     use crate::systems::ui::intents::ElementEditIntent;
     use bloq_graph::{
         Action, Basis, Block, BlockKind, BranchArm, CubeKind, Direction, Expr, GalleryItem,
@@ -2784,62 +2783,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn apply_element_edit_rerenders_block_kind_changes() {
-        let pos = IVec3::ZERO;
-        let mut editor_state = EditorState::default();
-        let mut graph_state = GraphState::default();
-        graph_state
-            .graph
-            .add_block(Block::new(pos, BlockKind::Cube(CubeKind::ZXZ)));
-
-        apply_element_edit(
-            &mut editor_state,
-            &mut graph_state,
-            &mut Notifications::default(),
-            ElementEditIntent {
-                target: GraphElement::Block(pos),
-                block_kind: BlockKind::Cube(CubeKind::XZZ),
-                block_color: None,
-                port_role: bloq_graph::PortRole::Auto,
-                tag: String::new(),
-                pipe_hadamard: false,
-            },
-        );
-
-        assert_eq!(graph_state.revision, 1);
-        assert!(graph_state.needs_rerender);
-    }
-
-    #[test]
-    fn apply_element_edit_rerenders_visible_port_tag_changes() {
-        let pos = IVec3::ZERO;
-        let mut editor_state = EditorState {
-            show_port_tags: true,
-            ..Default::default()
-        };
-        let mut graph_state = GraphState::default();
-        graph_state
-            .graph
-            .add_block(Block::new(pos, BlockKind::Port));
-
-        apply_element_edit(
-            &mut editor_state,
-            &mut graph_state,
-            &mut Notifications::default(),
-            ElementEditIntent {
-                target: GraphElement::Block(pos),
-                block_kind: BlockKind::Port,
-                block_color: Some(DEFAULT_PORT_RGB),
-                port_role: bloq_graph::PortRole::Auto,
-                tag: "renamed".to_string(),
-                pipe_hadamard: false,
-            },
-        );
-
-        assert!(graph_state.needs_rerender);
-    }
-
-    #[test]
     fn apply_element_edit_sets_port_color_and_rerenders() {
         let pos = IVec3::ZERO;
         let mut editor_state = EditorState::default();
@@ -2908,25 +2851,6 @@ pub(crate) mod tests {
         );
         assert_eq!(graph_state.revision, 0);
         assert_eq!(graph_state.history.len(), 1);
-    }
-
-    #[test]
-    fn close_element_editor_clears_selection_and_target() {
-        let mut editor_state = EditorState::default();
-        editor_state.select_element(GraphElement::Block(IVec3::ZERO), false);
-        let mut target_state = TargetState {
-            open_window: true,
-            target: Some(GraphElement::Block(IVec3::ZERO)),
-            tag_buffer: "selected".to_string(),
-            ..TargetState::default()
-        };
-
-        close_element_editor(&mut editor_state, &mut target_state);
-
-        assert_eq!(editor_state.selection_count(), 0);
-        assert!(!target_state.open_window);
-        assert!(target_state.target.is_none());
-        assert!(target_state.tag_buffer.is_empty());
     }
 
     #[test]

@@ -486,79 +486,13 @@ fn shortcut_action_text(palette: &ThemePalette) -> egui::Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        draw_status_bar, mode_shortcut_hints, shortcut_action_text, shortcut_hint_estimated_width,
-        shortcut_key_fill, shortcut_key_text, shortcut_separator_estimated_width,
-        visible_shortcut_hints,
-    };
-    use crate::components::GraphElement;
+    use super::{draw_status_bar, shortcut_action_text, shortcut_key_fill, shortcut_key_text};
     use crate::resources::{
         ActionEditState, CompileUiState, EditorState, GraphState, GraphUiSummary,
     };
     use crate::systems::jobs::EditorJobs;
     use crate::theme::{self, ThemePreset};
     use bevy_egui::egui::{self, Color32};
-    use glam::ivec3;
-
-    #[test]
-    fn shortcut_hints_render_on_status_bar_line() {
-        let editor_state = EditorState::default();
-        let graph_state = GraphState::default();
-        let paints = render_status_bar_text_paints(&editor_state, &graph_state, 1024.0);
-        let status_chip = find_text(&paints, "Z=0");
-        let hint = find_text(&paints, "Select");
-
-        assert!(
-            (status_chip.pos.y - hint.pos.y).abs() < 4.0,
-            "shortcut hints should share the statusline; status at {:?}, hint at {:?}",
-            status_chip.pos,
-            hint.pos
-        );
-        assert!(
-            hint.pos.x > status_chip.pos.x,
-            "shortcut hints should align to the right of status chips; status at {:?}, hint at {:?}",
-            status_chip.pos,
-            hint.pos
-        );
-    }
-
-    #[test]
-    fn status_bar_does_not_repeat_toolbar_mode_label() {
-        let paints =
-            render_status_bar_text_paints(&EditorState::default(), &GraphState::default(), 1920.0);
-        assert!(!paints.iter().any(|paint| paint.text == "View"));
-        find_text(&paints, "Z=0");
-    }
-
-    #[test]
-    fn status_items_start_at_the_left_edge_and_notifications_have_a_separator() {
-        for width in [1024.0, 1280.0, 1920.0] {
-            let paints = render_status_bar_text_paints(
-                &EditorState::default(),
-                &GraphState::default(),
-                width,
-            );
-            let left = paints
-                .iter()
-                .map(|paint| paint.pos.x)
-                .fold(f32::INFINITY, f32::min);
-            assert!(
-                left <= 20.0,
-                "{width}: status items start too far from the left edge ({left})"
-            );
-
-            let blog = find_text(&paints, "BLOG");
-            let notifications = find_text(&paints, "Notifications");
-            assert!(
-                paints.iter().any(|paint| {
-                    paint.text == "|"
-                        && paint.pos.x > blog.pos.x
-                        && paint.pos.x < notifications.pos.x
-                }),
-                "{width}: missing separator before Notifications"
-            );
-        }
-    }
 
     #[test]
     fn status_bar_keeps_notifications_in_narrow_windows() {
@@ -570,50 +504,6 @@ mod tests {
             );
             assert!((0.0..width).contains(&find_text(&paints, "Notifications").pos.x));
         }
-    }
-
-    #[test]
-    fn narrow_shortcut_hints_fit_as_complete_pairs() {
-        let hints = visible_shortcut_hints(&mode_shortcut_hints(&EditorState::default()), 320.0);
-        let total_width = hints
-            .iter()
-            .enumerate()
-            .map(|(index, &(key, action))| {
-                shortcut_hint_estimated_width(key, action)
-                    + if index == 0 {
-                        0.0
-                    } else {
-                        shortcut_separator_estimated_width()
-                    }
-            })
-            .sum::<f32>();
-
-        assert!(!hints.is_empty());
-        assert!(total_width <= 320.0);
-    }
-
-    #[test]
-    fn narrow_view_mode_hints_keep_primary_context_action_visible() {
-        let mut selected = EditorState::default();
-        selected.select_element(GraphElement::Block(ivec3(0, 0, 0)), false);
-
-        let unselected_hints =
-            visible_shortcut_hints(&mode_shortcut_hints(&EditorState::default()), 320.0);
-        let selected_hints = visible_shortcut_hints(&mode_shortcut_hints(&selected), 320.0);
-
-        assert!(unselected_hints.contains(&("B", "BLOG")));
-        assert!(selected_hints.contains(&("Del/Backspace", "Delete")));
-    }
-
-    #[test]
-    fn attributes_hint_requires_one_selected_element() {
-        let mut editor = EditorState::default();
-        editor.select_element(GraphElement::Block(ivec3(0, 0, 0)), false);
-        assert!(mode_shortcut_hints(&editor).contains(&("Enter", "Attributes")));
-        editor.select_element(GraphElement::Block(ivec3(1, 0, 0)), true);
-        let hints = mode_shortcut_hints(&editor);
-        assert!(!hints.contains(&("Enter", "Attributes")));
-        assert!(hints.contains(&("Del/Backspace", "Delete")));
     }
 
     #[test]

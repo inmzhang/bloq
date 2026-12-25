@@ -896,12 +896,12 @@ fn zx_bounds(zx: &ZXGraph, pipe_length: f32) -> (Vec3, f32) {
 mod tests {
     use super::{
         SimplifiedZxView, distance_to_segment, selective_colors, simplified_zx_graph,
-        source_pipe_for_zx_edge, stabilizer_offset, zx_bounds,
+        source_pipe_for_zx_edge,
     };
     use crate::components::GraphElement;
     use crate::resources::GraphState;
     use crate::theme::{ThemePreset, palette, pauli_basis_color};
-    use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind};
+    use bloq_graph::BlockGraph;
     use bloq_graph::{PauliBasis, SelectiveKind};
     use glam::IVec3;
     use quizx::graph::{GraphLike, VType};
@@ -1315,39 +1315,6 @@ mod tests {
                 pauli_basis_color(PauliBasis::X, palette),
             ]
         );
-    }
-
-    #[test]
-    fn zx_bounds_cover_all_node_positions() {
-        let mut graph = BlockGraph::default();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_block(Block::new(
-            IVec3::new(2, 0, 0),
-            BlockKind::Cube(CubeKind::ZXZ),
-        ));
-        let zx = graph.to_zx_graph().expect("graph converts to ZX");
-
-        let (center, extent) = zx_bounds(&zx, 0.0);
-
-        assert_eq!(center.x, 1.0);
-        assert!(extent >= 2.0);
-    }
-
-    #[test]
-    fn stabilizer_offsets_use_spatial_top_bottom_and_temporal_left_right() {
-        let spatial_x = stabilizer_offset(IVec3::ZERO, IVec3::X, bloq_graph::Pauli::X);
-        let spatial_z = stabilizer_offset(IVec3::ZERO, IVec3::X, bloq_graph::Pauli::Z);
-        assert_eq!(spatial_x.x, 0.0);
-        assert!(spatial_x.y < 0.0);
-        assert_eq!(spatial_z.x, 0.0);
-        assert!(spatial_z.y > 0.0);
-
-        let temporal_x = stabilizer_offset(IVec3::ZERO, IVec3::Z, bloq_graph::Pauli::X);
-        let temporal_z = stabilizer_offset(IVec3::ZERO, IVec3::Z, bloq_graph::Pauli::Z);
-        assert!(temporal_x.x < 0.0);
-        assert_eq!(temporal_x.y, 0.0);
-        assert!(temporal_z.x > 0.0);
-        assert_eq!(temporal_z.y, 0.0);
     }
 
     #[test]

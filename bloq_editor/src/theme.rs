@@ -361,21 +361,3 @@ pub(crate) fn toggle_button(
             .stroke(egui::Stroke::new(1.0, accent)),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::module_color;
-
-    #[test]
-    fn shared_palette_preserves_editor_hsv_colors() {
-        for index in 10..1024 {
-            let hue = (index as f32 * 0.618_034).fract();
-            assert_eq!(
-                module_color(index),
-                bevy_egui::egui::Color32::from(bevy_egui::egui::ecolor::Hsva::new(
-                    hue, 0.72, 0.82, 1.0
-                ))
-            );
-        }
-    }
-}

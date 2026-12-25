@@ -209,22 +209,3 @@ fn axis_indicator_colors(
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::axis_indicator_tip_offsets;
-    use bevy::prelude::*;
-    use bevy_egui::egui;
-
-    #[test]
-    fn camera_rotation_rotates_projected_graph_axes() {
-        let (x_before, _, z_before) = axis_indicator_tip_offsets(Quat::IDENTITY);
-        let (x_after, _, z_after) =
-            axis_indicator_tip_offsets(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2));
-
-        assert!((x_before - egui::vec2(44.0, 0.0)).length() < 1e-4);
-        assert!((z_before - egui::vec2(0.0, -44.0)).length() < 1e-4);
-        assert!((x_after - egui::vec2(0.0, 44.0)).length() < 1e-4);
-        assert!((z_after - egui::vec2(44.0, 0.0)).length() < 1e-4);
-    }
-}

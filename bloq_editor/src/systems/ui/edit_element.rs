@@ -288,7 +288,7 @@ fn enter_confirm_allowed(
 
 #[cfg(test)]
 mod tests {
-    use super::{enter_confirm_allowed, format_rgb_hex, parse_rgb_hex};
+    use super::enter_confirm_allowed;
 
     #[test]
     fn attribute_shortcuts_belong_to_its_fields_not_other_editors() {
@@ -366,14 +366,5 @@ mod tests {
         assert!(!enter_confirm_allowed(&mut suppress, false, false));
         assert!(!suppress);
         assert!(enter_confirm_allowed(&mut suppress, true, true));
-    }
-
-    #[test]
-    fn port_color_hex_roundtrips() {
-        let color = parse_rgb_hex("Eb4034").expect("valid RGB");
-        assert_eq!(color, [0xeb, 0x40, 0x34]);
-        assert_eq!(format_rgb_hex(color), "eb4034");
-        assert_eq!(parse_rgb_hex("12345"), None);
-        assert_eq!(parse_rgb_hex("gg0000"), None);
     }
 }

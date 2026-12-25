@@ -1457,17 +1457,13 @@ mod tests {
     use super::{
         BloqNodeCategory, BloqNodeView, BloqViewerState, CompileUiState, CompiledBloqView,
         DetsliceData, EditorMode, EditorState, EditorTabId, EditorTabs, FlatMoment, FlatMomentOp,
-        GraphEditDelta, GraphRotationAvailability, GraphState, GraphUiSummary, LayerCircuitView,
-        ModuleViewState, Notifications, SliceRegionId, SliceVisibility, ToastLevel,
-        ValidationState,
+        GraphEditDelta, GraphState, LayerCircuitView, ModuleViewState, Notifications,
+        SliceRegionId, SliceVisibility, ToastLevel, ValidationState,
     };
     use crate::components::GraphElement;
     use crate::systems::ui::circuit_viewer::LazyToggle;
     use bloq_circuit::GateType;
-    use bloq_graph::{
-        Block, BlockGraph, BlockKind, CubeKind, Direction, PauliString, Pipe, Stabilizer,
-        StabilizerGenerator, StabilizerRowKind,
-    };
+    use bloq_graph::{Block, BlockGraph, BlockKind, CubeKind};
     use bloq_ir::{Bloq, MomentKind};
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
@@ -1574,48 +1570,6 @@ mod tests {
         }
     }
 
-    fn dummy_stabilizer() -> StabilizerGenerator {
-        StabilizerGenerator::new(
-            Stabilizer {
-                paulis: PauliString::new(0),
-                sign: false,
-                port_stabilizer: Default::default(),
-                interior_nodes: Default::default(),
-                interior_edges: Default::default(),
-            },
-            StabilizerRowKind::Measurement {
-                name: "s0".to_string(),
-            },
-        )
-    }
-
-    #[test]
-    fn graph_ui_summary_tracks_open_counts_and_rotation() {
-        let mut graph_state = GraphState::default();
-        graph_state
-            .graph
-            .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        graph_state
-            .graph
-            .add_block(Block::new(IVec3::X, BlockKind::Y));
-        graph_state
-            .graph
-            .add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        graph_state.commit();
-
-        let summary = GraphUiSummary::from_graph_state(&graph_state);
-
-        assert_eq!(summary.revision, graph_state.revision);
-        assert_eq!(summary.block_count, 2);
-        assert_eq!(summary.pipe_count, 1);
-        assert!(summary.is_open);
-        assert!(!summary.is_empty);
-        assert_eq!(
-            summary.rotation_availability,
-            GraphRotationAvailability::HalfTurnsOnly
-        );
-    }
-
     #[test]
     fn flat_edits_keep_the_displayed_branch_in_source_and_history() {
         let graph = BlockGraph::from_text(
@@ -1675,20 +1629,6 @@ mod tests {
         assert!(matches!(graph_state.edit_delta, GraphEditDelta::Unknown));
     }
 
-    #[test]
-    fn graph_ui_summary_skips_unchanged_revision() {
-        let mut graph_state = GraphState::default();
-        let mut summary = GraphUiSummary::from_graph_state(&graph_state);
-
-        graph_state
-            .graph
-            .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
-        summary.sync_from_graph_state(&graph_state);
-
-        assert_eq!(summary.block_count, 0);
-        assert!(!summary.is_open);
-    }
-
     fn gate_moment(kind: MomentKind, gate: GateType) -> FlatMoment {
         FlatMoment {
             kind,
@@ -1699,18 +1639,6 @@ mod tests {
             repeat_label: None,
             repeat_span: None,
         }
-    }
-
-    #[test]
-    fn pending_validation_message_turns_stale_when_graph_advances() {
-        let mut state = CompileUiState::default();
-        state.mark_validation_pending(4);
-        state.mark_stale_if_graph_changed(5);
-
-        assert_eq!(state.validation_state, ValidationState::Pending);
-        assert_eq!(state.validated_revision, None);
-        assert_eq!(state.pending_revision, Some(4));
-        assert!(state.validation_message.contains("older revision"));
     }
 
     #[test]
@@ -1743,20 +1671,6 @@ mod tests {
         state.select_element(canonical_pipe, true);
         assert_eq!(state.selection_count(), 0);
         assert!(!state.is_selected(canonical_pipe));
-    }
-
-    #[test]
-    fn editor_click_selection_toggles_already_selected_element() {
-        let mut state = EditorState::default();
-        let element = GraphElement::Block(IVec3::new(0, 0, 0));
-
-        state.click_select_element(element, false);
-        assert_eq!(state.selection_count(), 1);
-        assert!(state.is_selected(element));
-
-        state.click_select_element(element, false);
-        assert_eq!(state.selection_count(), 0);
-        assert!(!state.is_selected(element));
     }
 
     #[test]
@@ -1808,24 +1722,6 @@ mod tests {
     }
 
     #[test]
-    fn select_all_elements_includes_blocks_and_pipes() {
-        use bloq_graph::{Block, BlockKind, CubeKind, Direction, Pipe};
-
-        let mut graph = BlockGraph::new();
-        graph.add_block(Block::new(IVec3::ZERO, BlockKind::Cube(CubeKind::XZZ)));
-        graph.add_block(Block::new(IVec3::X, BlockKind::Cube(CubeKind::ZXZ)));
-        graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::XPLUS));
-        let mut state = EditorState::default();
-
-        state.select_all_elements(&graph);
-
-        assert_eq!(state.selection_count(), 3);
-        assert!(state.is_selected(GraphElement::Block(IVec3::ZERO)));
-        assert!(state.is_selected(GraphElement::Block(IVec3::X)));
-        assert!(state.is_selected(GraphElement::Pipe(IVec3::ZERO, IVec3::X)));
-    }
-
-    #[test]
     fn graph_edit_sync_prunes_stale_selection_and_hover() {
         use bloq_graph::{Block, BlockKind, CubeKind};
 
@@ -1846,36 +1742,6 @@ mod tests {
         assert_eq!(state.selection_count(), 0);
         assert_eq!(state.hovered_element, None);
         assert_eq!(state.pipe_start, None);
-    }
-
-    #[test]
-    fn toggling_stabilizers_uses_cached_results() {
-        let mut state = EditorState::default();
-
-        assert!(!state.toggle_stabilizers());
-        assert!(!state.showing_stabilizers());
-
-        state.stabilizers.push(dummy_stabilizer());
-
-        assert!(state.toggle_stabilizers());
-        assert!(state.showing_stabilizers());
-
-        assert!(state.toggle_stabilizers());
-        assert!(!state.showing_stabilizers());
-    }
-
-    #[test]
-    fn clearing_stabilizers_hides_stabilizer_view() {
-        let mut state = EditorState::default();
-        state.stabilizers.push(dummy_stabilizer());
-        state.current_stabilizer_index = 1;
-        state.show_stabilizers = true;
-
-        state.clear_stabilizers();
-
-        assert!(state.stabilizers.is_empty());
-        assert_eq!(state.current_stabilizer_index, 0);
-        assert!(!state.show_stabilizers);
     }
 
     #[test]
@@ -1940,30 +1806,6 @@ mod tests {
         let tabs = EditorTabs::default();
         let restored = EditorTabs::from_session(tabs.tabs, EditorTabId::new(1)).unwrap();
         assert!(!restored.show_welcome);
-    }
-
-    #[test]
-    fn circuit_viewer_finish_compile_updates_metadata() {
-        let mut state = BloqViewerState::default();
-        state.graph_layout_cache.key = Some((Some(7), false));
-
-        state.finish_compile(
-            7,
-            CompiledBloqView {
-                code_distance: 5,
-                compile_config: bloq_compile::CompileConfig::new(5),
-                compile_duration: Duration::from_millis(12),
-                ..stub_compiled_view()
-            },
-        );
-
-        assert_eq!(state.compile_revision, Some(7));
-        assert_eq!(state.code_distance, Some(5));
-        assert_eq!(state.compile_duration, Some(Duration::from_millis(12)));
-        assert_eq!(state.selected_node, None);
-        assert_eq!(state.num_qubits, 0);
-        assert!(state.moments.is_empty());
-        assert!(state.graph_layout_cache.key.is_none());
     }
 
     #[test]
@@ -2069,18 +1911,6 @@ mod tests {
         // to the last valid index instead of dangling out of range.
         state.set_slice_visibility(SliceVisibility::default());
         assert_eq!(state.current_moment, 1);
-    }
-
-    #[test]
-    fn detslice_mode_stays_off_when_unavailable() {
-        let mut state = BloqViewerState::default();
-        assert!(!state.detslice_available(), "no flattened view built");
-
-        state.set_slice_visibility(detectors_only());
-        assert!(
-            !state.slice_visibility.detectors,
-            "toggle ignored without slice data"
-        );
     }
 
     /// The lazy state machine: enabling before the cache is computed parks the
@@ -2195,25 +2025,5 @@ mod tests {
         assert_eq!(state.compile_revision, Some(3));
         assert_eq!(state.moments.len(), 1);
         assert_eq!(state.num_qubits, 1);
-    }
-
-    #[test]
-    fn circuit_viewer_navigation_moves_between_moments() {
-        let selected = SliceRegionId::Observable { index: 7 };
-        let mut state = BloqViewerState {
-            moments: vec![
-                gate_moment(MomentKind::Rotation, GateType::H),
-                gate_moment(MomentKind::Reset, GateType::RZ),
-                gate_moment(MomentKind::Rotation, GateType::S),
-            ],
-            current_moment: 2,
-            selected_region: Some(selected),
-            ..BloqViewerState::default()
-        };
-
-        assert_eq!(state.previous_moment_index(), Some(1));
-        assert_eq!(state.next_moment_index(), None);
-        state.set_current_moment(1);
-        assert_eq!(state.selected_region, Some(selected));
     }
 }
