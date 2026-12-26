@@ -169,7 +169,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     # Link the smoke binaries and editable Python extension in release mode.
-    # Distribution builds keep their normal optimization and LTO settings.
+    # Release artifacts keep their normal optimization and LTO settings.
     env: &smoke_profile
       CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
       CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -240,8 +240,11 @@ jobs:
       needs.quick.outputs.packages == 'true'
     uses: ./.github/workflows/package-build.yml
     with:
-      # Keep release candidates and manual validation on the production profile.
-      smoke: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-plz-') }}
+      # Only in-repository release-plz PRs need production packages.
+      smoke: >-
+        ${{ github.event_name == 'pull_request' &&
+            !(github.event.pull_request.head.repo.full_name == github.repository &&
+              startsWith(github.head_ref, 'release-plz-')) }}
 
   ci:
     name: CI

@@ -61,7 +61,8 @@ jobs:
           command: build
           target: ${{ matrix.target }}
           manylinux: '2014'
-          sccache: true
+          # Smoke builds cannot reuse main's optimized dependencies.
+          sccache: ${{ !inputs.smoke }}
           # Root installs are intentional; manylinux2014's NSS curl needs explicit TLS cipher names.
           docker-options: >-
             --env PIP_ROOT_USER_ACTION=ignore
@@ -117,12 +118,13 @@ jobs:
       - name: Build source distribution
         run: uv build bloq_py --sdist --out-dir dist
       - uses: mozilla-actions/sccache-action@v0.0.11
+        if: ${{ !inputs.smoke }}
       - *smoke_profile
       - name: Build and smoke test from source distribution
         # Source installation also resolves the trimmed workspace lockfile.
         env:
-          SCCACHE_GHA_ENABLED: 'true'
-          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: ${{ !inputs.smoke }}
+          RUSTC_WRAPPER: ${{ !inputs.smoke && 'sccache' || '' }}
         run: |
           BLOQ_EXPECTED_VERSION="$(cargo metadata --no-deps --locked --format-version 1 |
             python -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "bloq_py"))')"
