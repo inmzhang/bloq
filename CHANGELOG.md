@@ -1,5 +1,174 @@
 # Changelog
 
+## [0.3.0] - 2026-12-26
+
+### CLI
+
+#### Fixed
+
+- Preflight output aliases, duplicate targets, and task filter quoting ([#74](https://github.com/inmzhang/bloq/pull/74)) ([4860417](https://github.com/inmzhang/bloq/commit/48604172dca061179f2062a1cacb3a9ebdfeba75))
+
+### Dependencies
+
+#### Changed
+
+- Refresh Rust, Python docs, and CI dependencies ([#72](https://github.com/inmzhang/bloq/pull/72)) ([c7a0bd8](https://github.com/inmzhang/bloq/commit/c7a0bd88fcc2837061eaeb791eba3bbc6b0dcf07))
+- Refresh Rust and Python lockfile dependencies ([#85](https://github.com/inmzhang/bloq/pull/85)) ([1653571](https://github.com/inmzhang/bloq/commit/165357100cb0cdc0be843237b951151771434ac2))
+- **BREAKING:** Raise the MSRV to Rust 1.100 and migrate to smallvec 2 ([#98](https://github.com/inmzhang/bloq/pull/98)) ([b15dc09](https://github.com/inmzhang/bloq/commit/b15dc0957e0b77f48eaeff12bd4c903da62d63ff))
+  Building Bloq from source requires Rust 1.100.0 or
+  newer. Rust callers naming detector, flow, block-offset or owned
+  PauliMap iterator types must use smallvec 2, remove the union feature
+  and replace SmallVec<[T; N]> with SmallVec<T, N>.
+
+### Documentation
+
+#### Changed
+
+- Overhaul agent instructions and documentation website ([#87](https://github.com/inmzhang/bloq/pull/87)) ([04b51b6](https://github.com/inmzhang/bloq/commit/04b51b6a2afb261dca7c7dbb4fe11d451519d579))
+
+#### Fixed
+
+- Move the Clifft tutorials to the Clifft 0.14 API ([#66](https://github.com/inmzhang/bloq/pull/66)) ([8340163](https://github.com/inmzhang/bloq/commit/8340163c62f408a8560de044f33d7af63bbaa2b2))
+
+#### Performance
+
+- Parse rustdoc member anchors only for referenced items ([#95](https://github.com/inmzhang/bloq/pull/95)) ([9fa0a38](https://github.com/inmzhang/bloq/commit/9fa0a38503c1bebb3dd65fed01c5862c70310712))
+
+### Editor
+
+#### Changed
+
+- Stabilize overlays and recovery, adopt SourceSnapshot, and drop syntect ([#79](https://github.com/inmzhang/bloq/pull/79)) ([4be7666](https://github.com/inmzhang/bloq/commit/4be7666ce1eead58e70eb32812eee3c0160b9b75))
+- **BREAKING:** Unify EditorTabs and split out headless bloq_editor_worker WASM crate ([#83](https://github.com/inmzhang/bloq/pull/83)) ([3b63aa3](https://github.com/inmzhang/bloq/commit/3b63aa393a60b5c60e2fb215b30c3abf2a6361e2))
+  The editor WASM module no longer exports
+  `compile_in_worker`, `simplify_zx_in_worker`, `analyze_blog_in_worker`,
+  or `prepare_recovery_in_worker`. Install `wasm-bindgen-cli` at `just
+  _wasm-bindgen-version`, run `just web-worker` before custom Bevy builds,
+  and ship `build/bloq_editor_worker.js` and
+  `build/bloq_editor_worker.wasm` together. `just web` and the site
+  builder handle this automatically.
+
+#### Performance
+
+- Defer recovery WASM until a saved session needs it ([#96](https://github.com/inmzhang/bloq/pull/96)) ([66f99ee](https://github.com/inmzhang/bloq/commit/66f99ee499fe4ed28c7511734c0fa3e2cad98881))
+
+### General
+
+#### Changed
+
+- Start development after v0.2.0 ([#58](https://github.com/inmzhang/bloq/pull/58)) ([80e31da](https://github.com/inmzhang/bloq/commit/80e31da7ec15d64c0ccc3fea645798fc84f025d2))
+
+### Python API
+
+#### Changed
+
+- **BREAKING:** Replace stim-cxx with pure-Rust bloq_stim remapping ([#82](https://github.com/inmzhang/bloq/pull/82)) ([4659df2](https://github.com/inmzhang/bloq/commit/4659df2a506e005d51ff3d8540c49b5e23f0035b))
+  Stim remapping now preserves `MPAD` measurement bits
+  literally, bounds repeat depth and expanded item count, rejects zero
+  (`rec[-0]`) or out-of-range record lookbacks, and rejects non-finite
+  coordinate shift overflows.
+- Exercise the distance limit and nested emission behavior ([#94](https://github.com/inmzhang/bloq/pull/94)) ([5413fee](https://github.com/inmzhang/bloq/commit/5413feef728547775941728a76c0e5176b643d3e))
+
+#### Fixed
+
+- Feature-gate stub generation and fix binding hashes, noise, and iterators ([#75](https://github.com/inmzhang/bloq/pull/75)) ([84f58d7](https://github.com/inmzhang/bloq/commit/84f58d70a498d6681a74591cf9d6b9c579dfe64b))
+
+#### Performance
+
+- Release the GIL across heavy Rust calls and serialize traces directly ([#78](https://github.com/inmzhang/bloq/pull/78)) ([2ab5e88](https://github.com/inmzhang/bloq/commit/2ab5e8875abbc3b91bb6e084c13d05dac7fdc894))
+
+### Rust API and compiler
+
+#### Added
+
+- Add single-layer planar patch rotations ([#64](https://github.com/inmzhang/bloq/pull/64)) ([a30455c](https://github.com/inmzhang/bloq/commit/a30455c1fc0d154906a562e5c819ab241b7c4397))
+- **BREAKING:** Compile concurrent seven-moment spatial Hadamard walls ([#65](https://github.com/inmzhang/bloq/pull/65)) ([f1f7ea2](https://github.com/inmzhang/bloq/commit/f1f7ea22f89b0044a6936355763f84b947983fa6))
+  Move Hadamards through internal cubes to break
+  all-Hadamard spatial cycles or unblock a sweep before compiling. Planar
+  rotations sharing a spatial Hadamard schedule must have the same signed
+  displacement and an open sweep diagonal. Separate the operations in time
+  if needed. Rust callers matching `StimEmissionError`, `StimNoiseError`,
+  or `StimVerifyError` must include a catch-all arm because these enums
+  are now non-exhaustive.
+- Add single-layer five-slot spatial Y-basis block ([#70](https://github.com/inmzhang/bloq/pull/70)) ([8f98f30](https://github.com/inmzhang/bloq/commit/8f98f30c8ffc2ce23d2ee4a053f1966544306395))
+- **BREAKING:** Introduce BLOQIR 2 and compositional guarded surface solving ([#80](https://github.com/inmzhang/bloq/pull/80)) ([5bd2b27](https://github.com/inmzhang/bloq/commit/5bd2b2710c1a4a0def0c4eafb729668594514aa1))
+  BLOQIR 2 is the only supported text and binary IR.
+  Recompile saved programs from source. Compose multiplies in ascending
+  slot order. ClassicalNode::Observable now carries recipe IDs in both
+  Rust and Python (Python `bloq.ir.ClassicalNode.Observable` adds a 4th
+  `recipes` argument, updates `__match_args__`, returns inline-only
+  `.measurements`/`.operators`, and resolves pooled terms via
+  `Bloq.recipe(id)`). Pass the program's `RecipePool` to
+- **BREAKING:** Extract bloq_viz crate from bloq_graph ([#81](https://github.com/inmzhang/bloq/pull/81)) ([5879a69](https://github.com/inmzhang/bloq/commit/5879a69eb2a612d95ffa1be930bf4785e4c8065a))
+  Remove the `gltf` feature from `bloq_graph` and replace
+  the `gltf` feature on `bloq` with opt-in `viz`. `bloq_graph` no longer
+  renders graphs or exports visualization types (`ActionDag::to_svg`,
+  `ModuleView`, `ModuleViewModule`, `module_color`, and glTF/HTML exports
+  all moved to `bloq_viz` / `bloq::viz`). Import `bloq_viz` or enable
+  `bloq`'s `viz` feature and bring `BlockGraphVizExt` and
+  `ActionDagVizExt` into scope for method syntax. All rendering entry
+  points now return non-exhaustive `VizError` instead of `BlockGraphError`
+  (and `BlockGraphError::GltfSerialize` is removed).
+- **BREAKING:** Add dedicated bloq_sim near-Clifford tableau simulator and replace ticit ([#84](https://github.com/inmzhang/bloq/pull/84)) ([8ac52eb](https://github.com/inmzhang/bloq/commit/8ac52eb50de01dc093608d84921ab7a8b5a1270b))
+  `bloq_vm` now executes on `bloq_sim` instead of
+  `ticit`. The `bloq_vm` crate root keeps `Simulator`, `EnginePauli`,
+  `EnginePauliString`, and `SimError`, and exposes the full simulator API
+  via `bloq_vm::sim` (or `bloq::sim`); import `BatchOutcome`, `Gate1Q`,
+  `Instruction` (formerly `EngineInstruction`), `MeasureResult`, and
+  `PauliBasis` from `bloq_vm::sim` or `bloq::sim`. Replace direct field
+  reads of `nqubits`, `x`, and `z` on `EnginePauliString` with
+  `num_qubits()`, `x_words()`, and `z_words()`, use `set()` to update
+  factors while preserving phase, replace `restore_rng_from(&other)` with
+  `set_rng_state(other.rng_state())`, and add a catch-all arm when
+  matching `SimError` (`#[non_exhaustive]`). Execution traces now report
+  `metadata.backend = "bloq_sim"`, `rank()` / `max_rank` report the
+  largest stored component support (at least 1; use `effective_rank()` for
+  the saturating product), and engine/sampling changes plus mixed `(actor,
+  epoch)` `SimRng` streams (with task 0 at epoch 0 still seeded directly)
+  mean seeded traces differ from `ticit`.
+- Certify transported native T readouts, fix live-seam lowering, and scale verification ([#86](https://github.com/inmzhang/bloq/pull/86)) ([7894b98](https://github.com/inmzhang/bloq/commit/7894b98b15f7eac937aaa4d802075f4c0b68c7f8))
+
+#### Changed
+
+- Simplify Bloq internals ([#63](https://github.com/inmzhang/bloq/pull/63)) ([30fc0e9](https://github.com/inmzhang/bloq/commit/30fc0e903497b1b71db7ed8aa276b4e71191c8b6))
+- Check signed logical flows, local schedules and circuit distances ([#71](https://github.com/inmzhang/bloq/pull/71)) ([f4613a4](https://github.com/inmzhang/bloq/commit/f4613a4ef9999210af8a00cb4234effbaa308455))
+- Consolidate flow engines, Stim emitters, IR/VM evaluation, and graph snapshots ([#77](https://github.com/inmzhang/bloq/pull/77)) ([56aeaed](https://github.com/inmzhang/bloq/commit/56aeaedc488978736f1a1c045d127dc2910a0a68))
+
+#### Fixed
+
+- **BREAKING:** Resolve correctness defects in graph, circuit, compiler, IR, Stim, and VM ([#73](https://github.com/inmzhang/bloq/pull/73)) ([a2e4938](https://github.com/inmzhang/bloq/commit/a2e493860e36c36403fe37b0d297114b72888819))
+  Direct child-to-child `-H>` module connections now
+  XOR-compose with the Hadamards on both child Port pipes instead of
+  overriding them—replace `-H>` with `->` where child Ports already supply
+  the basis change. `BlockGraph::validate()` also now enforces root causal
+  readout checks and rejects open hierarchical graphs with unclosed
+  readouts; close open ports or use deferred/lenient analysis when
+  inspecting partial modules.
+
+#### Performance
+
+- Shorten Steane magic-state injection ([#60](https://github.com/inmzhang/bloq/pull/60)) ([2e36b65](https://github.com/inmzhang/bloq/commit/2e36b653a98181cc86e9e490819b74297a41b958))
+- **BREAKING:** Eliminate super-linear compilation, IR, Stim, and VM bottlenecks ([#76](https://github.com/inmzhang/bloq/pull/76)) ([f93f0b0](https://github.com/inmzhang/bloq/commit/f93f0b07947f1417566e5c512aec32612bf390ce))
+  `bloq_utils::boolean::DecisionId`
+  (`bloq::utils::boolean`) now uses complemented-edge encoding where bit 0
+  stores polarity (`DecisionId::from_node_index(i)` is `(i + 1) * 2` and
+  `!id` flips bit 0) rather than `DecisionId(i + 2)`. Use
+- Reuse template placements across layout traversal ([#92](https://github.com/inmzhang/bloq/pull/92)) ([9029ae4](https://github.com/inmzhang/bloq/commit/9029ae4ad06d34322cc8b3faa99c379fb7ccb1cd))
+- Size segmented Stim headers from the qubit count ([#93](https://github.com/inmzhang/bloq/pull/93)) ([3081da3](https://github.com/inmzhang/bloq/commit/3081da3655ac26adfda435fc805f933d09445f65))
+- Prepare shared VM boundary operators once per recipe ([#97](https://github.com/inmzhang/bloq/pull/97)) ([4ddd01f](https://github.com/inmzhang/bloq/commit/4ddd01fbe39327b64350b759343731b1494a17e8))
+
+### Workflows and packaging
+
+#### Changed
+
+- Skip the editor by default and keep only line tables in dev builds ([#59](https://github.com/inmzhang/bloq/pull/59)) ([22b689c](https://github.com/inmzhang/bloq/commit/22b689cdc1786c5d6e3df88c50ee144557a8e5db))
+- Credit contributors in GitHub releases ([#62](https://github.com/inmzhang/bloq/pull/62)) ([7225ce3](https://github.com/inmzhang/bloq/commit/7225ce32a15c85bbbac69c24c719d0334cb7b08a))
+- Trim redundant tests and run builds only for affected inputs ([#88](https://github.com/inmzhang/bloq/pull/88)) ([eafb09d](https://github.com/inmzhang/bloq/commit/eafb09dbdb9b708072cd411f04379261d6de1439))
+- Parallelize Rust checks, core tests, editor tests and doctests ([#90](https://github.com/inmzhang/bloq/pull/90)) ([a66eb19](https://github.com/inmzhang/bloq/commit/a66eb1947c8ecca93dacecbc7be49c0ecd32babd))
+- Skip large documentation assets in source checkouts ([#89](https://github.com/inmzhang/bloq/pull/89)) ([b50a462](https://github.com/inmzhang/bloq/commit/b50a462d451246d121b1f37bd97d9cd5944ea7d4))
+- Use smoke builds for ordinary PR package checks ([#91](https://github.com/inmzhang/bloq/pull/91)) ([be59c1f](https://github.com/inmzhang/bloq/commit/be59c1f4639377eb3bad5bf7c2cc3de2e4522626))
+
+
 ## [0.2.0] - 2026-11-14
 
 ### Dependencies
