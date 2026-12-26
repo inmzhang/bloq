@@ -73,7 +73,7 @@ impl LinkBranchOccupancy {
 pub struct BlockGraph {
     inner: StableUnGraph<Block, Pipe>,
     block_id: HashMap<IVec3, u32, FxBuildHasher>,
-    reserved_by_position: HashMap<IVec3, SmallVec<[IVec3; 1]>, FxBuildHasher>,
+    reserved_by_position: HashMap<IVec3, SmallVec<IVec3, 1>, FxBuildHasher>,
     pub(crate) branches: Vec<crate::BranchRegion>,
     // Installed DAGs are immutable. Copying a definition for linking or
     // shadow normalization must not duplicate all its displayed surfaces.

@@ -587,7 +587,7 @@ enum RegionKind {
 /// Region qubit sets stay plaquette-sized (a measure qubit plus a handful of
 /// data qubits), so a linear-scan small vector beats a hash set in both
 /// lookup and rebuild cost on the per-step hot path.
-type RegionQubits = SmallVec<[IVec2; 6]>;
+type RegionQubits = SmallVec<IVec2, 6>;
 
 fn region_insert(qubits: &mut RegionQubits, q: IVec2) {
     if !qubits.contains(&q) {

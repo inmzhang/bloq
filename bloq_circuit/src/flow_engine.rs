@@ -31,7 +31,7 @@ use crate::{
 /// and flow tracking does not touch the heap per flow. The inline capacity
 /// deliberately matches [`DetectorParity`]'s term buffer so completed flows
 /// convert into parities by moving the buffer.
-pub type FlowEngineMeasurements<M> = SmallVec<[M; 2]>;
+pub type FlowEngineMeasurements<M> = SmallVec<M, 2>;
 
 /// A matched flow ready to emit as a detector.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -800,7 +800,7 @@ impl<'c, M: Copy + Ord> FlowEngine<'c, DetectorTerm<M>> {
                     .expect("loop state range was preflighted");
                 let initial = DetectorParity::from_term_buf(std::mem::replace(
                     &mut open.payload.measurements,
-                    smallvec::smallvec![DetectorTerm::LoopState(state)],
+                    SmallVec::inline([DetectorTerm::LoopState(state)]),
                 ))
                 .with_sign(std::mem::take(&mut open.payload.sign));
                 loop_states.push((

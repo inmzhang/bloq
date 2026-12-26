@@ -871,7 +871,7 @@ mod tests {
                     DetectorTerm::Measurement(repeated),
                     DetectorTerm::LoopState(state),
                 ]),
-                coords: Some(bloq_circuit::DetectorCoords::from_slice(&[1.0, 2.0])),
+                coords: Some(bloq_circuit::DetectorCoords::from([1.0, 2.0])),
             }],
             vec![TemplateRepeatState {
                 body,

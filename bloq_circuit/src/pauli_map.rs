@@ -8,7 +8,7 @@ use smallvec::SmallVec;
 use crate::{CircuitError, CoordinateOverflowError, checked_translate_coordinate};
 
 const PAULI_MAP_INLINE_CAP: usize = 4;
-type PauliMapEntries = SmallVec<[(IVec2, Pauli); PAULI_MAP_INLINE_CAP]>;
+type PauliMapEntries = SmallVec<(IVec2, Pauli), PAULI_MAP_INLINE_CAP>;
 
 /// A sparse, phaseless map from qubit coordinate to non-identity [`Pauli`].
 /// Compose maps with `^`; exact product phases are discarded.
@@ -48,14 +48,13 @@ impl<'de> serde::Deserialize<'de> for PauliMap {
     }
 }
 
-// Manual impl: `SmallVec`'s derived clone goes through a per-element iterator;
-// `from_slice` copies the `Copy` entries in one shot. Cloning is hot when
-// template chunks are translated to node coordinates.
+// Template translation clones many maps. SmallVec's generic clone copies
+// these padded tuples field by field, so copy the whole slice in one go.
 impl Clone for PauliMap {
     fn clone(&self) -> Self {
-        Self {
-            entries: PauliMapEntries::from_slice(&self.entries),
-        }
+        let mut entries = PauliMapEntries::new();
+        entries.extend_from_slice_copy(&self.entries);
+        Self { entries }
     }
 }
 
@@ -148,11 +147,11 @@ impl PauliMap {
     pub fn try_translated(&self, offset: IVec2) -> Result<Self, CoordinateOverflowError> {
         // Translation by a constant offset preserves the coordinate sort
         // order, so the entries can be copied and shifted in place.
-        let mut entries = PauliMapEntries::from_slice(&self.entries);
-        for (coord, _) in &mut entries {
+        let mut translated = self.clone();
+        for (coord, _) in &mut translated.entries {
             *coord = checked_translate_coordinate(*coord, offset)?;
         }
-        Ok(Self { entries })
+        Ok(translated)
     }
 
     /// Build a map from entries with pairwise-distinct coordinates and
@@ -318,8 +317,8 @@ impl BitXor for &PauliMap {
                 }
             }
         }
-        entries.extend_from_slice(&a[i..]);
-        entries.extend_from_slice(&b[j..]);
+        entries.extend_from_slice_copy(&a[i..]);
+        entries.extend_from_slice_copy(&b[j..]);
         PauliMap { entries }
     }
 }
@@ -355,7 +354,7 @@ impl DoubleEndedIterator for PauliMapIter<'_> {
 
 impl IntoIterator for PauliMap {
     type Item = (IVec2, Pauli);
-    type IntoIter = smallvec::IntoIter<[(IVec2, Pauli); PAULI_MAP_INLINE_CAP]>;
+    type IntoIter = <PauliMapEntries as IntoIterator>::IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
         self.entries.into_iter()

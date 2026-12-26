@@ -38,8 +38,8 @@ default-members = [
 [workspace.package]
 version = "0.2.1-dev"
 edition = "2024"
-# bevy_rich_text3d uses str::substr_range, stabilized in Rust 1.98.
-rust-version = "1.98.0"
+# smallvec 2 requires Rust 1.100.
+rust-version = "1.100.0"
 authors = ["Yiming Zhang <quantuminm@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/inmzhang/bloq"
@@ -103,8 +103,7 @@ same-file = "1.0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 serde_json = "1.0"
-# Avoid a separate inline/spilled tag in flow and detector buffers.
-smallvec = { version = "1.16.2", features = ["union"] }
+smallvec = "2.0.0"
 stim = "0.4.5"
 strum = { version = "0.28", features = ["derive"] }
 tempfile = "3.25.0"

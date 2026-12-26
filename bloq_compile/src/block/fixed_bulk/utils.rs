@@ -831,7 +831,7 @@ impl CXSchedule {
         flip_x: bool,
         flip_y: bool,
         padded: bool,
-    ) -> smallvec::SmallVec<[Option<Corner>; 5]> {
+    ) -> smallvec::SmallVec<Option<Corner>, 5> {
         self.schedule()
             .into_iter()
             .filter(|slot| padded || slot.is_some())

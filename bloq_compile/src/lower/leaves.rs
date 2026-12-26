@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 pub(crate) struct FrameExprBuilder {
     pub node: BloqNodeId,
     slot: u32,
-    terms: SmallVec<[ClassicalExpr; 1]>,
+    terms: SmallVec<ClassicalExpr, 1>,
     sign: bool,
 }
 

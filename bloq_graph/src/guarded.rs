@@ -424,11 +424,11 @@ impl<T> Authored<T> {
 struct AuthoredGeometry {
     blocks: Vec<Authored<Block>>,
     pipes: Vec<Authored<Pipe>>,
-    blocks_at: BTreeMap<[i32; 3], SmallVec<[usize; 1]>>,
-    endpoint_owners: crate::FxHashMap<IVec3, SmallVec<[usize; 1]>>,
-    incidence: crate::FxHashMap<IVec3, SmallVec<[usize; 3]>>,
+    blocks_at: BTreeMap<[i32; 3], SmallVec<usize, 1>>,
+    endpoint_owners: crate::FxHashMap<IVec3, SmallVec<usize, 1>>,
+    incidence: crate::FxHashMap<IVec3, SmallVec<usize, 3>>,
     owners: crate::FxHashMap<IVec3, BTreeSet<DecisionId>>,
-    neighbors: crate::FxHashMap<IVec3, SmallVec<[[i32; 3]; 3]>>,
+    neighbors: crate::FxHashMap<IVec3, SmallVec<[i32; 3], 3>>,
 }
 
 impl AuthoredGeometry {
@@ -512,7 +512,7 @@ impl AuthoredGeometry {
                     .into_iter()
                     .flatten()
                     .map(|&block| index.blocks[block].value.pos())
-                    .collect::<SmallVec<[_; 1]>>()
+                    .collect::<SmallVec<_, 1>>()
             });
             for &position in left.iter().chain(&right) {
                 index.incidence.entry(position).or_default().push(id);

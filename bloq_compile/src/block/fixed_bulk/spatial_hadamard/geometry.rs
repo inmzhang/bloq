@@ -127,8 +127,8 @@ pub(super) struct WallTile {
     pub(super) minus: IVec2,
     pub(super) plus: IVec2,
     pub(super) basis: Basis,
-    pub(super) minus_data: SmallVec<[IVec2; 2]>,
-    pub(super) plus_data: SmallVec<[IVec2; 2]>,
+    pub(super) minus_data: SmallVec<IVec2, 2>,
+    pub(super) plus_data: SmallVec<IVec2, 2>,
 }
 
 impl WallTile {
@@ -217,7 +217,7 @@ pub(super) fn wall_tiles(distance: u32, key: SpatialHadamardKey) -> Vec<WallTile
                     has_seam_data(distance, key, side, along_coord(key.axis, qubit))
                         .then_some(qubit)
                 })
-                .collect::<SmallVec<[IVec2; 2]>>()
+                .collect::<SmallVec<IVec2, 2>>()
         };
         tiles.push(WallTile {
             link: wall_coord(key.axis, 2 * d + 1, along + shift),
@@ -248,7 +248,7 @@ pub(super) fn collapse_map(
     face: Face,
 ) -> crate::FxMap<IVec2, Basis> {
     let mut map = crate::FxMap::default();
-    let mut collect = |data: &SmallVec<[IVec2; 2]>, side: WallSide| {
+    let mut collect = |data: &SmallVec<IVec2, 2>, side: WallSide| {
         let collapses = !side.connectivity.has_pipe(match face {
             Face::Init => Direction::ZMINUS,
             Face::Meas => Direction::ZPLUS,

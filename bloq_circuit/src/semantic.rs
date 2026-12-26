@@ -244,7 +244,7 @@ pub enum DetectorTerm<M = u32> {
     LoopState(LoopStateId),
 }
 
-type DetectorTerms<M> = SmallVec<[DetectorTerm<M>; 2]>;
+type DetectorTerms<M> = SmallVec<DetectorTerm<M>, 2>;
 
 /// A mod-2 sum of [`DetectorTerm`]s and a constant sign bit — the parity a
 /// detector or observable checks.
@@ -280,7 +280,7 @@ impl<M: Copy + Ord> DetectorParity<M> {
     /// Like [`Self::from_terms`], but takes the term buffer by value so
     /// callers that already hold one (e.g. a completed flow's measurements)
     /// avoid rebuilding it element by element.
-    pub fn from_term_buf(terms: SmallVec<[DetectorTerm<M>; 2]>) -> Self {
+    pub fn from_term_buf(terms: SmallVec<DetectorTerm<M>, 2>) -> Self {
         let mut parity = Self { terms, sign: false };
         parity.canonicalize();
         parity
@@ -322,7 +322,7 @@ impl<M: Copy + Ord> DetectorParity<M> {
     /// XORs `other`'s terms into `self` (mod-2 addition) and recanonicalizes.
     pub fn xor_assign(&mut self, other: &Self) {
         self.sign ^= other.sign;
-        self.terms.extend_from_slice(&other.terms);
+        self.terms.extend_from_slice_copy(&other.terms);
         self.canonicalize();
     }
 
@@ -464,7 +464,7 @@ impl CircuitBody {
 /// Coordinates attached to a detector annotation, almost always an `(x, y)`
 /// pair; kept inline so the thousands of detector ops a compile produces do
 /// not heap-allocate their coordinates.
-pub type DetectorCoords = SmallVec<[f64; 2]>;
+pub type DetectorCoords = SmallVec<f64, 2>;
 
 /// Offsets a detector's first two coordinates by a layout offset, leaving any
 /// further coordinates untouched.
@@ -599,6 +599,25 @@ mod tests {
 
         parity.xor_assign(&DetectorParity::default().with_sign(true));
         assert!(parity.is_empty());
+    }
+
+    #[test]
+    fn detector_parity_preserves_sequence_encoding_across_flow_fusion() {
+        use DetectorTerm::{LoopState, Measurement};
+
+        let state = LoopState(LoopStateId(1));
+        let terms = crate::FlowEngineMeasurements::inline([state, Measurement(9u32)]);
+        let mut parity = DetectorParity::from_term_buf(terms);
+        parity.xor_assign(&DetectorParity::from_measurements([9, 5, 2]).with_sign(true));
+
+        // BLOQIR 2 encodes a length-prefixed term sequence followed by the sign.
+        let terms = [Measurement(2u32), Measurement(5), state];
+        let bytes = postcard::to_allocvec(&(terms.as_slice(), true)).unwrap();
+        assert_eq!(postcard::to_allocvec(&parity).unwrap(), bytes);
+        assert_eq!(
+            postcard::from_bytes::<DetectorParity>(&bytes).unwrap(),
+            parity
+        );
     }
 
     #[test]

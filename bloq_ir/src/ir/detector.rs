@@ -536,7 +536,7 @@ mod tests {
                     DetectorTerm::LoopState(LoopStateId(2)),
                 ])
                 .with_sign(true),
-                coords: Some(DetectorCoords::from_slice(&[1.0, 2.0, 3.0])),
+                coords: Some(DetectorCoords::from([1.0, 2.0, 3.0])),
             }],
         ));
         let node = QuantumNode {

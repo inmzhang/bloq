@@ -338,11 +338,11 @@ Declared authors: David Tolnay <dtolnay@gmail.com>
   [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] itoa@1.0.19/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] itoa@1.0.19/LICENSE-MIT
 
-js-sys@0.3.107
+js-sys@0.3.108
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] js-sys@0.3.107/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] js-sys@0.3.107/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] js-sys@0.3.108/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] js-sys@0.3.108/LICENSE-MIT
 
 lazy_static@1.5.1
 Declared license: MIT OR Apache-2.0
@@ -421,11 +421,11 @@ Declared authors: James Munns <james@onevariable.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] postcard@1.2.0/LICENSE-APACHE
   [177540cad091a40e8071db310bc3b6115c4e329a92a234609b60c154b008a888] postcard@1.2.0/LICENSE-MIT
 
-proc-macro2@1.0.107
+proc-macro2@1.0.109
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.107/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.107/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.109/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.109/LICENSE-MIT
 
 pyo3@0.30.1
 Declared license: MIT OR Apache-2.0
@@ -559,11 +559,10 @@ Declared license: MIT
 Declared authors: Carl Lerche <me@carllerche.com>
   [8ce0830173fdac609dfb4ea603fdc002c2f4af0dc9b1a005653f5da9cf534b18] slab@0.4.12/LICENSE
 
-smallvec@1.16.7
-Declared license: MIT OR Apache-2.0
-Declared authors: The Servo Project Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] smallvec@1.16.7/LICENSE-APACHE
-  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@1.16.7/LICENSE-MIT
+smallvec@2.0.0
+Declared license: MIT
+Declared authors: Alejandro Vaz <alejandro.vaz.myt@gmail.com>; Gaurav Pawar <gauravpawar2522@gmail.com>; The Servo Project Developers
+  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@2.0.0/LICENSE
 
 sorted-iter@0.1.11
 Declared license: MIT OR Apache-2.0
@@ -632,6 +631,11 @@ Declared authors: Amanieu d'Antras <amanieu@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] thread_local@1.1.10/LICENSE-APACHE
   [c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5] thread_local@1.1.10/LICENSE-MIT
 
+tokio@1.55.0
+Declared license: MIT
+Declared authors: Tokio Contributors <team@tokio.rs>
+  [253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552] tokio@1.55.0/LICENSE
+
 tracing@0.1.45
 Declared license: MIT
 Declared authors: Eliza Weisman <eliza@buoyant.io>; Tokio Contributors <team@tokio.rs>
@@ -692,29 +696,29 @@ Declared authors: Joe Wilm <joe@jwilm.com>; Christian Duerr <contact@christiandu
   [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] utf8parse@0.2.2/LICENSE-APACHE
   [e4c9b06fa850cb9b540a5e400e9f6394cf15efcf4098144de477d1d3dae10150] utf8parse@0.2.2/LICENSE-MIT
 
-wasm-bindgen@0.2.130
+wasm-bindgen@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen@0.2.131/LICENSE-MIT
 
-wasm-bindgen-macro@0.2.130
+wasm-bindgen-macro@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro@0.2.131/LICENSE-MIT
 
-wasm-bindgen-macro-support@0.2.130
+wasm-bindgen-macro-support@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro-support@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro-support@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro-support@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro-support@0.2.131/LICENSE-MIT
 
-wasm-bindgen-shared@0.2.130
+wasm-bindgen-shared@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-shared@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-shared@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-shared@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-shared@0.2.131/LICENSE-MIT
 
 web-time@1.1.0
 Declared license: MIT OR Apache-2.0
@@ -1802,6 +1806,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+--- 253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552 ---
+
+MIT License
+
+Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 --- 2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e ---

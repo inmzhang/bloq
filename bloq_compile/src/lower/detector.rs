@@ -162,7 +162,7 @@ fn order_same_layer_flows(
     if nodes.len() < 2 {
         return Ok(());
     }
-    let mut consumers = crate::FxMap::<FlowKey<'_>, smallvec::SmallVec<[usize; 1]>>::default();
+    let mut consumers = crate::FxMap::<FlowKey<'_>, smallvec::SmallVec<usize, 1>>::default();
     let mut produced = vec![Vec::new(); nodes.len()];
     for (index, &node) in nodes.iter().enumerate() {
         let node = context.detector_node_context(node);

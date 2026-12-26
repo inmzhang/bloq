@@ -356,7 +356,7 @@ pub(crate) fn structural_errors(graph: &BlockGraph) -> Vec<BlockGraphError> {
 
 fn collect_block_footprint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGraphError>) {
     let mut occupied =
-        FxHashMap::<IVec3, SmallVec<[(IVec3, BlockKind); 1]>>::with_capacity_and_hasher(
+        FxHashMap::<IVec3, SmallVec<(IVec3, BlockKind), 1>>::with_capacity_and_hasher(
             graph.block_count(),
             Default::default(),
         );
@@ -408,7 +408,7 @@ type PipeIncidence<'a> = (IVec3, IVec3, &'a Block, &'a Block, &'a Pipe);
 fn collect_block_constraint_errors(graph: &BlockGraph, errors: &mut Vec<BlockGraphError>) {
     // Index pipes by owner block once, keeping validation O(V+E) and preserving
     // pipe order within each block.
-    let mut incidence = FxHashMap::<IVec3, SmallVec<[PipeIncidence; 2]>>::with_capacity_and_hasher(
+    let mut incidence = FxHashMap::<IVec3, SmallVec<PipeIncidence, 2>>::with_capacity_and_hasher(
         graph.block_count(),
         Default::default(),
     );

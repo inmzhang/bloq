@@ -7,7 +7,7 @@ const FLOW_MEASUREMENTS_INLINE_CAP: usize = 4;
 
 /// The measurement ids a [`Flow`] carries, kept inline for the common small
 /// case.
-pub type FlowMeasurements = SmallVec<[u32; FLOW_MEASUREMENTS_INLINE_CAP]>;
+pub type FlowMeasurements = SmallVec<u32, FLOW_MEASUREMENTS_INLINE_CAP>;
 
 /// How a completed flow chain's parity is consumed downstream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

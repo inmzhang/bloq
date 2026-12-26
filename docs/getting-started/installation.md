@@ -109,7 +109,7 @@ Windows PowerShell). Release binaries are unsigned.
 
 ### System and toolchain prerequisites
 
-Building from `main` requires Rust 1.98.0 or newer (`rust-toolchain.toml`
+Building from `main` requires Rust 1.100.0 or newer (`rust-toolchain.toml`
 automatically selects the pinned toolchain under `rustup`). Routine Python wheel
 builds and Stim emission use pure Rust; only the optional `verify` Cargo feature
 (native C++ Stim flow verification) and TropiDist certificate regeneration

@@ -73,8 +73,8 @@ explicit physical-program IR.
 The commands below install the latest published stable release (`0.2.0`); match
 installed release packages with the
 [stable documentation](https://bloqec.com/docs/stable/). Unreleased features on
-`main` (including `BLOQIR 2`, `bloq::viz`, and `bloq::sim`) require building from
-a [source checkout](https://bloqec.com/docs/dev/getting-started/installation.html#source-and-development-setup).
+`main` (including `BLOQIR 2`, `bloq::viz`, and `bloq::sim`) require Rust 1.100.0+
+and a [source checkout](https://bloqec.com/docs/dev/getting-started/installation.html#source-and-development-setup).
 
 Install the CLI via Cargo (Rust 1.98.0+) or `uv` (Python 3.10+):
 

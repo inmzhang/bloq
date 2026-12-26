@@ -5,7 +5,7 @@ use super::geometry::Face;
 use crate::signature::Connectivity;
 use bloq_graph::{Basis, Direction};
 use glam::IVec2;
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 
 use super::super::mixed_seam::{Extraction, LINK, flagged_links};
 
@@ -13,7 +13,7 @@ pub(super) struct WallSchedule {
     /// North and south data slots, indexed by arm.
     pub data: [[usize; 2]; 2],
     /// Slot, control and target of each link CNOT.
-    pub links: SmallVec<[(usize, usize, usize); 4]>,
+    pub links: SmallVec<(usize, usize, usize), 4>,
 }
 
 /// Slot numbers at NW, NE, SW and SE. A half-turn reverses the word.
@@ -277,8 +277,8 @@ impl Front {
 pub(super) fn wall(y: i32, kind: Extraction) -> WallSchedule {
     debug_assert_eq!(y % 2 == 0, kind == Extraction::FlaggedCat);
     let links = match kind {
-        Extraction::FlaggedCat => SmallVec::from_buf(flagged_links(0)),
-        Extraction::ParityMeter => smallvec![(3, 0, LINK), (0, 1, LINK)],
+        Extraction::FlaggedCat => SmallVec::inline(flagged_links(0)),
+        Extraction::ParityMeter => SmallVec::inline([(3, 0, LINK), (0, 1, LINK)]),
     };
     WallSchedule {
         data: wall_data(y),

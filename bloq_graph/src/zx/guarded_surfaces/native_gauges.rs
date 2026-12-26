@@ -404,7 +404,7 @@ impl GuardedSurfaceSpace {
                     return Ok(None);
                 }
                 axis = incoming;
-                let legs = center.native_legs().collect::<smallvec::SmallVec<[_; 3]>>();
+                let legs = center.native_legs().collect::<smallvec::SmallVec<_, 3>>();
                 self.topology.diagram.charge(legs.len())?;
                 if legs.len() == 3 {
                     break legs;
@@ -505,7 +505,7 @@ impl GuardedSurfaceSpace {
                 return None;
             }
             let mut parent_seen = false;
-            let mut children = smallvec::SmallVec::<[Position; 2]>::new();
+            let mut children = smallvec::SmallVec::<Position, 2>::new();
             for (q, _, h) in view(p).native_legs().take(4) {
                 if h {
                     return None;

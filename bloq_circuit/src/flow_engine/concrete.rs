@@ -203,7 +203,7 @@ pub(super) fn pauli_commutation_columns<'a>(
     measured: impl Iterator<Item = &'a PauliMap>,
 ) -> Vec<Vec<u64>> {
     let words = known.len().div_ceil(64);
-    let mut sites: FxHashMap<IVec2, SmallVec<[(usize, crate::Pauli); 4]>> = FxHashMap::default();
+    let mut sites: FxHashMap<IVec2, SmallVec<(usize, crate::Pauli), 4>> = FxHashMap::default();
     for (index, map) in known.enumerate() {
         for (&coord, &pauli) in map {
             sites.entry(coord).or_default().push((index, pauli));
@@ -352,7 +352,7 @@ fn xor_open_flow<M: Copy>(target: &mut OpenFlow<M>, source: &OpenFlow<M>) -> Res
     target
         .payload
         .measurements
-        .extend_from_slice(&source.payload.measurements);
+        .extend_from_slice_copy(&source.payload.measurements);
     target.payload.fuse_labels(
         &source.payload,
         "stabilizer-span transition mixes discard and restart components",

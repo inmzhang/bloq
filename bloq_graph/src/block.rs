@@ -4,14 +4,14 @@ use std::cmp::Ordering;
 
 use bloq_utils::{Basis, Direction, PauliBasis, PortRole, RGBA, UDirection};
 use glam::{IVec2, IVec3};
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 use strum::{Display, EnumString};
 
 use crate::{BlockGraphError, CubeHeight};
 
 /// Reserved/connectable cell offsets; ordinary single-cell blocks stay on the
 /// stack so hot placement and validation loops do not allocate.
-pub(crate) type Offsets = SmallVec<[IVec3; 2]>;
+pub(crate) type Offsets = SmallVec<IVec3, 2>;
 
 /// Errors produced when constructing or converting block kinds.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -767,7 +767,7 @@ impl BlockKind {
         match self {
             BlockKind::Walking(kind) => kind.reserved_offsets().into(),
             BlockKind::PatchRotation(kind) => kind.reserved_offsets().into(),
-            _ => smallvec![IVec3::ZERO],
+            _ => SmallVec::inline([IVec3::ZERO]),
         }
     }
 
@@ -802,7 +802,7 @@ impl BlockKind {
         match self {
             BlockKind::Walking(kind) => kind.connectable_offsets().into(),
             BlockKind::PatchRotation(kind) => kind.connectable_offsets().into(),
-            _ => smallvec![IVec3::ZERO],
+            _ => SmallVec::inline([IVec3::ZERO]),
         }
     }
 
@@ -1187,7 +1187,7 @@ impl Block {
     pub fn connectable_offsets(&self) -> Offsets {
         match self.kind {
             BlockKind::Cube(_) if self.height_cells() > 1 => {
-                smallvec![IVec3::ZERO, IVec3::new(0, 0, self.height_cells_i32() - 1)]
+                SmallVec::inline([IVec3::ZERO, IVec3::new(0, 0, self.height_cells_i32() - 1)])
             }
             kind => kind.connectable_offsets(),
         }

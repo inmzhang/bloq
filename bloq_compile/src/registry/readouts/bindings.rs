@@ -99,7 +99,7 @@ impl<'a> GatewayBindings<'a> {
             let mut surface = pattern
                 .may_need_anchor()
                 .then(|| queries.local_surface(profile.position, &pattern));
-            let alternatives: SmallVec<[_; 1]> = if surface
+            let alternatives: SmallVec<_, 1> = if surface
                 .as_ref()
                 .is_some_and(|surface| context.needs_dynamic_anchor(profile.position, surface))
             {
@@ -109,7 +109,7 @@ impl<'a> GatewayBindings<'a> {
                     .map(|(guard, anchor)| (guard, Some(anchor)))
                     .collect()
             } else {
-                smallvec::smallvec![(guard, None)]
+                SmallVec::inline([(guard, None)])
             };
             for (guard, anchor) in alternatives {
                 let anchor = anchor.map(|anchor| crate::lower::BoundDynamicAnchor {
@@ -239,7 +239,7 @@ impl BoundReadout {
 pub(super) fn bind_adaptive(
     plan: &mut GuardedReadoutPlan,
     profiles: &[Profile],
-    profiles_at: &HashMap<[i32; 3], SmallVec<[usize; 2]>>,
+    profiles_at: &HashMap<[i32; 3], SmallVec<usize, 2>>,
     t_sources: &TSourceGateways,
     anchors: &GuardedDynamicAnchors,
     jobs: NonZeroUsize,

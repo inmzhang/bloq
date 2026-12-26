@@ -198,7 +198,7 @@ pub fn detector_slices_with_seeds(
 /// Inline capacity 4: a detecting region rarely touches more than a handful of
 /// detectors on any one qubit, so the common case stays off the heap.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct DetSet(SmallVec<[u32; 4]>);
+struct DetSet(SmallVec<u32, 4>);
 
 impl DetSet {
     fn is_empty(&self) -> bool {
@@ -254,15 +254,15 @@ impl DetSet {
                 }
             }
         }
-        merged.extend_from_slice(&a[i..]);
-        merged.extend_from_slice(&b[j..]);
+        merged.extend_from_slice_copy(&a[i..]);
+        merged.extend_from_slice_copy(&b[j..]);
         self.0 = merged;
     }
 }
 
 /// Ids in exactly one of two sorted sets — the gauge basis for `Y` measurements
 /// and resets (`handle_xor_gauge`).
-fn symmetric_difference(a: &DetSet, b: &DetSet) -> SmallVec<[u32; 4]> {
+fn symmetric_difference(a: &DetSet, b: &DetSet) -> SmallVec<u32, 4> {
     let mut out = a.clone();
     out.xor_merge(b);
     out.0

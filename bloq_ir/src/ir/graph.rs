@@ -1140,7 +1140,7 @@ impl SubGraph {
                     output,
                 })
             })
-            .collect::<smallvec::SmallVec<[_; 4]>>();
+            .collect::<smallvec::SmallVec<_, 4>>();
         inputs.sort_unstable_by_key(|input| input.slot);
         inputs.into_iter()
     }

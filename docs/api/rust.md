@@ -25,6 +25,21 @@ re-exports the corresponding workspace crate without adapter wrappers:
 
 See [Rust Feature Flags](../guide.md) for opt-in Cargo features.
 
+## Updating Rust callers from Bloq 0.2.0
+
+Development builds require Rust 1.100.0 or newer. If you name buffer types
+directly, update to `smallvec = "2"`, remove the `union` feature if enabled,
+and replace `SmallVec<[T; N]>` with `SmallVec<T, N>`. This affects the argument
+to `DetectorParity::from_term_buf`, the owned iterator of `PauliMap`, and the
+return types of `reserved_offsets` and `connectable_offsets` on `Block` and
+`BlockKind`.
+
+Prefer the `bloq::circuit` aliases `DetectorCoords`, `FlowMeasurements`, and
+`FlowEngineMeasurements` when constructing buffers. For example, use
+`DetectorCoords::from([x, y])` for an array or `DetectorCoords::from(slice)`
+for a borrowed slice. `DetectorParity::from_terms` also accepts any iterator
+of detector terms.
+
 (interactive-simulation)=
 ## Interactive near-Clifford simulation (`bloq::sim`)
 

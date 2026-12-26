@@ -77,7 +77,7 @@ impl Row {
 }
 
 type Pivot = (i32, i32, bool);
-type Indices = SmallVec<[usize; 4]>;
+type Indices = SmallVec<usize, 4>;
 
 /// Each pivot belongs to the original generator that introduced it. Its
 /// elimination uses only earlier generators. Preserve that priority even on
@@ -100,7 +100,7 @@ impl Tableau {
     /// Invalidate just the reductions that used this generator, including
     /// dependent checks that may now supply a pivot of their own.
     fn changed(&mut self, index: usize) {
-        let mut stack = Indices::from_slice(&[index]);
+        let mut stack = Indices::inline([index]);
         while let Some(i) = stack.pop() {
             if !self.dirty.insert(i) {
                 continue;
@@ -110,7 +110,7 @@ impl Tableau {
                 self.pivots.remove(&p);
             }
             for input in reduction.inputs {
-                self.reductions[input].users.retain(|&mut user| user != i);
+                self.reductions[input].users.retain(|&user| user != i);
             }
             stack.extend(reduction.users);
         }
@@ -203,7 +203,7 @@ impl<'a> Relations<'a> {
             self.incident
                 .get_mut(site)
                 .expect("indexed row")
-                .retain(|&mut row| row != i);
+                .retain(|&row| row != i);
         }
     }
 

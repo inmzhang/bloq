@@ -2,8 +2,8 @@ use std::ops::Index;
 use std::sync::Arc;
 
 use bloq_circuit::{
-    BodyId, ChunkOrLoop, CircuitBody, CoordCircuit, DetectorParity, DetectorTerm, Flow, FlowEngine,
-    FlowMarker, FlowMeasurements, OffsetFlows, Op, PauliMap,
+    BodyId, ChunkOrLoop, CircuitBody, CoordCircuit, DetectorCoords, DetectorParity, DetectorTerm,
+    Flow, FlowEngine, FlowMarker, FlowMeasurements, OffsetFlows, Op, PauliMap,
 };
 use bloq_ir::{
     TemplateDetector,
@@ -569,7 +569,7 @@ fn append_template_chunk_flows<'c>(
             parity: DetectorParity::from_term_buf(detector.measurements).with_sign(detector.sign),
             coords: detector
                 .center
-                .map(|coord| smallvec::smallvec![coord.x as f64, coord.y as f64]),
+                .map(|coord| DetectorCoords::inline([coord.x as f64, coord.y as f64])),
         });
     }
 }
