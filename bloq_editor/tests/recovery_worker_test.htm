@@ -3,9 +3,10 @@
 <title>Isolated recovery worker test</title>
 <pre id="result">Running isolated recovery worker test…</pre>
 <script type="module">
-// Copy to <bundle>/tests/ with recovery_fixture.json (a disposable session).
+// Copy to <bundle>/tests/ with recovery_offline_worker.js and recovery_fixture.json (a disposable session).
 // Worker/build files remain in the bundle root. Unique DB/key: no production saves.
 const name = `bloq-recovery-test-${crypto.randomUUID()}`;
+const emptyName = `${name}-empty`;
 const workers = [];
 const request = (worker, data) => new Promise((resolve, reject) => {
   const timeout = setTimeout(() => reject(new Error("Worker response timed out")), 30000);
@@ -13,8 +14,8 @@ const request = (worker, data) => new Promise((resolve, reject) => {
   worker.onerror = (event) => { clearTimeout(timeout); reject(new Error(event.message)); };
   if (data) worker.postMessage(data);
 });
-const open = async () => {
-  const worker = new Worker(`../recovery_worker.js?testDatabase=${name}`, {type:"module"});
+const open = async (database = name, script = "../recovery_worker.js") => {
+  const worker = new Worker(`${script}?testDatabase=${database}`, {type:"module"});
   workers.push(worker);
   const ready = await request(worker);
   if (ready.kind !== "ready") throw new Error(JSON.stringify(ready));
@@ -25,15 +26,26 @@ try {
   const response = await fetch("./recovery_fixture.json");
   check(response.ok, "Missing isolated recovery_fixture.json");
   const legacy = await response.text();
+  const snapshot = JSON.parse(legacy);
+  const draft = reply => JSON.parse(reply.prepared).session.tabs[0].blog;
+  const offline = await open(emptyName, "./recovery_offline_worker.js");
+  const initial = await request(offline, {operation:"load", legacy:null});
+  check(initial.kind === "loaded" && initial.prepared === null && initial.revision === null, "Empty recovery failed");
+  const first = await request(offline, {operation:"save", expectedRevision:null, snapshot});
+  check(first.kind === "saved", "First save must work without WASM");
+  const restored = await request(await open(emptyName), {operation:"load", legacy:null});
+  check(restored.revision === first.revision && draft(restored) === snapshot.tabs[0].blog,
+    "Fresh worker must recover the first save");
+
   localStorage.setItem(name, legacy);
   const a = await open();
-  const loaded = await request(a, {operation:"load", legacy:localStorage.getItem(name)});
+  const b = await open();
+  const [loaded, reopened] = await Promise.all([a, b].map(worker =>
+    request(worker, {operation:"load", legacy:localStorage.getItem(name)})));
   check(loaded.kind === "loaded" && loaded.prepared, "Legacy recovery/migration failed");
   check(localStorage.getItem(name) === legacy, "Legacy source must remain untouched");
-  const b = await open();
-  const reopened = await request(b, {operation:"load"});
-  check(reopened.revision === loaded.revision, "Reopen must see same revision");
-  const snapshot = JSON.parse(legacy);
+  check(reopened.revision === loaded.revision && draft(reopened) === draft(loaded),
+    "Concurrent migration must recover the same session in both tabs");
   snapshot.tabs[0].blog += "\n# isolated worker test draft";
   const saved = await request(a, {operation:"save", expectedRevision:loaded.revision, snapshot});
   check(saved.kind === "saved", "Worker save failed");
@@ -42,14 +54,16 @@ try {
   const c = await open();
   const final = await request(c, {operation:"load"});
   check(final.kind === "loaded", "Saved session recovery failed");
-  check(JSON.parse(final.prepared).session.tabs[0].blog === snapshot.tabs[0].blog, "Draft changed during recovery");
-  document.querySelector("#result").textContent = "PASS: worker initialization, legacy migration retained, prepare/reopen, save, stale-writer CAS, draft preserved";
+  check(draft(final) === snapshot.tabs[0].blog, "Draft changed during recovery");
+  document.querySelector("#result").textContent = "PASS: offline first save, reopen, concurrent migration, stale-writer CAS, draft preserved";
 } catch (error) {
   document.querySelector("#result").textContent = `FAIL: ${error.message ?? error}\n${error.stack ?? ""}`;
 } finally {
   for (const worker of workers) worker.terminate();
   localStorage.removeItem(name);
-  const request = indexedDB.deleteDatabase(name);
-  request.onblocked = () => { document.querySelector("#result").textContent += "\nCleanup waiting for terminated workers"; };
+  for (const database of [name, emptyName]) {
+    const request = indexedDB.deleteDatabase(database);
+    request.onblocked = () => { document.querySelector("#result").textContent += "\nCleanup waiting for terminated workers"; };
+  }
 }
 </script>
