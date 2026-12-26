@@ -150,6 +150,10 @@ navigation, or editor-bundling changes.
 
 Pull requests run fast checks automatically; maintainers approve path-selected
 full suites (`.github/ci-paths.yml`), which satisfy the required `CI` check.
+Ordinary PRs build and install Python packages without release optimization.
+Their `smoke-*` artifacts are for testing only. Release-plz PRs, pushes to
+`main`, manual CI runs and the PyPI workflow retain production settings and
+the usual release artifact names.
 
 ## Extending Bloq
 

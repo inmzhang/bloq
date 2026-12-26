@@ -226,6 +226,9 @@ jobs:
       (needs.approve.result == 'success' || (github.event_name != 'pull_request' && needs.approve.result == 'skipped')) &&
       needs.quick.outputs.packages == 'true'
     uses: ./.github/workflows/package-build.yml
+    with:
+      # Keep release candidates and manual validation on the production profile.
+      smoke: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-plz-') }}
 
   ci:
     name: CI
