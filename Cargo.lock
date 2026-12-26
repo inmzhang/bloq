@@ -559,7 +559,7 @@ dependencies = [
  "petgraph 0.8.3",
  "ron",
  "serde",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "thread_local",
  "tracing",
@@ -715,7 +715,7 @@ dependencies = [
  "derive_more 2.1.1",
  "downcast-rs 2.0.2",
  "serde",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "wgpu-types",
 ]
@@ -887,7 +887,7 @@ dependencies = [
  "nonmax",
  "serde",
  "slotmap",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "variadics_please",
 ]
@@ -1240,7 +1240,7 @@ dependencies = [
  "bevy_transform",
  "bevy_utils",
  "half",
- "smallvec",
+ "smallvec 1.16.7",
  "tracing",
  "wgpu-types",
 ]
@@ -1291,7 +1291,7 @@ dependencies = [
  "bevy_shader",
  "bevy_utils",
  "encase",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "tracing",
  "variadics_please",
@@ -1398,7 +1398,7 @@ dependencies = [
  "indexmap",
  "nonmax",
  "offset-allocator",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "thiserror 2.0.24",
  "tracing",
@@ -1475,7 +1475,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_utils",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "tracing",
 ]
@@ -1507,7 +1507,7 @@ dependencies = [
  "inventory",
  "petgraph 0.8.3",
  "serde",
- "smallvec",
+ "smallvec 1.16.7",
  "smol_str 0.2.2",
  "thiserror 2.0.24",
  "uuid",
@@ -1575,7 +1575,7 @@ dependencies = [
  "nonmax",
  "offset-allocator",
  "send_wrapper",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "thiserror 2.0.24",
  "tracing",
@@ -1632,7 +1632,7 @@ dependencies = [
  "bevy_reflect",
  "bevy_scene_macros",
  "bevy_utils",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "tracing",
  "variadics_please",
@@ -1741,7 +1741,7 @@ dependencies = [
  "derive_more 2.1.1",
  "fixedbitset 0.5.9",
  "nonmax",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "tracing",
 ]
@@ -1812,7 +1812,7 @@ dependencies = [
  "bevy_utils",
  "parley",
  "serde",
- "smallvec",
+ "smallvec 1.16.7",
  "smol_str 0.2.2",
  "swash",
  "sys-locale",
@@ -1883,7 +1883,7 @@ dependencies = [
  "bevy_window",
  "derive_more 2.1.1",
  "parley",
- "smallvec",
+ "smallvec 1.16.7",
  "swash",
  "taffy",
  "thiserror 2.0.24",
@@ -1923,7 +1923,7 @@ dependencies = [
  "bytemuck",
  "derive_more 2.1.1",
  "indexmap",
- "smallvec",
+ "smallvec 1.16.7",
  "tracing",
 ]
 
@@ -2209,7 +2209,7 @@ dependencies = [
  "postcard",
  "rustc-hash 2.1.5",
  "serde",
- "smallvec",
+ "smallvec 2.0.0",
  "strum 0.28.0",
  "thiserror 2.0.24",
 ]
@@ -2233,7 +2233,7 @@ dependencies = [
  "quizx",
  "rstest 0.29.1",
  "rustc-hash 2.1.5",
- "smallvec",
+ "smallvec 2.0.0",
  "stim",
  "thiserror 2.0.24",
  "web-time",
@@ -2312,7 +2312,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
- "smallvec",
+ "smallvec 2.0.0",
  "strum 0.28.0",
  "thiserror 2.0.24",
 ]
@@ -2330,7 +2330,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
- "smallvec",
+ "smallvec 2.0.0",
  "thiserror 2.0.24",
 ]
 
@@ -3342,7 +3342,7 @@ dependencies = [
  "log",
  "nohash-hasher",
  "profiling",
- "smallvec",
+ "smallvec 1.16.7",
  "unicode-segmentation",
  "web-sys",
 ]
@@ -3462,7 +3462,7 @@ dependencies = [
  "profiling",
  "self_cell",
  "skrifa 0.44.0",
- "smallvec",
+ "smallvec 1.16.7",
  "unicode-general-category",
  "unicode-segmentation",
  "vello_cpu",
@@ -3673,7 +3673,7 @@ dependencies = [
  "memmap2",
  "parlance",
  "read-fonts 0.41.0",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -3906,7 +3906,7 @@ dependencies = [
  "log",
  "peniko",
  "skrifa 0.44.0",
- "smallvec",
+ "smallvec 1.16.7",
  "vello_common",
 ]
 
@@ -3986,7 +3986,7 @@ dependencies = [
  "bytemuck",
  "core_maths",
  "read-fonts 0.37.0",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -3998,7 +3998,7 @@ dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
  "read-fonts 0.41.0",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -4163,7 +4163,7 @@ dependencies = [
  "icu_normalizer_data",
  "icu_properties",
  "icu_provider",
- "smallvec",
+ "smallvec 1.16.7",
  "zerovec",
 ]
 
@@ -4222,7 +4222,7 @@ dependencies = [
  "icu_provider",
  "icu_segmenter_data",
  "potential_utf",
- "smallvec",
+ "smallvec 1.16.7",
  "utf8_iter",
  "zerotrie",
  "zerovec",
@@ -4534,7 +4534,7 @@ dependencies = [
  "arrayvec",
  "euclid",
  "polycool",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -5634,7 +5634,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall 0.5.18",
- "smallvec",
+ "smallvec 1.16.7",
  "windows-link 0.2.1",
 ]
 
@@ -5681,7 +5681,7 @@ dependencies = [
  "color",
  "kurbo",
  "linebender_resource_handle",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -6319,7 +6319,7 @@ dependencies = [
  "foldhash 0.2.0",
  "font-types 0.12.7",
  "once_cell",
- "smallvec",
+ "smallvec 1.16.7",
  "yoke",
 ]
 
@@ -6885,7 +6885,7 @@ dependencies = [
  "bytemuck",
  "once_cell",
  "read-fonts 0.47.0",
- "smallvec",
+ "smallvec 1.16.7",
  "yoke",
 ]
 
@@ -6909,8 +6909,14 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 dependencies = [
- "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -7201,7 +7207,7 @@ dependencies = [
  "arrayvec",
  "serde",
  "slotmap",
- "smallvec",
+ "smallvec 1.16.7",
 ]
 
 [[package]]
@@ -7553,7 +7559,7 @@ dependencies = [
  "once_cell",
  "regex-automata",
  "sharded-slab",
- "smallvec",
+ "smallvec 1.16.7",
  "thread_local",
  "tracing",
  "tracing-core",
@@ -7818,7 +7824,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
 ]
 
@@ -7929,7 +7935,7 @@ dependencies = [
  "downcast-rs 1.2.1",
  "rustix 1.1.7",
  "scoped-tls",
- "smallvec",
+ "smallvec 1.16.7",
  "wayland-sys",
 ]
 
@@ -8161,7 +8167,7 @@ dependencies = [
  "portable-atomic",
  "profiling",
  "raw-window-handle",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -8195,7 +8201,7 @@ dependencies = [
  "profiling",
  "raw-window-handle",
  "rustc-hash 1.1.0",
- "smallvec",
+ "smallvec 1.16.7",
  "thiserror 2.0.24",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
@@ -8260,7 +8266,7 @@ dependencies = [
  "raw-window-handle",
  "raw-window-metal",
  "renderdoc-sys",
- "smallvec",
+ "smallvec 1.16.7",
  "static_assertions",
  "thiserror 2.0.24",
  "wgpu-naga-bridge",

@@ -38,7 +38,7 @@ fn occupancy_pairs(
     lines.sort_unstable_by_key(|(key, _)| *key);
     let mut active = BTreeMap::<u32, usize>::new();
     let mut pairs = crate::FxSet::default();
-    let mut users = SmallVec::<[u32; 8]>::new();
+    let mut users = SmallVec::<u32, 8>::new();
     for ((y, parity), mut events) in lines {
         events.sort_unstable_by_key(|event| event.x);
         let mut first = 0;
@@ -111,7 +111,7 @@ fn neighbor_in_users(
 }
 
 /// Alternative guards under which a node uses each physical qubit.
-type QubitGuards = crate::FxMap<glam::IVec2, SmallVec<[Option<bloq_ir::ValueRef>; 1]>>;
+type QubitGuards = crate::FxMap<glam::IVec2, SmallVec<Option<bloq_ir::ValueRef>, 1>>;
 
 #[derive(Default)]
 struct LiveQubitUses {
@@ -906,7 +906,7 @@ fn order_spanned_users(
                             let guards = [*output, *input, *usage, seam]
                                 .into_iter()
                                 .flatten()
-                                .collect::<SmallVec<[_; 4]>>();
+                                .collect::<SmallVec<_, 4>>();
                             if coexists_outside(&mut predicates, producer, &guards, &mediated)? {
                                 conflicts.insert(ids, qubit);
                                 break 'qubits;
@@ -987,7 +987,7 @@ struct Footprint {
     id: BloqNodeId,
     z_min: i64,
     z_max: i64,
-    placements: SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
+    placements: SmallVec<(bloq_ir::TemplateId, glam::IVec2), 4>,
     moving: bool,
 }
 
@@ -1062,7 +1062,7 @@ impl OccupancyPlan {
         fn collect_footprint_placements(
             bloq: &Bloq,
             node: &BloqNode,
-            placements: &mut SmallVec<[(bloq_ir::TemplateId, glam::IVec2); 4]>,
+            placements: &mut SmallVec<(bloq_ir::TemplateId, glam::IVec2), 4>,
             seen: &mut Option<crate::FxSet<(bloq_ir::TemplateId, glam::IVec2)>>,
         ) {
             if let Some(region) = node.try_region() {
@@ -1119,7 +1119,7 @@ impl OccupancyPlan {
                         Dir::Outgoing => seam.pipe.src,
                     })
             };
-            let endpoints: SmallVec<[glam::IVec3; 4]> = endpoints(Dir::Incoming)
+            let endpoints: SmallVec<glam::IVec3, 4> = endpoints(Dir::Incoming)
                 .chain(endpoints(Dir::Outgoing))
                 .collect();
             let moving = if positions.len() <= 4 {
@@ -1315,7 +1315,7 @@ impl OccupancyPlan {
             work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
             ..Default::default()
         };
-        let mut retained = SmallVec::<[u32; 8]>::new();
+        let mut retained = SmallVec::<u32, 8>::new();
         let moving = |slot: u32| footprints[slot as usize].moving;
         // Conditional users can disappear; moving users may only touch transit qubits.
         let transparent = |slot: u32| conditional_members[slot as usize] || moving(slot);

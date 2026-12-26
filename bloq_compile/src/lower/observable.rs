@@ -635,8 +635,7 @@ pub(super) fn cancel_seam_operators_in_plan(
     // skipping it is a pure win (this pass is the heaviest lowering loop).
     let mut by_site: crate::FxMap<(ChunkSiteSource, u32), usize> = crate::FxMap::default();
     let mut offsets: crate::FxMap<ChunkSiteSource, glam::IVec2> = crate::FxMap::default();
-    let mut obs_by_site: crate::FxMap<ChunkSiteSource, SmallVec<[u32; 4]>> =
-        crate::FxMap::default();
+    let mut obs_by_site: crate::FxMap<ChunkSiteSource, SmallVec<u32, 4>> = crate::FxMap::default();
     for (index, insertion) in insertions.iter().enumerate() {
         if insertion.operator_in.is_empty() && insertion.operator_out.is_empty() {
             continue;
@@ -697,7 +696,7 @@ pub(super) fn cancel_seam_operators_in_plan(
     };
     // A plan edge always runs emission-earlier → emission-later, so the source
     // site owns the `+Z operator_out` and the target site the `−Z operator_in`.
-    let empty_obs = SmallVec::<[u32; 4]>::new();
+    let empty_obs = SmallVec::<u32, 4>::new();
     for edge in plan.graph().edge_references() {
         let seams = edge
             .weight()

@@ -115,7 +115,7 @@ pub(in crate::block::fixed_bulk) fn cube(
     // Only consecutive rounds on exactly the same clock may share a body.
     let mut chunks;
     let mut measurements = crate::FxMap::default();
-    let mut clocks: SmallVec<[_; 2]> = caps
+    let mut clocks: SmallVec<_, 2> = caps
         .spatial_pipes()
         .map(|dir| {
             let face = Face::new(dir, kind.z(), d);

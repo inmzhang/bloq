@@ -720,9 +720,7 @@ impl TapeBuilder {
                     detector: index,
                 },
                 // Node detector coords are already in layout space.
-                coords: detector
-                    .coords()
-                    .map(|coords| DetectorCoords::from_slice(&coords.collect::<Vec<_>>())),
+                coords: detector.coords().map(Iterator::collect),
                 terms: detector.measurements().collect(),
                 seeds: Vec::new(),
             });
@@ -1821,7 +1819,7 @@ graph {
                 instance_measurement(0, 0),
                 instance_measurement(1, 0),
             ]),
-            coords: Some(DetectorCoords::from_slice(&[5.0, 6.0])),
+            coords: Some(DetectorCoords::from([5.0, 6.0])),
         }];
 
         let parent_id = bloq.add_node(parent);
@@ -2306,7 +2304,7 @@ graph {
                     DetectorTerm::Measurement(repeated),
                     DetectorTerm::LoopState(state),
                 ]),
-                coords: Some(DetectorCoords::from_slice(&[1.0, 2.0])),
+                coords: Some(DetectorCoords::from([1.0, 2.0])),
             }],
             vec![TemplateRepeatState {
                 body,
@@ -2389,7 +2387,7 @@ graph {
                 instance_measurement(0, 0),
                 instance_measurement(1, 0),
             ]),
-            coords: Some(DetectorCoords::from_slice(&[5.0, 6.0])),
+            coords: Some(DetectorCoords::from([5.0, 6.0])),
         }];
         let body_node_id = body.add_node(body_node);
 

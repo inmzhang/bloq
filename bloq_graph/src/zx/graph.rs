@@ -367,7 +367,7 @@ pub struct ZXGraph {
     pub(crate) stabilizer_phase_basis: OnceLock<Arc<StabilizerPhaseBasis>>,
 }
 
-pub(crate) type CrossIncident = SmallVec<[(usize, bool); 6]>;
+pub(crate) type CrossIncident = SmallVec<(usize, bool), 6>;
 
 impl ZXGraph {
     /// Returns all nodes.
@@ -790,7 +790,7 @@ impl ZXGraph {
                     self.edge_by_id(column).n1
                 }
             })
-            .collect::<SmallVec<[usize; 32]>>();
+            .collect::<SmallVec<usize, 32>>();
         candidates.sort_unstable();
         candidates.dedup();
         for node_id in candidates {
@@ -817,8 +817,8 @@ impl ZXGraph {
 
     /// Removes derived cross-axis center support before raw-table phase recovery.
     pub(crate) fn clear_cross_centers(&self, table: &mut [PauliString]) {
-        let mut dense = SmallVec::<[&mut PauliString; 8]>::new();
-        let mut supported = SmallVec::<[(usize, Pauli); 32]>::new();
+        let mut dense = SmallVec::<&mut PauliString, 8>::new();
+        let mut supported = SmallVec::<(usize, Pauli), 32>::new();
         for row in table {
             if row.weight() >= self.nodes.len() / 4 {
                 dense.push(row);
@@ -894,7 +894,7 @@ impl ZXGraph {
 
     // A zero center with zero owned arms contributes no local tensor phase.
     // The same superset stays valid after crossing centers are reconstructed.
-    pub(super) fn phase_node_candidates(&self, row: &PauliString) -> Option<SmallVec<[usize; 32]>> {
+    pub(super) fn phase_node_candidates(&self, row: &PauliString) -> Option<SmallVec<usize, 32>> {
         // Keep width failures and dense rows on the existing full scan.
         if row.len() != self.total_ids || row.weight() > self.total_ids / 2 {
             return None;
@@ -908,7 +908,7 @@ impl ZXGraph {
                     self.edges[column - self.nodes.len()].n1
                 }
             })
-            .collect::<SmallVec<[usize; 32]>>();
+            .collect::<SmallVec<usize, 32>>();
         nodes.sort_unstable();
         nodes.dedup();
         (nodes.len() <= self.nodes.len() / 2).then_some(nodes)
@@ -916,7 +916,7 @@ impl ZXGraph {
 
     pub(crate) fn reconstruct_cross_center(&self, table: &mut [PauliString]) {
         let incident = self.cross_incidence();
-        let mut candidates = SmallVec::<[usize; 32]>::new();
+        let mut candidates = SmallVec::<usize, 32>::new();
         for row in table {
             // Dense rows avoid gathering and sorting their supported node ids.
             if row.weight() < self.nodes.len() / 4 {

@@ -3881,7 +3881,7 @@ graph {
         bloq_template.detectors.push(TemplateDetector {
             scope: TemplateDetectorScope::TopLevel,
             parity: DetectorParity::from_measurements([0]),
-            coords: Some(bloq_circuit::DetectorCoords::from_slice(&[3.0, 4.0])),
+            coords: Some(bloq_circuit::DetectorCoords::from([3.0, 4.0])),
         });
         let template = graph.add_template(bloq_template);
         let mut node = BloqNode::from_members(vec![SourceBlockRef {
@@ -4234,7 +4234,7 @@ graph {{
                         measurement: 0,
                     },
                 ]),
-                coords: Some(bloq_circuit::DetectorCoords::from_slice(&[5.0, 6.0])),
+                coords: Some(bloq_circuit::DetectorCoords::from([5.0, 6.0])),
             });
 
         // Storage order is opposite to the order required by the detector.
@@ -4292,7 +4292,7 @@ graph {{
                         measurement: 0,
                     },
                 ]),
-                coords: Some(bloq_circuit::DetectorCoords::from_slice(&[1.0, 2.0])),
+                coords: Some(bloq_circuit::DetectorCoords::from([1.0, 2.0])),
             }],
         ));
         child_node

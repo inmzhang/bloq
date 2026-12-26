@@ -559,11 +559,10 @@ Declared license: MIT
 Declared authors: Carl Lerche <me@carllerche.com>
   [8ce0830173fdac609dfb4ea603fdc002c2f4af0dc9b1a005653f5da9cf534b18] slab@0.4.12/LICENSE
 
-smallvec@1.16.7
-Declared license: MIT OR Apache-2.0
-Declared authors: The Servo Project Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] smallvec@1.16.7/LICENSE-APACHE
-  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@1.16.7/LICENSE-MIT
+smallvec@2.0.0
+Declared license: MIT
+Declared authors: Alejandro Vaz <alejandro.vaz.myt@gmail.com>; Gaurav Pawar <gauravpawar2522@gmail.com>; The Servo Project Developers
+  [0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9] smallvec@2.0.0/LICENSE
 
 sorted-iter@0.1.11
 Declared license: MIT OR Apache-2.0

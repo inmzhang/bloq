@@ -25,8 +25,8 @@ pub(super) struct Clock {
 pub(super) struct RimCheck {
     pub(super) center: IVec2,
     pub(super) basis: Basis,
-    pub(super) events: SmallVec<[usize; 4]>,
-    pub(super) slots: SmallVec<[u8; 4]>,
+    pub(super) events: SmallVec<usize, 4>,
+    pub(super) slots: SmallVec<u8, 4>,
 }
 
 impl Clock {
@@ -88,7 +88,7 @@ fn finish(
     seams
         .iter()
         .map(|seam| {
-            let masks: SmallVec<[u8; 4]> = seam
+            let masks: SmallVec<u8, 4> = seam
                 .arms
                 .iter()
                 .map(|arm| {
@@ -111,7 +111,7 @@ fn finish(
 /// visits contributes a phase between meters. Count it for the whole check,
 /// including contacts on different arms of a turn.
 fn valid(plaquettes: &[&RimCheck], seams: &[WallCheck], data: &[IVec2], times: &[usize]) -> bool {
-    let mut sites = FxMap::<IVec2, SmallVec<[(usize, Basis, usize); 4]>>::default();
+    let mut sites = FxMap::<IVec2, SmallVec<(usize, Basis, usize), 4>>::default();
     let mut parity = FxMap::<(usize, usize), bool>::default();
     let mut visit = |check: usize, basis: Basis, events: &[usize]| {
         let mut busy = 0u8;

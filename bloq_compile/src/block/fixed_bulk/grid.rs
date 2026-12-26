@@ -220,7 +220,7 @@ fn corner_name(offset: IVec2) -> &'static str {
     }
 }
 
-pub(super) type ActiveCorners = SmallVec<[Corner; 4]>;
+pub(super) type ActiveCorners = SmallVec<Corner, 4>;
 
 #[derive(Default)]
 struct PatchBuild {

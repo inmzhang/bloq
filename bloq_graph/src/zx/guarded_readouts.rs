@@ -20,7 +20,7 @@ use super::{NodeKind, Stabilizer, StabilizerGenerator, StabilizerRowKind, ZXGrap
 use crate::{BlockGraphError, GuardedTopology, Pauli, StabilizerError};
 
 type CaseImages = crate::FxHashMap<
-    (DecisionId, DecisionId, SmallVec<[DecisionId; 2]>),
+    (DecisionId, DecisionId, SmallVec<DecisionId, 2>),
     Arc<[(Vec<bool>, DecisionId)]>,
 >;
 
@@ -332,7 +332,7 @@ pub struct GuardedLocalSurface {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LocalSurfacePattern {
     variant: usize,
-    paulis: SmallVec<[Pauli; 6]>,
+    paulis: SmallVec<Pauli, 6>,
     isolated: bool,
     pub selective: Option<bool>,
 }
@@ -750,7 +750,7 @@ impl LocalSurfaceQueries<'_> {
         surface: usize,
         position: IVec3,
         enabled: DecisionId,
-    ) -> Result<SmallVec<[(DecisionId, LocalSurfacePattern); 1]>, BlockGraphError> {
+    ) -> Result<SmallVec<(DecisionId, LocalSurfacePattern), 1>, BlockGraphError> {
         let row = &self.surfaces[surface].row;
         let mut output = SmallVec::new();
         for (index, variant) in self.local[&position.to_array()].iter().enumerate() {
@@ -767,7 +767,7 @@ impl LocalSurfaceQueries<'_> {
             // so no Boolean image, cache key or per-bit decoder is needed.
             let mut support = None;
             let mut uniform = true;
-            let mut bits = SmallVec::<[DecisionId; 12]>::new();
+            let mut bits = SmallVec::<DecisionId, 12>::new();
             for column in variant.columns() {
                 for axis in [2 * column, 2 * column + 1] {
                     let root = self.coordinates.get(row, axis);
@@ -803,8 +803,8 @@ impl LocalSurfaceQueries<'_> {
                     continue;
                 }
             }
-            let mut roots = SmallVec::<[DecisionId; 2]>::new();
-            let mut coordinates = SmallVec::<[LocalBit; 12]>::new();
+            let mut roots = SmallVec::<DecisionId, 2>::new();
+            let mut coordinates = SmallVec::<LocalBit, 12>::new();
             let mut push_root = |root| {
                 let bit = match root {
                     ZERO => LocalBit::Constant(false),

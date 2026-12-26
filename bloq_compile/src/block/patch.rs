@@ -17,7 +17,7 @@ use bloq_graph::{Basis, Pauli};
 use glam::IVec2;
 use smallvec::SmallVec;
 
-type DataSlots = SmallVec<[Option<IVec2>; 5]>;
+type DataSlots = SmallVec<Option<IVec2>, 5>;
 
 /// A geometry-only stabilizer tile within a code patch.
 ///

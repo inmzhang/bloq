@@ -35,7 +35,7 @@ type MeasurementCache = HashMap<(ParityPacket, Option<BloqNodeId>), Input>;
 type BoundaryCache = HashMap<(InstanceBoundaryOperator, Option<BloqNodeId>), Input>;
 // Most instances contribute a single parity. Keep that common case inline
 // and combine overlaps only within the same physical record namespace.
-type PendingPackets = HashMap<TemplateInstanceId, SmallVec<[(ParityPacket, DecisionId); 1]>>;
+type PendingPackets = HashMap<TemplateInstanceId, SmallVec<(ParityPacket, DecisionId), 1>>;
 
 // Bound reclamation headroom separately from the caller's witness quota.
 const READOUT_COLLECTION_TARGET: usize = 1_000_000;
@@ -267,7 +267,7 @@ type FixedFragments = Vec<(usize, Arc<FragmentBinding>)>;
 /// Serial binding keeps reusable fragment images across equations and can
 /// reclaim Boolean nodes in the middle of an arbitrarily wide equation.
 struct StreamingBindings<'a> {
-    profiles_at: &'a HashMap<[i32; 3], SmallVec<[usize; 2]>>,
+    profiles_at: &'a HashMap<[i32; 3], SmallVec<usize, 2>>,
     last_fragment_use: HashMap<usize, usize>,
     gateways: GatewayBindings<'a>,
     fragments: HashMap<usize, Arc<FragmentBinding>>,
@@ -469,7 +469,7 @@ pub(super) fn lower(
     let distance = context.config.code_distance();
     let witness_limit = context.config.certification_limits().max_witness_nodes;
     check_resource("readout IDs", plan.surfaces.len(), u32::MAX as usize)?;
-    let mut profiles_at = HashMap::<_, SmallVec<[usize; 2]>>::default();
+    let mut profiles_at = HashMap::<_, SmallVec<usize, 2>>::default();
     for (index, profile) in profiles.iter().enumerate() {
         profiles_at
             .entry(profile.position.to_array())

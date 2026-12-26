@@ -32,7 +32,7 @@ fn spread(frames: &mut Frames, src: IVec2, near: PauliBasis, dst: IVec2, far: Pa
     let Some(terms) = frames.get(&src) else {
         return;
     };
-    let links: smallvec::SmallVec<[_; 2]> = terms
+    let links: smallvec::SmallVec<_, 2> = terms
         .iter()
         .filter_map(|(&link, &p)| p.anticommutes(near.into()).then_some(link))
         .collect();
