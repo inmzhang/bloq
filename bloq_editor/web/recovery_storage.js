@@ -90,10 +90,10 @@ export async function loadRecovery(store, request, prepare) {
     ? `Legacy recovery could not be checked: ${request.legacyError}. IndexedDB remains available; legacy storage was not changed.`
     : null;
   if (!record && request.legacy != null) {
-    prepared = prepare(request.legacy);
+    prepared = await prepare(request.legacy);
     record = await store.save(null, request.legacy);
   } else if (record) {
-    prepared = prepare(record.payload);
+    prepared = await prepare(record.payload);
   }
   return { kind: "loaded", revision: record?.revision ?? null, prepared, warning };
 }
