@@ -778,10 +778,10 @@ Declared authors: Jorge Aparicio <jorge@japaric.io>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] cast@0.3.0/LICENSE-APACHE
   [005b3f9b4687364514bbaea2a25e96d54ce6a59277d157386e8259cbcae8e095] cast@0.3.0/LICENSE-MIT
 
-cc@1.15.0
+cc@1.16.0
 Declared license: MIT OR Apache-2.0
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] cc@1.15.0/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] cc@1.15.0/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] cc@1.16.0/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] cc@1.16.0/LICENSE-MIT
 
 cesu8@1.1.0
 Declared license: Apache-2.0/MIT
@@ -862,10 +862,10 @@ Declared license: MIT OR Apache-2.0
   [2615b7a45c2002e13fac0f82d941c36df1e6982519e73ef572b9a83f4d98d01e] clap_lex@1.1.2/LICENSE-APACHE
   [6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6] clap_lex@1.1.2/LICENSE-MIT
 
-clipboard-win@5.5.0
+clipboard-win@5.5.1
 Declared license: BSL-1.0
 Declared authors: Douman <douman@gmx.se>
-  [c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566] https://raw.githubusercontent.com/DoumanAsh/clipboard-win/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE
+  [c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566] https://raw.githubusercontent.com/DoumanAsh/clipboard-win/f5c82a7986ab40b61fc11969cdc10a243e73c175/LICENSE
 
 cobs@0.3.0
 Declared license: MIT OR Apache-2.0
@@ -1740,11 +1740,11 @@ Declared license: Apache-2.0
 Declared authors: Armin Ronacher <armin.ronacher@active-4.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] insta@1.49.0/LICENSE
 
-inventory@0.3.27
+inventory@0.3.29
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] inventory@0.3.27/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] inventory@0.3.27/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] inventory@0.3.29/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] inventory@0.3.29/LICENSE-MIT
 
 is-macro@0.3.8
 Declared license: Apache-2.0
@@ -2677,11 +2677,11 @@ Declared authors: Bastian Köcher <git@kchr.de>
   [56a24963c5251611729d1b6cdd6510dd409e7a7a4ddb1955cd319c3a50678b31] proc-macro-crate@3.5.0/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro-crate@3.5.0/LICENSE-MIT
 
-proc-macro2@1.0.107
+proc-macro2@1.0.109
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.107/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.107/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.109/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.109/LICENSE-MIT
 
 profiling@1.0.18
 Declared license: MIT OR Apache-2.0
@@ -2690,11 +2690,11 @@ Declared authors: Philip Degarmo <aclysma@gmail.com>
   [e64891b51361725890d69bafa508ad013bc92aeef99054caecb6f5ce5f7dfd51] https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
   [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
 
-pxfm@0.2.3
+pxfm@0.2.4
 Declared license: BSD-3-Clause OR Apache-2.0
 Declared authors: Radzivon Bartoshyk
-  [eefdaaf8f4ef07e9724c4521ff76d6d9529ab5a9466959d7035d1155bb305dca] pxfm@0.2.3/LICENSE-APACHE.md
-  [4b6c5ac5c550bea22b1d6455684b21d94ca96f3bcbbc2840b793180707ed582a] pxfm@0.2.3/LICENSE.md
+  [eefdaaf8f4ef07e9724c4521ff76d6d9529ab5a9466959d7035d1155bb305dca] pxfm@0.2.4/LICENSE-APACHE.md
+  [4b6c5ac5c550bea22b1d6455684b21d94ca96f3bcbbc2840b793180707ed582a] pxfm@0.2.4/LICENSE.md
 
 pyo3@0.30.1
 Declared license: MIT OR Apache-2.0
@@ -3219,12 +3219,12 @@ Declared license: Apache-2.0
 Declared authors: Armin Ronacher <armin.ronacher@active-4.com>; Pierre-Étienne Meunier <pe@pijul.org>; Brandon Williams <bwilliams.eng@gmail.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] similar@2.7.0/LICENSE
 
-siphasher@1.0.5
+siphasher@1.0.6
 Declared license: MIT OR Apache-2.0
 Declared authors: Frank Denis <github@pureftpd.org>
-  [c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365] siphasher@1.0.5/COPYING
-  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] siphasher@1.0.5/LICENSE-APACHE
-  [f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d] siphasher@1.0.5/LICENSE-MIT
+  [c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365] siphasher@1.0.6/COPYING
+  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] siphasher@1.0.6/LICENSE-APACHE
+  [f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d] siphasher@1.0.6/LICENSE-MIT
 
 skrifa@0.40.0
 Declared license: MIT OR Apache-2.0

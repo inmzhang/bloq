@@ -421,11 +421,11 @@ Declared authors: James Munns <james@onevariable.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] postcard@1.2.0/LICENSE-APACHE
   [177540cad091a40e8071db310bc3b6115c4e329a92a234609b60c154b008a888] postcard@1.2.0/LICENSE-MIT
 
-proc-macro2@1.0.107
+proc-macro2@1.0.109
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.107/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.107/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.109/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.109/LICENSE-MIT
 
 pyo3@0.30.1
 Declared license: MIT OR Apache-2.0
