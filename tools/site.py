@@ -297,7 +297,8 @@ def fix_rustdoc_links(root, rustdoc):
             if len(targets) != 1:
                 return match[0]
             target = rustdoc / next(iter(targets))
-            return f'href="{os.path.relpath(target, path.parent)}"'
+            relative = Path(os.path.relpath(target, path.parent)).as_posix()
+            return f'href="{relative}"'
 
         fixed = literal.sub(replace, original)
         if 'href="crate#per-style"' in fixed:
