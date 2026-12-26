@@ -18,21 +18,6 @@ pub(super) fn phase_value(parity: &Parity, mut value: impl FnMut(Var) -> bool) -
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn phase_evaluation_preserves_the_affine_bit() {
-        for value in [false, true] {
-            assert_eq!(phase_value(&Parity::new([7], false), |_| value), value);
-            assert_eq!(phase_value(&Parity::new([7], true), |_| value), !value);
-        }
-        assert!(phase_value(&Parity::one(), |_| unreachable!()));
-        assert!(!phase_value(&Parity::default(), |_| unreachable!()));
-    }
-}
-
 /// Identifies a measurement record by the ZX site it reads and its Pauli basis.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum MeasurementKey {
@@ -121,5 +106,20 @@ pub(crate) fn stabilizer_supports_measurement(
             .get(&(*src, *dst))
             .or_else(|| stabilizer.interior_edges.get(&(*dst, *src)))
             .is_some_and(|support| *support & *pauli),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase_evaluation_preserves_the_affine_bit() {
+        for value in [false, true] {
+            assert_eq!(phase_value(&Parity::new([7], false), |_| value), value);
+            assert_eq!(phase_value(&Parity::new([7], true), |_| value), !value);
+        }
+        assert!(phase_value(&Parity::one(), |_| unreachable!()));
+        assert!(!phase_value(&Parity::default(), |_| unreachable!()));
     }
 }

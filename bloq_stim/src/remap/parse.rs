@@ -228,7 +228,7 @@ impl<'a> Parser<'a> {
 
         let inverted = self.eat("!");
         let pauli = match self.rest.as_bytes().first().map(u8::to_ascii_uppercase) {
-            Some(axis @ (b'X' | b'Y' | b'Z')) => {
+            Some(axis @ b'X'..=b'Z') => {
                 self.rest = &self.rest[1..];
                 Some(axis)
             }
