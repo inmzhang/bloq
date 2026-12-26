@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `bloq_vm/src/program.rs`."><title>program.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="bloq_vm" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">bloq_vm/</div>program.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Execute a whole compiled [`Bloq`] program without adding noise on the shared
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `bloq_vm/src/program.rs`."><title>program.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-020b02a2.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="bloq_vm" data-themes="" data-resource-suffix="" data-rustdoc-version="1.101.0 (4fe83d837 2026-12-22)" data-channel="1.101.0" data-search-js="search-835b9732.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-b2682d9c.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">bloq_vm/</div>program.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Execute a whole compiled [`Bloq`] program without adding noise on the shared
 <a href=#2 id=2 data-nosnippet>2</a>//! [`Simulator`] engine. This is the *one* walk that owns SEM-ORD ordering,
 <a href=#3 id=3 data-nosnippet>3</a>//! region control flow, and measurement-record binding; [`run_bloq`],
 <a href=#4 id=4 data-nosnippet>4</a>//! [`run_bloq_with_hook`], and [`run_bloq_with_io`] are its entry points. (The
@@ -3498,119 +3498,124 @@
 <a href=#3498 id=3498 data-nosnippet>3498</a> n1 observable fragment recipes r1
 <a href=#3499 id=3499 data-nosnippet>3499</a> n2 observable fragment recipes r0
 <a href=#3500 id=3500 data-nosnippet>3500</a> n3 observable 0 operators i0 output X(0,0)
-<a href=#3501 id=3501 data-nosnippet>3501</a> n0 -&gt; n1 order
-<a href=#3502 id=3502 data-nosnippet>3502</a> n0 -&gt; n2 order
-<a href=#3503 id=3503 data-nosnippet>3503</a>}"</span>,
-<a href=#3504 id=3504 data-nosnippet>3504</a>            )
-<a href=#3505 id=3505 data-nosnippet>3505</a>            .unwrap();
-<a href=#3506 id=3506 data-nosnippet>3506</a>            <span class="kw">for </span>(id, slot) <span class="kw">in </span>[<span class="number">1</span>, <span class="number">2</span>].into_iter().zip(slots) {
-<a href=#3507 id=3507 data-nosnippet>3507</a>                bloq.add_edge(BloqNodeId(id), BloqNodeId(<span class="number">3</span>), BloqEdge::compose(slot));
-<a href=#3508 id=3508 data-nosnippet>3508</a>            }
-<a href=#3509 id=3509 data-nosnippet>3509</a>            bloq.optimize().unwrap();
-<a href=#3510 id=3510 data-nosnippet>3510</a>            <span class="kw">for </span>ir <span class="kw">in </span>[
-<a href=#3511 id=3511 data-nosnippet>3511</a>                Bloq::from_text(<span class="kw-2">&amp;</span>bloq.to_text()).unwrap(),
-<a href=#3512 id=3512 data-nosnippet>3512</a>                Bloq::from_binary(<span class="kw-2">&amp;</span>bloq.to_binary()).unwrap(),
-<a href=#3513 id=3513 data-nosnippet>3513</a>            ] {
-<a href=#3514 id=3514 data-nosnippet>3514</a>                ir.validate().unwrap();
-<a href=#3515 id=3515 data-nosnippet>3515</a>                <span class="macro">assert_eq!</span>(
-<a href=#3516 id=3516 data-nosnippet>3516</a>                    run_bloq(<span class="kw-2">&amp;</span>ir, <span class="number">4</span>, <span class="number">0</span>).unwrap().observables[<span class="number">0</span>].per_shot,
-<a href=#3517 id=3517 data-nosnippet>3517</a>                    [negative; <span class="number">4</span>]
-<a href=#3518 id=3518 data-nosnippet>3518</a>                );
-<a href=#3519 id=3519 data-nosnippet>3519</a>                <span class="kw">let </span>config = <span class="kw">crate</span>::LoweringConfig::default();
-<a href=#3520 id=3520 data-nosnippet>3520</a>                <span class="kw">let </span>result = <span class="kw">crate</span>::lower(<span class="kw-2">&amp;</span>ir, <span class="kw-2">&amp;</span>config)
-<a href=#3521 id=3521 data-nosnippet>3521</a>                    .unwrap()
-<a href=#3522 id=3522 data-nosnippet>3522</a>                    .run(config.runtime_config(<span class="number">0</span>))
-<a href=#3523 id=3523 data-nosnippet>3523</a>                    .unwrap();
-<a href=#3524 id=3524 data-nosnippet>3524</a>                <span class="macro">assert_eq!</span>(result.artifact.observables[<span class="number">0</span>].value, <span class="prelude-val">Some</span>(negative));
-<a href=#3525 id=3525 data-nosnippet>3525</a>            }
-<a href=#3526 id=3526 data-nosnippet>3526</a>        }
-<a href=#3527 id=3527 data-nosnippet>3527</a>    }
-<a href=#3528 id=3528 data-nosnippet>3528</a>
-<a href=#3529 id=3529 data-nosnippet>3529</a>    <span class="attr">#[test]
-<a href=#3530 id=3530 data-nosnippet>3530</a>    </span><span class="kw">fn </span>early_and_terminal_boundary_projections_record_intermediate_rank() {
-<a href=#3531 id=3531 data-nosnippet>3531</a>        <span class="comment">// XXX joins three independent rank-two magic states into a rank-four
-<a href=#3532 id=3532 data-nosnippet>3532</a>        // component. Reading X next shrinks it again, even before any reset.
-<a href=#3533 id=3533 data-nosnippet>3533</a>        </span><span class="kw">for </span>reuse <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
-<a href=#3534 id=3534 data-nosnippet>3534</a>            <span class="kw">let </span><span class="kw-2">mut </span>bloq = Bloq::from_text(
-<a href=#3535 id=3535 data-nosnippet>3535</a>                <span class="string">"BLOQIR 2
-<a href=#3536 id=3536 data-nosnippet>3536</a>template t0 {
-<a href=#3537 id=3537 data-nosnippet>3537</a> circuit {
-<a href=#3538 id=3538 data-nosnippet>3538</a>  H (0,0) (1,0) (2,0)
-<a href=#3539 id=3539 data-nosnippet>3539</a>  TICK
-<a href=#3540 id=3540 data-nosnippet>3540</a>  T (0,0) (1,0) (2,0)
-<a href=#3541 id=3541 data-nosnippet>3541</a> }
-<a href=#3542 id=3542 data-nosnippet>3542</a>}
-<a href=#3543 id=3543 data-nosnippet>3543</a>graph {
-<a href=#3544 id=3544 data-nosnippet>3544</a> n0 quantum {
-<a href=#3545 id=3545 data-nosnippet>3545</a>  instance i0 t0 @ (0,0)
+<a href=#3501 id=3501 data-nosnippet>3501</a> n4 observable 1 recipes r0 r1 r0
+<a href=#3502 id=3502 data-nosnippet>3502</a> n0 -&gt; n1 order
+<a href=#3503 id=3503 data-nosnippet>3503</a> n0 -&gt; n2 order
+<a href=#3504 id=3504 data-nosnippet>3504</a> n0 -&gt; n4 order
+<a href=#3505 id=3505 data-nosnippet>3505</a>}"</span>,
+<a href=#3506 id=3506 data-nosnippet>3506</a>            )
+<a href=#3507 id=3507 data-nosnippet>3507</a>            .unwrap();
+<a href=#3508 id=3508 data-nosnippet>3508</a>            <span class="kw">for </span>(id, slot) <span class="kw">in </span>[<span class="number">1</span>, <span class="number">2</span>].into_iter().zip(slots) {
+<a href=#3509 id=3509 data-nosnippet>3509</a>                bloq.add_edge(BloqNodeId(id), BloqNodeId(<span class="number">3</span>), BloqEdge::compose(slot));
+<a href=#3510 id=3510 data-nosnippet>3510</a>            }
+<a href=#3511 id=3511 data-nosnippet>3511</a>            bloq.optimize().unwrap();
+<a href=#3512 id=3512 data-nosnippet>3512</a>            <span class="kw">for </span>ir <span class="kw">in </span>[
+<a href=#3513 id=3513 data-nosnippet>3513</a>                Bloq::from_text(<span class="kw-2">&amp;</span>bloq.to_text()).unwrap(),
+<a href=#3514 id=3514 data-nosnippet>3514</a>                Bloq::from_binary(<span class="kw-2">&amp;</span>bloq.to_binary()).unwrap(),
+<a href=#3515 id=3515 data-nosnippet>3515</a>            ] {
+<a href=#3516 id=3516 data-nosnippet>3516</a>                ir.validate().unwrap();
+<a href=#3517 id=3517 data-nosnippet>3517</a>                <span class="kw">let </span>report = run_bloq(<span class="kw-2">&amp;</span>ir, <span class="number">4</span>, <span class="number">0</span>).unwrap();
+<a href=#3518 id=3518 data-nosnippet>3518</a>                <span class="macro">assert_eq!</span>(report.observables[<span class="number">0</span>].per_shot, [negative; <span class="number">4</span>]);
+<a href=#3519 id=3519 data-nosnippet>3519</a>                <span class="comment">// Preparing r0 once must still leave both X factors in XZX.
+<a href=#3520 id=3520 data-nosnippet>3520</a>                </span><span class="macro">assert_eq!</span>(report.observables[<span class="number">1</span>].per_shot, [<span class="bool-val">true</span>; <span class="number">4</span>]);
+<a href=#3521 id=3521 data-nosnippet>3521</a>                <span class="kw">let </span>config = <span class="kw">crate</span>::LoweringConfig::default();
+<a href=#3522 id=3522 data-nosnippet>3522</a>                <span class="kw">let </span>result = <span class="kw">crate</span>::lower(<span class="kw-2">&amp;</span>ir, <span class="kw-2">&amp;</span>config)
+<a href=#3523 id=3523 data-nosnippet>3523</a>                    .unwrap()
+<a href=#3524 id=3524 data-nosnippet>3524</a>                    .run(config.runtime_config(<span class="number">0</span>))
+<a href=#3525 id=3525 data-nosnippet>3525</a>                    .unwrap();
+<a href=#3526 id=3526 data-nosnippet>3526</a>                <span class="kw">let </span><span class="kw-2">mut </span>observables = result.artifact.observables;
+<a href=#3527 id=3527 data-nosnippet>3527</a>                observables.sort_by_key(|observable| observable.index);
+<a href=#3528 id=3528 data-nosnippet>3528</a>                <span class="macro">assert_eq!</span>(observables[<span class="number">0</span>].value, <span class="prelude-val">Some</span>(negative));
+<a href=#3529 id=3529 data-nosnippet>3529</a>                <span class="macro">assert_eq!</span>(observables[<span class="number">1</span>].value, <span class="prelude-val">Some</span>(<span class="bool-val">true</span>));
+<a href=#3530 id=3530 data-nosnippet>3530</a>            }
+<a href=#3531 id=3531 data-nosnippet>3531</a>        }
+<a href=#3532 id=3532 data-nosnippet>3532</a>    }
+<a href=#3533 id=3533 data-nosnippet>3533</a>
+<a href=#3534 id=3534 data-nosnippet>3534</a>    <span class="attr">#[test]
+<a href=#3535 id=3535 data-nosnippet>3535</a>    </span><span class="kw">fn </span>early_and_terminal_boundary_projections_record_intermediate_rank() {
+<a href=#3536 id=3536 data-nosnippet>3536</a>        <span class="comment">// XXX joins three independent rank-two magic states into a rank-four
+<a href=#3537 id=3537 data-nosnippet>3537</a>        // component. Reading X next shrinks it again, even before any reset.
+<a href=#3538 id=3538 data-nosnippet>3538</a>        </span><span class="kw">for </span>reuse <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
+<a href=#3539 id=3539 data-nosnippet>3539</a>            <span class="kw">let </span><span class="kw-2">mut </span>bloq = Bloq::from_text(
+<a href=#3540 id=3540 data-nosnippet>3540</a>                <span class="string">"BLOQIR 2
+<a href=#3541 id=3541 data-nosnippet>3541</a>template t0 {
+<a href=#3542 id=3542 data-nosnippet>3542</a> circuit {
+<a href=#3543 id=3543 data-nosnippet>3543</a>  H (0,0) (1,0) (2,0)
+<a href=#3544 id=3544 data-nosnippet>3544</a>  TICK
+<a href=#3545 id=3545 data-nosnippet>3545</a>  T (0,0) (1,0) (2,0)
 <a href=#3546 id=3546 data-nosnippet>3546</a> }
-<a href=#3547 id=3547 data-nosnippet>3547</a> n1 observable 0 operators i0 output X(0,0), i0 output X(1,0), i0 output X(2,0)
-<a href=#3548 id=3548 data-nosnippet>3548</a> n2 observable 1 operators i0 output X(0,0)
-<a href=#3549 id=3549 data-nosnippet>3549</a> n0 -&gt; n1 order
-<a href=#3550 id=3550 data-nosnippet>3550</a> n1 -&gt; n2 order
-<a href=#3551 id=3551 data-nosnippet>3551</a>}"</span>,
-<a href=#3552 id=3552 data-nosnippet>3552</a>            )
-<a href=#3553 id=3553 data-nosnippet>3553</a>            .unwrap();
-<a href=#3554 id=3554 data-nosnippet>3554</a>            <span class="kw">if </span>reuse {
-<a href=#3555 id=3555 data-nosnippet>3555</a>                <span class="kw">let </span>template = one_qubit_template(<span class="kw-2">&amp;mut </span>bloq, GateType::RZ);
-<a href=#3556 id=3556 data-nosnippet>3556</a>                <span class="kw">let </span>reset = bloq.add_node(quantum_node(template, <span class="number">1</span>, IVec2::ZERO));
-<a href=#3557 id=3557 data-nosnippet>3557</a>                bloq.add_edge(BloqNodeId(<span class="number">0</span>), reset, BloqEdge::Order);
-<a href=#3558 id=3558 data-nosnippet>3558</a>                bloq.add_edge(reset, BloqNodeId(<span class="number">1</span>), BloqEdge::Order);
-<a href=#3559 id=3559 data-nosnippet>3559</a>            }
-<a href=#3560 id=3560 data-nosnippet>3560</a>            bloq.validate().unwrap();
-<a href=#3561 id=3561 data-nosnippet>3561</a>            <span class="macro">assert_eq!</span>(run_bloq(<span class="kw-2">&amp;</span>bloq, <span class="number">1</span>, <span class="number">0</span>).unwrap().max_rank, <span class="number">4</span>, <span class="string">"reuse={reuse}"</span>);
-<a href=#3562 id=3562 data-nosnippet>3562</a>        }
-<a href=#3563 id=3563 data-nosnippet>3563</a>    }
-<a href=#3564 id=3564 data-nosnippet>3564</a>
-<a href=#3565 id=3565 data-nosnippet>3565</a>    <span class="attr">#[test]
-<a href=#3566 id=3566 data-nosnippet>3566</a>    </span><span class="kw">fn </span>joint_boundary_products_keep_their_pauli_sign() {
-<a href=#3567 id=3567 data-nosnippet>3567</a>        <span class="kw">for </span>reuse <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
-<a href=#3568 id=3568 data-nosnippet>3568</a>            <span class="kw">for </span>split_includes <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
-<a href=#3569 id=3569 data-nosnippet>3569</a>                <span class="kw">let </span><span class="kw-2">mut </span>bloq = Bloq::new();
-<a href=#3570 id=3570 data-nosnippet>3570</a>                <span class="kw">let </span><span class="kw-2">mut </span>circuit = CoordCircuit::new();
-<a href=#3571 id=3571 data-nosnippet>3571</a>                circuit.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
-<a href=#3572 id=3572 data-nosnippet>3572</a>                circuit
-<a href=#3573 id=3573 data-nosnippet>3573</a>                    .do_gate(GateType::CX, [IVec2::ZERO, IVec2::X])
-<a href=#3574 id=3574 data-nosnippet>3574</a>                    .unwrap();
-<a href=#3575 id=3575 data-nosnippet>3575</a>                <span class="kw">let </span>template = bloq.add_template(BloqTemplate::new(circuit));
-<a href=#3576 id=3576 data-nosnippet>3576</a>                <span class="kw">let </span>owner = bloq.add_node(quantum_node(template, <span class="number">0</span>, IVec2::ZERO));
-<a href=#3577 id=3577 data-nosnippet>3577</a>                <span class="kw">let </span>observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(<span class="number">0</span>)));
-<a href=#3578 id=3578 data-nosnippet>3578</a>                <span class="kw">let </span>operators =
-<a href=#3579 id=3579 data-nosnippet>3579</a>                    [CircuitPauli::X, CircuitPauli::Z].map(|basis| InstanceBoundaryOperator {
-<a href=#3580 id=3580 data-nosnippet>3580</a>                        instance: TemplateInstanceId(<span class="number">0</span>),
-<a href=#3581 id=3581 data-nosnippet>3581</a>                        face: BoundaryFace::Output,
-<a href=#3582 id=3582 data-nosnippet>3582</a>                        operator: [(IVec2::ZERO, basis), (IVec2::X, basis)]
-<a href=#3583 id=3583 data-nosnippet>3583</a>                            .into_iter()
-<a href=#3584 id=3584 data-nosnippet>3584</a>                            .collect(),
-<a href=#3585 id=3585 data-nosnippet>3585</a>                    });
-<a href=#3586 id=3586 data-nosnippet>3586</a>                <span class="kw">let </span>includes = <span class="kw">if </span>split_includes {
-<a href=#3587 id=3587 data-nosnippet>3587</a>                    operators
-<a href=#3588 id=3588 data-nosnippet>3588</a>                        .into_iter()
-<a href=#3589 id=3589 data-nosnippet>3589</a>                        .map(|operator| <span class="macro">vec!</span>[operator])
-<a href=#3590 id=3590 data-nosnippet>3590</a>                        .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
-<a href=#3591 id=3591 data-nosnippet>3591</a>                } <span class="kw">else </span>{
-<a href=#3592 id=3592 data-nosnippet>3592</a>                    <span class="macro">vec!</span>[operators.into_iter().collect()]
-<a href=#3593 id=3593 data-nosnippet>3593</a>                };
-<a href=#3594 id=3594 data-nosnippet>3594</a>                <span class="kw">for </span>(slot, operators) <span class="kw">in </span>includes.into_iter().enumerate() {
-<a href=#3595 id=3595 data-nosnippet>3595</a>                    <span class="kw">let </span>include = bloq.add_node(BloqNode::classical(
-<a href=#3596 id=3596 data-nosnippet>3596</a>                        ClassicalNode::observable_fragment(Vec::new(), operators),
-<a href=#3597 id=3597 data-nosnippet>3597</a>                    ));
-<a href=#3598 id=3598 data-nosnippet>3598</a>                    bloq.add_edge(owner, include, BloqEdge::Order);
-<a href=#3599 id=3599 data-nosnippet>3599</a>                    bloq.add_edge(include, observable, BloqEdge::compose(slot <span class="kw">as </span>u32));
-<a href=#3600 id=3600 data-nosnippet>3600</a>                }
-<a href=#3601 id=3601 data-nosnippet>3601</a>                <span class="kw">if </span>reuse {
-<a href=#3602 id=3602 data-nosnippet>3602</a>                    <span class="kw">let </span>template = one_qubit_template(<span class="kw-2">&amp;mut </span>bloq, GateType::RZ);
-<a href=#3603 id=3603 data-nosnippet>3603</a>                    <span class="kw">let </span>reset = bloq.add_node(quantum_node(template, <span class="number">1</span>, IVec2::ZERO));
-<a href=#3604 id=3604 data-nosnippet>3604</a>                    bloq.add_edge(owner, reset, BloqEdge::Order);
-<a href=#3605 id=3605 data-nosnippet>3605</a>                    bloq.add_edge(reset, observable, BloqEdge::Order);
-<a href=#3606 id=3606 data-nosnippet>3606</a>                }
-<a href=#3607 id=3607 data-nosnippet>3607</a>                <span class="kw">let </span>report = run_bloq(<span class="kw-2">&amp;</span>bloq, <span class="number">8</span>, <span class="number">0</span>).unwrap();
-<a href=#3608 id=3608 data-nosnippet>3608</a>                <span class="macro">assert_eq!</span>(
-<a href=#3609 id=3609 data-nosnippet>3609</a>                    report.observables[<span class="number">0</span>].per_shot, [<span class="bool-val">false</span>; <span class="number">8</span>],
-<a href=#3610 id=3610 data-nosnippet>3610</a>                    <span class="string">"Bell XX * ZZ = -YY has eigenvalue +1 (reuse={reuse}, split={split_includes})"
-<a href=#3611 id=3611 data-nosnippet>3611</a>                </span>);
-<a href=#3612 id=3612 data-nosnippet>3612</a>            }
-<a href=#3613 id=3613 data-nosnippet>3613</a>        }
-<a href=#3614 id=3614 data-nosnippet>3614</a>    }
-<a href=#3615 id=3615 data-nosnippet>3615</a>}
+<a href=#3547 id=3547 data-nosnippet>3547</a>}
+<a href=#3548 id=3548 data-nosnippet>3548</a>graph {
+<a href=#3549 id=3549 data-nosnippet>3549</a> n0 quantum {
+<a href=#3550 id=3550 data-nosnippet>3550</a>  instance i0 t0 @ (0,0)
+<a href=#3551 id=3551 data-nosnippet>3551</a> }
+<a href=#3552 id=3552 data-nosnippet>3552</a> n1 observable 0 operators i0 output X(0,0), i0 output X(1,0), i0 output X(2,0)
+<a href=#3553 id=3553 data-nosnippet>3553</a> n2 observable 1 operators i0 output X(0,0)
+<a href=#3554 id=3554 data-nosnippet>3554</a> n0 -&gt; n1 order
+<a href=#3555 id=3555 data-nosnippet>3555</a> n1 -&gt; n2 order
+<a href=#3556 id=3556 data-nosnippet>3556</a>}"</span>,
+<a href=#3557 id=3557 data-nosnippet>3557</a>            )
+<a href=#3558 id=3558 data-nosnippet>3558</a>            .unwrap();
+<a href=#3559 id=3559 data-nosnippet>3559</a>            <span class="kw">if </span>reuse {
+<a href=#3560 id=3560 data-nosnippet>3560</a>                <span class="kw">let </span>template = one_qubit_template(<span class="kw-2">&amp;mut </span>bloq, GateType::RZ);
+<a href=#3561 id=3561 data-nosnippet>3561</a>                <span class="kw">let </span>reset = bloq.add_node(quantum_node(template, <span class="number">1</span>, IVec2::ZERO));
+<a href=#3562 id=3562 data-nosnippet>3562</a>                bloq.add_edge(BloqNodeId(<span class="number">0</span>), reset, BloqEdge::Order);
+<a href=#3563 id=3563 data-nosnippet>3563</a>                bloq.add_edge(reset, BloqNodeId(<span class="number">1</span>), BloqEdge::Order);
+<a href=#3564 id=3564 data-nosnippet>3564</a>            }
+<a href=#3565 id=3565 data-nosnippet>3565</a>            bloq.validate().unwrap();
+<a href=#3566 id=3566 data-nosnippet>3566</a>            <span class="macro">assert_eq!</span>(run_bloq(<span class="kw-2">&amp;</span>bloq, <span class="number">1</span>, <span class="number">0</span>).unwrap().max_rank, <span class="number">4</span>, <span class="string">"reuse={reuse}"</span>);
+<a href=#3567 id=3567 data-nosnippet>3567</a>        }
+<a href=#3568 id=3568 data-nosnippet>3568</a>    }
+<a href=#3569 id=3569 data-nosnippet>3569</a>
+<a href=#3570 id=3570 data-nosnippet>3570</a>    <span class="attr">#[test]
+<a href=#3571 id=3571 data-nosnippet>3571</a>    </span><span class="kw">fn </span>joint_boundary_products_keep_their_pauli_sign() {
+<a href=#3572 id=3572 data-nosnippet>3572</a>        <span class="kw">for </span>reuse <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
+<a href=#3573 id=3573 data-nosnippet>3573</a>            <span class="kw">for </span>split_includes <span class="kw">in </span>[<span class="bool-val">false</span>, <span class="bool-val">true</span>] {
+<a href=#3574 id=3574 data-nosnippet>3574</a>                <span class="kw">let </span><span class="kw-2">mut </span>bloq = Bloq::new();
+<a href=#3575 id=3575 data-nosnippet>3575</a>                <span class="kw">let </span><span class="kw-2">mut </span>circuit = CoordCircuit::new();
+<a href=#3576 id=3576 data-nosnippet>3576</a>                circuit.do_gate(GateType::H, [IVec2::ZERO]).unwrap();
+<a href=#3577 id=3577 data-nosnippet>3577</a>                circuit
+<a href=#3578 id=3578 data-nosnippet>3578</a>                    .do_gate(GateType::CX, [IVec2::ZERO, IVec2::X])
+<a href=#3579 id=3579 data-nosnippet>3579</a>                    .unwrap();
+<a href=#3580 id=3580 data-nosnippet>3580</a>                <span class="kw">let </span>template = bloq.add_template(BloqTemplate::new(circuit));
+<a href=#3581 id=3581 data-nosnippet>3581</a>                <span class="kw">let </span>owner = bloq.add_node(quantum_node(template, <span class="number">0</span>, IVec2::ZERO));
+<a href=#3582 id=3582 data-nosnippet>3582</a>                <span class="kw">let </span>observable = bloq.add_node(BloqNode::classical(ClassicalNode::observable(<span class="number">0</span>)));
+<a href=#3583 id=3583 data-nosnippet>3583</a>                <span class="kw">let </span>operators =
+<a href=#3584 id=3584 data-nosnippet>3584</a>                    [CircuitPauli::X, CircuitPauli::Z].map(|basis| InstanceBoundaryOperator {
+<a href=#3585 id=3585 data-nosnippet>3585</a>                        instance: TemplateInstanceId(<span class="number">0</span>),
+<a href=#3586 id=3586 data-nosnippet>3586</a>                        face: BoundaryFace::Output,
+<a href=#3587 id=3587 data-nosnippet>3587</a>                        operator: [(IVec2::ZERO, basis), (IVec2::X, basis)]
+<a href=#3588 id=3588 data-nosnippet>3588</a>                            .into_iter()
+<a href=#3589 id=3589 data-nosnippet>3589</a>                            .collect(),
+<a href=#3590 id=3590 data-nosnippet>3590</a>                    });
+<a href=#3591 id=3591 data-nosnippet>3591</a>                <span class="kw">let </span>includes = <span class="kw">if </span>split_includes {
+<a href=#3592 id=3592 data-nosnippet>3592</a>                    operators
+<a href=#3593 id=3593 data-nosnippet>3593</a>                        .into_iter()
+<a href=#3594 id=3594 data-nosnippet>3594</a>                        .map(|operator| <span class="macro">vec!</span>[operator])
+<a href=#3595 id=3595 data-nosnippet>3595</a>                        .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+<a href=#3596 id=3596 data-nosnippet>3596</a>                } <span class="kw">else </span>{
+<a href=#3597 id=3597 data-nosnippet>3597</a>                    <span class="macro">vec!</span>[operators.into_iter().collect()]
+<a href=#3598 id=3598 data-nosnippet>3598</a>                };
+<a href=#3599 id=3599 data-nosnippet>3599</a>                <span class="kw">for </span>(slot, operators) <span class="kw">in </span>includes.into_iter().enumerate() {
+<a href=#3600 id=3600 data-nosnippet>3600</a>                    <span class="kw">let </span>include = bloq.add_node(BloqNode::classical(
+<a href=#3601 id=3601 data-nosnippet>3601</a>                        ClassicalNode::observable_fragment(Vec::new(), operators),
+<a href=#3602 id=3602 data-nosnippet>3602</a>                    ));
+<a href=#3603 id=3603 data-nosnippet>3603</a>                    bloq.add_edge(owner, include, BloqEdge::Order);
+<a href=#3604 id=3604 data-nosnippet>3604</a>                    bloq.add_edge(include, observable, BloqEdge::compose(slot <span class="kw">as </span>u32));
+<a href=#3605 id=3605 data-nosnippet>3605</a>                }
+<a href=#3606 id=3606 data-nosnippet>3606</a>                <span class="kw">if </span>reuse {
+<a href=#3607 id=3607 data-nosnippet>3607</a>                    <span class="kw">let </span>template = one_qubit_template(<span class="kw-2">&amp;mut </span>bloq, GateType::RZ);
+<a href=#3608 id=3608 data-nosnippet>3608</a>                    <span class="kw">let </span>reset = bloq.add_node(quantum_node(template, <span class="number">1</span>, IVec2::ZERO));
+<a href=#3609 id=3609 data-nosnippet>3609</a>                    bloq.add_edge(owner, reset, BloqEdge::Order);
+<a href=#3610 id=3610 data-nosnippet>3610</a>                    bloq.add_edge(reset, observable, BloqEdge::Order);
+<a href=#3611 id=3611 data-nosnippet>3611</a>                }
+<a href=#3612 id=3612 data-nosnippet>3612</a>                <span class="kw">let </span>report = run_bloq(<span class="kw-2">&amp;</span>bloq, <span class="number">8</span>, <span class="number">0</span>).unwrap();
+<a href=#3613 id=3613 data-nosnippet>3613</a>                <span class="macro">assert_eq!</span>(
+<a href=#3614 id=3614 data-nosnippet>3614</a>                    report.observables[<span class="number">0</span>].per_shot, [<span class="bool-val">false</span>; <span class="number">8</span>],
+<a href=#3615 id=3615 data-nosnippet>3615</a>                    <span class="string">"Bell XX * ZZ = -YY has eigenvalue +1 (reuse={reuse}, split={split_includes})"
+<a href=#3616 id=3616 data-nosnippet>3616</a>                </span>);
+<a href=#3617 id=3617 data-nosnippet>3617</a>            }
+<a href=#3618 id=3618 data-nosnippet>3618</a>        }
+<a href=#3619 id=3619 data-nosnippet>3619</a>    }
+<a href=#3620 id=3620 data-nosnippet>3620</a>}
 </code></pre></div></section></main></body></html>

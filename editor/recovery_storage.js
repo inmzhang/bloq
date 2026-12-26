@@ -86,14 +86,22 @@ export async function openRecoveryStore(factory = globalThis.indexedDB, name = D
 export async function loadRecovery(store, request, prepare) {
   let record = await store.load();
   let prepared = null;
+  if (!record && request.legacy != null) {
+    prepared = await prepare(request.legacy);
+    try {
+      record = await store.save(null, request.legacy);
+    } catch (error) {
+      // Another tab may have saved while this one was loading WASM.
+      if (error?.code !== "conflict") throw error;
+      record = await store.load();
+      if (!record) throw error;
+      if (record.payload !== request.legacy) prepared = await prepare(record.payload);
+    }
+  } else if (record) {
+    prepared = await prepare(record.payload);
+  }
   const warning = !record && request.legacyError
     ? `Legacy recovery could not be checked: ${request.legacyError}. IndexedDB remains available; legacy storage was not changed.`
     : null;
-  if (!record && request.legacy != null) {
-    prepared = prepare(request.legacy);
-    record = await store.save(null, request.legacy);
-  } else if (record) {
-    prepared = prepare(record.payload);
-  }
   return { kind: "loaded", revision: record?.revision ?? null, prepared, warning };
 }

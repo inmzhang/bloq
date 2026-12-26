@@ -1,2 +1,2 @@
-window.ALL_CRATES = ["bloq","bloq_circuit","bloq_cli","bloq_compile","bloq_graph","bloq_ir","bloq_sim","bloq_stim","bloq_utils","bloq_viz","bloq_vm"];
-//{"start":21,"fragment_lengths":[6,15,11,15,13,10,11,12,13,11,10]}
+window.ALL_CRATES = [{"c":"bloq"},{"c":"bloq_circuit"},{"c":"bloq_cli"},{"c":"bloq_compile"},{"c":"bloq_graph"},{"c":"bloq_ir"},{"c":"bloq_sim"},{"c":"bloq_stim"},{"c":"bloq_utils"},{"c":"bloq_viz"},{"c":"bloq_vm"}];
+//{"start":21,"fragment_lengths":[12,21,17,21,19,16,17,18,19,17,16]}

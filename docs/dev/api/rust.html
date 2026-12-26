@@ -2496,6 +2496,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#updating-rust-callers-from-bloq-0-2-0" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Updating Rust callers from Bloq 0.<wbr>2.<wbr>0</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interactive-simulation" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2747,6 +2757,16 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#updating-rust-callers-from-bloq-0-2-0" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Updating Rust callers from Bloq 0.<wbr>2.<wbr>0</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interactive-simulation" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -2850,6 +2870,18 @@ re-exports the corresponding workspace crate without adapter wrappers:</p>
 </tbody>
 </table>
 <p>See <a class="reference internal" href="../guide.html"><span class="std std-doc">Rust Feature Flags</span></a> for opt-in Cargo features.</p>
+<h2 id="updating-rust-callers-from-bloq-0-2-0"><span id="updating-rust-callers-from-bloq-020"></span>Updating Rust callers from Bloq 0.2.0<a class="headerlink" href="#updating-rust-callers-from-bloq-0-2-0" title="Link to this heading">¶</a></h2>
+<p>Development builds require Rust 1.100.0 or newer. If you name buffer types
+directly, update to <code class="docutils literal notranslate"><span class="pre">smallvec</span> <span class="pre">=</span> <span class="pre">&quot;2&quot;</span></code>, remove the <code class="docutils literal notranslate"><span class="pre">union</span></code> feature if enabled,
+and replace <code class="docutils literal notranslate"><span class="pre">SmallVec&lt;[T;</span> <span class="pre">N]&gt;</span></code> with <code class="docutils literal notranslate"><span class="pre">SmallVec&lt;T,</span> <span class="pre">N&gt;</span></code>. This affects the argument
+to <code class="docutils literal notranslate"><span class="pre">DetectorParity::from_term_buf</span></code>, the owned iterator of <code class="docutils literal notranslate"><span class="pre">PauliMap</span></code>, and the
+return types of <code class="docutils literal notranslate"><span class="pre">reserved_offsets</span></code> and <code class="docutils literal notranslate"><span class="pre">connectable_offsets</span></code> on <code class="docutils literal notranslate"><span class="pre">Block</span></code> and
+<code class="docutils literal notranslate"><span class="pre">BlockKind</span></code>.</p>
+<p>Prefer the <code class="docutils literal notranslate"><span class="pre">bloq::circuit</span></code> aliases <code class="docutils literal notranslate"><span class="pre">DetectorCoords</span></code>, <code class="docutils literal notranslate"><span class="pre">FlowMeasurements</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">FlowEngineMeasurements</span></code> when constructing buffers. For example, use
+<code class="docutils literal notranslate"><span class="pre">DetectorCoords::from([x,</span> <span class="pre">y])</span></code> for an array or <code class="docutils literal notranslate"><span class="pre">DetectorCoords::from(slice)</span></code>
+for a borrowed slice. <code class="docutils literal notranslate"><span class="pre">DetectorParity::from_terms</span></code> also accepts any iterator
+of detector terms.</p>
 <h2 id="interactive-simulation"><span id="interactive-near-clifford-simulation-bloq-sim"></span><span id="interactive-near-clifford-simulation-bloqsim"></span>Interactive near-Clifford simulation (<code class="docutils literal notranslate"><span class="pre">bloq::sim</span></code>)<a class="headerlink" href="#interactive-simulation" title="Link to this heading">¶</a></h2>
 <p>Enabling <code class="docutils literal notranslate"><span class="pre">sim</span></code> exposes the standalone
 <a href="rust/bloq_sim/index.html"><code class="docutils literal notranslate"><span class="pre">bloq_sim</span></code></a> engine. The <code class="docutils literal notranslate"><span class="pre">vm</span></code> feature also

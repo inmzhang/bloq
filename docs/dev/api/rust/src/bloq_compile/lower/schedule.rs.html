@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `bloq_compile/src/lower/schedule.rs`."><title>schedule.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="bloq_compile" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">bloq_compile/lower/</div>schedule.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use </span>bloq_graph::CancellationToken;
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `bloq_compile/src/lower/schedule.rs`."><title>schedule.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-020b02a2.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="bloq_compile" data-themes="" data-resource-suffix="" data-rustdoc-version="1.101.0 (4fe83d837 2026-12-22)" data-channel="1.101.0" data-search-js="search-835b9732.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-b2682d9c.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">bloq_compile/lower/</div>schedule.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use </span>bloq_graph::CancellationToken;
 <a href=#2 id=2 data-nosnippet>2</a><span class="kw">use </span>bloq_ir::{Bloq, BloqEdge, BloqNode, BloqNodeId};
 <a href=#3 id=3 data-nosnippet>3</a><span class="kw">use </span>smallvec::SmallVec;
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>std::collections::{BTreeMap, hash_map::Entry};
@@ -38,7 +38,7 @@
 <a href=#38 id=38 data-nosnippet>38</a>    lines.sort_unstable_by_key(|(key, <span class="kw">_</span>)| <span class="kw-2">*</span>key);
 <a href=#39 id=39 data-nosnippet>39</a>    <span class="kw">let </span><span class="kw-2">mut </span>active = BTreeMap::&lt;u32, usize&gt;::new();
 <a href=#40 id=40 data-nosnippet>40</a>    <span class="kw">let </span><span class="kw-2">mut </span>pairs = <span class="kw">crate</span>::FxSet::default();
-<a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">let </span><span class="kw-2">mut </span>users = SmallVec::&lt;[u32; <span class="number">8</span>]&gt;::new();
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="kw">let </span><span class="kw-2">mut </span>users = SmallVec::&lt;u32, <span class="number">8</span>&gt;::new();
 <a href=#42 id=42 data-nosnippet>42</a>    <span class="kw">for </span>((y, parity), <span class="kw-2">mut </span>events) <span class="kw">in </span>lines {
 <a href=#43 id=43 data-nosnippet>43</a>        events.sort_unstable_by_key(|event| event.x);
 <a href=#44 id=44 data-nosnippet>44</a>        <span class="kw">let </span><span class="kw-2">mut </span>first = <span class="number">0</span>;
@@ -111,7 +111,7 @@
 <a href=#111 id=111 data-nosnippet>111</a>}
 <a href=#112 id=112 data-nosnippet>112</a>
 <a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// Alternative guards under which a node uses each physical qubit.
-<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">type </span>QubitGuards = <span class="kw">crate</span>::FxMap&lt;glam::IVec2, SmallVec&lt;[<span class="prelude-ty">Option</span>&lt;bloq_ir::ValueRef&gt;; <span class="number">1</span>]&gt;&gt;;
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">type </span>QubitGuards = <span class="kw">crate</span>::FxMap&lt;glam::IVec2, SmallVec&lt;<span class="prelude-ty">Option</span>&lt;bloq_ir::ValueRef&gt;, <span class="number">1</span>&gt;&gt;;
 <a href=#115 id=115 data-nosnippet>115</a>
 <a href=#116 id=116 data-nosnippet>116</a><span class="attr">#[derive(Default)]
 <a href=#117 id=117 data-nosnippet>117</a></span><span class="kw">struct </span>LiveQubitUses {
@@ -906,7 +906,7 @@
 <a href=#906 id=906 data-nosnippet>906</a>                            <span class="kw">let </span>guards = [<span class="kw-2">*</span>output, <span class="kw-2">*</span>input, <span class="kw-2">*</span>usage, seam]
 <a href=#907 id=907 data-nosnippet>907</a>                                .into_iter()
 <a href=#908 id=908 data-nosnippet>908</a>                                .flatten()
-<a href=#909 id=909 data-nosnippet>909</a>                                .collect::&lt;SmallVec&lt;[<span class="kw">_</span>; <span class="number">4</span>]&gt;&gt;();
+<a href=#909 id=909 data-nosnippet>909</a>                                .collect::&lt;SmallVec&lt;<span class="kw">_</span>, <span class="number">4</span>&gt;&gt;();
 <a href=#910 id=910 data-nosnippet>910</a>                            <span class="kw">if </span>coexists_outside(<span class="kw-2">&amp;mut </span>predicates, producer, <span class="kw-2">&amp;</span>guards, <span class="kw-2">&amp;</span>mediated)<span class="question-mark">? </span>{
 <a href=#911 id=911 data-nosnippet>911</a>                                conflicts.insert(ids, qubit);
 <a href=#912 id=912 data-nosnippet>912</a>                                <span class="kw">break </span><span class="lifetime">'qubits</span>;
@@ -987,7 +987,7 @@
 <a href=#987 id=987 data-nosnippet>987</a>    id: BloqNodeId,
 <a href=#988 id=988 data-nosnippet>988</a>    z_min: i64,
 <a href=#989 id=989 data-nosnippet>989</a>    z_max: i64,
-<a href=#990 id=990 data-nosnippet>990</a>    placements: SmallVec&lt;[(bloq_ir::TemplateId, glam::IVec2); <span class="number">4</span>]&gt;,
+<a href=#990 id=990 data-nosnippet>990</a>    placements: SmallVec&lt;(bloq_ir::TemplateId, glam::IVec2), <span class="number">4</span>&gt;,
 <a href=#991 id=991 data-nosnippet>991</a>    moving: bool,
 <a href=#992 id=992 data-nosnippet>992</a>}
 <a href=#993 id=993 data-nosnippet>993</a>
@@ -1062,7 +1062,7 @@
 <a href=#1062 id=1062 data-nosnippet>1062</a>        </span><span class="kw">fn </span>collect_footprint_placements(
 <a href=#1063 id=1063 data-nosnippet>1063</a>            bloq: <span class="kw-2">&amp;</span>Bloq,
 <a href=#1064 id=1064 data-nosnippet>1064</a>            node: <span class="kw-2">&amp;</span>BloqNode,
-<a href=#1065 id=1065 data-nosnippet>1065</a>            placements: <span class="kw-2">&amp;mut </span>SmallVec&lt;[(bloq_ir::TemplateId, glam::IVec2); <span class="number">4</span>]&gt;,
+<a href=#1065 id=1065 data-nosnippet>1065</a>            placements: <span class="kw-2">&amp;mut </span>SmallVec&lt;(bloq_ir::TemplateId, glam::IVec2), <span class="number">4</span>&gt;,
 <a href=#1066 id=1066 data-nosnippet>1066</a>            seen: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::FxSet&lt;(bloq_ir::TemplateId, glam::IVec2)&gt;&gt;,
 <a href=#1067 id=1067 data-nosnippet>1067</a>        ) {
 <a href=#1068 id=1068 data-nosnippet>1068</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(region) = node.try_region() {
@@ -1119,7 +1119,7 @@
 <a href=#1119 id=1119 data-nosnippet>1119</a>                        Dir::Outgoing =&gt; seam.pipe.src,
 <a href=#1120 id=1120 data-nosnippet>1120</a>                    })
 <a href=#1121 id=1121 data-nosnippet>1121</a>            };
-<a href=#1122 id=1122 data-nosnippet>1122</a>            <span class="kw">let </span>endpoints: SmallVec&lt;[glam::IVec3; <span class="number">4</span>]&gt; = endpoints(Dir::Incoming)
+<a href=#1122 id=1122 data-nosnippet>1122</a>            <span class="kw">let </span>endpoints: SmallVec&lt;glam::IVec3, <span class="number">4</span>&gt; = endpoints(Dir::Incoming)
 <a href=#1123 id=1123 data-nosnippet>1123</a>                .chain(endpoints(Dir::Outgoing))
 <a href=#1124 id=1124 data-nosnippet>1124</a>                .collect();
 <a href=#1125 id=1125 data-nosnippet>1125</a>            <span class="kw">let </span>moving = <span class="kw">if </span>positions.len() &lt;= <span class="number">4 </span>{
@@ -1315,7 +1315,7 @@
 <a href=#1315 id=1315 data-nosnippet>1315</a>            work: bloq_utils::boolean::BooleanDecisionDiagram::with_limits(limits),
 <a href=#1316 id=1316 data-nosnippet>1316</a>            ..Default::default()
 <a href=#1317 id=1317 data-nosnippet>1317</a>        };
-<a href=#1318 id=1318 data-nosnippet>1318</a>        <span class="kw">let </span><span class="kw-2">mut </span>retained = SmallVec::&lt;[u32; <span class="number">8</span>]&gt;::new();
+<a href=#1318 id=1318 data-nosnippet>1318</a>        <span class="kw">let </span><span class="kw-2">mut </span>retained = SmallVec::&lt;u32, <span class="number">8</span>&gt;::new();
 <a href=#1319 id=1319 data-nosnippet>1319</a>        <span class="kw">let </span>moving = |slot: u32| footprints[slot <span class="kw">as </span>usize].moving;
 <a href=#1320 id=1320 data-nosnippet>1320</a>        <span class="comment">// Conditional users can disappear; moving users may only touch transit qubits.
 <a href=#1321 id=1321 data-nosnippet>1321</a>        </span><span class="kw">let </span>transparent = |slot: u32| conditional_members[slot <span class="kw">as </span>usize] || moving(slot);
