@@ -907,17 +907,15 @@ pub struct BloqStimSegments {
 }
 
 impl BloqStimSegments {
+    pub(crate) fn body_len(&self) -> usize {
+        self.segments.iter().map(|segment| segment.text.len()).sum()
+    }
+
     /// Reassemble the header and every chunk into one circuit — the whole
     /// point of the split being reversible, and the only form in which the
     /// cross-chunk `rec[-k]` targets resolve.
     pub fn to_text(&self) -> String {
-        let capacity = self.header.len()
-            + self
-                .segments
-                .iter()
-                .map(|segment| segment.text.len())
-                .sum::<usize>();
-        let mut text = String::with_capacity(capacity);
+        let mut text = String::with_capacity(self.header.len() + self.body_len());
         text.push_str(&self.header);
         for segment in &self.segments {
             text.push_str(&segment.text);
@@ -1335,7 +1333,7 @@ impl<'a> BloqStimEmitter<'a> {
         emitter
     }
 
-    fn prepare(&mut self, order: &[BloqNodeId]) -> Result<(), StimEmissionError> {
+    fn prepare_indices(&mut self, order: &[BloqNodeId]) -> Result<(), StimEmissionError> {
         self.instance_templates = self
             .program
             .levels()
@@ -1352,6 +1350,11 @@ impl<'a> BloqStimEmitter<'a> {
         self.build_global_measurements()?;
         self.build_global_loop_states()?;
         self.readouts = StaticReadouts::new(self.level, order, self.program.recipes())?;
+        Ok(())
+    }
+
+    fn prepare(&mut self, order: &[BloqNodeId]) -> Result<(), StimEmissionError> {
+        self.prepare_indices(order)?;
         self.output
             .reserve(estimate_bloq_stim_capacity(self.program, self.layout.len()));
         self.emit_qubit_coords();
@@ -1730,14 +1733,16 @@ impl<'a> BloqStimEmitter<'a> {
     /// Linearize into per-node Stim chunks sharing one global measurement frame
     /// (see [`BloqStimSegments`]). Unlike [`Self::emit_order_untransformed`], the
     /// node text is drained after each node so callers can inspect and align one
-    /// node in isolation. `prepare` emits only the `QUBIT_COORDS` preamble, taken as the
-    /// header; the frame and global maps persist across the drain so cross-node
-    /// `rec[-k]` detector targets still resolve once reassembled.
+    /// node in isolation. The frame and global maps persist across the drain
+    /// so cross-node `rec[-k]` detector targets still resolve once reassembled.
     fn emit_order_segments(
         mut self,
         order: &[BloqNodeId],
     ) -> Result<BloqStimSegments, StimEmissionError> {
-        self.prepare(order)?;
+        self.prepare_indices(order)?;
+        // The header owns only the QUBIT_COORDS lines. Each node gets its own buffer.
+        self.output.reserve(self.layout.len() * 32);
+        self.emit_qubit_coords();
         let header = std::mem::take(&mut self.output);
         let mut segments = Vec::with_capacity(order.len());
         for &node_id in order {
