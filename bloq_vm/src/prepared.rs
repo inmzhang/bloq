@@ -7,7 +7,7 @@ use bloq_ir::{
     TemplateId, ValidatedPlans,
 };
 use glam::IVec2;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::{cell::RefCell, rc::Rc};
 
 use super::ExecError;
@@ -136,7 +136,13 @@ impl PreparedProgramCore {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut boundary_operators = FxHashMap::default();
-        prepare_boundary_operators(bloq.top(), bloq.recipes(), layout, &mut boundary_operators)?;
+        prepare_boundary_operators(
+            bloq.top(),
+            bloq.recipes(),
+            layout,
+            &mut FxHashSet::default(),
+            &mut boundary_operators,
+        )?;
 
         Ok(Self {
             bloq,
@@ -390,11 +396,19 @@ fn prepare_boundary_operators(
     level: &SubGraph,
     recipes: &bloq_ir::RecipePool,
     layout: LayoutCtx<'_>,
+    seen: &mut FxHashSet<bloq_ir::RecipeId>,
     out: &mut FxHashMap<PauliMap, PauliString>,
 ) -> Result<(), ExecError> {
     for (_, node) in level.nodes() {
         if let Some(classical @ ClassicalNode::Observable { .. }) = node.try_classical() {
-            for operator in classical.readout_operators(recipes) {
+            // The cache uses one global layout. Preparation can skip repeated
+            // recipes. Evaluation still needs each occurrence in product order.
+            let pooled = classical
+                .recipes()
+                .iter()
+                .filter(|&&id| seen.insert(id))
+                .flat_map(|&id| &recipes.get(id).expect("validated readout recipe").operators);
+            for operator in classical.operators().iter().chain(pooled) {
                 if !out.contains_key(&operator.operator) {
                     let prepared = layout.pauli_map(&operator.operator)?;
                     out.insert(operator.operator.clone(), prepared);
@@ -403,7 +417,7 @@ fn prepare_boundary_operators(
         }
         if let Some(region) = node.try_region() {
             for (_, body) in region.bodies() {
-                prepare_boundary_operators(body, recipes, layout, out)?;
+                prepare_boundary_operators(body, recipes, layout, seen, out)?;
             }
         }
     }

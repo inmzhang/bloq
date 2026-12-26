@@ -353,9 +353,13 @@ impl Bloq {
 
     fn collect_sorted_layout_coords(&self) -> Result<Vec<IVec2>, CoordinateOverflowError> {
         let mut qubits = FxSet::default();
+        // Different time layers and region bodies can reuse the same placement.
+        // Translate its template qubits only once across the whole layout.
+        let mut seen = FxSet::default();
         for (_, node) in self.top.nodes() {
-            self.extend_node_qubits(node, &mut qubits)?;
+            self.extend_node_qubits(node, &mut qubits, &mut seen)?;
         }
+        drop(seen);
         let mut coords = qubits.into_iter().collect::<Vec<_>>();
         coords.sort_by_key(|coord| (coord.x, coord.y));
         Ok(coords)
@@ -365,6 +369,7 @@ impl Bloq {
         &self,
         node: &BloqNode,
         qubits: &mut FxSet<IVec2>,
+        seen: &mut FxSet<(TemplateId, IVec2)>,
     ) -> Result<(), CoordinateOverflowError> {
         // A region's footprint is its bodies' footprint:
         // arm/body instances resolve against the same shared template pool, so
@@ -372,7 +377,7 @@ impl Bloq {
         if let Some(region) = node.try_region() {
             for (_, body) in region.bodies() {
                 for (_, body_node) in body.nodes() {
-                    self.extend_node_qubits(body_node, qubits)?;
+                    self.extend_node_qubits(body_node, qubits, seen)?;
                 }
             }
             return Ok(());
@@ -380,12 +385,7 @@ impl Bloq {
         let Some(quantum) = node.try_quantum() else {
             return Ok(()); // classical nodes carry no qubits
         };
-        let mut seen: FxSet<(crate::TemplateId, IVec2)> = FxSet::default();
         for instance in &quantum.instances {
-            // Instances repeat the same (template, offset) — one round per time
-            // layer, sometimes interleaved across layers — and contribute
-            // nothing new. Track all seen pairs so a repeat never re-walks the
-            // template's qubit list, not just consecutive duplicates.
             if !seen.insert((instance.template_id, instance.offset)) {
                 continue;
             }
@@ -410,7 +410,7 @@ impl Bloq {
     /// template qubit outside the `i32` coordinate lattice.
     pub fn node_qubits(&self, node: &BloqNode) -> Result<FxSet<IVec2>, CoordinateOverflowError> {
         let mut qubits = FxSet::default();
-        self.extend_node_qubits(node, &mut qubits)?;
+        self.extend_node_qubits(node, &mut qubits, &mut FxSet::default())?;
         Ok(qubits)
     }
 
@@ -864,14 +864,18 @@ graph {
       }
     }
   }
+  n1 quantum {
+    instance i1 t0 @ (0,0)
+  }
 }",
         )
         .unwrap();
         let bytes = original.to_binary();
         assert_eq!(original.sorted_layout_coords().unwrap(), [ivec2(0, 0)]);
         let mut edited = original.clone();
+        let region = BloqNodeId(0);
         let BloqNodeKind::Region(RegionNode::RepeatUntilSuccess { body, .. }) =
-            &mut edited.node_mut(BloqNodeId(0)).unwrap().kind
+            &mut edited.node_mut(region).unwrap().kind
         else {
             panic!("expected retry region")
         };
@@ -881,7 +885,14 @@ graph {
             .instances[0]
             .offset = ivec2(5, 0);
 
-        assert_eq!(edited.sorted_layout_coords().unwrap(), [ivec2(5, 0)]);
+        assert_eq!(
+            edited.sorted_layout_coords().unwrap(),
+            [ivec2(0, 0), ivec2(5, 0)]
+        );
+        assert_eq!(
+            edited.node_qubits(edited.node(region).unwrap()).unwrap(),
+            FxSet::from_iter([ivec2(5, 0)])
+        );
         assert_eq!(original.sorted_layout_coords().unwrap(), [ivec2(0, 0)]);
         assert_eq!(original.to_binary(), bytes);
         edited.validate().unwrap();
