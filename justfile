@@ -179,16 +179,16 @@ ci-rust: ci-rust-check _nextest _doctests
 [group('development')]
 ci-rust-check: licenses-check _check-defaults check-no-default doc-check lint
 
-# Keep Bevy compilation off the core test path. Rustdoc builds a different
-# dependency graph, so it can start without waiting for either test suite.
+# Use the same package selection for both runners. Including the binary-only
+# editor in doctests would change shared dependency features and rebuild them.
+_core_packages := "--workspace --exclude bloq_editor"
+
 [group('development')]
-ci-test-core: (_nextest "--workspace --exclude bloq_editor")
+ci-test-core: (_nextest _core_packages)
+    cargo test --doc {{ _core_packages }} --all-features --locked
 
 [group('development')]
 ci-test-editor: (_nextest "-p bloq_editor")
-
-[group('development')]
-ci-doctests: _doctests
 
 # The editor has no optional features. Clippy checks its native build below,
 # and the Windows and WASM jobs build it with default features.

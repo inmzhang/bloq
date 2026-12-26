@@ -8,7 +8,7 @@ from check_ci import failures, select_suites
 
 class CheckCiTests(unittest.TestCase):
     def test_selected_jobs_and_pr_approval_are_required(self):
-        rust = ["ci-rust-check", "ci-test-core", "ci-test-editor", "ci-doctests", "msrv"]
+        rust = ["ci-rust-check", "ci-test-core", "ci-test-editor", "msrv"]
         for event, paths, checks, required in [
             ("pull_request", "", [], ""),
             ("pull_request", "rust doctests", rust, "approve checks"),

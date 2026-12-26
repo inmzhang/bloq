@@ -117,6 +117,7 @@ jobs:
             libxkbcommon-dev
 
       - uses: astral-sh/setup-uv@v10.4.2
+        if: matrix.recipe != 'ci-test-editor' && matrix.recipe != 'doc-test'
         with:
           python-version: '3.12'
 
@@ -145,7 +146,9 @@ jobs:
           cache-on-failure: true
 
       - name: Run checks
-        run: just ${{ matrix.recipe }}
+        run: |
+          just ${{ matrix.recipe }}
+          df -h .
 
   windows:
     name: Windows binaries
@@ -174,6 +177,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: bloq-windows-${{ runner.os }}-v2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build CLI and editor
         run: cargo build --locked --release -p bloq-cli -p bloq_editor
       - name: Check CLI
@@ -202,7 +206,7 @@ jobs:
         with:
           shared-key: bloq-site-check-${{ runner.os }}-v2
           # A partial run must not seed a cache missing half the dependencies.
-          save-if: ${{ needs.quick.outputs.python == 'true' && needs.quick.outputs.web == 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.quick.outputs.python == 'true' && needs.quick.outputs.web == 'true' }}
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
