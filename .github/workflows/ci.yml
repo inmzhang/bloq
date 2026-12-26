@@ -36,7 +36,16 @@ jobs:
       packages: ${{ steps.suites.outputs.packages }}
       heavy: ${{ steps.suites.outputs.heavy }}
     steps:
-      - uses: actions/checkout@v7
+      # Keep the BLOG fixtures next to the diagrams. Only Sphinx needs the
+      # rendered constructions and the experiment downloads.
+      - &source_checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/_static/constructions/*.svg
+            !/docs/assets/experiments/*.zip
       - name: Check workflow syntax
         run: |
           curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash -o "$RUNNER_TEMP/download-actionlint.bash"
@@ -91,11 +100,11 @@ jobs:
       matrix:
         recipe: ${{ fromJSON(needs.quick.outputs.checks) }}
     steps:
-      - uses: actions/checkout@v7
+      - *source_checkout
 
-      # Only linking the full native editor/test suite needs this extra space.
+      # Leave room for test binaries on both nextest runners.
       - name: Free disk space
-        if: matrix.recipe == 'ci-rust'
+        if: startsWith(matrix.recipe, 'ci-test-')
         # Stop once linking has 25 GiB of headroom; keep fallbacks for image changes.
         run: |
           for directory in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
@@ -108,7 +117,7 @@ jobs:
           test "$(df --output=avail . | tail -1)" -ge 26214400
 
       - name: Install native editor dependencies
-        if: matrix.recipe != 'doc-test'
+        if: matrix.recipe == 'ci-rust-check' || matrix.recipe == 'ci-test-editor' || matrix.recipe == 'msrv'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends \
@@ -117,6 +126,7 @@ jobs:
             libxkbcommon-dev
 
       - uses: astral-sh/setup-uv@v10.4.2
+        if: matrix.recipe != 'ci-test-editor' && matrix.recipe != 'doc-test'
         with:
           python-version: '3.12'
 
@@ -135,7 +145,7 @@ jobs:
       - name: Install development tools
         uses: taiki-e/install-action@v2
         with:
-          tool: just${{ matrix.recipe == 'ci-rust' && ',cargo-nextest' || '' }}
+          tool: just${{ startsWith(matrix.recipe, 'ci-test-') && ',cargo-nextest' || '' }}
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
@@ -145,7 +155,9 @@ jobs:
           cache-on-failure: true
 
       - name: Run checks
-        run: just ${{ matrix.recipe }}
+        run: |
+          just ${{ matrix.recipe }}
+          df -h .
 
   windows:
     name: Windows binaries
@@ -163,7 +175,7 @@ jobs:
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
     steps:
-      - uses: actions/checkout@v7
+      - *source_checkout
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.12'
@@ -174,6 +186,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: bloq-windows-${{ runner.os }}-v2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build CLI and editor
         run: cargo build --locked --release -p bloq-cli -p bloq_editor
       - name: Check CLI
@@ -202,7 +215,7 @@ jobs:
         with:
           shared-key: bloq-site-check-${{ runner.os }}-v2
           # A partial run must not seed a cache missing half the dependencies.
-          save-if: ${{ needs.quick.outputs.python == 'true' && needs.quick.outputs.web == 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.quick.outputs.python == 'true' && needs.quick.outputs.web == 'true' }}
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
