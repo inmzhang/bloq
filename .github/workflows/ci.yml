@@ -93,9 +93,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Only linking the full native editor/test suite needs this extra space.
+      # Leave room for test binaries on both nextest runners.
       - name: Free disk space
-        if: matrix.recipe == 'ci-rust'
+        if: startsWith(matrix.recipe, 'ci-test-')
         # Stop once linking has 25 GiB of headroom; keep fallbacks for image changes.
         run: |
           for directory in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
@@ -108,7 +108,7 @@ jobs:
           test "$(df --output=avail . | tail -1)" -ge 26214400
 
       - name: Install native editor dependencies
-        if: matrix.recipe != 'doc-test'
+        if: matrix.recipe == 'ci-rust-check' || matrix.recipe == 'ci-test-editor' || matrix.recipe == 'msrv'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends \
@@ -135,7 +135,7 @@ jobs:
       - name: Install development tools
         uses: taiki-e/install-action@v2
         with:
-          tool: just${{ matrix.recipe == 'ci-rust' && ',cargo-nextest' || '' }}
+          tool: just${{ startsWith(matrix.recipe, 'ci-test-') && ',cargo-nextest' || '' }}
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2

@@ -151,8 +151,12 @@ pre-release: check test-full lint audit miri
 # Build the workspace once per test runner. Explicit --doc also checks bloq_py
 # for accidental Rust examples in the Python docstrings.
 [group('development')]
-test crate="": (lint crate)
-    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-features --locked --no-fail-fast
+test crate="": (lint crate) (_nextest (if crate != "" { "-p " + crate } else { "--workspace" })) (_doctests crate)
+
+_nextest packages="--workspace":
+    PYTHONHOME="$(python3 -c 'import sys; print(sys.base_prefix)')" cargo nextest run {{ packages }} --all-features --locked --no-fail-fast
+
+_doctests crate="":
     case {{ quote(crate) }} in \
         bloq_editor|xtask) echo 'skipping Rust doctests (binary-only crate)' ;; \
         *) cargo test --doc {{ if crate != "" { "-p " + crate } else { "--workspace" } }} --all-features --locked ;; \
@@ -170,7 +174,21 @@ ci-fast: fmt-check py-lint editor-package-check release-build-check
     python3 tools/test_changelog.py
 
 [group('development')]
-ci-rust: licenses-check _check-defaults check-no-default doc-check test
+ci-rust: ci-rust-check _nextest _doctests
+
+[group('development')]
+ci-rust-check: licenses-check _check-defaults check-no-default doc-check lint
+
+# Keep Bevy compilation off the core test path. Rustdoc builds a different
+# dependency graph, so it can start without waiting for either test suite.
+[group('development')]
+ci-test-core: (_nextest "--workspace --exclude bloq_editor")
+
+[group('development')]
+ci-test-editor: (_nextest "-p bloq_editor")
+
+[group('development')]
+ci-doctests: _doctests
 
 # The editor has no optional features. Clippy checks its native build below,
 # and the Windows and WASM jobs build it with default features.
