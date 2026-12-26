@@ -3,6 +3,11 @@ name: Build Python packages
 # Shared by approved PR checks and the tag/manual PyPI workflow.
 on:
   workflow_call:
+    inputs:
+      smoke:
+        description: Use faster builds and distinct artifact names for ordinary PRs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +28,15 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     steps:
-      - uses: actions/checkout@v7
+      # As in ci.yml, leave the large documentation assets for Sphinx.
+      - &source_checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/_static/constructions/*.svg
+            !/docs/assets/experiments/*.zip
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.10'
@@ -32,13 +45,24 @@ jobs:
       - name: Remap native build paths
         if: runner.os != 'Linux'
         run: uv run --no-project python tools/release_build.py --github-env
+      - &smoke_profile
+        name: Use the PR smoke profile
+        if: inputs.smoke
+        shell: bash
+        run: |
+          {
+            echo 'CARGO_PROFILE_RELEASE_OPT_LEVEL=0'
+            echo 'CARGO_PROFILE_RELEASE_LTO=false'
+            echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16'
+          } >> "$GITHUB_ENV"
       # maturin-action reads and installs the root rust-toolchain.toml pin.
       - uses: PyO3/maturin-action@v1
         with:
           command: build
           target: ${{ matrix.target }}
           manylinux: '2014'
-          sccache: true
+          # Smoke builds cannot reuse main's optimized dependencies.
+          sccache: ${{ !inputs.smoke }}
           # Root installs are intentional; manylinux2014's NSS curl needs explicit TLS cipher names.
           docker-options: >-
             --env PIP_ROOT_USER_ACTION=ignore
@@ -66,7 +90,7 @@ jobs:
           "$package_python" -I "$smoke_test"
       - uses: actions/upload-artifact@v7
         with:
-          name: wheels-${{ matrix.target }}
+          name: ${{ inputs.smoke && 'smoke-' || '' }}wheels-${{ matrix.target }}
           path: dist/*.whl
           if-no-files-found: error
 
@@ -75,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - *source_checkout
       - name: Install pinned Rust toolchain
         run: rustup toolchain install
       - uses: astral-sh/setup-uv@v10.4.2
@@ -94,11 +118,13 @@ jobs:
       - name: Build source distribution
         run: uv build bloq_py --sdist --out-dir dist
       - uses: mozilla-actions/sccache-action@v0.0.11
+        if: ${{ !inputs.smoke }}
+      - *smoke_profile
       - name: Build and smoke test from source distribution
         # Source installation also resolves the trimmed workspace lockfile.
         env:
-          SCCACHE_GHA_ENABLED: 'true'
-          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: ${{ !inputs.smoke }}
+          RUSTC_WRAPPER: ${{ !inputs.smoke && 'sccache' || '' }}
         run: |
           BLOQ_EXPECTED_VERSION="$(cargo metadata --no-deps --locked --format-version 1 |
             python -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "bloq_py"))')"
@@ -110,6 +136,6 @@ jobs:
           /tmp/bloq-sdist/bin/python -I "$smoke_test"
       - uses: actions/upload-artifact@v7
         with:
-          name: sdist
+          name: ${{ inputs.smoke && 'smoke-sdist' || 'sdist' }}
           path: dist/*.tar.gz
           if-no-files-found: error

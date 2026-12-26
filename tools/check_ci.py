@@ -11,7 +11,7 @@ def select_suites(changes, event):
         changes = {"rust", "windows", "web", "python", "packages"}
     checks = []
     if "rust" in changes:
-        checks = ["ci-rust", "msrv"]
+        checks = ["ci-rust-check", "ci-test-core", "ci-test-editor", "msrv"]
     elif "doctests" in changes:
         checks = ["doc-test"]
     suites = {

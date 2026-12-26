@@ -88,7 +88,9 @@ pub fn emit_bloq_stim_with_stim_noise(
         .sorted_layout_coords()
         .map_err(StimEmissionError::from)?;
     let layout = crate::layout::coordinate_index(coords.iter().copied())?;
+    let body_len = segments.body_len();
     let mut out = segments.header;
+    out.reserve(body_len);
     for segment in segments.segments {
         if segment.text.trim().is_empty() {
             continue;

@@ -8,12 +8,13 @@ from check_ci import failures, select_suites
 
 class CheckCiTests(unittest.TestCase):
     def test_selected_jobs_and_pr_approval_are_required(self):
+        rust = ["ci-rust-check", "ci-test-core", "ci-test-editor", "msrv"]
         for event, paths, checks, required in [
             ("pull_request", "", [], ""),
-            ("pull_request", "rust doctests", ["ci-rust", "msrv"], "approve checks"),
+            ("pull_request", "rust doctests", rust, "approve checks"),
             ("pull_request", "windows web", [], "approve windows site"),
             ("push", "doctests python", ["doc-test"], "checks site"),
-            ("workflow_dispatch", "", ["ci-rust", "msrv"], "checks windows site packages"),
+            ("workflow_dispatch", "", rust, "checks windows site packages"),
         ]:
             with self.subTest(event=event, paths=paths):
                 selected = select_suites(paths.split(), event)

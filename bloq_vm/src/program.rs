@@ -3498,8 +3498,10 @@ graph {
  n1 observable fragment recipes r1
  n2 observable fragment recipes r0
  n3 observable 0 operators i0 output X(0,0)
+ n4 observable 1 recipes r0 r1 r0
  n0 -> n1 order
  n0 -> n2 order
+ n0 -> n4 order
 }",
             )
             .unwrap();
@@ -3512,16 +3514,19 @@ graph {
                 Bloq::from_binary(&bloq.to_binary()).unwrap(),
             ] {
                 ir.validate().unwrap();
-                assert_eq!(
-                    run_bloq(&ir, 4, 0).unwrap().observables[0].per_shot,
-                    [negative; 4]
-                );
+                let report = run_bloq(&ir, 4, 0).unwrap();
+                assert_eq!(report.observables[0].per_shot, [negative; 4]);
+                // Preparing r0 once must still leave both X factors in XZX.
+                assert_eq!(report.observables[1].per_shot, [true; 4]);
                 let config = crate::LoweringConfig::default();
                 let result = crate::lower(&ir, &config)
                     .unwrap()
                     .run(config.runtime_config(0))
                     .unwrap();
-                assert_eq!(result.artifact.observables[0].value, Some(negative));
+                let mut observables = result.artifact.observables;
+                observables.sort_by_key(|observable| observable.index);
+                assert_eq!(observables[0].value, Some(negative));
+                assert_eq!(observables[1].value, Some(true));
             }
         }
     }
