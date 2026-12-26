@@ -26,9 +26,41 @@ class SiteAssemblyTest(unittest.TestCase):
             alias.write_text('<a href="bloq_sim::TableauSimulator::measure">Measure</a>')
             target.write_text('<h1 id="method.measure">Measure</h1>')
             site.fix_rustdoc_links(root, rustdoc)
-            relative = Path("..") / target.relative_to(rustdoc)
-            self.assertEqual(site.HtmlReferences(alias.read_text()).links, [f"{relative}#method.measure"])
+            self.assertEqual(site.HtmlReferences(alias.read_text()).links, [
+                "../bloq_sim/struct.TableauSimulator.html#method.measure",
+            ])
             site.check_links_and_privacy(rustdoc)
+
+    def test_rustdoc_repairs_yansi_link_without_rust_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Cargo.lock").write_text('[[package]]\nname = "yansi"\nversion = "1.0.1"\n')
+            rustdoc = root / "rustdoc"
+            rustdoc.mkdir()
+            caller = rustdoc / "index.html"
+            caller.write_text('<a href="crate#per-style">Style</a>')
+            site.fix_rustdoc_links(root, rustdoc)
+            self.assertEqual(site.HtmlReferences(caller.read_text()).links, [
+                "https://docs.rs/yansi/1.0.1/yansi/#per-style",
+            ])
+
+    def test_rustdoc_resolves_only_unambiguous_members(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            rustdoc = Path(temporary)
+            owner = rustdoc / "provider"
+            owner.mkdir()
+            (owner / "struct.Item.html").write_text('<h1 id="method.new"></h1><h2 id="method.get"></h2>')
+            (owner / "trait.Item.html").write_text('<h1 id="tymethod.get"></h1>')
+            caller = rustdoc / "index.html"
+            caller.write_text(
+                '<a href="provider::Item">Item</a>'
+                '<a href="provider::Item::get">Get</a>'
+                '<a href="provider::Item::new">New</a>'
+            )
+            site.fix_rustdoc_links(site.ROOT, rustdoc)
+            self.assertEqual(site.HtmlReferences(caller.read_text()).links, [
+                "provider::Item", "provider::Item::get", "provider/struct.Item.html#method.new",
+            ])
 
     def test_retention_immutable_sources_aliases_and_relative_editor_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
