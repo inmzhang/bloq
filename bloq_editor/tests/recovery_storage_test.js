@@ -17,18 +17,28 @@ export async function runRecoveryStorageTests(factory = globalThis.indexedDB, ob
   const open = async () => { const store = await openRecoveryStore(factory, name); stores.push(store); return store; };
   try {
     const a = await open();
-    check(await a.load() === null, "new database must be empty");
-    const unavailableLegacy = await loadRecovery(a, {legacyError:"localStorage disabled"}, (text) => text);
+    const unexpected = () => { throw new Error("Unexpected preparation of empty recovery"); };
+    const empty = await loadRecovery(a, { legacy: null }, unexpected);
+    check(empty.prepared === null && empty.revision === null, "new database must be empty");
+    const unavailableLegacy = await loadRecovery(a, { legacyError: "localStorage disabled" }, unexpected);
     check(unavailableLegacy.kind === "loaded" && unavailableLegacy.warning, "legacy access failure must warn without disabling IndexedDB");
-    await rejects(() => loadRecovery(a, { legacy: "invalid" }, () => { throw new Error("bad legacy"); }));
+    const unavailable = async () => { throw new Error("WASM unavailable"); };
+    await rejects(() => loadRecovery(a, { legacy: "invalid" }, unavailable));
     check(await a.load() === null, "invalid legacy must not be saved");
     const legacy = '{"version":1,"draft":"unfinished source"}';
-    const migrated = await loadRecovery(a, { legacy }, (text) => { JSON.parse(text); return text; });
-    check(migrated.prepared === legacy, "legacy migration must preserve payload");
+    const b = await open();
+    const stale = '{"version":1,"draft":"stale"}';
+    const migrated = await loadRecovery(a, { legacy: stale }, async (text) => {
+      // Another tab finishes migration while this tab is fetching WASM.
+      if (text === stale) await loadRecovery(b, { legacy }, JSON.parse);
+      return JSON.parse(text);
+    });
     const original = await a.load();
     check(original.payload === legacy, "migration must save identical source");
-    const b = await open();
-    check((await b.load()).revision === original.revision, "reopen must retain revision");
+    check(migrated.revision === original.revision && migrated.prepared.draft === "unfinished source",
+      "concurrent migration must return the winning revision and its prepared draft");
+    await rejects(() => loadRecovery(b, {}, unavailable));
+    check((await b.load()).revision === original.revision, "failed preparation must retain the saved revision");
     const raced = await Promise.allSettled([
       a.save(original.revision, "first writer"), b.save(original.revision, "second writer"),
     ]);
@@ -51,7 +61,7 @@ export async function runRecoveryStorageTests(factory = globalThis.indexedDB, ob
       check((await a.load()).payload === winner.payload, "aborted transaction must retain current save");
     }
 
-    const preferred = await loadRecovery(b, { legacy: "stale legacy", legacyError: "disabled" }, (text) => text);
+    const preferred = await loadRecovery(b, { legacy: "stale legacy", legacyError: "disabled" }, async (text) => text);
     check(preferred.prepared === winner.payload, "IndexedDB must win over old or unavailable localStorage");
     const database = await new Promise((resolve, reject) => {
       const request = factory.open(name, 1); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
