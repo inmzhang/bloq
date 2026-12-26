@@ -1864,11 +1864,11 @@ Declared authors: Alex Crichton <alex@alexcrichton.com>
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] jobserver@0.1.36/LICENSE-APACHE
   [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] jobserver@0.1.36/LICENSE-MIT
 
-js-sys@0.3.107
+js-sys@0.3.108
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] js-sys@0.3.107/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] js-sys@0.3.107/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] js-sys@0.3.108/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] js-sys@0.3.108/LICENSE-MIT
 
 kurbo@0.13.2
 Declared license: Apache-2.0 OR MIT
@@ -3821,35 +3821,35 @@ Declared license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   [ae6e99144a735503e5b54b92e09cf8dec2e7f2e25706ec5c98af2f7d2242dc75] wasip2@1.0.4+wasi-0.2.12/LICENSE-Apache-2.0_WITH_LLVM-exception
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] wasip2@1.0.4+wasi-0.2.12/LICENSE-MIT
 
-wasm-bindgen@0.2.130
+wasm-bindgen@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen@0.2.131/LICENSE-MIT
 
-wasm-bindgen-futures@0.4.80
+wasm-bindgen-futures@0.4.81
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-futures@0.4.80/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-futures@0.4.80/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-futures@0.4.81/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-futures@0.4.81/LICENSE-MIT
 
-wasm-bindgen-macro@0.2.130
+wasm-bindgen-macro@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro@0.2.131/LICENSE-MIT
 
-wasm-bindgen-macro-support@0.2.130
+wasm-bindgen-macro-support@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro-support@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro-support@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-macro-support@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-macro-support@0.2.131/LICENSE-MIT
 
-wasm-bindgen-shared@0.2.130
+wasm-bindgen-shared@0.2.131
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-shared@0.2.130/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-shared@0.2.130/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] wasm-bindgen-shared@0.2.131/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] wasm-bindgen-shared@0.2.131/LICENSE-MIT
 
 wayland-backend@0.3.17
 Declared license: MIT
@@ -3913,11 +3913,11 @@ Declared license: MIT
 Declared authors: Jesse A. Tov <jesse.tov@gmail.com>; Nick Mathewson <nickm@torproject.org>
   [c33c7d26bc415a90e3c9c156a5c34fe5366dfb72077521d66f3ed50a993c7b7e] weak-table@0.4.0/LICENSE
 
-web-sys@0.3.107
+web-sys@0.3.108
 Declared license: MIT OR Apache-2.0
 Declared authors: The wasm-bindgen Developers
-  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] web-sys@0.3.107/LICENSE-APACHE
-  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] web-sys@0.3.107/LICENSE-MIT
+  [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] web-sys@0.3.108/LICENSE-APACHE
+  [378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397] web-sys@0.3.108/LICENSE-MIT
 
 web-task@1.1.3
 Declared license: MIT OR Apache-2.0
