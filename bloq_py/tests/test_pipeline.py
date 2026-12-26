@@ -484,12 +484,12 @@ def test_compile_to_stim_checks_noise_before_compiler_options():
 
 def test_is_valid_distance_matches_what_compile_accepts():
     graph = bloq.GalleryItem.X_MEMORY.load()
-    candidates = (-10**100, -1, 1, 2, 3, 4, 5, 256, 1000, 10**100)
-    assert [d for d in candidates if bloq.is_valid_distance(d)] == [3, 5]
+    candidates = (-10**100, -1, 1, 2, 3, 4, 5, 255, 257, 10**100)
+    assert [d for d in candidates if bloq.is_valid_distance(d)] == [3, 5, 255]
     for invalid in ("3", 3.0, None):
         with pytest.raises(TypeError):
             bloq.is_valid_distance(invalid)
-    for rejected in (1, 2, 4, 1000):
+    for rejected in (1, 2, 4, 257):
         with pytest.raises(bloq.InvalidArgumentError):
             bloq.compile(graph, distance=rejected)
 
@@ -541,29 +541,8 @@ def test_template_exposes_compiler_authored_boundary_flows():
     )
 
 
-@pytest.mark.parametrize("noise", [None, 0.001])
-def test_emission_plan_nested_region(noise):
-    # A T-gate program lowers to a RepeatUntilSuccess region; its body holds
-    # quantum nodes reachable only through a non-empty WalkNode.path.
-    p = bloq.compile(bloq.GalleryItem("t_gate").load(), distance=3)
-    nested = [w for w in p.walk() if w.path and w.node.is_quantum()]
-    assert nested, "t_gate should lower to nested quantum nodes"
-    w = nested[0]
-    plan = p.emission_plan(w.id, w.path, noise=noise)
-    assert isinstance(plan, bloq.ir.EmissionPlan)
-    assert plan.circuit.num_measurements > 0
-
-
-def test_emission_plan_materializes_optional_noise(y_memory_program):
-    _, art = y_memory_program
-    p = art
-    node_id = next(iter(p.quantum_nodes()))[0]
-
-    assert str(p.emission_plan(node_id, noise=0).circuit) == str(
-        p.emission_plan(node_id).circuit
-    )
-    circuit = p.emission_plan(node_id, noise=0.001).circuit
-    assert any(
+def _has_noise(circuit):
+    return any(
         isinstance(
             op,
             (
@@ -575,6 +554,26 @@ def test_emission_plan_materializes_optional_noise(y_memory_program):
         for body in range(circuit.body_count)
         for op in circuit.ops(body)
     )
+
+
+@pytest.mark.parametrize("noise", [None, 0.001])
+def test_emission_plan_nested_region(noise):
+    p = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
+    node = next(w for w in p.walk() if w.path and w.node.is_quantum())
+    plan = p.emission_plan(node.id, node.path, noise=noise)
+    assert isinstance(plan, bloq.ir.EmissionPlan)
+    assert plan.circuit.num_measurements > 0
+    assert _has_noise(plan.circuit) == (noise is not None)
+
+
+def test_emission_plan_materializes_optional_noise(y_memory_program):
+    _, p = y_memory_program
+    node_id = next(iter(p.quantum_nodes()))[0]
+
+    assert str(p.emission_plan(node_id, noise=0).circuit) == str(
+        p.emission_plan(node_id).circuit
+    )
+    assert _has_noise(p.emission_plan(node_id, noise=0.001).circuit)
     for noise in (-0.001, 1.001, float("inf"), float("nan")):
         with pytest.raises(bloq.InvalidArgumentError, match="noise must be finite and in"):
             p.emission_plan(node_id, noise=noise)
@@ -691,14 +690,17 @@ def test_emit_plan_stim_lowers_a_node_against_a_caller_layout(y_memory_program):
 def test_emit_plan_stim_dialects_differ_only_in_the_non_clifford_gates():
     program = bloq.compile(bloq.GalleryItem.T_GATE.load(), distance=3)
     layout = {coord: index for index, coord in enumerate(program.sorted_layout_coords())}
-    node = program.deterministic_emit_order()[0]
-    plan = program.emission_plan(node)
+    # The T gates live inside the retry body, behind the initial MPP boundary.
+    node = next(w for w in program.walk() if w.path and w.node.is_quantum())
+    plan = program.emission_plan(node.id, node.path)
 
     default = bloq.emit_plan_stim(plan, layout)
     stim_text = bloq.emit_plan_stim(plan, layout, dialect="STIM")
     clifft = bloq.emit_plan_stim(plan, layout, dialect="clifft")
 
     assert default.text == stim_text.text  # Stim is the default dialect
+    assert "HONEST_T" in stim_text.text
+    assert "HONEST_T" not in clifft.text
     assert clifft.measurement_columns == stim_text.measurement_columns
     assert bloq.stim_to_clifft_text(stim_text.text) == clifft.text
 
