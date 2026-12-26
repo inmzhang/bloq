@@ -260,8 +260,21 @@ def fix_rustdoc_links(root, rustdoc):
     """Resolve literal destinations in generated rustdoc output."""
     versions = {package["name"]: package["version"] for package in tomllib.loads((root / "Cargo.lock").read_text())["package"]}
     # Cold --no-deps builds may leave cross-crate links as literal Rust paths.
+    literal = re.compile(r'href="([^"\n]*::[^"\n]*)"')
+    pages = list(rustdoc.rglob("*.html"))
+    callers = []
+    owners = set()
+    for path in pages:
+        source = path.read_text()
+        references = literal.findall(source)
+        if references or 'href="crate#per-style"' in source:
+            callers.append(path)
+        owners.update(reference.rpartition("::")[0] for reference in references)
+
+    # Filenames identify items. Only referenced owners need HTML parsing to
+    # resolve member anchors, including when several items share a Rust path.
     qualified = {}
-    for path in rustdoc.rglob("*.html"):
+    for path in pages:
         _, separator, name = path.stem.partition(".")
         if not separator:
             continue
@@ -269,11 +282,14 @@ def fix_rustdoc_links(root, rustdoc):
         symbol = "::".join((*relative.parts[:-1], name))
         destination = relative.as_posix()
         qualified.setdefault(symbol, set()).add(destination)
+        if symbol not in owners:
+            continue
         for anchor in HtmlReferences(path.read_text()).ids:
             if anchor.startswith(("method.", "tymethod.", "variant.")):
                 member = f"{symbol}::{anchor.split('.', 1)[1]}"
                 qualified.setdefault(member, set()).add(f"{destination}#{anchor}")
-    for path in rustdoc.rglob("*.html"):
+
+    for path in callers:
         original = path.read_text()
 
         def replace(match):
@@ -283,7 +299,7 @@ def fix_rustdoc_links(root, rustdoc):
             target = rustdoc / next(iter(targets))
             return f'href="{os.path.relpath(target, path.parent)}"'
 
-        fixed = re.sub(r'href="([^"\n]*::[^"\n]*)"', replace, original)
+        fixed = literal.sub(replace, original)
         if 'href="crate#per-style"' in fixed:
             fixed = fixed.replace('href="crate#per-style"', f'href="https://docs.rs/yansi/{versions["yansi"]}/yansi/#per-style"')
         if fixed != original:
