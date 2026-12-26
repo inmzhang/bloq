@@ -36,7 +36,16 @@ jobs:
       packages: ${{ steps.suites.outputs.packages }}
       heavy: ${{ steps.suites.outputs.heavy }}
     steps:
-      - uses: actions/checkout@v7
+      # Keep the BLOG fixtures next to the diagrams. Only Sphinx needs the
+      # rendered constructions and the experiment downloads.
+      - &source_checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/_static/constructions/*.svg
+            !/docs/assets/experiments/*.zip
       - name: Check workflow syntax
         run: |
           curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash -o "$RUNNER_TEMP/download-actionlint.bash"
@@ -91,7 +100,7 @@ jobs:
       matrix:
         recipe: ${{ fromJSON(needs.quick.outputs.checks) }}
     steps:
-      - uses: actions/checkout@v7
+      - *source_checkout
 
       # Leave room for test binaries on both nextest runners.
       - name: Free disk space
@@ -166,7 +175,7 @@ jobs:
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
     steps:
-      - uses: actions/checkout@v7
+      - *source_checkout
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.12'
