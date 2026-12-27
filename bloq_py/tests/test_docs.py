@@ -216,14 +216,28 @@ def test_builtin_data_docstrings_are_omitted_without_removing_authored_docs():
     assert authored == ["The Bloq format version.", ""]
 
 
+def test_reading_map_sections_list_their_own_chapters():
+    guide = (API_RST.parent.parent / "user-guide.md").read_text()
+    reading_map = guide.split("\n## Reading map\n", 1)[1].split("\n## ", 1)[0]
+    sections = reading_map.split("\n### ")[1:]
+    assert sections
+    for section in sections:
+        chapters = re.findall(r"^- \[.*?\]\((.*?)\.md\)", section, re.M)
+        tree = re.search(r"```{toctree}\n(.*?)```", section, re.S)
+        assert tree, f"Missing navigation for {chapters}"
+        entries = [line for line in tree[1].splitlines() if line and not line.startswith(":")]
+        assert entries == chapters
+
+
 def test_guide_navigation_uses_the_displayed_chapter_tree():
     navigate = runpy.run_path(str(API_RST.parent.parent / "conf.py"))["_guide_navigation"]
     page = SimpleNamespace(aria_label="Logical CNOT", children=[])
     chapter = SimpleNamespace(aria_label="Tutorials", children=[page])
-    guide = SimpleNamespace(aria_label="User Guide", children=[chapter])
+    guide = SimpleNamespace(aria_label="User Guide", children=[chapter], current=True)
     navigate(None, "user-guide", None, {"nav": [guide]}, None)
     overview, displayed = guide.children
     assert overview.current and overview.aria_label == "Overview"
+    assert not guide.current
     assert page.parent is displayed and displayed.parent is guide
 
 
