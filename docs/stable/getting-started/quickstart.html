@@ -14,7 +14,7 @@
         <link rel="prev" href="installation.html">
       
       
-        <link rel="next" href="../user-guide.html">
+        <link rel="next" href="editor.html">
       
       
       <link rel="icon" href="../_static/bloq-mark-light.png">
@@ -43,7 +43,7 @@
       
     
         <link rel="stylesheet" type="text/css" href="../_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
-        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=8e1ee51e" />
+        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=9f4f03db" />
     <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="../index.html">
 <meta name="bloq-page" content="getting-started/quickstart.html">
-<meta name="bloq-doc-version" content="v0.1.1">
-<meta name="bloq-package-version" content="0.1.1">
+<meta name="bloq-doc-version" content="v0.3.0">
+<meta name="bloq-package-version" content="0.3.0">
 
   </head>
   
@@ -560,48 +560,38 @@
   <a href="#static-logical-cnot" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Static Logical CNOT</span>
+      <span>Static logical CNOT</span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Static Logical CNOT">
+    <nav class="md-nav" aria-label="Static logical CNOT">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#load-the-gallery-graph" class="md-nav__link">
+  <a href="#load-the-block-graph" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Load the gallery graph</span>
+      <span>1.<wbr> Load the block graph</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#compile-to-bloq-ir" class="md-nav__link">
+  <a href="#compile-to-bloq-ir-and-visualize-dependencies" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Compile to Bloq IR</span>
+      <span>2.<wbr> Compile to Bloq IR and visualize dependencies</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#visualize-the-ir-graph" class="md-nav__link">
+  <a href="#emit-a-static-stim-circuit" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Visualize the IR graph</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#optional-emit-to-stim" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Optional:<wbr> emit to Stim</span>
+      <span>3.<wbr> Emit a static Stim circuit</span>
     </span>
   </a>
   
@@ -616,38 +606,28 @@
   <a href="#dynamic-logical-t-gate" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Dynamic Logical T Gate</span>
+      <span title="dynamic-logical-t-gate (reference label)"><span>Dynamic logical T gate</span></span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Dynamic Logical T Gate">
+    <nav class="md-nav" aria-label="Dynamic logical T gate">
       <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#id1" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Load the gallery graph</span>
-    </span>
-  </a>
-  
-</li>
         
           <li class="md-nav__item">
   <a href="#id2" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Compile to Bloq IR</span>
+      <span>1.<wbr> Load the block graph</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#id3" class="md-nav__link">
+  <a href="#compile-to-dynamic-bloq-ir" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Visualize the IR graph</span>
+      <span>2.<wbr> Compile to dynamic Bloq IR</span>
     </span>
   </a>
   
@@ -672,6 +652,30 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="editor.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Interactive Editor</span>
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -756,23 +760,95 @@
   
   
   
-  
-    <li class="md-nav__item">
-      <a href="../theory/prerequisites.html" class="md-nav__link">
+    
+    
+      
+      
         
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#reading-map" class="md-nav__link ">
+              
   
   
   <span class="md-ellipsis">
-    <span>Preliminaries</span>
+    <span>Reading map</span>
     
   </span>
   
 
-      </a>
-    </li>
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Reading map</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#source-representation" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>1.<wbr> Source representation</span>
+    
+  </span>
   
 
+            </a>
+            
               
+              <label class="md-nav__link " for="__nav_3_2_1" id="__nav_3_2_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            <span>1.<wbr> Source representation</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -782,12 +858,12 @@
   
   
     <li class="md-nav__item">
-      <a href="../theory/existing-works.html" class="md-nav__link">
+      <a href="../theory/prerequisites.html" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
-    <span>Existing Works</span>
+    <span>Preliminaries</span>
     
   </span>
   
@@ -864,7 +940,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -881,112 +957,16 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_3_2_1_4" id="__nav_3_2_1_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_3_2_1_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_1_4">
             <span class="md-nav__icon md-icon"></span>
             <span>Modules</span>
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6_1" >
-        
-          
-          <div class="md-nav__link md-nav__container">
-            <a href="../modules/index.html#examples" class="md-nav__link ">
-              
-  
-  
-  <span class="md-ellipsis">
-    <span>Examples</span>
-    
-  </span>
-  
-
-            </a>
-            
-              
-              <label class="md-nav__link " for="__nav_3_6_1" id="__nav_3_6_1_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
-          </div>
-        
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_6_1_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6_1">
-            <span class="md-nav__icon md-icon"></span>
-            <span>Examples</span>
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6_1_1" >
-        
-          
-          <div class="md-nav__link md-nav__container">
-            <a href="../modules/index.html#controlled-adder" class="md-nav__link ">
-              
-  
-  
-  <span class="md-ellipsis">
-    <span>Controlled-<wbr>adder</span>
-    
-  </span>
-  
-
-            </a>
-            
-              
-              <label class="md-nav__link " for="__nav_3_6_1_1" id="__nav_3_6_1_1_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
-          </div>
-        
-        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_3_6_1_1_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6_1_1">
-            <span class="md-nav__icon md-icon"></span>
-            <span>Controlled-<wbr>adder</span>
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
@@ -1047,24 +1027,6 @@
 
               
             
-          </ul>
-        </nav>
-      
-    </li>
-  
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-  
-
-              
-            
               
                 
   
@@ -1088,6 +1050,63 @@
   
 
               
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#compilation-and-physical-realization" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>2.<wbr> Compilation and physical realization</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_2" id="__nav_3_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>2.<wbr> Compilation and physical realization</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -1185,6 +1204,63 @@
 
               
             
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#execution-timing-and-verification" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>3.<wbr> Execution, timing, and verification</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_3" id="__nav_3_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            <span>3.<wbr> Execution, timing, and verification</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
               
                 
   
@@ -1241,6 +1317,30 @@
   
   
     <li class="md-nav__item">
+      <a href="../backends/vm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>VM Verification</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../backends/synchronization.html" class="md-nav__link">
         
   
@@ -1263,6 +1363,48 @@
   
   
   
+  
+    <li class="md-nav__item">
+      <a href="../backends/verification.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Verification and Limitations</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
     
     
       
@@ -1275,10 +1417,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
         
           
-          <label class="md-nav__link" for="__nav_3_15" id="__nav_3_15_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
             
   
   
@@ -1291,8 +1433,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_15">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
             <span class="md-nav__icon md-icon"></span>
             <span>Tutorials</span>
           </label>
@@ -1611,6 +1753,30 @@
   
   
     <li class="md-nav__item">
+      <a href="../gallery/t_gate_structural_branch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T gate with a structural branch</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../gallery/t_with_prepared_y.html" class="md-nav__link">
         
   
@@ -1881,6 +2047,102 @@
   
   <span class="md-ellipsis">
     <span>CCZ factory without TELS</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_2x3x16.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Serial CCZ factory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_4x2x12.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ factory with a selective parity check</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/perfect_3x3x13.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 3×3</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/perfect_2x3x28.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 2×3</span>
     
   </span>
   
@@ -2453,54 +2715,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/generic-module-scalability.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    <span>Generic module compilation:<wbr> evidence and claim boundary</span>
-    
-  </span>
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../development/classical-storage.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    <span>Classical data and evaluation</span>
-    
-  </span>
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../releasing.html" class="md-nav__link">
         
   
@@ -2578,48 +2792,38 @@
   <a href="#static-logical-cnot" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Static Logical CNOT</span>
+      <span>Static logical CNOT</span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Static Logical CNOT">
+    <nav class="md-nav" aria-label="Static logical CNOT">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#load-the-gallery-graph" class="md-nav__link">
+  <a href="#load-the-block-graph" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Load the gallery graph</span>
+      <span>1.<wbr> Load the block graph</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#compile-to-bloq-ir" class="md-nav__link">
+  <a href="#compile-to-bloq-ir-and-visualize-dependencies" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Compile to Bloq IR</span>
+      <span>2.<wbr> Compile to Bloq IR and visualize dependencies</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#visualize-the-ir-graph" class="md-nav__link">
+  <a href="#emit-a-static-stim-circuit" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Visualize the IR graph</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#optional-emit-to-stim" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Optional:<wbr> emit to Stim</span>
+      <span>3.<wbr> Emit a static Stim circuit</span>
     </span>
   </a>
   
@@ -2634,38 +2838,28 @@
   <a href="#dynamic-logical-t-gate" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Dynamic Logical T Gate</span>
+      <span title="dynamic-logical-t-gate (reference label)"><span>Dynamic logical T gate</span></span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Dynamic Logical T Gate">
+    <nav class="md-nav" aria-label="Dynamic logical T gate">
       <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#id1" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Load the gallery graph</span>
-    </span>
-  </a>
-  
-</li>
         
           <li class="md-nav__item">
   <a href="#id2" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Compile to Bloq IR</span>
+      <span>1.<wbr> Load the block graph</span>
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#id3" class="md-nav__link">
+  <a href="#compile-to-dynamic-bloq-ir" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Visualize the IR graph</span>
+      <span>2.<wbr> Compile to dynamic Bloq IR</span>
     </span>
   </a>
   
@@ -2705,15 +2899,24 @@
 
 
 <h1 id="quick-start">Quick Start<a class="headerlink" href="#quick-start" title="Link to this heading">¶</a></h1>
-<p>In this guide, we walk through compiling two simple logical computations:
-a static logical CNOT and a dynamic logical T gate. Each step is shown in
-Python, Rust, and the <code class="docutils literal notranslate"><span class="pre">bloq</span></code> CLI; pick whichever you installed in
-<a class="reference internal" href="installation.html"><span class="std std-doc">Installation</span></a>. Both examples load built-in gallery graphs, so
-you do not need to write any source yet.</p>
-<h2 id="static-logical-cnot">Static Logical CNOT<a class="headerlink" href="#static-logical-cnot" title="Link to this heading">¶</a></h2>
-<h3 id="load-the-gallery-graph">Load the gallery graph<a class="headerlink" href="#load-the-gallery-graph" title="Link to this heading">¶</a></h3>
-<p>The <code class="docutils literal notranslate"><span class="pre">cnot</span></code> gallery entry implements a logical CNOT with control and target input
-and output ports. Load it and print its BLOG definition:</p>
+<p>Bloq supports two primary compilation workflows, demonstrated below on built-in
+gallery circuits at code distance <span class="math notranslate nohighlight">\(d = 3\)</span>:</p>
+<ol class="arabic simple">
+<li><p><strong>Static Clifford compilation</strong> (<code class="docutils literal notranslate"><span class="pre">cnot</span></code>), which lowers directly to Bloq IR
+and emits a single deterministic Stim circuit.</p></li>
+<li><p><strong>Adaptive non-Clifford compilation</strong> (<code class="docutils literal notranslate"><span class="pre">t_gate</span></code>), which lowers magic-state
+cultivation retries and measurement-selected basis choices into structured
+Bloq IR for dynamic execution or verification.</p></li>
+</ol>
+<div class="note admonition">
+<p class="admonition-title">Note</p>
+<p><a class="reference internal" href="installation.html"><span class="std std-doc">Install Bloq 0.3.0</span></a> to reproduce the <code class="docutils literal notranslate"><span class="pre">BLOQIR</span> <span class="pre">2</span></code> outputs below.</p>
+</div>
+<h2 id="static-logical-cnot">Static logical CNOT<a class="headerlink" href="#static-logical-cnot" title="Link to this heading">¶</a></h2>
+<h3 id="load-the-block-graph"><span id="1-load-the-block-graph"></span>1. Load the block graph<a class="headerlink" href="#load-the-block-graph" title="Link to this heading">¶</a></h3>
+<p>The <code class="docutils literal notranslate"><span class="pre">cnot</span></code> gallery entry implements a two-qubit logical CNOT via an ancilla
+patch and <span class="math notranslate nohighlight">\(\overline{Z}\otimes\overline{Z}\)</span> / <span class="math notranslate nohighlight">\(\overline{X}\otimes\overline{X}\)</span>
+lattice-surgery merges between open temporal <code class="docutils literal notranslate"><span class="pre">Port</span></code> blocks:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3">
 <input checked type="radio" id="__tabbed_1_1" name="__tabbed_1"><input type="radio" id="__tabbed_1_2" name="__tabbed_1"><input type="radio" id="__tabbed_1_3" name="__tabbed_1"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_1_1">
@@ -2733,7 +2936,7 @@ CLI</label></div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">cnot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">CNOT</span><span class="p">.</span><span class="n">build</span><span class="p">();</span>
-<span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">cnot</span><span class="p">.</span><span class="n">to_blog_text</span><span class="p">());</span>
+<span class="fm">println!</span><span class="p">(</span><span class="s">"{}"</span><span class="p">,</span><span class="w"> </span><span class="n">cnot</span><span class="p">.</span><span class="n">to_blog_text</span><span class="p">());</span>
 </code></pre></div>
 </div>
 </div>
@@ -2742,8 +2945,6 @@ CLI</label></div>
 bloq<span class="w"> </span>view<span class="w"> </span>--gallery<span class="w"> </span>cnot<span class="w"> </span>--html
 </code></pre></div>
 </div>
-<p>The gallery command lists available entries; the viewer writes <code class="docutils literal notranslate"><span class="pre">cnot.html</span></code>.
-The BLOG source is displayed below and can also be opened in the editor’s gallery.</p>
 </div>
 </div>
 </div><div class="bloq-example-layout docutils container">
@@ -2781,8 +2982,10 @@ The BLOG source is displayed below and can also be opened in the editor’s gall
 <div class="bloq-example-render docutils container">
 <iframe class="bloq-block-view" src="../_static/block-graphs/cnot.html" title="Interactive cnot block graph" loading="lazy" allowfullscreen></iframe></div>
 </div>
-<h3 id="compile-to-bloq-ir">Compile to Bloq IR<a class="headerlink" href="#compile-to-bloq-ir" title="Link to this heading">¶</a></h3>
-<p>We then compile the block graph into Bloq IR format.</p>
+<h3 id="compile-to-bloq-ir-and-visualize-dependencies"><span id="2-compile-to-bloq-ir-and-visualize-dependencies"></span>2. Compile to Bloq IR and visualize dependencies<a class="headerlink" href="#compile-to-bloq-ir-and-visualize-dependencies" title="Link to this heading">¶</a></h3>
+<p>Compiling at <span class="math notranslate nohighlight">\(d = 3\)</span> resolves correlation surfaces, generates reusable physical
+circuit templates, composes cross-block stabilizer detectors, and binds output
+Pauli-frame equations:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:3">
 <input checked type="radio" id="__tabbed_2_1" name="__tabbed_2"><input type="radio" id="__tabbed_2_2" name="__tabbed_2"><input type="radio" id="__tabbed_2_3" name="__tabbed_2"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_2_1">
@@ -2792,31 +2995,31 @@ CLI</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="n">cnot_program</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">cnot</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
-<span class="n">cnot_program</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;cnot.bloqir&quot;</span><span class="p">)</span>
+<span class="n">cnot_program</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"cnot.bloqir"</span><span class="p">)</span>
 </code></pre></div>
 </div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">cnot_program</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">compile</span><span class="p">(</span><span class="o">&amp;</span><span class="n">cnot</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
-<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">&quot;cnot.bloqir&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">cnot_program</span><span class="p">.</span><span class="n">to_text</span><span class="p">())</span><span class="o">?</span><span class="p">;</span>
+<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">"cnot.bloqir"</span><span class="p">,</span><span class="w"> </span><span class="n">cnot_program</span><span class="p">.</span><span class="n">to_text</span><span class="p">())</span><span class="o">?</span><span class="p">;</span>
 </code></pre></div>
 </div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>compile<span class="w"> </span>--gallery<span class="w"> </span>cnot<span class="w"> </span>-d<span class="w"> </span><span class="m">3</span><span class="w"> </span>--backend<span class="w"> </span>ir-text<span class="w"> </span>-o<span class="w"> </span>cnot.bloqir
+bloq<span class="w"> </span>view<span class="w"> </span>cnot.bloqir<span class="w"> </span>--svg<span class="w"> </span>--include-classical<span class="w"> </span>-o<span class="w"> </span>cnot.svg
 </code></pre></div>
 </div>
 </div>
 </div>
-</div><p>Bloq IR is a graph-based representation of a physical quantum program. Quantum
-nodes place reusable circuit templates; classical nodes construct logical
-readouts, decode measurements, and compute control values. Quantum, value, and
-order edges describe their dependencies. The IR also retains detectors, logical
-boundary operators, dynamic regions, and source provenance.</p>
-<p>The same program can be saved as human-readable text (<code class="docutils literal notranslate"><span class="pre">.bloqir</span></code>) or compact binary
-(<code class="docutils literal notranslate"><span class="pre">.bloq</span></code>). See <a class="reference internal" href="../backends/ir.html"><span class="std std-doc">Inspect and exchange Bloq IR</span></a> for its structure,
-codecs, and inspection APIs. Here is the compiled CNOT in text form:</p>
-<div class="bloq-output" role="region" aria-label="Compiled CNOT Bloq IR" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 1
+</div><p>Because <code class="docutils literal notranslate"><span class="pre">cnot</span></code> contains neither retry regions nor runtime guards
+(<code class="docutils literal notranslate"><span class="pre">program.stats().is_static</span> <span class="pre">==</span> <span class="pre">True</span></code>), its IR forms a fixed DAG of quantum
+placements (<code class="docutils literal notranslate"><span class="pre">Quantum</span></code>), indexed logical readouts (<code class="docutils literal notranslate"><span class="pre">Observable</span></code>), and output
+Pauli-frame expressions (<code class="docutils literal notranslate"><span class="pre">Compute</span></code>). Render the dependency graph with
+<code class="docutils literal notranslate"><span class="pre">program.to_svg(include_classical=True)</span></code> (Python) or <code class="docutils literal notranslate"><span class="pre">program.to_svg(true)</span></code>
+(Rust):</p>
+<div class="bloq-output bloq-ir-graph" role="region" aria-label="CNOT IR graph including classical nodes" tabindex="0"><img alt="Compiled CNOT dependency graph including quantum and classical nodes." src="../_images/quickstart-cnot-ir.svg" />
+</div><div class="bloq-output" role="region" aria-label="Compiled CNOT Bloq IR" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(3,1)*X(3,3)*X(3,5) z Z(1,3)*Z(3,3)*Z(5,3)
@@ -3437,6 +3640,38 @@ bundle b6 owners t1 t6 {
   detector o0:m23*o1:m7 @ (2,6)
 }
 
+recipe r0 {
+  operators i0 input X(11,9)*X(11,11)*X(11,13)
+}
+
+recipe r1 {
+  operators i7 output X(11,9)*X(11,11)*X(11,13)
+}
+
+recipe r2 {
+  operators i0 input Z(9,11)*Z(11,11)*Z(13,11)
+}
+
+recipe r3 {
+  operators i2 input Z(1,3)*Z(3,3)*Z(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(9,11)*Z(11,11)*Z(13,11)
+}
+
+recipe r5 {
+  operators i2 input X(3,1)*X(3,3)*X(3,5)
+}
+
+recipe r6 {
+  operators i9 output X(3,1)*X(3,3)*X(3,5)
+}
+
+recipe r7 {
+  operators i9 output Z(1,3)*Z(3,3)*Z(5,3)
+}
+
 graph {
   n0 quantum {
     instance i0 t0 @ (8,8) from block (1,1,0)
@@ -3479,14 +3714,14 @@ graph {
     use b6 i8 i9 @ (0,0)
     from blocks (0,0,3)
   }
-  n10 observable 0 operators i0 input X(11,9)*X(11,11)*X(11,13), i7 output X(11,9)*X(11,11)*X(11,13) from generator 0
-  n11 compute in0 from frame z (1,1,3)
-  n18 observable 1 measurements i3:m2*i3:m3*i3:m4*i3:m5*i4:m0*i4:m1*i4:m2*i4:m3*i5:m34*i5:m35*i5:m36*i5:m37 operators i0 input Z(9,11)*Z(11,11)*Z(13,11), i2 input Z(1,3)*Z(3,3)*Z(5,3), i7 output Z(9,11)*Z(11,11)*Z(13,11) from generator 1
-  n19 compute in0 from frame x (1,1,3)
-  n25 observable 2 measurements i3:m31*i5:m4*i5:m6*i5:m7*i5:m9*i6:m4*i6:m6*i6:m7*i6:m9 operators i0 input X(11,9)*X(11,11)*X(11,13), i2 input X(3,1)*X(3,3)*X(3,5), i9 output X(3,1)*X(3,3)*X(3,5) from generator 2
-  n26 compute in0 from frame z (0,0,3)
-  n28 observable 3 operators i2 input Z(1,3)*Z(3,3)*Z(5,3), i9 output Z(1,3)*Z(3,3)*Z(5,3) from generator 3
-  n29 compute in0 from frame x (0,0,3)
+  n8 observable 0 recipes r0 r1 from generator 0
+  n9 compute in0 from frame z (1,1,3)
+  n10 observable 1 measurements i3:m2*i3:m3*i3:m4*i3:m5*i4:m0*i4:m1*i4:m2*i4:m3*i5:m34*i5:m35*i5:m36*i5:m37 recipes r2 r3 r4 from generator 1
+  n11 compute in0 from frame x (1,1,3)
+  n12 observable 2 measurements i3:m31*i5:m4*i5:m6*i5:m7*i5:m9*i6:m4*i6:m6*i6:m7*i6:m9 recipes r0 r5 r6 from generator 2
+  n13 compute in0 from frame z (0,0,3)
+  n14 observable 3 recipes r3 r7 from generator 3
+  n15 compute in0 from frame x (0,0,3)
   n0 -&gt; n1 quantum (1,1,0)&gt;(1,1,1) padding offset (8,8) one t7 loop t8
   n1 -&gt; n4 quantum (1,1,1)&gt;(1,1,2) padding offset (8,8) one t7 loop t8
   n2 -&gt; n3 quantum (0,0,0)&gt;(0,0,1) padding offset (0,0) one t7 loop t8
@@ -3501,21 +3736,23 @@ graph {
   n3 -&gt; n6 order
   n4 -&gt; n5 order
   n6 -&gt; n7 order
+  n8 -&gt; n9 value 0
   n10 -&gt; n11 value 0
-  n18 -&gt; n19 value 0
-  n25 -&gt; n26 value 0
-  n28 -&gt; n29 value 0
+  n12 -&gt; n13 value 0
+  n14 -&gt; n15 value 0
+  n4 -&gt; n12 order
+  n5 -&gt; n8 order
   n5 -&gt; n10 order
-  n5 -&gt; n18 order
-  n4 -&gt; n25 order
-  n7 -&gt; n25 order
-  n7 -&gt; n28 order
+  n7 -&gt; n12 order
+  n7 -&gt; n14 order
 }
 </code></pre></div>
 </div>
-</div><p><a class="reference download internal" download="" href="../_downloads/be70f651d539da561e082c94441e3f5a/quickstart-cnot.bloqir"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">the</span> <span class="pre">CNOT</span> <span class="pre">IR</span></code></a>.</p>
-<h3 id="visualize-the-ir-graph">Visualize the IR graph<a class="headerlink" href="#visualize-the-ir-graph" title="Link to this heading">¶</a></h3>
-<p>Export the graph as SVG, including its classical nodes:</p>
+</div><p><a class="reference download internal" download="" href="../_downloads/be70f651d539da561e082c94441e3f5a/quickstart-cnot.bloqir"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">complete</span> <span class="pre">CNOT</span> <span class="pre">Bloq</span> <span class="pre">IR</span> <span class="pre">(quickstart-cnot.bloqir)</span></code></a>.</p>
+<h3 id="emit-a-static-stim-circuit"><span id="3-emit-a-static-stim-circuit"></span>3. Emit a static Stim circuit<a class="headerlink" href="#emit-a-static-stim-circuit" title="Link to this heading">¶</a></h3>
+<p>For static Clifford programs, the Stim emitter linearizes node templates in
+topological order and resolves all detectors and logical observables into one
+global measurement record (<code class="docutils literal notranslate"><span class="pre">rec[-k]</span></code>):</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="3:3">
 <input checked type="radio" id="__tabbed_3_1" name="__tabbed_3"><input type="radio" id="__tabbed_3_2" name="__tabbed_3"><input type="radio" id="__tabbed_3_3" name="__tabbed_3"><div class="tabbed-labels docutils">
 <label class="tabbed-label" for="__tabbed_3_1">
@@ -3524,43 +3761,14 @@ Rust</label><label class="tabbed-label" for="__tabbed_3_3">
 CLI</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;cnot.svg&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">cnot_program</span><span class="o">.</span><span class="n">to_svg</span><span class="p">(</span><span class="n">include_classical</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
-</code></pre></div>
-</div>
-</div>
-<div class="tabbed-block docutils">
-<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">&quot;cnot.svg&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">cnot_program</span><span class="p">.</span><span class="n">to_svg</span><span class="p">(</span><span class="kc">true</span><span class="p">))</span><span class="o">?</span><span class="p">;</span>
-</code></pre></div>
-</div>
-</div>
-<div class="tabbed-block docutils">
-<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>view<span class="w"> </span>cnot.bloqir<span class="w"> </span>--svg<span class="w"> </span>--include-classical<span class="w"> </span>-o<span class="w"> </span>cnot.svg
-</code></pre></div>
-</div>
-</div>
-</div>
-</div><div class="bloq-output bloq-ir-graph" role="region" aria-label="CNOT IR graph including classical nodes" tabindex="0"><img alt="Compiled CNOT dependency graph including quantum and classical nodes and nested regions." src="../_images/quickstart-cnot-ir.svg" />
-</div><h3 id="optional-emit-to-stim">Optional: emit to Stim<a class="headerlink" href="#optional-emit-to-stim" title="Link to this heading">¶</a></h3>
-<p>Bloq includes a default emitter from static Bloq IR to the Stim backend. It
-translates physical operations and logical readouts into a circuit with detector
-and observable annotations. See <a class="reference internal" href="../backends/emission.html#stim"><span class="std std-ref">Stim emission</span></a> for supported
-IR constructs and emission options.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="4:3">
-<input checked type="radio" id="__tabbed_4_1" name="__tabbed_4"><input type="radio" id="__tabbed_4_2" name="__tabbed_4"><input type="radio" id="__tabbed_4_3" name="__tabbed_4"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_4_1">
-Python</label><label class="tabbed-label" for="__tabbed_4_2">
-Rust</label><label class="tabbed-label" for="__tabbed_4_3">
-CLI</label></div>
-<div class="tabbed-content docutils">
-<div class="tabbed-block docutils">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="n">circuit</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">emit_stim</span><span class="p">(</span><span class="n">cnot_program</span><span class="p">)</span>
-<span class="n">circuit</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">&quot;cnot.stim&quot;</span><span class="p">)</span>
+<span class="n">circuit</span><span class="o">.</span><span class="n">to_file</span><span class="p">(</span><span class="s2">"cnot.stim"</span><span class="p">)</span>
 </code></pre></div>
 </div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">stim_text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">emit_bloq_stim</span><span class="p">(</span><span class="o">&amp;</span><span class="n">cnot_program</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
-<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">&quot;cnot.stim&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">stim_text</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">"cnot.stim"</span><span class="p">,</span><span class="w"> </span><span class="n">stim_text</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
 </code></pre></div>
 </div>
 </div>
@@ -3570,8 +3778,7 @@ CLI</label></div>
 </div>
 </div>
 </div>
-</div><p>The following is the emitted noiseless CNOT circuit:</p>
-<div class="bloq-output" role="region" aria-label="Emitted CNOT Stim circuit" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>QUBIT_COORDS(0, 2) 0
+</div><div class="bloq-output" role="region" aria-label="Emitted CNOT Stim circuit" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>QUBIT_COORDS(0, 2) 0
 QUBIT_COORDS(0, 6) 1
 QUBIT_COORDS(0, 10) 2
 QUBIT_COORDS(1, 1) 3
@@ -3636,13 +3843,11 @@ QUBIT_COORDS(13, 9) 61
 QUBIT_COORDS(13, 11) 62
 QUBIT_COORDS(13, 13) 63
 QUBIT_COORDS(14, 12) 64
-# node 0: quantum blocks (1,1,0)
 OBSERVABLE_INCLUDE(0) X55 X56 X57
 OBSERVABLE_INCLUDE(1) Z50 Z56 Z62
 OBSERVABLE_INCLUDE(2) X55 X56 X57
 MPP X55*X61 Z49*Z50 X49*X50*X55*X56 Z55*Z56*Z61*Z62 Z50*Z51*Z56*Z57 X56*X57*X62*X63 Z62*Z63 X51*X57
 TICK
-# node 1: quantum blocks (1,1,1)
 R 47 59 53 64
 RX 58 52 60 54
 TICK
@@ -3709,31 +3914,23 @@ DETECTOR(10, 10) rec[-30] rec[-19]
 DETECTOR(12, 12) rec[-27] rec[-18]
 DETECTOR(10, 14) rec[-25] rec[-17]
 TICK
-# node 2: quantum blocks (0,0,0)
 OBSERVABLE_INCLUDE(1) Z4 Z18 Z32
 OBSERVABLE_INCLUDE(2) X17 X18 X19
 OBSERVABLE_INCLUDE(3) Z4 Z18 Z32
 MPP X17*X31 Z3*Z4 X3*X4*X17*X18 Z17*Z18*Z31*Z32 Z4*Z5*Z18*Z19 X18*X19*X32*X33 Z32*Z33 X5*X19
 TICK
-# node 3: quantum blocks (0,0,1) (0,1,1)
 R 0 25 11 38 1 27
-RX 24 10 26 12
-RX 6 20 34
+RX 24 10 26 12 6 20 34
 R 13 39 2 29 15 41
-RX 28 14 30 16
-RX 7 21 35 8 22 36 9 23 37
+RX 28 14 30 16 7 21 35 8 22 36 9 23 37
 TICK
-CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27
-CX 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
+CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
 TICK
-CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27
-CX 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
+CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
 TICK
-CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27
-CX 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
+CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
 TICK
-CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27
-CX 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
+CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
 TICK
 M 0 25 11 38 1 27
 MX 24 10 26 12
@@ -3745,17 +3942,13 @@ RX 24 10 26 12
 R 13 39 2 29 15 41
 RX 28 14 30 16
 TICK
-CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27
-CX 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
+CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
 TICK
-CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27
-CX 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
+CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
 TICK
-CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27
-CX 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
+CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
 TICK
-CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27
-CX 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
+CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
 TICK
 M 0 25 11 38 1 27
 MX 24 10 26 12
@@ -3767,21 +3960,16 @@ RX 24 10 26 12
 R 13 39 2 29 15 41
 RX 28 14 30 16
 TICK
-CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27
-CX 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
+CX 24 17 10 4 18 25 5 11 26 19 33 38 12 6 20 27 7 13 28 21 35 39 14 8 22 29 9 15 30 23 37 41
 TICK
-CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27
-CX 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
+CX 24 31 10 18 17 25 4 11 26 33 32 38 12 20 19 27 6 13 28 35 34 39 14 22 21 29 8 15 30 37 36 41
 TICK
-CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27
-CX 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
+CX 4 0 10 3 32 25 19 11 26 18 6 1 12 5 34 27 21 13 28 20 8 2 14 7 36 29 23 15 30 22 16 9
 TICK
-CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27
-CX 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
+CX 3 0 10 17 31 25 18 11 26 32 5 1 12 19 33 27 20 13 28 34 7 2 14 21 35 29 22 15 30 36 16 23
 TICK
 M 0 25 11 38 1 27
-MX 24 10 26 12
-MX 6 20 34
+MX 24 10 26 12 6 20 34
 M 13 39 2 29 15 41
 MX 28 14 30 16
 DETECTOR(4, 0) rec[-57] rec[-37]
@@ -3837,24 +4025,18 @@ DETECTOR(2, 2) rec[-69] rec[-56]
 DETECTOR(4, 4) rec[-66] rec[-55]
 DETECTOR(2, 6) rec[-64] rec[-54]
 TICK
-# node 4: quantum blocks (0,1,2) (1,1,2)
 R 2 29 15 41
 RX 28 14 40 30 16 42
-R 43 44 45
-R 47 59 53 64
+R 43 44 45 47 59 53 64
 RX 46 58 52 48 60 54
 TICK
-CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41
-CX 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
+CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
 TICK
-CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41
-CX 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
+CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
 TICK
-CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37
-CX 50 47 52 49 62 59 48 44 57 53 60 56 54 51
+CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37 50 47 52 49 62 59 48 44 57 53 60 56 54 51
 TICK
-CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45
-CX 49 47 52 55 61 59 48 50 56 53 60 62 54 57
+CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45 49 47 52 55 61 59 48 50 56 53 60 62 54 57
 TICK
 M 2 29 15 41
 MX 28 14 40 30 16 42
@@ -3866,17 +4048,13 @@ RX 28 14 40 30 16 42
 R 47 59 53 64
 RX 46 58 52 48 60 54
 TICK
-CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41
-CX 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
+CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
 TICK
-CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41
-CX 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
+CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
 TICK
-CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37
-CX 50 47 52 49 62 59 48 44 57 53 60 56 54 51
+CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37 50 47 52 49 62 59 48 44 57 53 60 56 54 51
 TICK
-CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45
-CX 49 47 52 55 61 59 48 50 56 53 60 62 54 57
+CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45 49 47 52 55 61 59 48 50 56 53 60 62 54 57
 TICK
 M 2 29 15 41
 MX 28 14 40 30 16 42
@@ -3888,22 +4066,17 @@ RX 28 14 40 30 16 42
 R 47 59 53 64
 RX 46 58 52 48 60 54
 TICK
-CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41
-CX 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
+CX 28 21 14 8 22 29 40 36 9 15 30 23 37 41 46 43 58 55 44 47 52 50 56 59 48 45 51 53 60 57 63 64
 TICK
-CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41
-CX 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
+CX 28 35 14 22 21 29 40 44 8 15 30 37 36 41 46 49 58 61 43 47 52 56 55 59 48 51 50 53 60 63 62 64
 TICK
-CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37
-CX 50 47 52 49 62 59 48 44 57 53 60 56 54 51
+CX 8 2 14 7 36 29 40 35 23 15 30 22 45 41 16 9 42 37 50 47 52 49 62 59 48 44 57 53 60 56 54 51
 TICK
-CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45
-CX 49 47 52 55 61 59 48 50 56 53 60 62 54 57
+CX 7 2 14 21 35 29 40 43 22 15 30 36 44 41 16 23 42 45 49 47 52 55 61 59 48 50 56 53 60 62 54 57
 TICK
 M 2 29 15 41
 MX 28 14 40 30 16 42
-M 7 21 35 43 8 22 36 44 9 23 37 45
-M 47 59 53 64
+M 7 21 35 43 8 22 36 44 9 23 37 45 47 59 53 64
 MX 46 58 52 48 60 54
 DETECTOR(4, 8) rec[-68] rec[-48]
 DETECTOR(0, 10) rec[-72] rec[-52]
@@ -3966,7 +4139,6 @@ DETECTOR(10, 10) rec[-146] rec[-56]
 DETECTOR(12, 12) rec[-145] rec[-54]
 DETECTOR(10, 14) rec[-144] rec[-53]
 TICK
-# node 5: quantum blocks (1,1,3)
 MPP X55*X61 Z49*Z50 X49*X50*X55*X56 Z55*Z56*Z61*Z62 Z50*Z51*Z56*Z57 X56*X57*X62*X63 Z62*Z63 X51*X57
 DETECTOR(12, 8) rec[-13] rec[-8]
 DETECTOR(8, 10) rec[-27] rec[-23] rec[-18] rec[-7]
@@ -3979,7 +4151,6 @@ DETECTOR(10, 14) rec[-9] rec[-1]
 TICK
 OBSERVABLE_INCLUDE(0) X55 X56 X57
 OBSERVABLE_INCLUDE(1) Z50 Z56 Z62
-# node 6: quantum blocks (0,0,2)
 R 0 25 11 38
 RX 24 10 26 12
 TICK
@@ -4046,7 +4217,6 @@ DETECTOR(2, 2) rec[-120] rec[-19]
 DETECTOR(4, 4) rec[-119] rec[-18]
 DETECTOR(2, 6) rec[-118] rec[-117] rec[-116] rec[-17]
 TICK
-# node 7: quantum blocks (0,0,3)
 MPP X17*X31 Z3*Z4 X3*X4*X17*X18 Z17*Z18*Z31*Z32 Z4*Z5*Z18*Z19 X18*X19*X32*X33 Z32*Z33 X5*X19
 DETECTOR(4, 0) rec[-12] rec[-8]
 DETECTOR(0, 2) rec[-16] rec[-7]
@@ -4059,24 +4229,22 @@ DETECTOR(2, 6) rec[-9] rec[-1]
 TICK
 OBSERVABLE_INCLUDE(2) X17 X18 X19
 OBSERVABLE_INCLUDE(3) Z4 Z18 Z32
-# node 18: observable 1 generator 1
 OBSERVABLE_INCLUDE(1) rec[-173] rec[-172] rec[-171] rec[-170] rec[-165] rec[-164] rec[-163] rec[-162] rec[-58] rec[-57] rec[-56] rec[-55]
-# node 25: observable 2 generator 2
 OBSERVABLE_INCLUDE(2) rec[-124] rec[-108] rec[-106] rec[-105] rec[-103] rec[-98] rec[-96] rec[-95] rec[-93]
 </code></pre></div>
 </div>
-</div><p><a class="reference download internal" download="" href="../_downloads/1dc4fbad16fdcdb866c83e013ea0722d/quickstart-cnot.stim"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">the</span> <span class="pre">Stim</span> <span class="pre">circuit</span></code></a>.</p>
-<h2 id="dynamic-logical-t-gate">Dynamic Logical T Gate<a class="headerlink" href="#dynamic-logical-t-gate" title="Link to this heading">¶</a></h2>
-<h3 id="id1">Load the gallery graph<a class="headerlink" href="#id1" title="Link to this heading">¶</a></h3>
-<p>The <code class="docutils literal notranslate"><span class="pre">t_gate</span></code> implements a logical T gate using a cultivated T resource state
-and gate teleportation. It demonstrates dynamic features: a repeat-until-success
-cultivation protocol and measurement-basis selection conditioned on a logical
-measurement result.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="5:3">
-<input checked type="radio" id="__tabbed_5_1" name="__tabbed_5"><input type="radio" id="__tabbed_5_2" name="__tabbed_5"><input type="radio" id="__tabbed_5_3" name="__tabbed_5"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_5_1">
-Python</label><label class="tabbed-label" for="__tabbed_5_2">
-Rust</label><label class="tabbed-label" for="__tabbed_5_3">
+</div><p><a class="reference download internal" download="" href="../_downloads/1dc4fbad16fdcdb866c83e013ea0722d/quickstart-cnot.stim"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">emitted</span> <span class="pre">Stim</span> <span class="pre">circuit</span> <span class="pre">(quickstart-cnot.stim)</span></code></a>.</p>
+<h2 id="dynamic-logical-t-gate"><span id="id1"></span><span id="dynamic-logical--gate"></span>Dynamic logical <span class="math notranslate nohighlight">\(T\)</span> gate<a class="headerlink" href="#dynamic-logical-t-gate" title="Link to this heading">¶</a></h2>
+<h3 id="id2"><span id="1-load-the-block-graph-1"></span>1. Load the block graph<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
+<p>The <code class="docutils literal notranslate"><span class="pre">t_gate</span></code> gallery layout couples a cultivated <code class="docutils literal notranslate"><span class="pre">T</span></code> block (<code class="docutils literal notranslate"><span class="pre">[1,</span> <span class="pre">0,</span> <span class="pre">0]</span></code>) to a
+data wire through a spatial <span class="math notranslate nohighlight">\(\overline{Z}\otimes\overline{Z}\)</span> merge (<code class="docutils literal notranslate"><span class="pre">mzz</span></code>) and
+terminates the ancilla in a selective <code class="docutils literal notranslate"><span class="pre">XY</span></code> measurement cap (<code class="docutils literal notranslate"><span class="pre">resolve</span> <span class="pre">5</span> <span class="pre">if</span> <span class="pre">!mzz</span></code>,
+selecting <span class="math notranslate nohighlight">\(X\)</span> when <code class="docutils literal notranslate"><span class="pre">mzz</span> <span class="pre">==</span> <span class="pre">0</span></code> and <span class="math notranslate nohighlight">\(Y\)</span> when <code class="docutils literal notranslate"><span class="pre">mzz</span> <span class="pre">==</span> <span class="pre">1</span></code>):</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:3">
+<input checked type="radio" id="__tabbed_4_1" name="__tabbed_4"><input type="radio" id="__tabbed_4_2" name="__tabbed_4"><input type="radio" id="__tabbed_4_3" name="__tabbed_4"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_4_1">
+Python</label><label class="tabbed-label" for="__tabbed_4_2">
+Rust</label><label class="tabbed-label" for="__tabbed_4_3">
 CLI</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
@@ -4087,7 +4255,7 @@ CLI</label></div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">t_gate</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">T</span><span class="p">.</span><span class="n">build</span><span class="p">();</span>
-<span class="fm">println!</span><span class="p">(</span><span class="s">&quot;{}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">t_gate</span><span class="p">.</span><span class="n">to_blog_text</span><span class="p">());</span>
+<span class="fm">println!</span><span class="p">(</span><span class="s">"{}"</span><span class="p">,</span><span class="w"> </span><span class="n">t_gate</span><span class="p">.</span><span class="n">to_blog_text</span><span class="p">());</span>
 </code></pre></div>
 </div>
 </div>
@@ -4095,7 +4263,6 @@ CLI</label></div>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>view<span class="w"> </span>--gallery<span class="w"> </span>t_gate<span class="w"> </span>--html
 </code></pre></div>
 </div>
-<p>Open <code class="docutils literal notranslate"><span class="pre">t_gate.html</span></code> to inspect the gallery graph.</p>
 </div>
 </div>
 </div><div class="bloq-example-layout docutils container">
@@ -4126,34 +4293,49 @@ CLI</label></div>
 <div class="bloq-example-render docutils container">
 <iframe class="bloq-block-view" src="../_static/block-graphs/t_gate.html" title="Interactive t gate block graph" loading="lazy" allowfullscreen></iframe></div>
 </div>
-<h3 id="id2">Compile to Bloq IR<a class="headerlink" href="#id2" title="Link to this heading">¶</a></h3>
-<div class="tabbed-set tabbed-alternate" data-tabs="6:3">
-<input checked type="radio" id="__tabbed_6_1" name="__tabbed_6"><input type="radio" id="__tabbed_6_2" name="__tabbed_6"><input type="radio" id="__tabbed_6_3" name="__tabbed_6"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_6_1">
-Python</label><label class="tabbed-label" for="__tabbed_6_2">
-Rust</label><label class="tabbed-label" for="__tabbed_6_3">
+<h3 id="compile-to-dynamic-bloq-ir"><span id="2-compile-to-dynamic-bloq-ir"></span>2. Compile to dynamic Bloq IR<a class="headerlink" href="#compile-to-dynamic-bloq-ir" title="Link to this heading">¶</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:3">
+<input checked type="radio" id="__tabbed_5_1" name="__tabbed_5"><input type="radio" id="__tabbed_5_2" name="__tabbed_5"><input type="radio" id="__tabbed_5_3" name="__tabbed_5"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_5_1">
+Python</label><label class="tabbed-label" for="__tabbed_5_2">
+Rust</label><label class="tabbed-label" for="__tabbed_5_3">
 CLI</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="n">t_program</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">t_gate</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
-<span class="n">t_program</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;t-gate.bloqir&quot;</span><span class="p">)</span>
+<span class="n">t_program</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"t-gate.bloqir"</span><span class="p">)</span>
 </code></pre></div>
 </div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">t_program</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">compile</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t_gate</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
-<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">&quot;t-gate.bloqir&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">t_program</span><span class="p">.</span><span class="n">to_text</span><span class="p">())</span><span class="o">?</span><span class="p">;</span>
+<span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">"t-gate.bloqir"</span><span class="p">,</span><span class="w"> </span><span class="n">t_program</span><span class="p">.</span><span class="n">to_text</span><span class="p">())</span><span class="o">?</span><span class="p">;</span>
 </code></pre></div>
 </div>
 </div>
 <div class="tabbed-block docutils">
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>compile<span class="w"> </span>--gallery<span class="w"> </span>t_gate<span class="w"> </span>-d<span class="w"> </span><span class="m">3</span><span class="w"> </span>--backend<span class="w"> </span>ir-text<span class="w"> </span>-o<span class="w"> </span>t-gate.bloqir
+bloq<span class="w"> </span>view<span class="w"> </span>t-gate.bloqir<span class="w"> </span>--svg<span class="w"> </span>--include-classical<span class="w"> </span>-o<span class="w"> </span>t-gate.svg
 </code></pre></div>
 </div>
 </div>
 </div>
-</div><p>The resulting IR retains runtime control alongside physical circuits:</p>
-<div class="bloq-output" role="region" aria-label="Compiled dynamic T gate Bloq IR" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 1
+</div><p>Unlike <code class="docutils literal notranslate"><span class="pre">cnot</span></code>, this program cannot be emitted as a single static Stim circuit
+(<code class="docutils literal notranslate"><span class="pre">emit_stim</span></code> raises <code class="docutils literal notranslate"><span class="pre">StimEmissionError</span></code>):</p>
+<ul class="simple">
+<li><p><strong>Nested <code class="docutils literal notranslate"><span class="pre">RepeatUntilSuccess</span></code> region (<code class="docutils literal notranslate"><span class="pre">N4</span></code>):</strong> Encapsulates <span class="math notranslate nohighlight">\(T\)</span>-state
+cultivation and escape. Inside the region body, a <code class="docutils literal notranslate"><span class="pre">Compute</span></code> node takes the
+Boolean OR of two logical observable <code class="docutils literal notranslate"><span class="pre">Flip</span></code> predictions as the restart
+predicate (<code class="docutils literal notranslate"><span class="pre">true</span></code> repeats; <code class="docutils literal notranslate"><span class="pre">false</span></code> accepts), while physical postselection
+syndromes (<code class="docutils literal notranslate"><span class="pre">restart</span></code>) abort failed attempts early.</p></li>
+<li><p><strong>Guarded basis selection (<code class="docutils literal notranslate"><span class="pre">N2</span></code>):</strong> Decoded <code class="docutils literal notranslate"><span class="pre">mzz</span></code> (<code class="docutils literal notranslate"><span class="pre">Observable</span> <span class="pre">2</span></code>, node <code class="docutils literal notranslate"><span class="pre">N8</span></code>)
+drives mutually exclusive guards enabling either the transversal <span class="math notranslate nohighlight">\(X\)</span>-readout
+instance or the twist <span class="math notranslate nohighlight">\(Y\)</span>-readout instance, together with conditionally
+activated <code class="docutils literal notranslate"><span class="pre">Observable</span> <span class="pre">fragment</span></code> nodes (<code class="docutils literal notranslate"><span class="pre">when</span></code>) that compose into the surviving
+data output’s Pauli-frame observable (<code class="docutils literal notranslate"><span class="pre">Observable</span> <span class="pre">3</span></code>, node <code class="docutils literal notranslate"><span class="pre">N12</span></code>).</p></li>
+</ul>
+<div class="bloq-output bloq-ir-graph" role="region" aria-label="T Gate IR graph including classical nodes" tabindex="0"><img alt="Compiled T-gate dependency graph showing quantum nodes, classical readouts, guarded fragments, and the RepeatUntilSuccess cultivation region." src="../_images/quickstart-t-ir.svg" />
+</div><div class="bloq-output" role="region" aria-label="Compiled dynamic T gate Bloq IR" tabindex="0"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span><code>BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
@@ -4161,41 +4343,37 @@ logical-output (0,0,2) instance i7 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
 
 template t0 {
   circuit {
-    RX (5,-3) (3,-3) (3,-1) (1,-3) (6,-4) (3,-5) (5,-1) (2,-4) (2,-6) (0,-2)
-    R (4,-4) (4,-2) (2,-2)
+    RX (5,-1) (5,-3) (3,-1) (4,-2)
+    R (3,-3) (1,-1) (6,-4) (2,-4) (2,-6) (2,-2) (3,-5) (4,-4)
     TICK
-    CX (5,-3) (4,-4) (3,-3) (4,-2) (3,-1) (2,-2)
+    T (5,-1)
     TICK
-    CX (5,-3) (4,-2) (3,-3) (2,-2)
+    CX (4,-2) (3,-3)
     TICK
-    CX (3,-3) (4,-4) (3,-1) (4,-2) (1,-3) (2,-2) (6,-4) (5,-3)
+    CX (3,-3) (2,-4) (4,-2) (5,-1)
     TICK
-    CX (3,-5) (4,-4) (5,-1) (4,-2) (2,-4) (1,-3) (5,-3) (6,-4)
+    CX (3,-3) (4,-4) (5,-1) (4,-2)
     TICK
-    CX (2,-4) (3,-5) (4,-2) (5,-1) (2,-2) (1,-3)
+    CX (3,-1) (4,-2) (3,-3) (2,-2) (5,-3) (4,-4)
     TICK
-    CX (4,-4) (3,-5) (1,-3) (2,-4)
+    CX (2,-2) (3,-3) (4,-4) (3,-5) (5,-3) (4,-2)
     TICK
-    CX (3,-5) (2,-4)
+    CX (3,-5) (4,-4) (3,-1) (2,-2) (4,-2) (3,-3) (5,-3) (6,-4)
     TICK
-    T (2,-4)
+    CX (3,-5) (2,-6) (2,-2) (1,-1) (3,-3) (4,-2) (6,-4) (5,-3)
     TICK
-    CX (3,-5) (2,-4)
+    CX (2,-6) (3,-5) (1,-1) (2,-2) (2,-4) (3,-3)
     TICK
-    CX (1,-3) (2,-4)
-    TICK
-    CX (2,-6) (3,-5) (0,-2) (1,-3)
-    TICK
-    CX (3,-5) (2,-6) (1,-3) (0,-2)
+    CX (3,-3) (2,-4)
     TICK
     RX (1,-3)
-    R (2,-2) (1,-1)
+    R (2,-2) (0,-2)
     RX (4,-2)
     R (5,-3)
     RX (3,-5)
     R (4,-4) (5,-5)
     TICK
-    CX (0,-2) (1,-1) (1,-3) (2,-2) (4,-2) (5,-3) (3,-5) (4,-4) (6,-4) (5,-5)
+    CX (1,-1) (0,-2) (1,-3) (2,-2) (4,-2) (5,-3) (3,-5) (4,-4) (6,-4) (5,-5)
     TICK
     CX (3,-1) (2,-2) (0,-2) (1,-3) (5,-1) (4,-2) (6,-4) (5,-3) (2,-6) (3,-5) (3,-3) (4,-4)
     TICK
@@ -4611,16 +4789,33 @@ template t4 {
 
 template t5 {
   circuit {
-    MX (1,1):m0 (3,1):m1 (5,1):m2 (1,3):m3 (3,3):m4 (5,3):m5 (1,5):m6 (3,5):m7 (5,5):m8
+    R (2,0) (4,2) (2,4) (4,6)
+    RX (2,2) (6,2) (0,4) (4,4)
+    TICK
+    CX (1,1) (2,0) (2,2) (1,3) (3,3) (4,2) (6,2) (5,3) (1,5) (2,4) (4,4) (3,5)
+    TICK
+    CX (3,1) (2,0) (2,2) (1,1) (5,3) (4,2) (6,2) (5,1) (3,5) (2,4) (4,4) (3,3)
+    TICK
+    CX (2,2) (3,3) (3,1) (4,2) (0,4) (1,5) (1,3) (2,4) (4,4) (5,5) (3,5) (4,6)
+    TICK
+    CX (2,2) (3,1) (5,1) (4,2) (0,4) (1,3) (3,3) (2,4) (4,4) (5,3) (5,5) (4,6)
+    TICK
+    M (2,0):m0 (4,2):m1 (2,4):m2 (4,6):m3
+    MX (2,2):m4 (6,2):m5 (0,4):m6 (4,4):m7
+    MX (1,1):m8 (3,1):m9 (5,1):m10 (1,3):m11 (3,3):m12 (5,3):m13 (1,5):m14 (3,5):m15 (5,5):m16
   }
-  flow Z(1,1)*Z(3,1) -&gt; _ center (2,0) discard
-  flow Z(1,3)*Z(1,5)*Z(3,3)*Z(3,5) -&gt; _ center (2,4) discard
-  flow Z(3,1)*Z(3,3)*Z(5,1)*Z(5,3) -&gt; _ center (4,2) discard
-  flow Z(3,5)*Z(5,5) -&gt; _ center (4,6) discard
-  flow X(1,1)*X(1,3)*X(3,1)*X(3,3) -&gt; _ meas m0*m1*m3*m4 center (2,2)
-  flow X(5,1)*X(5,3) -&gt; _ meas m2*m5 center (6,2)
-  flow X(1,3)*X(1,5) -&gt; _ meas m3*m6 center (0,4)
-  flow X(3,3)*X(3,5)*X(5,3)*X(5,5) -&gt; _ meas m4*m5*m7*m8 center (4,4)
+  detector m4*m8*m9*m11*m12 @ (2,2)
+  detector m5*m10*m13 @ (6,2)
+  detector m6*m11*m14 @ (0,4)
+  detector m7*m12*m13*m15*m16 @ (4,4)
+  flow Z(1,1)*Z(3,1) -&gt; _ meas m0 center (2,0)
+  flow Z(3,1)*Z(3,3)*Z(5,1)*Z(5,3) -&gt; _ meas m1 center (4,2)
+  flow Z(1,3)*Z(1,5)*Z(3,3)*Z(3,5) -&gt; _ meas m2 center (2,4)
+  flow Z(3,5)*Z(5,5) -&gt; _ meas m3 center (4,6)
+  flow X(1,1)*X(1,3)*X(3,1)*X(3,3) -&gt; _ meas m4 center (2,2)
+  flow X(5,1)*X(5,3) -&gt; _ meas m5 center (6,2)
+  flow X(1,3)*X(1,5) -&gt; _ meas m6 center (0,4)
+  flow X(3,3)*X(3,5)*X(5,3)*X(5,5) -&gt; _ meas m7 center (4,4)
 }
 
 template t6 {
@@ -4864,10 +5059,14 @@ bundle b2 owners t3 t7 {
 }
 
 bundle b3 owners t4 t5 {
-  detector o0:m26*o1:m0*o1:m1*o1:m3*o1:m4 @ (2,2)
-  detector o0:m27*o1:m2*o1:m5 @ (6,2)
-  detector o0:m28*o0:m31*o0:m32*o1:m3*o1:m6 @ (0,4)
-  detector o0:m29*o1:m4*o1:m5*o1:m7*o1:m8 @ (4,4)
+  detector o0:m20*o1:m0 @ (2,0)
+  detector o0:m22*o1:m1 @ (4,2)
+  detector o0:m23*o1:m2 @ (2,4)
+  detector o0:m25*o1:m3 @ (4,6)
+  detector o0:m26*o1:m4 @ (2,2)
+  detector o0:m27*o1:m5 @ (6,2)
+  detector o0:m28*o0:m31*o0:m32*o1:m6 @ (0,4)
+  detector o0:m29*o1:m7 @ (4,4)
 }
 
 bundle b4 owners t4 t6 {
@@ -4879,6 +5078,30 @@ bundle b4 owners t4 t6 {
   detector o0:m20*o1:m6 @ (2,0)
   detector o0:m22*o1:m8 @ (4,2)
   detector o0:m28*o0:m31*o0:m32*o1:m9 @ (0,4)
+}
+
+recipe r0 {
+  operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4)
+}
+
+recipe r1 {
+  operators i2 input Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r2 {
+  operators i2 input X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r3 {
+  operators i7 output X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r5 {
+  measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51
 }
 
 graph {
@@ -4936,13 +5159,18 @@ graph {
   n5 compute in0
   n6 compute parity(1, in0)
   n7 compute in0 from selector selective%20%5B1%2C0%2C2%5D
-  n13 observable 2 measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51*i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4), i2 input Z(3,1)*Z(3,3)*Z(3,5) from action 0
-  n15 observable fragment measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51*i6:m2*i6:m4*i6:m5*i6:m6*i6:m7 operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
-  n17 observable fragment measurements i5:m3*i5:m4*i5:m5 operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
-  n23 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 operators i2 input X(1,3)*X(3,3)*X(5,3), i7 output X(1,3)*X(3,3)*X(5,3) from generator 3
-  n24 compute in0 from frame z (0,0,2)
-  n26 observable 4 operators i2 input Z(3,1)*Z(3,3)*Z(3,5), i7 output Z(3,1)*Z(3,3)*Z(3,5) from generator 4
-  n27 compute in0 from frame x (0,0,2)
+  n8 observable 2 measurements i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 recipes r0 r1 r5 from action 0
+  n9 observable fragment recipes r5 when v1
+  n10 observable fragment operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
+  n11 observable fragment operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
+  n12 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 from generator 3
+  n13 compute in0 from frame z (0,0,2)
+  n14 observable 4 recipes r1 r4 from generator 4
+  n15 compute in0 from frame x (0,0,2)
+  n16 observable fragment measurements i5:m11*i5:m12*i5:m13 when v0
+  n17 observable fragment measurements i6:m2*i6:m4*i6:m5*i6:m6*i6:m7 when v0
+  n18 observable fragment recipes r2
+  n19 observable fragment recipes r3
   n5 -&gt; n6 value 0
   n6 -&gt; n7 value 0
   n6 -&gt; n2 value 0
@@ -4955,66 +5183,46 @@ graph {
   n4 -&gt; n1 order
   n1 -&gt; n3 order
   n1 -&gt; n2 order
-  n5 -&gt; n15 value 0
-  n4 -&gt; n15 order
-  n6 -&gt; n17 value 0
+  n5 -&gt; n9 value 1
+  n6 -&gt; n10 value 0
+  n5 -&gt; n11 value 0
+  n12 -&gt; n13 value 0
+  n14 -&gt; n15 value 0
+  n8 -&gt; n5 value 0
+  n6 -&gt; n16 value 0
+  n2 -&gt; n16 order
+  n5 -&gt; n17 value 0
   n2 -&gt; n17 order
-  n15 -&gt; n23 compose 1
-  n17 -&gt; n23 compose 3
-  n23 -&gt; n24 value 0
-  n26 -&gt; n27 value 0
-  n13 -&gt; n5 value 0
-  n4 -&gt; n13 order
-  n1 -&gt; n13 order
-  n4 -&gt; n23 order
-  n2 -&gt; n15 order
-  n3 -&gt; n23 order
-  n3 -&gt; n26 order
+  n1 -&gt; n8 order
+  n4 -&gt; n12 order
+  n1 -&gt; n12 order
+  n16 -&gt; n12 compose 0
+  n17 -&gt; n12 compose 1
+  n9 -&gt; n12 compose 2
+  n10 -&gt; n12 compose 3
+  n11 -&gt; n12 compose 4
+  n18 -&gt; n12 compose 5
+  n19 -&gt; n12 compose 6
+  n4 -&gt; n8 order
+  n4 -&gt; n9 order
+  n3 -&gt; n14 order
+  n3 -&gt; n19 order
 }
 </code></pre></div>
 </div>
-</div><p><a class="reference download internal" download="" href="../_downloads/dcdce6577496fb8d956f314b44dffc3e/quickstart-t.bloqir"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">the</span> <span class="pre">T-gate</span> <span class="pre">IR</span></code></a>.
-The cultivation region uses <code class="docutils literal notranslate"><span class="pre">RepeatUntilSuccess</span></code>. Decoded <code class="docutils literal notranslate"><span class="pre">mzz</span></code> controls guarded
-quantum instances for the selective X/Y measurement, and classical dependencies
-carry corrected logical readouts. Inside the region, a <code class="docutils literal notranslate"><span class="pre">Compute</span></code> node ORs the
-two observables’ <code class="docutils literal notranslate"><span class="pre">Flip</span></code> outputs and supplies the explicit restart predicate.
-Both decoder predictions must be false for success; physical postselection
-failures also retry.</p>
-<h3 id="id3">Visualize the IR graph<a class="headerlink" href="#id3" title="Link to this heading">¶</a></h3>
-<div class="tabbed-set tabbed-alternate" data-tabs="7:3">
-<input checked type="radio" id="__tabbed_7_1" name="__tabbed_7"><input type="radio" id="__tabbed_7_2" name="__tabbed_7"><input type="radio" id="__tabbed_7_3" name="__tabbed_7"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_7_1">
-Python</label><label class="tabbed-label" for="__tabbed_7_2">
-Rust</label><label class="tabbed-label" for="__tabbed_7_3">
-CLI</label></div>
-<div class="tabbed-content docutils">
-<div class="tabbed-block docutils">
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="n">Path</span><span class="p">(</span><span class="s2">&quot;t-gate.svg&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">t_program</span><span class="o">.</span><span class="n">to_svg</span><span class="p">(</span><span class="n">include_classical</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
-</code></pre></div>
-</div>
-</div>
-<div class="tabbed-block docutils">
-<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">write</span><span class="p">(</span><span class="s">&quot;t-gate.svg&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">t_program</span><span class="p">.</span><span class="n">to_svg</span><span class="p">(</span><span class="kc">true</span><span class="p">))</span><span class="o">?</span><span class="p">;</span>
-</code></pre></div>
-</div>
-</div>
-<div class="tabbed-block docutils">
-<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>bloq<span class="w"> </span>view<span class="w"> </span>t-gate.bloqir<span class="w"> </span>--svg<span class="w"> </span>--include-classical<span class="w"> </span>-o<span class="w"> </span>t-gate.svg
-</code></pre></div>
-</div>
-</div>
-</div>
-</div><div class="bloq-output bloq-ir-graph" role="region" aria-label="T Gate IR graph including classical nodes" tabindex="0"><img alt="Compiled T Gate dependency graph including quantum and classical nodes and nested regions." src="../_images/quickstart-t-ir.svg" />
-</div><p>See the <a class="reference internal" href="../backends/ir.html"><span class="std std-doc">Bloq IR chapter</span></a> of the User Guide for node kinds,
-output frames, observable composition, and retry conditions.</p>
+</div><p><a class="reference download internal" download="" href="../_downloads/dcdce6577496fb8d956f314b44dffc3e/quickstart-t.bloqir"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">complete</span> <span class="pre">T-gate</span> <span class="pre">Bloq</span> <span class="pre">IR</span> <span class="pre">(quickstart-t.bloqir)</span></code></a>.</p>
+<p>To verify or simulate dynamic Bloq IR, lower it to the <a class="reference internal" href="../backends/vm.html"><span class="std std-doc">Bloq VM</span></a>;
+for static circuit-distance analysis of a fixed selective path, compile a
+<a class="reference internal" href="../backends/verification.html"><span class="std std-doc">Clifford proxy</span></a>.</p>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>Read the <a class="reference internal" href="../user-guide.html"><span class="std std-doc">User Guide</span></a> to learn the basic concepts and how
-compilation works.</p></li>
-<li><p>Explore the <a class="reference internal" href="../gallery/index.html"><span class="std std-doc">Examples</span></a> to see built-in computations and
-their block graphs in <a class="reference internal" href="../graphs/blog.html"><span class="std std-doc">BLOG format</span></a>.</p></li>
-<li><p>Consult the references for the complete <a class="reference internal" href="../api/python.html"><span class="std std-doc">Python API</span></a>,
-<a class="reference internal" href="../api/rust.html"><span class="std std-doc">Rust API</span></a>, and <a class="reference internal" href="../reference/cli.html"><span class="std std-doc">CLI</span></a>.</p></li>
+<li><p><a class="reference internal" href="editor.html"><span class="std std-doc">Interactive Editor</span></a> — author geometry and live BLOG in 3D.</p></li>
+<li><p><a class="reference internal" href="../user-guide.html"><span class="std std-doc">User Guide</span></a> — formal model, correlation surfaces, circuit
+constructions, Bloq IR semantics, and verification layers.</p></li>
+<li><p><a class="reference internal" href="../gallery/index.html"><span class="std std-doc">Examples</span></a> — 35 built-in Clifford, magic-state factory,
+and arithmetic block graphs.</p></li>
+<li><p><a class="reference internal" href="../reference/cli.html"><span class="std std-doc">CLI</span></a>, <a class="reference internal" href="../api/python.html"><span class="std std-doc">Python API</span></a>, and
+<a class="reference internal" href="../api/rust.html"><span class="std std-doc">Rust API</span></a> — complete interface specifications.</p></li>
 </ul>
 
 
@@ -5066,7 +5274,7 @@ their block graphs in <a class="reference internal" href="../graphs/blog.html"><
   
     Created using
     <a href="https://www.sphinx-doc.org/" target="_blank" rel="noopener">Sphinx</a>
-    8.1.3.
+    9.1.1.
      and
     <a href="https://github.com/jbms/sphinx-immaterial/" target="_blank" rel="noopener">Sphinx-Immaterial</a>
   
@@ -5086,7 +5294,9 @@ their block graphs in <a class="reference internal" href="../graphs/blog.html"><
     <script id="__config" type="application/json">{"base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.highlight", "content.tabs.link", "content.code.copy"], "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
     
       
-        <script src="../_static/sphinx_immaterial_theme.32136f45f91ae6956.min.js?v=a7a9472a"></script>
+        <script src="../_static/sphinx_immaterial_theme.ce3f826234c1e494c.min.js?v=6917d573"></script>
+        <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+        <script id="MathJax-script" src="../_static/mathjax/tex-mml-chtml.js"></script>
         <script src="../_static/versions.js?v=2f43aabb"></script>
         <script src="../_static/graph-viewer.js?v=b2321b27"></script>
     

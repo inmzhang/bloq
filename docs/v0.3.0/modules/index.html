@@ -1,0 +1,3350 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+        <link rel="prev" href="../graphs/actions.html">
+      
+      
+        <link rel="next" href="adder.html">
+      
+      
+      <link rel="icon" href="../_static/bloq-mark-light.png">
+    
+    
+      
+        <title>Modules - bloq</title>
+      
+    
+    
+      
+        
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+        <link rel="stylesheet" type="text/css" href="../_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
+        <link rel="stylesheet" type="text/css" href="../_static/site.css?v=9f4f03db" />
+    <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+
+<meta name="bloq-doc-root" content="../index.html">
+<meta name="bloq-page" content="modules/index.html">
+<meta name="bloq-doc-version" content="v0.3.0">
+<meta name="bloq-package-version" content="0.3.0">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#composition-model" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="bloq" class="md-header__button md-logo" aria-label="bloq" data-md-component="logo">
+      <img src="../_static/bloq-mark-light.png" alt="logo">
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            bloq
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Modules
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="white" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/inmzhang/bloq" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81"/></svg>
+  </div>
+  <div class="md-source__repository">
+    inmzhang/bloq
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../index.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>Home</span>
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting-started/installation.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>Getting Started</span>
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="../user-guide.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>User Guide</span>
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../gallery/index.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>Examples</span>
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../reference/cli.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>Reference</span>
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../development/contributing.html" class="md-tabs__link">
+        
+  
+    
+  
+  <span>Development</span>
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="bloq" class="md-nav__button md-logo" aria-label="bloq" data-md-component="logo">
+      <img src="../_static/bloq-mark-light.png" alt="logo">
+    </a>
+    bloq
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/inmzhang/bloq" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81"/></svg>
+  </div>
+  <div class="md-source__repository">
+    inmzhang/bloq
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_1" id="__nav_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>Home</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Home</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Home</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>Getting Started</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Getting Started</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/installation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Installation</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/quickstart.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Quick Start</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/editor.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Interactive Editor</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>User Guide</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            <span>User Guide</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../user-guide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Overview</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#reading-map" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>Reading map</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Reading map</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#source-representation" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>1.<wbr> Source representation</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_1" id="__nav_3_2_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            <span>1.<wbr> Source representation</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/prerequisites.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Preliminaries</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../graphs/concepts.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Blocks and Pipes</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../graphs/actions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Actions</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+    
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__current-nested md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1_4" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="#" class="md-nav__link md-nav__link--active">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>Modules</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link md-nav__link--active" for="__nav_3_2_1_4" id="__nav_3_2_1_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_3_2_1_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_2_1_4">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Modules</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="adder.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Controlled Addition</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="phase-gradient.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Phase-<wbr>Gradient Rotations</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+      
+    <li class="md-nav__item md-nav__item--active md-nav__current-toc">
+      
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    <span>Modules</span>
+    
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="#" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Modules</span>
+    
+  </span>
+  
+
+      </a>
+      
+        
+
+  
+
+<nav class="md-nav md-nav--secondary">
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="adder.html" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Controlled Addition</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="phase-gradient.html" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Phase-<wbr>Gradient Rotations</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#composition-model" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Composition model</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Composition model">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#quantum-interfaces-and-seam-fusion" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Quantum interfaces and seam fusion</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rigid-body-transforms-and-orientation-constraints" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Rigid-<wbr>body transforms and orientation constraints</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#classical-interfaces-and-cross-seam-causality" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Classical interfaces and cross-<wbr>seam causality</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Examples</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Examples">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sequential-composition-three-cascaded-cnots" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Sequential composition:<wbr> three cascaded CNOTs</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#multi-module-arithmetic-slice-andmajuma" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Multi-<wbr>module arithmetic slice:<wbr> AND–MAJ–UMA</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../graphs/blog.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>BLOG Format</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#compilation-and-physical-realization" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>2.<wbr> Compilation and physical realization</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_2" id="__nav_3_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>2.<wbr> Compilation and physical realization</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/correlation-surfaces.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Correlation Surfaces</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../patch-alignment.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Patch Alignment</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../circuit-constructions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Circuit Constructions</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/compilation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Compilation Pipeline</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../user-guide.html#execution-timing-and-verification" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>3.<wbr> Execution, timing, and verification</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_3" id="__nav_3_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            <span>3.<wbr> Execution, timing, and verification</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/ir.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Bloq IR</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/emission.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Backend Emission</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/vm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>VM Verification</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/synchronization.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Synchronization</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/verification.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Verification and Limitations</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>Tutorials</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Tutorials</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/cnot.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Logical CNOT</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/t-cultivation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T State Cultivation</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/t-gate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Logical T Gate</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorials/ccz-factory.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>8T-<wbr>1CCZ Distillation Factory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/thth.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Emulate Hardware Synchronization</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../gallery/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>Examples</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Examples</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/cnot.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CNOT</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/cz_spatial_h.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CZ with a spatial Hadamard</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/cz_temporal_h.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CZ with a temporal Hadamard</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/s_gate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>S gate</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/t_gate.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T gate</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/t_gate_structural_branch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T gate with a structural branch</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/t_with_prepared_y.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T gate with a prepared Y state</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/t_comparison.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T-<wbr>state comparison</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/phase_gradient.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Phase-<wbr>gradient sequence</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/and_4t.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Four-<wbr>T AND</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_injected_and.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ-<wbr>injected AND</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_injected_maj.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ-<wbr>injected MAJ</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/uma.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>UMA</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/three_bit_adder.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Three-<wbr>bit controlled adder</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ten_bit_adder.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>bit controlled adder</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/toffoli_from_and_delayed_cz.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Toffoli from AND</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_4x3x7_tels.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ factory with TELS</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_4x3x6.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ factory without TELS</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_2x3x16.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Serial CCZ factory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_4x2x12.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ factory with a selective parity check</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/perfect_3x3x13.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 3×3</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/perfect_2x3x28.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 2×3</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ccz_gate_teleport.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ gate teleportation</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/bell_state.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Bell state</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ghz.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>GHZ state</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ghz_slide_then_glide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>GHZ with slides and glides</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/ghz_patch_rotations.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>GHZ with patch rotations</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/1d-yoked.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>1D yoked layout</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/thth.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T–H–T–H sequence</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/three_cnots.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Compressed three CNOTs</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/steane_encoding.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Steane encoding</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/x_memory.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>X-<wbr>basis memory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/y_memory.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Y-<wbr>basis memory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/move_rotation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Rotation through movement</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/stability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Stability experiment</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>Reference</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Reference</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CLI Reference</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/python.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Python API</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/rust.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Rust API Reference</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Rust Feature Flags</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    <span>Development</span>
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Development</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/contributing.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Contributing</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/benchmarks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Benchmarking</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releasing.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Releases</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../site-maintenance.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Website Maintenance</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+  
+
+<nav class="md-nav md-nav--secondary">
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#composition-model" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Composition model</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Composition model">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#quantum-interfaces-and-seam-fusion" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Quantum interfaces and seam fusion</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rigid-body-transforms-and-orientation-constraints" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Rigid-<wbr>body transforms and orientation constraints</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#classical-interfaces-and-cross-seam-causality" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Classical interfaces and cross-<wbr>seam causality</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#examples" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Examples</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Examples">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sequential-composition-three-cascaded-cnots" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Sequential composition:<wbr> three cascaded CNOTs</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#multi-module-arithmetic-slice-andmajuma" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Multi-<wbr>module arithmetic slice:<wbr> AND–MAJ–UMA</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset" role="main">
+                
+                
+
+
+                  
+
+
+<h1 id="modules">Modules<a class="headerlink" href="#modules" title="Link to this heading">¶</a></h1>
+<p>Modules encapsulate block-graph subcircuits behind typed quantum and classical
+interfaces so multi-stage surface-code architectures—such as ripple-carry adders
+and rotation chains—can be verified and solved compositionally rather than
+authored as monolithic flat coordinate grids.</p>
+<p>A <strong>definition</strong> (<code class="docutils literal notranslate"><span class="pre">module</span> <span class="pre">Name</span> <span class="pre">{</span> <span class="pre">...</span> <span class="pre">}</span></code>) owns a private namespace of block IDs,
+spacetime coordinates, branch regions, and actions, exposing only declared
+quantum <code class="docutils literal notranslate"><span class="pre">Port</span></code>s and Boolean inputs/outputs. An <strong>instance</strong> places a definition
+under an affine lattice transform in a parent module. The root definition
+<code class="docutils literal notranslate"><span class="pre">module</span> <span class="pre">main</span></code> defines the external boundary of the complete program.</p>
+<p>Module ownership can be rendered without flattening the hierarchy via
+<code class="docutils literal notranslate"><span class="pre">write_module_html_viewer</span></code> / <code class="docutils literal notranslate"><span class="pre">write_module_gltf_file</span></code> in Rust (<code class="docutils literal notranslate"><span class="pre">viz</span></code> feature) or
+<code class="docutils literal notranslate"><span class="pre">export_html_viewer(...,</span> <span class="pre">module_view=True)</span></code> / <code class="docutils literal notranslate"><span class="pre">export_gltf(...,</span> <span class="pre">module_view=True)</span></code>
+in Python, and via <code class="docutils literal notranslate"><span class="pre">bloq</span> <span class="pre">view</span> <span class="pre">--module-view</span></code> on the CLI.</p>
+<div class="toctree-wrapper compound">
+</div>
+<h2 id="composition-model">Composition model<a class="headerlink" href="#composition-model" title="Link to this heading">¶</a></h2>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Construct</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">BLOG</span></code> syntax</p></th>
+<th class="head"><p>Role</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Definition</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">module</span> <span class="pre">Stage</span> <span class="pre">{</span> <span class="pre">...</span> <span class="pre">}</span></code></p></td>
+<td><p>Reusable parameterized block-graph component</p></td>
+</tr>
+<tr class="row-odd"><td><p>Quantum interface</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">in</span> <span class="pre">q_in:</span> <span class="pre">data</span> <span class="pre">=</span> <span class="pre">0</span></code><br><code class="docutils literal notranslate"><span class="pre">out</span> <span class="pre">q_out:</span> <span class="pre">data</span> <span class="pre">=</span> <span class="pre">2</span></code></p></td>
+<td><p>Bind a public port name and resource tag to a local <code class="docutils literal notranslate"><span class="pre">Port</span></code> block</p></td>
+</tr>
+<tr class="row-even"><td><p>Classical interface</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">in</span> <span class="pre">sel</span></code><br><code class="docutils literal notranslate"><span class="pre">out</span> <span class="pre">parity</span> <span class="pre">=</span> <span class="pre">m0</span> <span class="pre">^</span> <span class="pre">m1</span></code></p></td>
+<td><p>Declare a required Boolean input or export a corrected Boolean expression</p></td>
+</tr>
+<tr class="row-odd"><td><p>Instance placement</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">s0:</span> <span class="pre">Stage</span> <span class="pre">&#64;</span> <span class="pre">[2,</span> <span class="pre">0,</span> <span class="pre">4]</span> <span class="pre">rotate</span> <span class="pre">Z</span> <span class="pre">180</span></code></p></td>
+<td><p>Instantiate <code class="docutils literal notranslate"><span class="pre">Stage</span></code> under rotation <span class="math notranslate nohighlight">\(R\)</span> about <span class="math notranslate nohighlight">\([0,0,0]\)</span> followed by translation <span class="math notranslate nohighlight">\(t\)</span></p></td>
+</tr>
+<tr class="row-even"><td><p>Quantum seam</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">s0.q_out</span> <span class="pre">-&gt;</span> <span class="pre">s1.q_in</span></code><br><code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">-H&gt;</span> <span class="pre">s0.q_in</span></code></p></td>
+<td><p>Elide interface <code class="docutils literal notranslate"><span class="pre">Port</span></code>s and fuse adjacent neighbor blocks (or re-export to a parent <code class="docutils literal notranslate"><span class="pre">Port</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Classical binding</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">s0.parity</span> <span class="pre">=&gt;</span> <span class="pre">s1.sel</span></code></p></td>
+<td><p>Route a parent value or child classical output into a child classical input</p></td>
+</tr>
+</tbody>
+</table>
+<h3 id="quantum-interfaces-and-seam-fusion">Quantum interfaces and seam fusion<a class="headerlink" href="#quantum-interfaces-and-seam-fusion" title="Link to this heading">¶</a></h3>
+<p>Every quantum port of every child instance must be connected <strong>exactly once</strong> in
+its parent:</p>
+<ol class="arabic simple">
+<li><p><strong>Child-to-child fusion (<code class="docutils literal notranslate"><span class="pre">c0.out</span> <span class="pre">-&gt;</span> <span class="pre">c1.in</span></code> or <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code>):</strong> Both child <code class="docutils literal notranslate"><span class="pre">Port</span></code>
+blocks are removed and their interior neighboring blocks are joined directly.
+After applying each instance’s placement transform, the two interior blocks
+must occupy adjacent connectable cells with matching port polarity
+(<code class="docutils literal notranslate"><span class="pre">output</span></code> <span class="math notranslate nohighlight">\(\to\)</span> <code class="docutils literal notranslate"><span class="pre">input</span></code>), identical resource tags (<code class="docutils literal notranslate"><span class="pre">data</span></code>, <code class="docutils literal notranslate"><span class="pre">ccz</span></code>, etc.), and
+compatible patch boundary bases. Hadamard flags compose mod 2 across the
+three participating segments (the two child <code class="docutils literal notranslate"><span class="pre">Port</span></code> pipes and the parent
+connection): an odd total yields a <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> seam and an even total yields <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>.</p></li>
+<li><p><strong>Parent re-export (<code class="docutils literal notranslate"><span class="pre">parent_port</span> <span class="pre">-&gt;</span> <span class="pre">c0.in</span></code> or <code class="docutils literal notranslate"><span class="pre">c1.out</span> <span class="pre">-&gt;</span> <span class="pre">parent_port</span></code>):</strong>
+Exposes a child boundary as part of the parent’s own public interface when a
+parent <code class="docutils literal notranslate"><span class="pre">Port</span></code> coincides with the transformed child <code class="docutils literal notranslate"><span class="pre">Port</span></code> position and
+matches its polarity and resource tag, or connects a child boundary directly
+to a parent-owned interior block.</p></li>
+</ol>
+<p>Connections never perform automatic spatial or temporal routing. Resource tags
+(<code class="docutils literal notranslate"><span class="pre">data</span></code>, <code class="docutils literal notranslate"><span class="pre">ccz</span></code>, <code class="docutils literal notranslate"><span class="pre">t</span></code>, etc.) enforce static interface typing without inserting
+state-preparation circuits.</p>
+<h3 id="rigid-body-transforms-and-orientation-constraints">Rigid-body transforms and orientation constraints<a class="headerlink" href="#rigid-body-transforms-and-orientation-constraints" title="Link to this heading">¶</a></h3>
+<p>An instance placement <code class="docutils literal notranslate"><span class="pre">inst:</span> <span class="pre">Def</span> <span class="pre">&#64;</span> <span class="pre">t</span> <span class="pre">rotate</span> <span class="pre">Axis</span> <span class="pre">deg</span></code> maps every local
+coordinate <span class="math notranslate nohighlight">\(p \in \mathbb{Z}^3\)</span> to</p>
+<div class="math notranslate nohighlight">
+\[p_{\mathrm{parent}} = R p + t,\]</div>
+<p>transforming block anchors, pipe directions, face bases, and action targets
+recursively across nested hierarchies. Allowed rotations <span class="math notranslate nohighlight">\(R \in SO(3, \mathbb{Z})\)</span>
+depend on the primitives anywhere inside <code class="docutils literal notranslate"><span class="pre">Def</span></code>’s transitive hierarchy:</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Primitives present in <code class="docutils literal notranslate"><span class="pre">Def</span></code></p></th>
+<th class="head"><p>Permitted instance rotations</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Static <code class="docutils literal notranslate"><span class="pre">height=d</span></code> cubes, pipes, <code class="docutils literal notranslate"><span class="pre">Port</span></code>s, and fixed <code class="docutils literal notranslate"><span class="pre">X</span></code>/<code class="docutils literal notranslate"><span class="pre">Z</span></code> measurement caps only</p></td>
+<td><p>Arbitrary <span class="math notranslate nohighlight">\(90^\circ\)</span> rotations about <code class="docutils literal notranslate"><span class="pre">X</span></code>, <code class="docutils literal notranslate"><span class="pre">Y</span></code>, or <code class="docutils literal notranslate"><span class="pre">Z</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Temporal or spatial <code class="docutils literal notranslate"><span class="pre">Y</span></code> blocks</p></td>
+<td><p>Identity or <span class="math notranslate nohighlight">\(180^\circ\)</span> half-turns about coordinate axes</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">T</span></code>, selective caps, <code class="docutils literal notranslate"><span class="pre">walk</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>, or non-default <code class="docutils literal notranslate"><span class="pre">height</span></code> cubes</p></td>
+<td><p>Rotations about <code class="docutils literal notranslate"><span class="pre">Z</span></code> only (preserving forward time <span class="math notranslate nohighlight">\(+Z\)</span>)</p></td>
+</tr>
+</tbody>
+</table>
+<p>The constraints are cumulative. Combining a <code class="docutils literal notranslate"><span class="pre">Y</span></code> block with any time-oriented
+primitive in the last row permits only the identity (<span class="math notranslate nohighlight">\(0^\circ\)</span>) or
+<code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">Z</span> <span class="pre">180</span></code>. Quarter-turns about <code class="docutils literal notranslate"><span class="pre">Z</span></code> (<span class="math notranslate nohighlight">\(\pm90^\circ\)</span>) violate the <code class="docutils literal notranslate"><span class="pre">Y</span></code>
+constraint.</p>
+<h3 id="classical-interfaces-and-cross-seam-causality">Classical interfaces and cross-seam causality<a class="headerlink" href="#classical-interfaces-and-cross-seam-causality" title="Link to this heading">¶</a></h3>
+<p>Classical inputs (<code class="docutils literal notranslate"><span class="pre">in</span> <span class="pre">name</span></code>) must each be bound once via <code class="docutils literal notranslate"><span class="pre">=&gt;</span></code>, and the resulting
+inter-module Boolean dependency graph must be acyclic (<code class="docutils literal notranslate"><span class="pre">main</span></code> cannot declare
+unresolved classical <code class="docutils literal notranslate"><span class="pre">in</span></code> parameters). When a child’s <code class="docutils literal notranslate"><span class="pre">feedback</span></code> targets a
+consumed interface <code class="docutils literal notranslate"><span class="pre">Port</span></code>, compilation transfers the Pauli correction onto the
+fused seam wire in the appropriate local frame (swapping <span class="math notranslate nohighlight">\(X \leftrightarrow Z\)</span>
+across <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code>). Because correlation surfaces compose across module seams
+(see <a class="reference internal" href="../theory/correlation-surfaces.html#module-composition"><span class="std std-ref">Correlation Surfaces</span></a>),
+upstream feedback in one instance can toggle a downstream readout in another,
+and live-output closure is verified both per definition and on the linked root
+graph.</p>
+<h2 id="examples">Examples<a class="headerlink" href="#examples" title="Link to this heading">¶</a></h2>
+<h3 id="sequential-composition-three-cascaded-cnots">Sequential composition: three cascaded CNOTs<a class="headerlink" href="#sequential-composition-three-cascaded-cnots" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">main</span></code> instantiates a single <code class="docutils literal notranslate"><span class="pre">CNOT</span></code> definition three times along <span class="math notranslate nohighlight">\(+Z\)</span> and fuses
+each stage’s outputs directly into the next stage’s inputs, retaining only four
+parent-owned external <code class="docutils literal notranslate"><span class="pre">Port</span></code>s:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:3">
+<input checked type="radio" id="__tabbed_1_1" name="__tabbed_1"><input type="radio" id="__tabbed_1_2" name="__tabbed_1"><input type="radio" id="__tabbed_1_3" name="__tabbed_1"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_1_1">
+Python</label><label class="tabbed-label" for="__tabbed_1_2">
+Rust</label><label class="tabbed-label" for="__tabbed_1_3">
+BLOG</label></div>
+<div class="tabbed-content docutils">
+<div class="tabbed-block docutils">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">bloq</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_graph</span><span class="p">():</span>
+    <span class="n">cnot</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">definition</span><span class="p">(</span><span class="s2">"CNOT"</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">GalleryItem</span><span class="o">.</span><span class="n">CNOT</span><span class="o">.</span><span class="n">load</span><span class="p">())</span>
+    <span class="n">graph</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">from_definitions</span><span class="p">([</span><span class="n">cnot</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="p">()])</span>
+    <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
+        <span class="n">graph</span><span class="o">.</span><span class="n">place_module</span><span class="p">(</span><span class="sa">f</span><span class="s2">"child</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"CNOT"</span><span class="p">)</span>
+    <span class="n">graph</span><span class="o">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s2">"child0.control_out"</span><span class="p">,</span> <span class="s2">"child1.control_in"</span><span class="p">)</span>
+    <span class="n">graph</span><span class="o">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s2">"child1.control_out"</span><span class="p">,</span> <span class="s2">"child2.control_in"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">graph</span>
+</code></pre></div>
+</div>
+</div>
+<div class="tabbed-block docutils">
+<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">bloq</span><span class="p">::</span><span class="n">prelude</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">build_graph</span><span class="p">()</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">BlockGraph</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">cnot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">CNOT</span><span class="p">.</span><span class="n">build</span><span class="p">();</span>
+<span class="w">    </span><span class="n">cnot</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"CNOT"</span><span class="p">.</span><span class="n">into</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">graph</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockGraph</span><span class="p">::</span><span class="n">from_definitions</span><span class="p">(</span><span class="fm">vec!</span><span class="p">[</span><span class="n">cnot</span><span class="p">,</span><span class="w"> </span><span class="n">BlockGraph</span><span class="p">::</span><span class="n">new</span><span class="p">()])</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">index</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="mi">3</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">graph</span><span class="p">.</span><span class="n">place_module</span><span class="p">(</span><span class="o">&amp;</span><span class="fm">format!</span><span class="p">(</span><span class="s">"child{index}"</span><span class="p">),</span><span class="w"> </span><span class="s">"CNOT"</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">graph</span><span class="p">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s">"child0.control_out"</span><span class="p">,</span><span class="w"> </span><span class="s">"child1.control_in"</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="n">graph</span><span class="p">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s">"child1.control_out"</span><span class="p">,</span><span class="w"> </span><span class="s">"child2.control_in"</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="nb">Ok</span><span class="p">(</span><span class="n">graph</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+<div class="tabbed-block docutils">
+<div class="highlight-blog notranslate"><div class="highlight"><pre><span></span><code><span class="k">BLOG</span> <span class="m">1.0</span>
+
+<span class="k">module</span> <span class="n">CNOT</span> <span class="p">{</span>
+  <span class="k">in</span> <span class="n">control_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">0</span>
+  <span class="k">out</span> <span class="n">control_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">3</span>
+  <span class="k">in</span> <span class="n">target_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">6</span>
+  <span class="k">out</span> <span class="n">target_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">9</span>
+
+  <span class="m">0</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="sx">&lt;In_Control&gt;</span>
+  <span class="m">1</span><span class="p">:</span> <span class="kt">ZXZ</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">1</span><span class="p">]</span>
+  <span class="m">2</span><span class="p">:</span> <span class="kt">ZXZ</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">2</span><span class="p">]</span>
+  <span class="m">3</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">3</span><span class="p">]</span> <span class="sx">&lt;Out_Control&gt;</span>
+  <span class="m">4</span><span class="p">:</span> <span class="kt">ZXX</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">]</span>
+  <span class="m">5</span><span class="p">:</span> <span class="kt">ZXZ</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">2</span><span class="p">]</span>
+  <span class="m">6</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="sx">&lt;In_Target&gt;</span>
+  <span class="m">7</span><span class="p">:</span> <span class="kt">ZXZ</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">]</span>
+  <span class="m">8</span><span class="p">:</span> <span class="kt">ZXZ</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">2</span><span class="p">]</span>
+  <span class="m">9</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">3</span><span class="p">]</span> <span class="sx">&lt;Out_Target&gt;</span>
+  <span class="m">0</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">1</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">1</span> <span class="o">-&gt;</span> <span class="no">+Y</span>
+  <span class="m">2</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">4</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">5</span> <span class="o">-&gt;</span> <span class="no">+X</span>
+  <span class="m">6</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">7</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">8</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+
+<span class="p">}</span>
+
+<span class="k">module</span> <span class="n">main</span> <span class="p">{</span>
+  <span class="k">in</span> <span class="n">child0_control_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">0</span>
+  <span class="k">in</span> <span class="n">child0_target_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">1</span>
+  <span class="k">out</span> <span class="n">child2_control_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">3</span>
+  <span class="k">out</span> <span class="n">child2_target_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">2</span>
+
+  <span class="n">child0</span><span class="p">:</span> <span class="n">CNOT</span> <span class="o">@</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span>
+  <span class="n">child1</span><span class="p">:</span> <span class="n">CNOT</span> <span class="o">@</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">2</span><span class="p">]</span>
+  <span class="n">child2</span><span class="p">:</span> <span class="n">CNOT</span> <span class="o">@</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">4</span><span class="p">]</span>
+
+  <span class="m">0</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child0_control_in&gt;</span>
+  <span class="m">1</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child0_target_in&gt;</span>
+  <span class="m">2</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">7</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">output</span> <span class="sx">&lt;child2_target_out&gt;</span>
+  <span class="m">3</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">7</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">output</span> <span class="sx">&lt;child2_control_out&gt;</span>
+
+  <span class="m">0</span> <span class="o">-&gt;</span> <span class="n">child0.control_in</span>
+  <span class="m">1</span> <span class="o">-&gt;</span> <span class="n">child0.target_in</span>
+  <span class="n">child2.control_out</span> <span class="o">-&gt;</span> <span class="m">3</span>
+  <span class="n">child2.target_out</span> <span class="o">-&gt;</span> <span class="m">2</span>
+  <span class="n">child0.control_out</span> <span class="o">-&gt;</span> <span class="n">child1.control_in</span>
+  <span class="n">child0.target_out</span> <span class="o">-&gt;</span> <span class="n">child1.target_in</span>
+  <span class="n">child1.control_out</span> <span class="o">-&gt;</span> <span class="n">child2.control_in</span>
+  <span class="n">child1.target_out</span> <span class="o">-&gt;</span> <span class="n">child2.target_in</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</div><iframe class="bloq-block-view" src="../_static/block-graphs/module_three_cnots-modules.html" title="Interactive module three cnots module view" loading="lazy" allowfullscreen></iframe><h3 id="multi-module-arithmetic-slice-andmajuma">Multi-module arithmetic slice: AND–MAJ–UMA<a class="headerlink" href="#multi-module-arithmetic-slice-andmajuma" title="Link to this heading">¶</a></h3>
+<p>A single ripple-carry controlled-adder bit-slice composes CCZ-injected <code class="docutils literal notranslate"><span class="pre">AND</span></code>
+(<span class="math notranslate nohighlight">\(i'_k = q \land i_k\)</span>), <code class="docutils literal notranslate"><span class="pre">MAJ</span></code> (carry propagation <span class="math notranslate nohighlight">\(c_{k+1}\)</span>), and <code class="docutils literal notranslate"><span class="pre">UMA</span></code> (carry
+uncomputation and sum extraction), following Low et al.<a class="footnote-reference brackets" href="#low26" id="id1" role="doc-noteref"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></a>:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:3">
+<input checked type="radio" id="__tabbed_2_1" name="__tabbed_2"><input type="radio" id="__tabbed_2_2" name="__tabbed_2"><input type="radio" id="__tabbed_2_3" name="__tabbed_2"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_2_1">
+Python</label><label class="tabbed-label" for="__tabbed_2_2">
+Rust</label><label class="tabbed-label" for="__tabbed_2_3">
+BLOG</label></div>
+<div class="tabbed-content docutils">
+<div class="tabbed-block docutils">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">bloq</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_graph</span><span class="p">():</span>
+    <span class="n">definitions</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">definition</span><span class="p">(</span><span class="s2">"AND"</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">GalleryItem</span><span class="o">.</span><span class="n">CCZ_INJECTED_AND</span><span class="o">.</span><span class="n">load</span><span class="p">()),</span>
+        <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">definition</span><span class="p">(</span><span class="s2">"MAJ"</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">GalleryItem</span><span class="o">.</span><span class="n">CCZ_INJECTED_MAJ</span><span class="o">.</span><span class="n">load</span><span class="p">()),</span>
+        <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">definition</span><span class="p">(</span><span class="s2">"UMA"</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">GalleryItem</span><span class="o">.</span><span class="n">UMA</span><span class="o">.</span><span class="n">load</span><span class="p">()),</span>
+    <span class="p">]</span>
+    <span class="n">graph</span> <span class="o">=</span> <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="o">.</span><span class="n">from_definitions</span><span class="p">([</span><span class="o">*</span><span class="n">definitions</span><span class="p">,</span> <span class="n">bloq</span><span class="o">.</span><span class="n">BlockGraph</span><span class="p">()])</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">([</span><span class="s2">"AND"</span><span class="p">,</span> <span class="s2">"MAJ"</span><span class="p">,</span> <span class="s2">"UMA"</span><span class="p">]):</span>
+        <span class="n">graph</span><span class="o">.</span><span class="n">place_module</span><span class="p">(</span><span class="sa">f</span><span class="s2">"child</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+    <span class="n">graph</span><span class="o">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s2">"child0.qi_k"</span><span class="p">,</span> <span class="s2">"child1.i_prime_k"</span><span class="p">,</span> <span class="n">compact</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">graph</span><span class="o">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s2">"child1.c_k_out"</span><span class="p">,</span> <span class="s2">"child2.c_k"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">graph</span>
+</code></pre></div>
+</div>
+</div>
+<div class="tabbed-block docutils">
+<div class="highlight-rust notranslate"><div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">bloq</span><span class="p">::</span><span class="n">graph</span><span class="p">::</span><span class="n">ModuleJoinOptions</span><span class="p">;</span>
+<span class="k">use</span><span class="w"> </span><span class="n">bloq</span><span class="p">::</span><span class="n">prelude</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">build_graph</span><span class="p">()</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="n">BlockGraph</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">definitions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">();</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">item</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"AND"</span><span class="p">,</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">CCZInjectedAnd</span><span class="p">),</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"MAJ"</span><span class="p">,</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">CCZInjectedMaj</span><span class="p">),</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"UMA"</span><span class="p">,</span><span class="w"> </span><span class="n">GalleryItem</span><span class="p">::</span><span class="n">UMA</span><span class="p">),</span>
+<span class="w">    </span><span class="p">]</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">definition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">item</span><span class="p">.</span><span class="n">build</span><span class="p">();</span>
+<span class="w">        </span><span class="n">definition</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">name</span><span class="p">.</span><span class="n">into</span><span class="p">();</span>
+<span class="w">        </span><span class="n">definitions</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">definition</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">definitions</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">BlockGraph</span><span class="p">::</span><span class="n">new</span><span class="p">());</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">graph</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockGraph</span><span class="p">::</span><span class="n">from_definitions</span><span class="p">(</span><span class="n">definitions</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">index</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">[</span><span class="s">"AND"</span><span class="p">,</span><span class="w"> </span><span class="s">"MAJ"</span><span class="p">,</span><span class="w"> </span><span class="s">"UMA"</span><span class="p">].</span><span class="n">into_iter</span><span class="p">().</span><span class="n">enumerate</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">graph</span><span class="p">.</span><span class="n">place_module</span><span class="p">(</span><span class="o">&amp;</span><span class="fm">format!</span><span class="p">(</span><span class="s">"child{index}"</span><span class="p">),</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">graph</span><span class="p">.</span><span class="n">connect_modules_with</span><span class="p">(</span>
+<span class="w">        </span><span class="s">"child0.qi_k"</span><span class="p">,</span>
+<span class="w">        </span><span class="s">"child1.i_prime_k"</span><span class="p">,</span>
+<span class="w">        </span><span class="n">ModuleJoinOptions</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">compact</span><span class="p">:</span><span class="w"> </span><span class="nc">false</span><span class="p">,</span>
+<span class="w">            </span><span class="o">..</span><span class="nb">Default</span><span class="p">::</span><span class="n">default</span><span class="p">()</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">    </span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="n">graph</span><span class="p">.</span><span class="n">connect_modules</span><span class="p">(</span><span class="s">"child1.c_k_out"</span><span class="p">,</span><span class="w"> </span><span class="s">"child2.c_k"</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="nb">Ok</span><span class="p">(</span><span class="n">graph</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+<div class="tabbed-block docutils">
+<div class="highlight-blog notranslate"><div class="highlight"><pre><span></span><code><span class="k">module</span> <span class="n">main</span> <span class="p">{</span>
+  <span class="k">in</span> <span class="n">child0_ccz_2</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">0</span>
+  <span class="k">in</span> <span class="n">child0_ccz_0</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">1</span>
+  <span class="k">in</span> <span class="n">child0_ccz_1</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">2</span>
+  <span class="k">in</span> <span class="n">child0_q</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">3</span>
+  <span class="k">in</span> <span class="n">child0_i_k</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">4</span>
+  <span class="k">in</span> <span class="n">child1_ccz_1</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">10</span>
+  <span class="k">in</span> <span class="n">child1_ccz_3</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">9</span>
+  <span class="k">in</span> <span class="n">child1_ccz_2</span><span class="p">:</span> <span class="n">ccz</span> <span class="o">=</span> <span class="m">6</span>
+  <span class="k">in</span> <span class="n">child1_c_k</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">7</span>
+  <span class="k">in</span> <span class="n">child1_t_k</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">11</span>
+  <span class="k">out</span> <span class="n">child1_c_k_plus_1</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">8</span>
+  <span class="k">out</span> <span class="n">child2_out_k</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">12</span>
+
+  <span class="n">child0</span><span class="p">:</span> <span class="n">AND</span> <span class="o">@</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span>
+  <span class="n">child1</span><span class="p">:</span> <span class="n">MAJ</span> <span class="o">@</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">3</span><span class="p">]</span>
+  <span class="n">child2</span><span class="p">:</span> <span class="n">UMA</span> <span class="o">@</span> <span class="p">[</span><span class="m">3</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">8</span><span class="p">]</span>
+
+  <span class="m">0</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child0_ccz_2&gt;</span>
+  <span class="m">1</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">2</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child0_ccz_0&gt;</span>
+  <span class="m">2</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child0_ccz_1&gt;</span>
+  <span class="m">3</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">5</span><span class="p">,</span> <span class="m">2</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">multiplex</span> <span class="sx">&lt;child0_q&gt;</span>
+  <span class="m">4</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">5</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">0</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">multiplex</span> <span class="sx">&lt;child0_i_k&gt;</span>
+  <span class="m">5</span><span class="p">:</span> <span class="kt">XZZ</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">2</span><span class="p">]</span>
+  <span class="m">6</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">2</span><span class="p">,</span> <span class="m">5</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child1_ccz_2&gt;</span>
+  <span class="m">7</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">2</span><span class="p">,</span> <span class="m">-1</span><span class="p">,</span> <span class="m">3</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child1_c_k&gt;</span>
+  <span class="m">8</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">2</span><span class="p">,</span> <span class="m">3</span><span class="p">,</span> <span class="m">3</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">output</span> <span class="sx">&lt;child1_c_k_plus_1&gt;</span>
+  <span class="m">9</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">5</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child1_ccz_3&gt;</span>
+  <span class="m">10</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">-1</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">5</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child1_ccz_1&gt;</span>
+  <span class="m">11</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">5</span><span class="p">,</span> <span class="m">1</span><span class="p">,</span> <span class="m">6</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">input</span> <span class="sx">&lt;child1_t_k&gt;</span>
+  <span class="m">12</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">5</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="m">9</span><span class="p">]</span> <span class="na">role</span><span class="o">=</span><span class="nb">output</span> <span class="sx">&lt;child2_out_k&gt;</span>
+
+  <span class="m">0</span> <span class="o">-&gt;</span> <span class="n">child0.ccz_2</span>
+  <span class="m">1</span> <span class="o">-&gt;</span> <span class="n">child0.ccz_0</span>
+  <span class="m">2</span> <span class="o">-&gt;</span> <span class="n">child0.ccz_1</span>
+  <span class="m">3</span> <span class="o">-&gt;</span> <span class="n">child0.q</span>
+  <span class="m">4</span> <span class="o">-&gt;</span> <span class="n">child0.i_k</span>
+  <span class="m">10</span> <span class="o">-&gt;</span> <span class="n">child1.ccz_1</span>
+  <span class="m">9</span> <span class="o">-&gt;</span> <span class="n">child1.ccz_3</span>
+  <span class="m">6</span> <span class="o">-&gt;</span> <span class="n">child1.ccz_2</span>
+  <span class="m">7</span> <span class="o">-&gt;</span> <span class="n">child1.c_k</span>
+  <span class="m">11</span> <span class="o">-&gt;</span> <span class="n">child1.t_k</span>
+  <span class="n">child1.c_k_plus_1</span> <span class="o">-&gt;</span> <span class="m">8</span>
+  <span class="n">child2.out_k</span> <span class="o">-&gt;</span> <span class="m">12</span>
+  <span class="n">child0.qi_k</span> <span class="o">-&gt;</span> <span class="m">5</span>
+  <span class="m">5</span> <span class="o">-&gt;</span> <span class="n">child1.i_prime_k</span>
+  <span class="n">child1.c_k_out</span> <span class="o">-&gt;</span> <span class="n">child2.c_k</span>
+  <span class="n">child1.c_k_plus_1_duplicate</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_plus_1</span>
+  <span class="n">child1.c_k_xor_i_prime_k</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_xor_i_prime_k</span>
+  <span class="n">child1.c_k_xor_t_k</span> <span class="o">-&gt;</span> <span class="n">child2.c_k_xor_t_k</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</div><iframe class="bloq-block-view" src="../_static/block-graphs/module_controlled_adder-modules.html" title="Interactive module controlled adder module view" loading="lazy" allowfullscreen></iframe><p>In isolation, this open bulk slice leaves intermediate carry readouts open on
+live outputs and therefore serves as a structural analysis fixture rather than a
+standalone compilable root; <a class="reference internal" href="adder.html"><span class="std std-doc">Controlled Addition</span></a> terminates the carry
+chain with head and tail modules so all readouts close before live outputs.</p>
+<hr class="footnotes docutils" />
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="low26" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></span>
+<p>G. H. Low et al., <em>A Denser Planar Surface Code</em>, <a class="reference external" href="https://arxiv.org/abs/2605.30455">arXiv:2605.30455 (2026)</a>. <a class="footnote-backlink reference internal" href="#id1" title="Back to citation 1">↩</a></p>
+</aside>
+</aside>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  
+  
+  <div class="md-footer-meta md-typeset">
+    
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-footer-copyright__highlight">
+        &#169; Copyright Bloq contributors.
+        
+    </div>
+  
+    Created using
+    <a href="https://www.sphinx-doc.org/" target="_blank" rel="noopener">Sphinx</a>
+    9.1.1.
+     and
+    <a href="https://github.com/jbms/sphinx-immaterial/" target="_blank" rel="noopener">Sphinx-Immaterial</a>
+  
+</div>
+      
+    </div>
+    
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.highlight", "content.tabs.link", "content.code.copy"], "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+      
+        <script src="../_static/sphinx_immaterial_theme.ce3f826234c1e494c.min.js?v=6917d573"></script>
+        <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+        <script id="MathJax-script" src="../_static/mathjax/tex-mml-chtml.js"></script>
+        <script src="../_static/versions.js?v=2f43aabb"></script>
+        <script src="../_static/graph-viewer.js?v=b2321b27"></script>
+    
+  </body>
+</html>

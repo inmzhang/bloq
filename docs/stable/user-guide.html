@@ -11,7 +11,7 @@
       
       
       
-        <link rel="prev" href="getting-started/quickstart.html">
+        <link rel="prev" href="getting-started/editor.html">
       
       
         <link rel="next" href="theory/prerequisites.html">
@@ -43,7 +43,7 @@
       
     
         <link rel="stylesheet" type="text/css" href="_static/sphinx_immaterial_theme.6efbe22605a23fcd6.min.css?v=b2ceb110" />
-        <link rel="stylesheet" type="text/css" href="_static/site.css?v=8e1ee51e" />
+        <link rel="stylesheet" type="text/css" href="_static/site.css?v=9f4f03db" />
     <script>__md_scope=new URL("/",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="index.html">
 <meta name="bloq-page" content="user-guide.html">
-<meta name="bloq-doc-version" content="v0.1.1">
-<meta name="bloq-package-version" content="0.1.1">
+<meta name="bloq-doc-version" content="v0.3.0">
+<meta name="bloq-package-version" content="0.3.0">
 
   </head>
   
@@ -76,7 +76,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#" class="md-skip">
+        <a href="#reading-map" class="md-skip">
           Skip to content
         </a>
       
@@ -519,6 +519,30 @@
 
               
             
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="getting-started/editor.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Interactive Editor</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -533,7 +557,6 @@
   
     
   
-    
   
   
     
@@ -547,7 +570,7 @@
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__current-nested md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
       
         
         
@@ -631,16 +654,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#" class="md-nav__link">
+  <a href="#reading-map" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Overview</span>
+      <span>Reading map</span>
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
+    <nav class="md-nav" aria-label="Reading map">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#source-representation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>1.<wbr> Source representation</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Source representation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="theory/prerequisites.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -649,18 +684,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="theory/existing-works.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Existing Works</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="graphs/concepts.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -669,8 +694,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="graphs/actions.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -679,8 +704,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="modules/index.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -689,28 +714,6 @@
   </a>
   
     <nav class="md-nav" aria-label="Modules">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="modules/index.html#examples" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Examples</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Examples">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="modules/index.html#controlled-adder" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Controlled-<wbr>adder</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Controlled-adder">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -738,17 +741,7 @@
   
 </li>
         
-      </ul>
-    </nav>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
+          <li class="md-nav__item">
   <a href="graphs/blog.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -757,8 +750,24 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compilation-and-physical-realization" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>2.<wbr> Compilation and physical realization</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Compilation and physical realization">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="theory/correlation-surfaces.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -767,8 +776,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="patch-alignment.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -777,8 +786,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="circuit-constructions.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -787,8 +796,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="theory/compilation.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -797,8 +806,24 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#execution-timing-and-verification" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>3.<wbr> Execution, timing, and verification</span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Execution, timing, and verification">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="backends/ir.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -807,8 +832,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="backends/emission.html" class="md-nav__link">
     
     <span class="md-ellipsis">
@@ -816,19 +841,7 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Backend Emission">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="backends/emission.html#custom-backend" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Custom Backend</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Custom Backend">
-      <ul class="md-nav__list">
+</li>
         
           <li class="md-nav__item">
   <a href="backends/vm.html" class="md-nav__link">
@@ -840,8 +853,23 @@
   
 </li>
         
-      </ul>
-    </nav>
+          <li class="md-nav__item">
+  <a href="backends/synchronization.html" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Synchronization</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="backends/verification.html" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Verification and Limitations</span>
+    </span>
+  </a>
   
 </li>
         
@@ -849,14 +877,9 @@
     </nav>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="backends/synchronization.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Synchronization</span>
-    </span>
-  </a>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -926,6 +949,16 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#related-surface-code-compilers" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Related surface-<wbr>code compilers</span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -941,23 +974,98 @@
   
   
   
-  
-    <li class="md-nav__item">
-      <a href="theory/prerequisites.html" class="md-nav__link">
+    
+    
+      
+      
         
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="#reading-map" class="md-nav__link ">
+              
   
   
   <span class="md-ellipsis">
-    <span>Preliminaries</span>
+    <span>Reading map</span>
     
   </span>
   
 
-      </a>
-    </li>
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>Reading map</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="#source-representation" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>1.<wbr> Source representation</span>
+    
+  </span>
   
 
+            </a>
+            
               
+              <label class="md-nav__link " for="__nav_3_2_1" id="__nav_3_2_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            <span>1.<wbr> Source representation</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -967,12 +1075,12 @@
   
   
     <li class="md-nav__item">
-      <a href="theory/existing-works.html" class="md-nav__link">
+      <a href="theory/prerequisites.html" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
-    <span>Existing Works</span>
+    <span>Preliminaries</span>
     
   </span>
   
@@ -1042,17 +1150,14 @@
       
       
         
-          
-          
-        
       
     
     
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_1_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1069,112 +1174,16 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="">
+              <label class="md-nav__link " for="__nav_3_2_1_4" id="__nav_3_2_1_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_3_2_1_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_1_4">
             <span class="md-nav__icon md-icon"></span>
             <span>Modules</span>
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6_1" >
-        
-          
-          <div class="md-nav__link md-nav__container">
-            <a href="modules/index.html#examples" class="md-nav__link ">
-              
-  
-  
-  <span class="md-ellipsis">
-    <span>Examples</span>
-    
-  </span>
-  
-
-            </a>
-            
-              
-              <label class="md-nav__link " for="__nav_3_6_1" id="__nav_3_6_1_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
-          </div>
-        
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_6_1_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6_1">
-            <span class="md-nav__icon md-icon"></span>
-            <span>Examples</span>
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6_1_1" >
-        
-          
-          <div class="md-nav__link md-nav__container">
-            <a href="modules/index.html#controlled-adder" class="md-nav__link ">
-              
-  
-  
-  <span class="md-ellipsis">
-    <span>Controlled-<wbr>adder</span>
-    
-  </span>
-  
-
-            </a>
-            
-              
-              <label class="md-nav__link " for="__nav_3_6_1_1" id="__nav_3_6_1_1_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
-          </div>
-        
-        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_3_6_1_1_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6_1_1">
-            <span class="md-nav__icon md-icon"></span>
-            <span>Controlled-<wbr>adder</span>
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
@@ -1235,24 +1244,6 @@
 
               
             
-          </ul>
-        </nav>
-      
-    </li>
-  
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-  
-
-              
-            
               
                 
   
@@ -1276,6 +1267,63 @@
   
 
               
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="#compilation-and-physical-realization" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>2.<wbr> Compilation and physical realization</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_2" id="__nav_3_2_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            <span>2.<wbr> Compilation and physical realization</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
             
               
                 
@@ -1373,6 +1421,63 @@
 
               
             
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="#execution-timing-and-verification" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    <span>3.<wbr> Execution, timing, and verification</span>
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2_3" id="__nav_3_2_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            <span>3.<wbr> Execution, timing, and verification</span>
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
               
                 
   
@@ -1429,6 +1534,30 @@
   
   
     <li class="md-nav__item">
+      <a href="backends/vm.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>VM Verification</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="backends/synchronization.html" class="md-nav__link">
         
   
@@ -1441,6 +1570,48 @@
 
       </a>
     </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="backends/verification.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Verification and Limitations</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
   
 
               
@@ -1466,10 +1637,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
         
           
-          <label class="md-nav__link" for="__nav_3_15" id="__nav_3_15_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
             
   
   
@@ -1482,8 +1653,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_15">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
             <span class="md-nav__icon md-icon"></span>
             <span>Tutorials</span>
           </label>
@@ -1623,355 +1794,6 @@
       
     </li>
   
-  
-      
-    <li class="md-nav__item md-nav__item--active md-nav__current-toc">
-      
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    <span>User Guide</span>
-    
-  </span>
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="#" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    <span>User Guide</span>
-    
-  </span>
-  
-
-      </a>
-      
-        
-
-  
-
-<nav class="md-nav md-nav--secondary">
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      On this page
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Overview</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="theory/prerequisites.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Preliminaries</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="theory/existing-works.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Existing Works</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="graphs/concepts.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Blocks and Pipes</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="graphs/actions.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Actions</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="modules/index.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Modules</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Modules">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="modules/index.html#examples" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Examples</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Examples">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="modules/index.html#controlled-adder" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Controlled-<wbr>adder</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Controlled-adder">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="modules/adder.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Controlled Addition</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="modules/phase-gradient.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Phase-<wbr>Gradient Rotations</span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="graphs/blog.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>BLOG Format</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="theory/correlation-surfaces.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Correlation Surfaces</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="patch-alignment.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Patch Alignment</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="circuit-constructions.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Circuit Constructions</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="theory/compilation.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Compilation Pipeline</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="backends/ir.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Bloq IR</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="backends/emission.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Backend Emission</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Backend Emission">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="backends/emission.html#custom-backend" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Custom Backend</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Custom Backend">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="backends/vm.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>VM Verification</span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="backends/synchronization.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Synchronization</span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#tutorials" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Tutorials</span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Tutorials">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="tutorials/cnot.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Logical CNOT</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="tutorials/t-cultivation.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>T State Cultivation</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="tutorials/t-gate.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Logical T Gate</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="tutorials/ccz-factory.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>8T-<wbr>1CCZ Distillation Factory</span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="backends/thth.html" class="md-nav__link">
-    
-    <span class="md-ellipsis">
-      <span>Emulate Hardware Synchronization</span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
   
 
     
@@ -2133,6 +1955,30 @@
   
   <span class="md-ellipsis">
     <span>T gate</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gallery/t_gate_structural_branch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>T gate with a structural branch</span>
     
   </span>
   
@@ -2421,6 +2267,102 @@
   
   <span class="md-ellipsis">
     <span>CCZ factory without TELS</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gallery/ccz_2x3x16.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Serial CCZ factory</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gallery/ccz_4x2x12.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>CCZ factory with a selective parity check</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gallery/perfect_3x3x13.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 3×3</span>
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gallery/perfect_2x3x28.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    <span>Ten-<wbr>to-<wbr>two factory, 2×3</span>
     
   </span>
   
@@ -2993,54 +2935,6 @@
   
   
     <li class="md-nav__item">
-      <a href="development/generic-module-scalability.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    <span>Generic module compilation:<wbr> evidence and claim boundary</span>
-    
-  </span>
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="development/classical-storage.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    <span>Classical data and evaluation</span>
-    
-  </span>
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="releasing.html" class="md-nav__link">
         
   
@@ -3115,12 +3009,48 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#" class="md-nav__link">
+  <a href="#reading-map" class="md-nav__link">
     
     <span class="md-ellipsis">
-      <span>Overview</span>
+      <span>Reading map</span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Reading map">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#source-representation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>1.<wbr> Source representation</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compilation-and-physical-realization" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>2.<wbr> Compilation and physical realization</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#execution-timing-and-verification" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>3.<wbr> Execution, timing, and verification</span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3129,6 +3059,16 @@
     
     <span class="md-ellipsis">
       <span>Tutorials</span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related-surface-code-compilers" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span>Related surface-<wbr>code compilers</span>
     </span>
   </a>
   
@@ -3153,101 +3093,174 @@
 
 
 <h1 id="user-guide">User Guide<a class="headerlink" href="#user-guide" title="Link to this heading">¶</a></h1>
-<p>Bloq takes a surface code layout of a logical computation and compiles it into
-a physical program: the quantum circuit and the classical decisions needed to
-run it. This guide follows that path from source to execution.</p>
+<p>Bloq compiles topological surface-code spacetime layouts (<code class="docutils literal notranslate"><span class="pre">BlockGraph</span></code> / <code class="docutils literal notranslate"><span class="pre">BLOG</span></code>)
+into structured physical quantum-classical programs (<strong>Bloq IR</strong>), separating
+logical correlation planning and fault-tolerant template synthesis from
+downstream circuit emission and runtime execution.</p>
 <div class="mermaid-diagram docutils">
 <pre class="mermaid">
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span><code>flowchart LR
-  source[&quot;Block graph&lt;br/&gt;geometry + actions&quot;] --&gt; compile[&quot;Compilation&lt;br/&gt;logical correlations + physical blocks&quot;]
-  compile --&gt; ir[&quot;Bloq IR&lt;br/&gt;operations + dependencies&quot;]
-  ir --&gt; stim[&quot;Stim&lt;br/&gt;static circuit&quot;]
-  ir --&gt; vm[&quot;VM&lt;br/&gt;verification simulator&quot;]
+  source["BlockGraph / BLOG&lt;br/&gt;geometry + modules + actions"] --&gt; compile["Compiler&lt;br/&gt;guarded surfaces + templates + flows"]
+  compile --&gt; ir["Bloq IR (v2)&lt;br/&gt;circuits + detectors + control DAG"]
+  ir --&gt; stim["Stim Emitter&lt;br/&gt;static Stim circuit"]
+  ir --&gt; vm["Bloq VM&lt;br/&gt;noiseless &amp; timed simulation"]
+  ir --&gt; hw["Custom Backend&lt;br/&gt;controller + live decoder"]
 </code></pre></div>
 </div>
 </pre></div>
-<p>The chapters build on each other, so read them in order the first time.</p>
-<p><strong>1. Describe the computation</strong></p>
-<p><a class="reference internal" href="theory/prerequisites.html"><span class="std std-doc">Preliminaries</span></a> reviews the basic concepts the
-rest of the guide relies on. <a class="reference internal" href="theory/existing-works.html"><span class="std std-doc">Existing Works</span></a> compares
-Bloq with related compilers and tools. <a class="reference internal" href="graphs/concepts.html"><span class="std std-doc">Blocks and Pipes</span></a> introduces
-the block graph: blocks placed in spacetime and joined by pipes.
-<a class="reference internal" href="graphs/actions.html"><span class="std std-doc">Actions</span></a> adds named measurements and the decisions that
-depend on them. <a class="reference internal" href="modules/index.html"><span class="std std-doc">Modules</span></a> packages a graph behind a reusable
-quantum and classical interface. <a class="reference internal" href="graphs/blog.html"><span class="std std-doc">BLOG Format</span></a> shows how to
-write and exchange the complete source as text.</p>
-<p><strong>2. Understand compilation</strong></p>
-<p><a class="reference internal" href="theory/correlation-surfaces.html"><span class="std std-doc">Correlation Surfaces</span></a> explains how Bloq tracks
-the signed Pauli relations behind every logical readout and output correction.
-<a class="reference internal" href="patch-alignment.html"><span class="std std-doc">Patch Alignment</span></a> introduces the shared qubit lattice and
-stabilizer placement conventions.
-<a class="reference internal" href="circuit-constructions.html"><span class="std std-doc">Circuit Constructions</span></a> explains the fault-tolerant
-physical circuit design for each block and pipe. <a class="reference internal" href="theory/compilation.html"><span class="std std-doc">Compilation</span></a> ties
-these ingredients together and produces Bloq IR.</p>
-<p><strong>3. Inspect and execute the result</strong></p>
-<p><a class="reference internal" href="backends/ir.html"><span class="std std-doc">Bloq IR</span></a> is the main output of compilation and the input to
-downstream backend compilers. It keeps circuit templates and a dependency graph
-together. Bloq provides convenient APIs to visit and edit the IR, inspect and
-draw it, and save it as text or binary.</p>
-<p><a class="reference internal" href="backends/emission.html"><span class="std std-doc">Backend Emission</span></a> translates the IR for execution. Bloq
-provides a default <a class="reference internal" href="backends/emission.html#stim"><span class="std std-ref">Stim emitter</span></a> for static Clifford
-computations and a simple <a class="reference internal" href="backends/vm.html"><span class="std std-doc">verification VM</span></a> for checking
-dynamic compilation outputs. Practical execution needs a custom backend:</p>
-<table class="docutils data align-default">
-<thead>
-<tr class="row-odd"><th class="head"><p>Program</p></th>
-<th class="head"><p>Execution path</p></th>
-<th class="head"><p>What it preserves</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p>Fixed Clifford computation</p></td>
-<td><p><a class="reference internal" href="backends/emission.html#stim"><span class="std std-ref">Stim emission</span></a></p></td>
-<td><p>Physical gates, measurement records, detectors, and observables</p></td>
-</tr>
-<tr class="row-odd"><td><p>Verify an adaptive measurement or retry protocol</p></td>
-<td><p><a class="reference internal" href="backends/vm.html"><span class="std std-doc">VM verification</span></a></p></td>
-<td><p>Simulated choices, records, retries, and timing</p></td>
-</tr>
-</tbody>
-</table>
-<p><a class="reference internal" href="backends/synchronization.html"><span class="std std-doc">Synchronization</span></a> covers the explicit
-synchronization across logical patches and instructions needed for real hardware
-emulation. It explains how resource preparation, decoding, and classical
-dependencies determine when instructions can execute and where live patches
-must wait.</p>
-<p><strong>4. Walk through real examples</strong></p>
-<p>Building on the topics above, a series of tutorials provides real examples of
-compiling and simulating fault-tolerant surface code computations.</p>
+<h2 id="reading-map">Reading map<a class="headerlink" href="#reading-map" title="Link to this heading">¶</a></h2>
+<h3 id="source-representation"><span id="1-source-representation"></span>1. Source representation<a class="headerlink" href="#source-representation" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><a class="reference internal" href="theory/prerequisites.html"><span class="std std-doc">Preliminaries</span></a> — stabilizer flows, detectors,
+rotated surface-code lattice surgery, spacetime pipe diagrams, correlation
+surfaces, and ZX Pauli webs.</p></li>
+<li><p><a class="reference internal" href="graphs/concepts.html"><span class="std std-doc">Blocks and Pipes</span></a> — spacetime block primitives, physical
+footprints and round counts, variable-height cubes, port roles (including
+<code class="docutils literal notranslate"><span class="pre">Multiplex</span></code> Z-ports), <span class="math notranslate nohighlight">\(Y\)</span>-basis caps, and moving/rotating patches.</p></li>
+<li><p><a class="reference internal" href="graphs/actions.html"><span class="std std-doc">Actions</span></a> — named logical measurements, Boolean bindings,
+selective basis and structural branch resolution, Pauli feedback, shot
+discard, and causal <code class="docutils literal notranslate"><span class="pre">ActionDag</span></code> dependencies.</p></li>
+<li><p><a class="reference internal" href="modules/index.html"><span class="std std-doc">Modules</span></a> — reusable definitions, typed quantum and
+classical interfaces, rigid-body instance transforms, and multi-stage case
+studies (<a class="reference internal" href="modules/adder.html"><span class="std std-doc">Controlled Addition</span></a>,
+<a class="reference internal" href="modules/phase-gradient.html"><span class="std std-doc">Phase-Gradient Rotations</span></a>).</p></li>
+<li><p><a class="reference internal" href="graphs/blog.html"><span class="std std-doc">BLOG Format</span></a> — complete grammar and canonical serialization
+semantics of <code class="docutils literal notranslate"><span class="pre">BLOG</span> <span class="pre">1.0</span></code>.</p></li>
+</ul>
+<div class="toctree-wrapper compound">
+</div>
+<h3 id="compilation-and-physical-realization"><span id="2-compilation-and-physical-realization"></span>2. Compilation and physical realization<a class="headerlink" href="#compilation-and-physical-realization" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><a class="reference internal" href="theory/correlation-surfaces.html"><span class="std std-doc">Correlation Surfaces</span></a> — ZX translation,
+ROBDD-guarded <span class="math notranslate nohighlight">\(\mathbb{F}_2\)</span> seam elimination, exact Pauli sign accounting,
+certified native <span class="math notranslate nohighlight">\(T\)</span>-readout gauges, causal readout waves, and echelon output
+Pauli frames.</p></li>
+<li><p><a class="reference internal" href="patch-alignment.html"><span class="std std-doc">Patch Alignment</span></a> — fixed-bulk versus fixed-boundary
+checkerboard conventions and physical doubled-lattice coordinates.</p></li>
+<li><p><a class="reference internal" href="circuit-constructions.html"><span class="std std-doc">Circuit Constructions</span></a> — fault-tolerant physical
+schedules, CNOT hook orientations, boundary flows, and certified fault
+distances for representative constructions.</p></li>
+<li><p><a class="reference internal" href="theory/compilation.html"><span class="std std-doc">Compilation Pipeline</span></a> — the seven compiler stages from
+structural validation and module certification through live-seam protection
+and IR finalization.</p></li>
+</ul>
+<div class="toctree-wrapper compound">
+</div>
+<h3 id="execution-timing-and-verification"><span id="3-execution-timing-and-verification"></span>3. Execution, timing, and verification<a class="headerlink" href="#execution-timing-and-verification" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><a class="reference internal" href="backends/ir.html"><span class="std std-doc">Bloq IR</span></a> — shared pools (templates, detector bundles, readout
+recipes), level-local node and edge semantics, text/binary v2 formats,
+query/edit APIs, and consumer invariants.</p></li>
+<li><p><a class="reference internal" href="backends/emission.html"><span class="std std-doc">Backend Emission</span></a> — static Stim circuit emission,
+noise annotation, moment alignment, pure-Rust Stim circuit remapping, and
+custom hardware backend requirements.</p></li>
+<li><p><a class="reference internal" href="backends/vm.html"><span class="std std-doc">VM Verification</span></a> — untimed noiseless physical channel
+verification (<code class="docutils literal notranslate"><span class="pre">run_noiseless</span></code>) and timed causal simulation (<code class="docutils literal notranslate"><span class="pre">lower_vm</span></code>) over
+the factored <code class="docutils literal notranslate"><span class="pre">bloq_sim</span></code> engine.</p></li>
+<li><p><a class="reference internal" href="backends/synchronization.html"><span class="std std-doc">Synchronization</span></a> — seam padding templates,
+transactional memory-round insertion, and static versus dynamic waiting for
+resource factories and decoder latency.</p></li>
+<li><p><a class="reference internal" href="backends/verification.html"><span class="std std-doc">Verification and Limitations</span></a> — formal comparison
+of logical QuiZX checks, IR validation, Clifford flow checks, physical VM
+execution, Clifford distance proxies, and DEM fault-distance certificates.</p></li>
+</ul>
 <div class="toctree-wrapper compound">
 </div>
 <h2 id="tutorials">Tutorials<a class="headerlink" href="#tutorials" title="Link to this heading">¶</a></h2>
 <table class="docutils data align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Tutorial</p></th>
-<th class="head"><p>Focus</p></th>
+<th class="head"><p>Scope</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><a class="reference internal" href="tutorials/cnot.html"><span class="std std-doc">Logical CNOT</span></a></p></td>
-<td><p>API authoring, correlations, filling, Stim emission, and decoding</p></td>
+<td><p>Programmatic graph construction, correlation inspection, port auto-filling, noisy Stim sampling, and PyMatching decoding</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="tutorials/t-cultivation.html"><span class="std std-doc">T State Cultivation</span></a></p></td>
-<td><p>Preparing a T resource state and its acceptance–quality tradeoff</p></td>
+<td><p>Isolated <code class="docutils literal notranslate"><span class="pre">T</span></code> cultivation-and-escape compilation and GAP-threshold acceptance versus infidelity calibration</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="tutorials/t-gate.html"><span class="std std-doc">Logical T Gate</span></a></p></td>
-<td><p>Gate teleportation, adaptive measurement, and retries</p></td>
+<td><p>Adaptive gate teleportation, calibrated <span class="math notranslate nohighlight">\(T\)</span>-source noise proxies, and offline path-postselected characterization</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="tutorials/ccz-factory.html"><span class="std std-doc">8T-1CCZ Distillation Factory</span></a></p></td>
-<td><p>Resource errors, circuit noise, and factory response</p></td>
+<td><p>Conventional (<span class="math notranslate nohighlight">\(4\times 3\times 6\)</span>) versus TELS (<span class="math notranslate nohighlight">\(4\times 3\times 7\)</span>) magic-state factory compilation and error decomposition</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="backends/thth.html"><span class="std std-doc">Emulate Hardware Synchronization</span></a></p></td>
-<td><p>Backend timing controls, decoder waits, and live-patch protection with THTH</p></td>
+<td><p>Cross-gate readout causality, decoder latency, factory retry holds, and live-patch QEC protection on <code class="docutils literal notranslate"><span class="pre">THTH</span></code></p></td>
 </tr>
 </tbody>
 </table>
 <div class="toctree-wrapper compound">
 </div>
+<h2 id="related-surface-code-compilers">Related surface-code compilers<a class="headerlink" href="#related-surface-code-compilers" title="Link to this heading">¶</a></h2>
+<p>Several open-source frameworks lower logical surface-code descriptions into
+simulatable physical circuits under different input abstractions and control
+assumptions:</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Compiler</p></th>
+<th class="head"><p>Input abstraction</p></th>
+<th class="head"><p>Primary target</p></th>
+<th class="head"><p>Scope relative to Bloq</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Bloq</strong></p></td>
+<td><p>Hierarchical <code class="docutils literal notranslate"><span class="pre">BlockGraph</span></code> + actions (<code class="docutils literal notranslate"><span class="pre">BLOG</span></code>)</p></td>
+<td><p>Bloq IR <span class="math notranslate nohighlight">\(\to\)</span> Stim / Bloq VM</p></td>
+<td><p>Dynamic Clifford+<span class="math notranslate nohighlight">\(T\)</span> layouts (cultivation retries, guarded basis/geometry selection, compositional guarded surfaces, walking/rotation/<span class="math notranslate nohighlight">\(Y\)</span> primitives)</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://github.com/tqec/tqec">TQEC</a><a class="footnote-reference brackets" href="#rel-tqec" id="id1" role="doc-noteref"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></a></p></td>
+<td><p>Static block graph</p></td>
+<td><p>Stim</p></td>
+<td><p>Static Clifford cubes and pipes; direct architectural predecessor of Bloq</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://github.com/John-YuehanZhang/CircLS">CircLS</a><a class="footnote-reference brackets" href="#rel-circls" id="id2" role="doc-noteref"><span class="fn-bracket">[</span>2<span class="fn-bracket">]</span></a></p></td>
+<td><p>Pauli-product measurements (QASM)</p></td>
+<td><p>Stim</p></td>
+<td><p>Automated PPM routing and dynamic patch allocation for static Clifford circuits and Clifford <span class="math notranslate nohighlight">\(T\)</span>-proxies</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://github.com/Deltakit/deltakit-compile">Deltakit</a><a class="footnote-reference brackets" href="#rel-deltakit" id="id3" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a></p></td>
+<td><p>Logical QEC assembly</p></td>
+<td><p>Stim</p></td>
+<td><p>Plaquette-level patch lowering focused on memory experiments</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://github.com/entropicalabs/el-loom">Loom</a><a class="footnote-reference brackets" href="#rel-loom" id="id4" role="doc-noteref"><span class="fn-bracket">[</span>4<span class="fn-bracket">]</span></a></p></td>
+<td><p>Stabilizer code blocks + lattice operations</p></td>
+<td><p>Stim / QASM / circuit backends</p></td>
+<td><p>Multi-code lattice operations (injection, movement, rotation); Stim export covers Clifford schedules without built-in cultivation retry regions</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://github.com/ORNL-QCI/TISCC">TISCC</a><a class="footnote-reference brackets" href="#rel-tiscc" id="id5" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a></p></td>
+<td><p>Logical patch instructions</p></td>
+<td><p>Ion-trap gate/transport schedules + Stim</p></td>
+<td><p>Trapped-ion architecture targeting static schedules with transversal Hadamard and Pauli operations and state injection</p></td>
+</tr>
+</tbody>
+</table>
+<hr class="footnotes docutils" />
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="rel-tqec" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></span>
+<p>A. Suau et al., <em>tqec: A Python package for topological quantum error correction</em>, <a class="reference external" href="https://doi.org/10.21105/joss.09142">JOSS <strong>11</strong>, 9142 (2026)</a>. <a class="footnote-backlink reference internal" href="#id1" title="Back to citation 1">↩</a></p>
+</aside>
+<aside class="footnote brackets" id="rel-circls" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>2<span class="fn-bracket">]</span></span>
+<p>J. Y. Zhang, <em>CircLS: Compiling Lattice Surgery to Physical Circuits with Dynamic Allocation</em>, <a class="reference external" href="https://arxiv.org/abs/2608.23819">arXiv:2608.23819 (2026)</a>, Sections 2.2, 3, and 6.1. <a class="footnote-backlink reference internal" href="#id2" title="Back to citation 1">↩</a></p>
+</aside>
+<aside class="footnote brackets" id="rel-deltakit" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></span>
+<p>Riverlane, <a class="reference external" href="https://deltakit-docs.riverlane.com/en/stable/deltakit_compile/logical_assembly_api/index.html">Deltakit logical assembly documentation</a> and <a class="reference external" href="https://github.com/Deltakit/deltakit-compile">compiler</a> (see <a class="reference external" href="https://github.com/Deltakit/deltakit-compile/blob/e242562f1387b7efdff23d2bc7ea351f8b6edd03/src/deltakit_compile/passes/patch_lowering/rotated_surface/patch_to_plaquettes.py#L419">patch_to_plaquettes.py</a> and <a class="reference external" href="https://github.com/Deltakit/deltakit-compile/blob/e242562f1387b7efdff23d2bc7ea351f8b6edd03/src/deltakit_compile/passes/logical_assembly/pipeline.py#L69">pipeline.py</a>). <a class="footnote-backlink reference internal" href="#id3" title="Back to citation 1">↩</a></p>
+</aside>
+<aside class="footnote brackets" id="rel-loom" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>4<span class="fn-bracket">]</span></span>
+<p>Entropica Labs, <a class="reference external" href="https://loom-api-docs.entropicalabs.com/">Loom documentation</a> and <a class="reference external" href="https://github.com/entropicalabs/el-loom">implementation</a> (see <a class="reference external" href="https://github.com/entropicalabs/el-loom/blob/4eae58039ab8d31236c728bcb26ddf4ed699c5e1/src/loom/executor/eka_to_qasm_converter.py#L73">eka_to_qasm_converter.py</a> and <a class="reference external" href="https://github.com/entropicalabs/el-loom/blob/4eae58039ab8d31236c728bcb26ddf4ed699c5e1/src/loom_rotated_surface_code/applicator/rsc_applicator.py#L51">rsc_applicator.py</a>). <a class="footnote-backlink reference internal" href="#id4" title="Back to citation 1">↩</a></p>
+</aside>
+<aside class="footnote brackets" id="rel-tiscc" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></span>
+<p>T. LeBlond et al., <em>TISCC: A Surface Code Compiler and Resource Estimator for Trapped Ion Processors</em>, <a class="reference external" href="https://arxiv.org/abs/2311.10687">arXiv:2311.10687 (2023)</a> and <a class="reference external" href="https://github.com/ORNL-QCI/TISCC">implementation</a> (<a class="reference external" href="https://github.com/ORNL-QCI/TISCC/blob/1212aecf58b8cad7b3cd0a8069d596d147af37af/src/logicalqubit.cpp#L860">state injection</a>, <a class="reference external" href="https://github.com/ORNL-QCI/TISCC/blob/1212aecf58b8cad7b3cd0a8069d596d147af37af/include/TISCC/instruction.hpp#L157">Stim export</a>). <a class="footnote-backlink reference internal" href="#id5" title="Back to citation 1">↩</a></p>
+</aside>
+</aside>
 
 
 
@@ -3298,7 +3311,7 @@ compiling and simulating fault-tolerant surface code computations.</p>
   
     Created using
     <a href="https://www.sphinx-doc.org/" target="_blank" rel="noopener">Sphinx</a>
-    8.1.3.
+    9.1.1.
      and
     <a href="https://github.com/jbms/sphinx-immaterial/" target="_blank" rel="noopener">Sphinx-Immaterial</a>
   
@@ -3318,9 +3331,9 @@ compiling and simulating fault-tolerant surface code computations.</p>
     <script id="__config" type="application/json">{"base": ".", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.highlight", "content.tabs.link", "content.code.copy"], "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
     
       
-        <script src="_static/sphinx_immaterial_theme.32136f45f91ae6956.min.js?v=a7a9472a"></script>
+        <script src="_static/sphinx_immaterial_theme.ce3f826234c1e494c.min.js?v=6917d573"></script>
         <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
-        <script id="MathJax-script" src="_static/mathjax/tex-mml-chtml.js?v=cadf963e"></script>
+        <script id="MathJax-script" src="_static/mathjax/tex-mml-chtml.js"></script>
         <script src="_static/versions.js?v=2f43aabb"></script>
         <script src="_static/graph-viewer.js?v=b2321b27"></script>
     

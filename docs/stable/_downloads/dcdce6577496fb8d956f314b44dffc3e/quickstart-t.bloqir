@@ -1,4 +1,4 @@
-BLOQIR 1
+BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
@@ -6,41 +6,37 @@ logical-output (0,0,2) instance i7 x X(1,3)*X(3,3)*X(5,3) z Z(3,1)*Z(3,3)*Z(3,5)
 
 template t0 {
   circuit {
-    RX (5,-3) (3,-3) (3,-1) (1,-3) (6,-4) (3,-5) (5,-1) (2,-4) (2,-6) (0,-2)
-    R (4,-4) (4,-2) (2,-2)
+    RX (5,-1) (5,-3) (3,-1) (4,-2)
+    R (3,-3) (1,-1) (6,-4) (2,-4) (2,-6) (2,-2) (3,-5) (4,-4)
     TICK
-    CX (5,-3) (4,-4) (3,-3) (4,-2) (3,-1) (2,-2)
+    T (5,-1)
     TICK
-    CX (5,-3) (4,-2) (3,-3) (2,-2)
+    CX (4,-2) (3,-3)
     TICK
-    CX (3,-3) (4,-4) (3,-1) (4,-2) (1,-3) (2,-2) (6,-4) (5,-3)
+    CX (3,-3) (2,-4) (4,-2) (5,-1)
     TICK
-    CX (3,-5) (4,-4) (5,-1) (4,-2) (2,-4) (1,-3) (5,-3) (6,-4)
+    CX (3,-3) (4,-4) (5,-1) (4,-2)
     TICK
-    CX (2,-4) (3,-5) (4,-2) (5,-1) (2,-2) (1,-3)
+    CX (3,-1) (4,-2) (3,-3) (2,-2) (5,-3) (4,-4)
     TICK
-    CX (4,-4) (3,-5) (1,-3) (2,-4)
+    CX (2,-2) (3,-3) (4,-4) (3,-5) (5,-3) (4,-2)
     TICK
-    CX (3,-5) (2,-4)
+    CX (3,-5) (4,-4) (3,-1) (2,-2) (4,-2) (3,-3) (5,-3) (6,-4)
     TICK
-    T (2,-4)
+    CX (3,-5) (2,-6) (2,-2) (1,-1) (3,-3) (4,-2) (6,-4) (5,-3)
     TICK
-    CX (3,-5) (2,-4)
+    CX (2,-6) (3,-5) (1,-1) (2,-2) (2,-4) (3,-3)
     TICK
-    CX (1,-3) (2,-4)
-    TICK
-    CX (2,-6) (3,-5) (0,-2) (1,-3)
-    TICK
-    CX (3,-5) (2,-6) (1,-3) (0,-2)
+    CX (3,-3) (2,-4)
     TICK
     RX (1,-3)
-    R (2,-2) (1,-1)
+    R (2,-2) (0,-2)
     RX (4,-2)
     R (5,-3)
     RX (3,-5)
     R (4,-4) (5,-5)
     TICK
-    CX (0,-2) (1,-1) (1,-3) (2,-2) (4,-2) (5,-3) (3,-5) (4,-4) (6,-4) (5,-5)
+    CX (1,-1) (0,-2) (1,-3) (2,-2) (4,-2) (5,-3) (3,-5) (4,-4) (6,-4) (5,-5)
     TICK
     CX (3,-1) (2,-2) (0,-2) (1,-3) (5,-1) (4,-2) (6,-4) (5,-3) (2,-6) (3,-5) (3,-3) (4,-4)
     TICK
@@ -456,16 +452,33 @@ template t4 {
 
 template t5 {
   circuit {
-    MX (1,1):m0 (3,1):m1 (5,1):m2 (1,3):m3 (3,3):m4 (5,3):m5 (1,5):m6 (3,5):m7 (5,5):m8
+    R (2,0) (4,2) (2,4) (4,6)
+    RX (2,2) (6,2) (0,4) (4,4)
+    TICK
+    CX (1,1) (2,0) (2,2) (1,3) (3,3) (4,2) (6,2) (5,3) (1,5) (2,4) (4,4) (3,5)
+    TICK
+    CX (3,1) (2,0) (2,2) (1,1) (5,3) (4,2) (6,2) (5,1) (3,5) (2,4) (4,4) (3,3)
+    TICK
+    CX (2,2) (3,3) (3,1) (4,2) (0,4) (1,5) (1,3) (2,4) (4,4) (5,5) (3,5) (4,6)
+    TICK
+    CX (2,2) (3,1) (5,1) (4,2) (0,4) (1,3) (3,3) (2,4) (4,4) (5,3) (5,5) (4,6)
+    TICK
+    M (2,0):m0 (4,2):m1 (2,4):m2 (4,6):m3
+    MX (2,2):m4 (6,2):m5 (0,4):m6 (4,4):m7
+    MX (1,1):m8 (3,1):m9 (5,1):m10 (1,3):m11 (3,3):m12 (5,3):m13 (1,5):m14 (3,5):m15 (5,5):m16
   }
-  flow Z(1,1)*Z(3,1) -> _ center (2,0) discard
-  flow Z(1,3)*Z(1,5)*Z(3,3)*Z(3,5) -> _ center (2,4) discard
-  flow Z(3,1)*Z(3,3)*Z(5,1)*Z(5,3) -> _ center (4,2) discard
-  flow Z(3,5)*Z(5,5) -> _ center (4,6) discard
-  flow X(1,1)*X(1,3)*X(3,1)*X(3,3) -> _ meas m0*m1*m3*m4 center (2,2)
-  flow X(5,1)*X(5,3) -> _ meas m2*m5 center (6,2)
-  flow X(1,3)*X(1,5) -> _ meas m3*m6 center (0,4)
-  flow X(3,3)*X(3,5)*X(5,3)*X(5,5) -> _ meas m4*m5*m7*m8 center (4,4)
+  detector m4*m8*m9*m11*m12 @ (2,2)
+  detector m5*m10*m13 @ (6,2)
+  detector m6*m11*m14 @ (0,4)
+  detector m7*m12*m13*m15*m16 @ (4,4)
+  flow Z(1,1)*Z(3,1) -> _ meas m0 center (2,0)
+  flow Z(3,1)*Z(3,3)*Z(5,1)*Z(5,3) -> _ meas m1 center (4,2)
+  flow Z(1,3)*Z(1,5)*Z(3,3)*Z(3,5) -> _ meas m2 center (2,4)
+  flow Z(3,5)*Z(5,5) -> _ meas m3 center (4,6)
+  flow X(1,1)*X(1,3)*X(3,1)*X(3,3) -> _ meas m4 center (2,2)
+  flow X(5,1)*X(5,3) -> _ meas m5 center (6,2)
+  flow X(1,3)*X(1,5) -> _ meas m6 center (0,4)
+  flow X(3,3)*X(3,5)*X(5,3)*X(5,5) -> _ meas m7 center (4,4)
 }
 
 template t6 {
@@ -709,10 +722,14 @@ bundle b2 owners t3 t7 {
 }
 
 bundle b3 owners t4 t5 {
-  detector o0:m26*o1:m0*o1:m1*o1:m3*o1:m4 @ (2,2)
-  detector o0:m27*o1:m2*o1:m5 @ (6,2)
-  detector o0:m28*o0:m31*o0:m32*o1:m3*o1:m6 @ (0,4)
-  detector o0:m29*o1:m4*o1:m5*o1:m7*o1:m8 @ (4,4)
+  detector o0:m20*o1:m0 @ (2,0)
+  detector o0:m22*o1:m1 @ (4,2)
+  detector o0:m23*o1:m2 @ (2,4)
+  detector o0:m25*o1:m3 @ (4,6)
+  detector o0:m26*o1:m4 @ (2,2)
+  detector o0:m27*o1:m5 @ (6,2)
+  detector o0:m28*o0:m31*o0:m32*o1:m6 @ (0,4)
+  detector o0:m29*o1:m7 @ (4,4)
 }
 
 bundle b4 owners t4 t6 {
@@ -724,6 +741,30 @@ bundle b4 owners t4 t6 {
   detector o0:m20*o1:m6 @ (2,0)
   detector o0:m22*o1:m8 @ (4,2)
   detector o0:m28*o0:m31*o0:m32*o1:m9 @ (0,4)
+}
+
+recipe r0 {
+  operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4)
+}
+
+recipe r1 {
+  operators i2 input Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r2 {
+  operators i2 input X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r3 {
+  operators i7 output X(1,3)*X(3,3)*X(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(3,1)*Z(3,3)*Z(3,5)
+}
+
+recipe r5 {
+  measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51
 }
 
 graph {
@@ -781,13 +822,18 @@ graph {
   n5 compute in0
   n6 compute parity(1, in0)
   n7 compute in0 from selector selective%20%5B1%2C0%2C2%5D
-  n13 observable 2 measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51*i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 operators i1 input Z(9,-1)*Z(10,-6)*Z(10,-4), i2 input Z(3,1)*Z(3,3)*Z(3,5) from action 0
-  n15 observable fragment measurements i1:m15*i1:m39*i1:m41*i1:m49*i1:m51*i6:m2*i6:m4*i6:m5*i6:m6*i6:m7 operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
-  n17 observable fragment measurements i5:m3*i5:m4*i5:m5 operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
-  n23 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 operators i2 input X(1,3)*X(3,3)*X(5,3), i7 output X(1,3)*X(3,3)*X(5,3) from generator 3
-  n24 compute in0 from frame z (0,0,2)
-  n26 observable 4 operators i2 input Z(3,1)*Z(3,3)*Z(3,5), i7 output Z(3,1)*Z(3,3)*Z(3,5) from generator 4
-  n27 compute in0 from frame x (0,0,2)
+  n8 observable 2 measurements i3:m1*i3:m2*i3:m4*i3:m5*i4:m0*i4:m1*i4:m3*i4:m4 recipes r0 r1 r5 from action 0
+  n9 observable fragment recipes r5 when v1
+  n10 observable fragment operators i1 input X(9,-1)*X(11,-1)*X(13,-1) when v0
+  n11 observable fragment operators i1 input Y(9,-1)*Z(10,-6)*Z(10,-4)*X(11,-1)*X(13,-1) when v0
+  n12 observable 3 measurements i1:m0*i1:m2*i1:m53*i1:m54*i3:m31 from generator 3
+  n13 compute in0 from frame z (0,0,2)
+  n14 observable 4 recipes r1 r4 from generator 4
+  n15 compute in0 from frame x (0,0,2)
+  n16 observable fragment measurements i5:m11*i5:m12*i5:m13 when v0
+  n17 observable fragment measurements i6:m2*i6:m4*i6:m5*i6:m6*i6:m7 when v0
+  n18 observable fragment recipes r2
+  n19 observable fragment recipes r3
   n5 -> n6 value 0
   n6 -> n7 value 0
   n6 -> n2 value 0
@@ -800,19 +846,28 @@ graph {
   n4 -> n1 order
   n1 -> n3 order
   n1 -> n2 order
-  n5 -> n15 value 0
-  n4 -> n15 order
-  n6 -> n17 value 0
+  n5 -> n9 value 1
+  n6 -> n10 value 0
+  n5 -> n11 value 0
+  n12 -> n13 value 0
+  n14 -> n15 value 0
+  n8 -> n5 value 0
+  n6 -> n16 value 0
+  n2 -> n16 order
+  n5 -> n17 value 0
   n2 -> n17 order
-  n15 -> n23 compose 1
-  n17 -> n23 compose 3
-  n23 -> n24 value 0
-  n26 -> n27 value 0
-  n13 -> n5 value 0
-  n4 -> n13 order
-  n1 -> n13 order
-  n4 -> n23 order
-  n2 -> n15 order
-  n3 -> n23 order
-  n3 -> n26 order
+  n1 -> n8 order
+  n4 -> n12 order
+  n1 -> n12 order
+  n16 -> n12 compose 0
+  n17 -> n12 compose 1
+  n9 -> n12 compose 2
+  n10 -> n12 compose 3
+  n11 -> n12 compose 4
+  n18 -> n12 compose 5
+  n19 -> n12 compose 6
+  n4 -> n8 order
+  n4 -> n9 order
+  n3 -> n14 order
+  n3 -> n19 order
 }

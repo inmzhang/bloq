@@ -1,4 +1,4 @@
-BLOQIR 1
+BLOQIR 2
 metadata bloq_compile.code_distance u64 3
 metadata bloq_compile.convention string fixed-bulk
 logical-input (0,0,0) instance i2 x X(3,1)*X(3,3)*X(3,5) z Z(1,3)*Z(3,3)*Z(5,3)
@@ -619,6 +619,38 @@ bundle b6 owners t1 t6 {
   detector o0:m23*o1:m7 @ (2,6)
 }
 
+recipe r0 {
+  operators i0 input X(11,9)*X(11,11)*X(11,13)
+}
+
+recipe r1 {
+  operators i7 output X(11,9)*X(11,11)*X(11,13)
+}
+
+recipe r2 {
+  operators i0 input Z(9,11)*Z(11,11)*Z(13,11)
+}
+
+recipe r3 {
+  operators i2 input Z(1,3)*Z(3,3)*Z(5,3)
+}
+
+recipe r4 {
+  operators i7 output Z(9,11)*Z(11,11)*Z(13,11)
+}
+
+recipe r5 {
+  operators i2 input X(3,1)*X(3,3)*X(3,5)
+}
+
+recipe r6 {
+  operators i9 output X(3,1)*X(3,3)*X(3,5)
+}
+
+recipe r7 {
+  operators i9 output Z(1,3)*Z(3,3)*Z(5,3)
+}
+
 graph {
   n0 quantum {
     instance i0 t0 @ (8,8) from block (1,1,0)
@@ -661,14 +693,14 @@ graph {
     use b6 i8 i9 @ (0,0)
     from blocks (0,0,3)
   }
-  n10 observable 0 operators i0 input X(11,9)*X(11,11)*X(11,13), i7 output X(11,9)*X(11,11)*X(11,13) from generator 0
-  n11 compute in0 from frame z (1,1,3)
-  n18 observable 1 measurements i3:m2*i3:m3*i3:m4*i3:m5*i4:m0*i4:m1*i4:m2*i4:m3*i5:m34*i5:m35*i5:m36*i5:m37 operators i0 input Z(9,11)*Z(11,11)*Z(13,11), i2 input Z(1,3)*Z(3,3)*Z(5,3), i7 output Z(9,11)*Z(11,11)*Z(13,11) from generator 1
-  n19 compute in0 from frame x (1,1,3)
-  n25 observable 2 measurements i3:m31*i5:m4*i5:m6*i5:m7*i5:m9*i6:m4*i6:m6*i6:m7*i6:m9 operators i0 input X(11,9)*X(11,11)*X(11,13), i2 input X(3,1)*X(3,3)*X(3,5), i9 output X(3,1)*X(3,3)*X(3,5) from generator 2
-  n26 compute in0 from frame z (0,0,3)
-  n28 observable 3 operators i2 input Z(1,3)*Z(3,3)*Z(5,3), i9 output Z(1,3)*Z(3,3)*Z(5,3) from generator 3
-  n29 compute in0 from frame x (0,0,3)
+  n8 observable 0 recipes r0 r1 from generator 0
+  n9 compute in0 from frame z (1,1,3)
+  n10 observable 1 measurements i3:m2*i3:m3*i3:m4*i3:m5*i4:m0*i4:m1*i4:m2*i4:m3*i5:m34*i5:m35*i5:m36*i5:m37 recipes r2 r3 r4 from generator 1
+  n11 compute in0 from frame x (1,1,3)
+  n12 observable 2 measurements i3:m31*i5:m4*i5:m6*i5:m7*i5:m9*i6:m4*i6:m6*i6:m7*i6:m9 recipes r0 r5 r6 from generator 2
+  n13 compute in0 from frame z (0,0,3)
+  n14 observable 3 recipes r3 r7 from generator 3
+  n15 compute in0 from frame x (0,0,3)
   n0 -> n1 quantum (1,1,0)>(1,1,1) padding offset (8,8) one t7 loop t8
   n1 -> n4 quantum (1,1,1)>(1,1,2) padding offset (8,8) one t7 loop t8
   n2 -> n3 quantum (0,0,0)>(0,0,1) padding offset (0,0) one t7 loop t8
@@ -683,13 +715,13 @@ graph {
   n3 -> n6 order
   n4 -> n5 order
   n6 -> n7 order
+  n8 -> n9 value 0
   n10 -> n11 value 0
-  n18 -> n19 value 0
-  n25 -> n26 value 0
-  n28 -> n29 value 0
+  n12 -> n13 value 0
+  n14 -> n15 value 0
+  n4 -> n12 order
+  n5 -> n8 order
   n5 -> n10 order
-  n5 -> n18 order
-  n4 -> n25 order
-  n7 -> n25 order
-  n7 -> n28 order
+  n7 -> n12 order
+  n7 -> n14 order
 }

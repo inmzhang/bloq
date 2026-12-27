@@ -90,7 +90,7 @@ def simulate(archive, factory, distance, q, shots):
             f"Z_ERROR({q:.17g})", physical)
         if count != 8:
             raise ValueError("expected eight independent logical T-source errors")
-        program = clifft.compile(physical, hir_passes=None, bytecode_passes=None)
+        program = clifft.compile(physical, hir_passes=None)
         companion = stim.Circuit(read(spec["decoder_file"]).decode("ascii"))
         converter = companion.compile_m2d_converter()
         matching = pymatching.Matching.from_detector_error_model(
@@ -100,7 +100,8 @@ def simulate(archive, factory, distance, q, shots):
             batch = min(1024, shots - start)
             identity = f"7:{directory}:{q:.17g}:{path}:{start}".encode("ascii")
             seed = int.from_bytes(hashlib.sha256(identity).digest()[:8], "little")
-            sample = clifft.sample_survivors(program, shots=batch, seed=seed, keep_records=True)
+            sample = clifft.sample_survivors(program, shots=batch, seed=seed, keep_records=True,
+                                              threads=1)
             assert sample.total_shots == batch and sample.discards == 0
             assert len(sample.measurements) == batch
             virtual = np.zeros((batch, spec["virtual_measurements"]), dtype=bool)
@@ -157,7 +158,6 @@ def main():
     with args.circuits.open("rb") as file:
         if hashlib.file_digest(file, "sha256").hexdigest() != BUNDLE_SHA256:
             parser.error("circuit bundle hash mismatch")
-    clifft.set_num_threads(1)
     distance = 9
     with args.output.open("x") as file, ZipFile(args.circuits) as archive:
         for factory in ["non-tels", "tels"]:

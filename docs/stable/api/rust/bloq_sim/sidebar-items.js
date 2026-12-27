@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Gate1Q","Instruction","Pauli","PauliBasis","SimError"],"struct":["BatchOutcome","MeasureResult","PauliString","SimRng","TableauSimulator"]};
