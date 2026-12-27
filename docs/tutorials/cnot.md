@@ -9,10 +9,10 @@ Download {download}`tutorial_cnot.py <../examples/tutorial_cnot.py>` and run it
 with the published release in an isolated environment.
 
 ```sh
-uv run --no-project --with "bloq-py==0.2.0" --with stim --with pymatching python tutorial_cnot.py
+uv run --no-project --with "bloq-py==0.3.0" --with stim --with pymatching python tutorial_cnot.py
 ```
 
-To reproduce the development site's `BLOQIR 2` output, run from the root of a
+To run the same example from source, use the root of a
 [source checkout](../getting-started/installation.md#source-and-development-setup).
 Add PyMatching for this run because the development dependencies omit it.
 

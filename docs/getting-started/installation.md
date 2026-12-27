@@ -1,16 +1,15 @@
 # Installation
 
 :::{important}
-**Matching documentation and package versions.** The latest published release is
-**`0.2.0`** ([GitHub Release `v0.2.0`](https://github.com/inmzhang/bloq/releases/tag/v0.2.0);
-select `Stable` or `v0.2.0` in the documentation header's version menu), which
-serializes Bloq IR version 1. The development documentation at `/docs/dev/`
-tracks `main` (`0.2.1-dev`), which introduces `BLOQIR 2`, `bloq::viz`, and
-`bloq::sim`. To run unreleased `dev` APIs or exchange `BLOQIR 2` artifacts,
-build from a [source checkout](#source-and-development-setup).
+**Matching documentation and package versions.** Choose `Stable` or `v0.3.0`
+in the documentation version menu for the packages below.
+[Release v0.3.0](https://github.com/inmzhang/bloq/releases/tag/v0.3.0)
+reads and writes only Bloq IR version 2. Recompile older artifacts from
+their BLOG source. For changes on `main`, use the development documentation
+and a [source checkout](#source-and-development-setup).
 :::
 
-## Published release (`0.2.0`)
+## Published release (`0.3.0`)
 
 ### Python package (`bloq-py`)
 
@@ -21,32 +20,31 @@ unrelated `bloq` distribution from PyPI in the same environment.
 ::::{md-tab-set}
 :::{md-tab-item} uv
 ```sh
-uv add "bloq-py==0.2.0"
+uv add "bloq-py==0.3.0"
 ```
 :::
 :::{md-tab-item} pip
 ```sh
-pip install "bloq-py==0.2.0"
+pip install "bloq-py==0.3.0"
 ```
 :::
 ::::
 
 Prebuilt `abi3` wheels are published for Linux `x86_64` (`manylinux`), macOS
-`arm64` (Apple Silicon), and Windows `x86_64`. Other platforms build `0.2.0`
-from its source distribution and require Rust 1.98.0+ and a C++ toolchain (the
-C++ requirement is removed on `main` starting after `0.2.0`).
+`arm64` (Apple Silicon), and Windows `x86_64`. Building from the source
+distribution requires Rust 1.100.0 or newer. Python builds use the pure Rust
+Stim emitter and require no C++ compiler.
 
 ### Rust library (`bloq`)
 
-Requires Rust 1.98.0 or newer:
+Requires Rust 1.100.0 or newer:
 
 ```sh
-cargo add bloq@=0.2.0
+cargo add bloq@=0.3.0
 ```
 
 See [Rust Feature Flags](../guide.md#cargo-feature-flags) for optional Cargo
-features on the development branch (`0.2.0` uses `gltf` prior to the `bloq_viz`
-and `bloq_sim` extractions).
+features, including `viz` for glTF and HTML viewers and `sim` for simulation.
 
 ### Command-line interface (`bloq`)
 
@@ -56,17 +54,17 @@ The `bloq` CLI is included in `bloq-py` and distributed separately as the native
 ::::{md-tab-set}
 :::{md-tab-item} uv
 ```sh
-uv tool install "bloq-py==0.2.0"
+uv tool install "bloq-py==0.3.0"
 ```
 :::
 :::{md-tab-item} cargo-binstall
 ```sh
-cargo binstall bloq-cli --version 0.2.0
+cargo binstall bloq-cli --version 0.3.0
 ```
 :::
 :::{md-tab-item} Cargo
 ```sh
-cargo install bloq-cli --version 0.2.0 --locked
+cargo install bloq-cli --version 0.3.0 --locked
 ```
 :::
 ::::
@@ -88,19 +86,19 @@ browser:
 #### Desktop application
 
 Install via Cargo or download a prebuilt release archive from
-[GitHub Releases (`v0.2.0`)](https://github.com/inmzhang/bloq/releases/tag/v0.2.0):
+[GitHub Releases (`v0.3.0`)](https://github.com/inmzhang/bloq/releases/tag/v0.3.0):
 
 ```sh
-cargo binstall bloq_editor --version 0.2.0
+cargo binstall bloq_editor --version 0.3.0
 # or compile from crates.io:
-cargo install bloq_editor --version 0.2.0 --locked
+cargo install bloq_editor --version 0.3.0 --locked
 ```
 
 | Platform | Desktop bundle (app / launcher) | Standalone binary archive |
 | --- | --- | --- |
-| macOS ARM64 | [bloq_editor-desktop-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-desktop-aarch64-apple-darwin.tar.gz) (`Bloq Editor.app`) | [bloq_editor-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-aarch64-apple-darwin.tar.gz) |
-| Linux x86_64 | [bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz) (launcher + `install.py`) | [bloq_editor-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-x86_64-unknown-linux-gnu.tar.gz) |
-| Windows x86_64 | — | [bloq_editor-x86_64-pc-windows-msvc.zip](https://github.com/inmzhang/bloq/releases/download/v0.2.0/bloq_editor-x86_64-pc-windows-msvc.zip) |
+| macOS ARM64 | [bloq_editor-desktop-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.3.0/bloq_editor-desktop-aarch64-apple-darwin.tar.gz) (`Bloq Editor.app`) | [bloq_editor-aarch64-apple-darwin.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.3.0/bloq_editor-aarch64-apple-darwin.tar.gz) |
+| Linux x86_64 | [bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.3.0/bloq_editor-desktop-x86_64-unknown-linux-gnu.tar.gz) (launcher + `install.py`) | [bloq_editor-x86_64-unknown-linux-gnu.tar.gz](https://github.com/inmzhang/bloq/releases/download/v0.3.0/bloq_editor-x86_64-unknown-linux-gnu.tar.gz) |
+| Windows x86_64 | — | [bloq_editor-x86_64-pc-windows-msvc.zip](https://github.com/inmzhang/bloq/releases/download/v0.3.0/bloq_editor-x86_64-pc-windows-msvc.zip) |
 
 Extract `.tar.gz` archives with `tar -xzf <archive>` (or `Expand-Archive` on
 Windows PowerShell). Release binaries are unsigned.

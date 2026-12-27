@@ -70,31 +70,30 @@ explicit physical-program IR.
 
 ## Installation
 
-The commands below install the latest published stable release (`0.2.0`); match
-installed release packages with the
-[stable documentation](https://bloqec.com/docs/stable/). Unreleased features on
-`main` (including `BLOQIR 2`, `bloq::viz`, and `bloq::sim`) require Rust 1.100.0+
-and a [source checkout](https://bloqec.com/docs/dev/getting-started/installation.html#source-and-development-setup).
+Bloq 0.3.0 includes `BLOQIR 2`, visualization (`bloq::viz`) and simulation
+(`bloq::sim`). Use the [stable documentation](https://bloqec.com/docs/stable/)
+with the published packages. For changes on `main`, follow the
+[source setup instructions](https://bloqec.com/docs/dev/getting-started/installation.html#source-and-development-setup).
 
-Install the CLI via Cargo (Rust 1.98.0+) or `uv` (Python 3.10+):
+Install the CLI via Cargo (Rust 1.100.0+) or `uv` (Python 3.10+):
 
 ```sh
-cargo install bloq-cli --version 0.2.0 --locked
+cargo install bloq-cli --version 0.3.0 --locked
 # or, in an isolated Python tool environment:
-uv tool install "bloq-py==0.2.0"
+uv tool install "bloq-py==0.3.0"
 ```
 
 Add the library to a Rust or Python project:
 
 ```sh
-cargo add bloq@=0.2.0
-pip install "bloq-py==0.2.0"
+cargo add bloq@=0.3.0
+pip install "bloq-py==0.3.0"
 ```
 
 The PyPI distribution is `bloq-py` (do not install the unrelated `bloq` package
 on PyPI); both the Python module and CLI executable are named `bloq`. See
 [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[installation guide](https://bloqec.com/docs/dev/getting-started/installation.html)
+[installation guide](https://bloqec.com/docs/stable/getting-started/installation.html)
 for prebuilt desktop editor archives and development setup.
 
 ## Usage

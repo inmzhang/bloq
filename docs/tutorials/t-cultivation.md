@@ -50,7 +50,7 @@ Running the calibration script requires Python 3.12+, `clifft`, and the
 GAP-enabled `pymatching` fork:
 
 ```sh
-uv add "bloq-py==0.2.0" "clifft==0.14.0" \
+uv add "bloq-py==0.3.0" "clifft==0.14.0" \
   "pymatching @ git+https://github.com/inmzhang/PyMatching.git@de4bb3e0796c1c9873d3ed5d1704364db10592cb"
 ```
 

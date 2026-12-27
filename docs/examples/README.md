@@ -10,11 +10,10 @@ sources.
 
 ## Version alignment
 
-The checked-in scripts and `BLOQIR 2` captures on `main` target the current
-workspace checkout (`0.2.1-dev`). Run them against the editable development
-environment (`just py-develop`) or the local Cargo manifest below. When using
-the latest published release (`bloq-py==0.2.0` / `bloq@=0.2.0`), consult the
-matching [stable documentation](https://bloqec.com/docs/stable/).
+Use the [stable documentation](https://bloqec.com/docs/stable/) with
+`bloq-py==0.3.0` or `bloq@=0.3.0`. These examples use `BLOQIR 2`.
+When working from `main`, run the scripts against the same checkout using
+`just py-develop` or the local Cargo manifest below.
 
 ## Python examples
 
@@ -70,4 +69,4 @@ cargo run --locked --release --manifest-path docs/examples/Cargo.toml --bin thth
 
 (Run `t-gate` from a working directory containing `t-gate.blog`.) For standalone
 external projects targeting the latest published release, use
-`cargo add bloq@=0.2.0` (adding `--features vm` for VM binaries).
+`cargo add bloq@=0.3.0` (adding `--features vm` for VM binaries).

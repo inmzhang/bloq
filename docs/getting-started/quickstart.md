@@ -10,8 +10,7 @@ gallery circuits at code distance $d = 3$:
    Bloq IR for dynamic execution or verification.
 
 :::{note}
-The `BLOQIR 2` outputs shown below correspond to a development checkout of
-`main` (see [Installation](installation.md)).
+[Install Bloq 0.3.0](installation.md) to reproduce the `BLOQIR 2` outputs below.
 :::
 
 ## Static logical CNOT

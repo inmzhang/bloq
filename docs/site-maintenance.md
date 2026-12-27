@@ -73,8 +73,8 @@ repository tokens, `.doctrees` caches, or `*_in_worker` symbols in
 | `/editor/` | Current WebGPU browser editor build |
 
 ```sh
-just site --tag v0.2.0
-just site --stable v0.2.0
+just site --tag v0.3.0
+just site --stable v0.3.0
 ```
 
 Release snapshots build prose, Python bindings, and rustdoc exclusively from
@@ -87,13 +87,13 @@ promotion (`make_stable`), always preserving existing release directories on
 and stable alias together.
 
 ```sh
-gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=false
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.3.0 -f make_stable=true -f publish=false
 ```
 
 After verifying the preview artifact, deploy with the same tag and `publish=true`.
 
 ```sh
-gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=true
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.3.0 -f make_stable=true -f publish=true
 ```
 
 ## Visual and statistical asset generators
