@@ -41,8 +41,8 @@ Maturin derives `bloq-py`'s version directly from `Cargo.toml`. `bloq_py`,
 name `bloq` on PyPI belongs to an unrelated third-party project; Python users
 must install `bloq-py`.
 
-Between releases, `main` carries a `-dev` suffix (for example, `0.2.1-dev`,
-normalized by Python packaging metadata to `0.2.1.dev0`). The workflow
+Between releases, `main` carries a `-dev` suffix (for example, `0.3.1-dev`,
+normalized by Python packaging metadata to `0.3.1.dev0`). The workflow
 `.github/workflows/post-release.yml` opens a `chore/` PR only after the GitHub
 Actions jobs for crates.io, PyPI, and all platform binaries succeed for the
 tagged commit. The PR advances the workspace version, exact internal requirements,
@@ -95,7 +95,7 @@ consolidated `BREAKING CHANGE:` footer and keep user-facing migration steps in
   bound to `inmzhang/bloq`, workflow `pypi.yml`, environment `pypi` (or a
   project-scoped PyPI API token for manual `uv publish`).
 
-Before publishing any candidate (illustrated below for `0.2.0`; substitute the
+Before publishing any candidate (illustrated below for `0.3.0`; substitute the
 target version), verify third-party license inventories and run the full CI and
 preview site dispatches on the exact candidate commit:
 
@@ -160,13 +160,13 @@ non-`manylinux` `target/wheels/` builds):
 
 ```sh
 gh run view RUN_ID --repo inmzhang/bloq --json headSha,status,conclusion
-gh run download RUN_ID --repo inmzhang/bloq --name wheels-x86_64-unknown-linux-gnu --dir target/pypi-0.2.0-RUN_ID
-gh run download RUN_ID --repo inmzhang/bloq --name wheels-aarch64-apple-darwin --dir target/pypi-0.2.0-RUN_ID
-gh run download RUN_ID --repo inmzhang/bloq --name wheels-x86_64-pc-windows-msvc --dir target/pypi-0.2.0-RUN_ID
-gh run download RUN_ID --repo inmzhang/bloq --name sdist --dir target/pypi-0.2.0-RUN_ID
+gh run download RUN_ID --repo inmzhang/bloq --name wheels-x86_64-unknown-linux-gnu --dir target/pypi-0.3.0-RUN_ID
+gh run download RUN_ID --repo inmzhang/bloq --name wheels-aarch64-apple-darwin --dir target/pypi-0.3.0-RUN_ID
+gh run download RUN_ID --repo inmzhang/bloq --name wheels-x86_64-pc-windows-msvc --dir target/pypi-0.3.0-RUN_ID
+gh run download RUN_ID --repo inmzhang/bloq --name sdist --dir target/pypi-0.3.0-RUN_ID
 ```
 
-Verify three `bloq_py-0.2.0-cp310-abi3-*.whl` wheels and `bloq_py-0.2.0.tar.gz`,
+Verify three `bloq_py-0.3.0-cp310-abi3-*.whl` wheels and `bloq_py-0.3.0.tar.gz`,
 run a `--dry-run` check, upload with a project-scoped token read silently from
 `stdin`, and unset the token:
 
@@ -176,10 +176,10 @@ printf '\n'
 export UV_PUBLISH_TOKEN
 uv publish --trusted-publishing never --publish-url https://upload.pypi.org/legacy/ \
   --check-url https://pypi.org/simple --dry-run \
-  'target/pypi-0.2.0-RUN_ID/*.whl' 'target/pypi-0.2.0-RUN_ID/*.tar.gz'
+  'target/pypi-0.3.0-RUN_ID/*.whl' 'target/pypi-0.3.0-RUN_ID/*.tar.gz'
 uv publish --trusted-publishing never --publish-url https://upload.pypi.org/legacy/ \
   --check-url https://pypi.org/simple \
-  'target/pypi-0.2.0-RUN_ID/*.whl' 'target/pypi-0.2.0-RUN_ID/*.tar.gz'
+  'target/pypi-0.3.0-RUN_ID/*.whl' 'target/pypi-0.3.0-RUN_ID/*.tar.gz'
 unset UV_PUBLISH_TOKEN
 ```
 
@@ -190,17 +190,17 @@ GitHub Release:
 
 ```sh
 mkdir -p target
-# Write only the 0.2.0 release notes section to target/release-notes.md, then:
-git tag -a v0.2.0 -m "Bloq 0.2.0"
-git push origin refs/tags/v0.2.0
-gh release create v0.2.0 --repo inmzhang/bloq --verify-tag --latest --title "v0.2.0" --notes-file target/release-notes.md
+# Write only the 0.3.0 release notes section to target/release-notes.md, then:
+git tag -a v0.3.0 -m "Bloq 0.3.0"
+git push origin refs/tags/v0.3.0
+gh release create v0.3.0 --repo inmzhang/bloq --verify-tag --latest --title "v0.3.0" --notes-file target/release-notes.md
 ```
 
 Because `.github/workflows/binaries.yml` runs a single `upload` job gated on
 `RELEASE_PUBLISH_ENABLED=true` (and does not emit downloadable build-only
 workflow artifacts), attach the CLI and desktop-editor archives after creating
 the GitHub Release by temporarily setting `RELEASE_PUBLISH_ENABLED=true`,
-dispatching `gh workflow run binaries.yml --repo inmzhang/bloq -f tag=v0.2.0`,
+dispatching `gh workflow run binaries.yml --repo inmzhang/bloq -f tag=v0.3.0`,
 verifying the attached release archives and `.sha256` checksums, and resetting
 `RELEASE_PUBLISH_ENABLED=false` if automated publishing should remain held.
 
@@ -215,24 +215,24 @@ Verify fresh-environment binary installation outside the repository checkout:
 
 ```sh
 uv venv --python 3.10 target/release-install
-uv pip install --python target/release-install/bin/python --only-binary=:all: "bloq-py==0.2.0"
-target/release-install/bin/python -c "import bloq; assert bloq.__version__ == '0.2.0'"
+uv pip install --python target/release-install/bin/python --only-binary=:all: "bloq-py==0.3.0"
+target/release-install/bin/python -c "import bloq; assert bloq.__version__ == '0.3.0'"
 target/release-install/bin/bloq compile --gallery cnot -d 3 --quiet -o target/release-install/cnot.stim
-cargo install bloq-cli --version 0.2.0 --locked --root target/release-cargo-install
+cargo install bloq-cli --version 0.3.0 --locked --root target/release-cargo-install
 target/release-cargo-install/bin/bloq --version
 ```
 
 Preview the tagged website and stable alias before deployment.
 
 ```sh
-gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=false
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.3.0 -f make_stable=true -f publish=false
 ```
 
 Inspect the preview artifact and confirm the workflow passed. Then explicitly
 enable publication (`publish` defaults to `false`).
 
 ```sh
-gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.2.0 -f make_stable=true -f publish=true
+gh workflow run website.yml --repo inmzhang/bloq --ref main -f release_tag=v0.3.0 -f make_stable=true -f publish=true
 ```
 
 ### Failure recovery

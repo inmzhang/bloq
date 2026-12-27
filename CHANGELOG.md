@@ -1,5 +1,90 @@
 # Changelog
 
+## [0.3.0] - 2026-12-27
+
+Bloq 0.3.0 adds single-layer patch rotations, spatial Y-basis blocks and a
+factored near-Clifford simulator. The compiler now emits BLOQIR 2. If you
+have saved IR from 0.2.0, recompile it from the original BLOG source.
+
+### Compiler and IR
+
+- Steane magic-state injection now uses a shorter circuit. ([#60](https://github.com/inmzhang/bloq/pull/60))
+- Planar rotations can share a seven-moment schedule with spatial Hadamard
+  walls. Move Hadamards through internal cubes to break all-Hadamard cycles
+  or unblock a sweep. Separate rotations in time if their displacements
+  differ or they have no open sweep diagonal. ([#64](https://github.com/inmzhang/bloq/pull/64), [#65](https://github.com/inmzhang/bloq/pull/65), [#70](https://github.com/inmzhang/bloq/pull/70))
+- The compiler certifies more transported and prepared-Y readouts, protects
+  live seams during adaptive waits and closes shared wall syndromes before
+  patches wait independently. Template placement, segmented Stim emission
+  and VM boundary preparation reuse more work. ([#86](https://github.com/inmzhang/bloq/pull/86), [#92](https://github.com/inmzhang/bloq/pull/92), [#93](https://github.com/inmzhang/bloq/pull/93), [#97](https://github.com/inmzhang/bloq/pull/97))
+- **Module connections** now combine the Hadamards on both child ports
+  and the connecting pipe by parity. Use `->` when the ports already supply
+  the desired basis change. Close open ports before root validation, or use
+  `validate_structure()` to check geometry while editing a module. ([#73](https://github.com/inmzhang/bloq/pull/73))
+- **BLOQIR 2** is required for both text and binary programs. Observable
+  products apply inline terms, ordered readout recipes and then compose
+  inputs in ascending slot order. Folded parity representations can change
+  while expanded readouts and frame corrections retain their meaning. ([#80](https://github.com/inmzhang/bloq/pull/80))
+
+### Python and CLI
+
+- **Observable construction** takes a fourth argument, `recipes`. Pass
+  `[]` for inline-only observables and update positional pattern matches.
+  `.measurements` and `.operators` expose inline terms. Resolve the remaining
+  terms with `program.recipe(id)` for each ID in `.recipes`. ([#80](https://github.com/inmzhang/bloq/pull/80))
+- Python builds no longer require a C++ compiler for Stim remapping.
+  Remapping preserves literal `MPAD` bits, bounds repeat expansion and
+  rejects zero or out-of-range lookbacks and non-finite coordinate shifts.
+  ([#82](https://github.com/inmzhang/bloq/pull/82))
+- Heavy Python calls release the GIL. Measurement-column iteration, hashes
+  and zero-noise options are more consistent. The CLI checks output paths
+  for aliases and duplicate destinations before writing files. ([#74](https://github.com/inmzhang/bloq/pull/74), [#75](https://github.com/inmzhang/bloq/pull/75), [#78](https://github.com/inmzhang/bloq/pull/78))
+
+### Rust migration
+
+- **Building from source** requires Rust 1.100.0 or later. If you name
+  `smallvec` types directly, upgrade to version 2, remove the `union`
+  feature and replace `SmallVec<[T; N]>` with `SmallVec<T, N>`. ([#98](https://github.com/inmzhang/bloq/pull/98))
+- **Readout recipes** are part of `ClassicalNode::Observable`. Pass
+  `program.recipes()` to `SubGraph::resolve_classical` and
+  `SubGraph::resolve_value`. Use `readout_measurements` and
+  `readout_operators` to include pooled terms. ([#80](https://github.com/inmzhang/bloq/pull/80))
+- **Visualization** moved from `bloq_graph` to `bloq_viz`. Replace the
+  facade's `gltf` feature with `viz` and import `BlockGraphVizExt` and
+  `ActionDagVizExt` for method syntax. Handle `VizError` for rendering and
+  include a wildcard arm when matching `StimEmissionError`, `StimNoiseError`,
+  `StimVerifyError`, `VizError` or `SimError`. ([#81](https://github.com/inmzhang/bloq/pull/81))
+- **Simulation** now uses `bloq_sim` in place of `ticit`. Import simulator
+  types from `bloq::sim` or `bloq_vm::sim`, use `Instruction` in place of
+  `EngineInstruction`, and read Pauli factors with `num_qubits()`,
+  `x_words()` and `z_words()`. Use `set()` to update factors and
+  `set_rng_state(other.rng_state())` to copy RNG state. Traces report
+  `metadata.backend = "bloq_sim"` and seeded results can differ.
+  `rank()` reports the largest component support. Use
+  `effective_rank()` for the saturating product across components. ([#84](https://github.com/inmzhang/bloq/pull/84))
+- **Boolean decision IDs** now encode polarity in the low bit. Use
+  `DecisionId::from_node_index` to construct a regular edge and
+  `BooleanDecisionDiagram::node(id)` to read a node with its polarity
+  applied. Negation is constant-time and spends no Boolean work budget. ([#76](https://github.com/inmzhang/bloq/pull/76))
+- **Native verification** uses `stim` 0.5 and a C++20 compiler. Update
+  direct dependencies if you pass noise models or handle `stim::StimError`.
+  The default boundary handler expands repeats and resolves coordinate
+  shifts. Override `noisy_circuit_skipping_mpp_boundaries` to keep compact
+  repeats in chunks without feedback. ([#99](https://github.com/inmzhang/bloq/pull/99))
+
+### Editor and documentation
+
+- Tabs own their documents and route asynchronous results by stable tab
+  IDs. Browser recovery loads its WASM only when needed. ([#79](https://github.com/inmzhang/bloq/pull/79), [#83](https://github.com/inmzhang/bloq/pull/83), [#96](https://github.com/inmzhang/bloq/pull/96))
+- **Custom web builds** must install the `wasm-bindgen-cli` version reported
+  by `just _wasm-bindgen-version`, run `just web-worker` before Bevy and ship
+  `build/bloq_editor_worker.js` and `build/bloq_editor_worker.wasm`.
+  The main module no longer exports worker functions. `just web` and
+  `just site` build both modules. ([#83](https://github.com/inmzhang/bloq/pull/83))
+- The User Guide sidebar follows the reading map and groups module case
+  studies under Modules. Installation, tutorials and downloads now point to
+  0.3.0. ([#87](https://github.com/inmzhang/bloq/pull/87), [#100](https://github.com/inmzhang/bloq/pull/100))
+
 ## [0.2.0] - 2026-11-14
 
 ### Dependencies
