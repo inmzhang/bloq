@@ -27,7 +27,7 @@ See [Rust Feature Flags](../guide.md) for opt-in Cargo features.
 
 ## Updating Rust callers from Bloq 0.2.0
 
-Development builds require Rust 1.100.0 or newer. If you name buffer types
+Bloq 0.3.0 requires Rust 1.100.0 or newer. If you name buffer types
 directly, update to `smallvec = "2"`, remove the `union` feature if enabled,
 and replace `SmallVec<[T; N]>` with `SmallVec<T, N>`. This affects the argument
 to `DetectorParity::from_term_buf`, the owned iterator of `PauliMap`, and the
@@ -39,6 +39,16 @@ Prefer the `bloq::circuit` aliases `DetectorCoords`, `FlowMeasurements`, and
 `DetectorCoords::from([x, y])` for an array or `DetectorCoords::from(slice)`
 for a borrowed slice. `DetectorParity::from_terms` also accepts any iterator
 of detector terms.
+
+When resolving observables on a `SubGraph`, pass `program.recipes()` as the
+last argument to `resolve_classical` and `resolve_value`. The corresponding
+`Bloq` methods supply the pool automatically. To visit both inline and shared
+terms, use `readout_measurements` and `readout_operators` with the same pool.
+
+If you traverse Boolean decision diagrams, use `diagram.node(id)` to read
+the branches with the edge polarity applied. The low bit of a `DecisionId`
+now represents negation. Use `DecisionId::from_node_index(i)` to construct
+the regular edge for node index `i`.
 
 (interactive-simulation)=
 ## Interactive near-Clifford simulation (`bloq::sim`)
