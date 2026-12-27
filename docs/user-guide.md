@@ -34,6 +34,17 @@ flowchart LR
 - [BLOG Format](graphs/blog.md) — complete grammar and canonical serialization
   semantics of `BLOG 1.0`.
 
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+theory/prerequisites
+graphs/concepts
+graphs/actions
+modules/index
+graphs/blog
+```
+
 ### 2. Compilation and physical realization
 
 - [Correlation Surfaces](theory/correlation-surfaces.md) — ZX translation,
@@ -48,6 +59,16 @@ flowchart LR
 - [Compilation Pipeline](theory/compilation.md) — the seven compiler stages from
   structural validation and module certification through live-seam protection
   and IR finalization.
+
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+theory/correlation-surfaces
+patch-alignment
+circuit-constructions
+theory/compilation
+```
 
 ### 3. Execution, timing, and verification
 
@@ -71,16 +92,6 @@ flowchart LR
 :hidden:
 :maxdepth: 1
 
-Overview <self>
-theory/prerequisites
-graphs/concepts
-graphs/actions
-modules/index
-graphs/blog
-theory/correlation-surfaces
-patch-alignment
-circuit-constructions
-theory/compilation
 backends/ir
 backends/emission
 backends/vm

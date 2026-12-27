@@ -330,9 +330,10 @@ def _guide_navigation(app, pagename, templatename, context, doctree):
             continue
         # The theme copies entries but leaves parent links pointing at its cache.
         reparent(entry)
-        entry.caption_only = True
-        # Sphinx prunes Overview <self> as local content; keep it as a chapter link.
+        # Only Overview should render the current page's table of contents.
         overview = copy.copy(entry)
+        entry.caption_only = True
+        entry.current = False
         overview.title = "<span>Overview</span>"
         overview.aria_label = "Overview"
         overview.children = []

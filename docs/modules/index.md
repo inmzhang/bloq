@@ -16,6 +16,14 @@ Module ownership can be rendered without flattening the hierarchy via
 `export_html_viewer(..., module_view=True)` / `export_gltf(..., module_view=True)`
 in Python, and via `bloq view --module-view` on the CLI.
 
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+Controlled Addition <adder>
+Phase-Gradient Rotations <phase-gradient>
+```
+
 ## Composition model
 
 | Construct | `BLOG` syntax | Role |
@@ -162,11 +170,3 @@ standalone compilable root; [Controlled Addition](adder.md) terminates the carry
 chain with head and tail modules so all readouts close before live outputs.
 
 [^low26]: G. H. Low et al., *A Denser Planar Surface Code*, [arXiv:2605.30455 (2026)](https://arxiv.org/abs/2605.30455).
-
-```{toctree}
-:hidden:
-:maxdepth: 1
-
-Controlled Addition <adder>
-Phase-Gradient Rotations <phase-gradient>
-```
