@@ -10,7 +10,7 @@ already been balanced by a batch of <a href="struct.ReadoutWiring.html#method.fi
     level: &amp;mut <a class="struct" href="../struct.SubGraph.html" title="struct bloq_ir::SubGraph">SubGraph</a>,
     target: <a class="struct" href="../struct.BloqNodeId.html" title="struct bloq_ir::BloqNodeId">BloqNodeId</a>,
     inputs: impl <a class="trait" href="https://doc.rust-lang.org/1.101.0/core/iter/traits/collect/trait.IntoIterator.html" title="trait core::iter::traits::collect::IntoIterator">IntoIterator</a>&lt;Item = <a class="struct" href="../struct.BloqNodeId.html" title="struct bloq_ir::BloqNodeId">BloqNodeId</a>&gt;,
-) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.101.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.101.0/std/primitive.unit.html">()</a>, BooleanResourceError&gt;</h4></section></summary><div class="docblock"><p>Supply all data inputs of a new observable as unindexed fragments
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.101.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.101.0/std/primitive.unit.html">()</a>, <a class="struct" href="../../bloq_utils/boolean/struct.BooleanResourceError.html" title="struct bloq_utils::boolean::BooleanResourceError">BooleanResourceError</a>&gt;</h4></section></summary><div class="docblock"><p>Supply all data inputs of a new observable as unindexed fragments
 in increasing Compose slot order. A trailing activation is separate.</p>
 <h5 id="errors-1"><a class="doc-anchor" href="#errors-1">§</a>Errors</h5>
 <p>Returns an error if the unfactored row exceeds the Compose slot limit.</p>
@@ -19,7 +19,7 @@ in increasing Compose slot order. A trailing activation is separate.</p>
     level: &amp;mut <a class="struct" href="../struct.SubGraph.html" title="struct bloq_ir::SubGraph">SubGraph</a>,
     target: <a class="struct" href="../struct.BloqNodeId.html" title="struct bloq_ir::BloqNodeId">BloqNodeId</a>,
     inputs: impl <a class="trait" href="https://doc.rust-lang.org/1.101.0/core/iter/traits/collect/trait.IntoIterator.html" title="trait core::iter::traits::collect::IntoIterator">IntoIterator</a>&lt;Item = <a class="enum" href="enum.ReadoutInput.html" title="enum bloq_ir::lowering::ReadoutInput">ReadoutInput</a>&gt;,
-) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.101.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.101.0/std/primitive.unit.html">()</a>, BooleanResourceError&gt;</h4></section></summary><div class="docblock"><p>Factor shared record parities alongside Compose inputs. A record
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.101.0/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.101.0/std/primitive.unit.html">()</a>, <a class="struct" href="../../bloq_utils/boolean/struct.BooleanResourceError.html" title="struct bloq_utils::boolean::BooleanResourceError">BooleanResourceError</a>&gt;</h4></section></summary><div class="docblock"><p>Factor shared record parities alongside Compose inputs. A record
 payload contributes to the final consumer without an execution node.
 Pooled records and boundaries must be unconditionally live because
 factoring may place them on an unguarded shared fragment.</p>
