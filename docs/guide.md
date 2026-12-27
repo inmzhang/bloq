@@ -12,7 +12,7 @@ Features are strictly additive and never alter default compilation semantics.
 | --- | --- | --- |
 | `viz` | `bloq::viz` + prelude extension traits (`BlockGraphVizExt`, `ActionDagVizExt`) for glTF 2.0, HTML viewers, and `ActionDag` SVGs | Pure Rust (`bloq_viz`, `gltf-json`) |
 | `graph-verify` | `bloq::graph::verify` (`LogicalVerifier`, `verify_logical`) for ZX tensor verification | Pure Rust (`quizx` 0.4) |
-| `verify` | `bloq::stim::StimFlowVerifier` for physical Clifford flow verification | Compiles native C++ `stim` bindings (requires C++ compiler) |
+| `verify` | `bloq::stim::StimFlowVerifier` for physical Clifford flow verification | Compiles the native `stim` 0.5 bindings with a C++20 compiler |
 | `sim` | [`bloq::sim`](api/rust.md#interactive-simulation) (`TableauSimulator`) for interactive near-Clifford simulation | Pure `#![forbid(unsafe_code)]` Rust (`bloq_sim`) |
 | `vm` | `bloq::vm` for untimed noiseless physical verification and timed causal IR execution | Enables `sim` + `bloq_sim/runtime-simd` |
 
@@ -50,7 +50,10 @@ Each verification feature targets a distinct abstraction boundary (formalized in
   structural and dataflow invariants.
 - **`verify`** checks declared stabilizer flows on `Chunk` and `ChunkOrLoop`
   circuit blocks against C++ Stim (`emit_bloq_stim` itself requires no
-  features).
+  features). If you pass a noise model to `emit_bloq_stim_with_stim_noise`
+  or handle the underlying `stim::StimError`, update your direct Rust dependency
+  from `stim` 0.4 to 0.5. The default boundary handler now expands repeats and
+  resolves coordinate shifts before calling your model's `noisy_circuit`.
 - **`vm`** simulates compiled physical trajectories—including non-Clifford `T`
   gates, adaptive measurement selection, and `RepeatUntilSuccess` loops—on
   `bloq_sim` so callers can compare output expectations and signatures.

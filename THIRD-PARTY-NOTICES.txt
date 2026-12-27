@@ -1304,10 +1304,10 @@ Declared authors: Chris Wong <lambda.fairy@gmail.com>; Dan Gohman <dev@sunfishco
   [143368af9701a24ebaf89fe5310ad8116ca71e8e99f17415c0dd893f6a256ae4] errno@0.3.15/LICENSE-APACHE
   [8764a597675778ddfd4e25f81b08a05dbcf089ac05662df7613fe67f150e3aa2] errno@0.3.15/LICENSE-MIT
 
-error-code@3.4.0
+error-code@3.4.1
 Declared license: BSL-1.0
 Declared authors: Douman <douman@gmx.se>
-  [c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566] error-code@3.4.0/LICENSE
+  [c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566] error-code@3.4.1/LICENSE
 
 euclid@0.22.14
 Declared license: MIT OR Apache-2.0
@@ -2677,11 +2677,11 @@ Declared authors: Bastian Köcher <git@kchr.de>
   [56a24963c5251611729d1b6cdd6510dd409e7a7a4ddb1955cd319c3a50678b31] proc-macro-crate@3.5.0/LICENSE-APACHE
   [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro-crate@3.5.0/LICENSE-MIT
 
-proc-macro2@1.0.109
+proc-macro2@1.0.112
 Declared license: MIT OR Apache-2.0
 Declared authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
-  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.109/LICENSE-APACHE
-  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.109/LICENSE-MIT
+  [b30df9a48463d1c99c6a66cdee623b1b0832c3811d58a80b338268d71cea190e] proc-macro2@1.0.112/LICENSE-APACHE
+  [23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3] proc-macro2@1.0.112/LICENSE-MIT
 
 profiling@1.0.18
 Declared license: MIT OR Apache-2.0
@@ -3328,16 +3328,16 @@ Declared authors: Nikolai Vazquez
   [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] static_assertions@1.1.0/LICENSE-APACHE
   [ea084a2373ebc1f0902c09266e7bf25a05ab3814c1805bb017ffa7308f90c061] static_assertions@1.1.0/LICENSE-MIT
 
-stim@0.4.5
+stim@0.5.0
 Declared license: Apache-2.0
 Declared authors: Yiming Zhang <quantuminm@gmail.com>
-  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] https://raw.githubusercontent.com/inmzhang/stim-rs/4626e5f367aa6691d10ba0717034ef779bb4d955/LICENSE
-  [074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff] https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt
+  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] stim@0.5.0/LICENSE
 
-stim-cxx@0.4.5
+stim-cxx@0.5.0
 Declared license: Apache-2.0
 Declared authors: Yiming Zhang <quantuminm@gmail.com>
-  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] stim-cxx@0.4.5/vendor/stim/LICENSE
+  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] stim-cxx@0.5.0/LICENSE
+  [50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a] stim-cxx@0.5.0/vendor/stim/LICENSE
 
 strict-num@0.1.1
 Declared license: MIT
