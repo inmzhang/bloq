@@ -3503,9 +3503,9 @@ dependencies = [
 
 [[package]]
 name = "error-code"
-version = "3.4.0"
+version = "3.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
+checksum = "95ed5e28ad74ffc073f621053b6e5e3e71a105add6990d4a060a455a52a53057"
 
 [[package]]
 name = "euclid"
@@ -5946,9 +5946,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.109"
+version = "1.0.112"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
+checksum = "98498feb02bb59e43915480cf71e8e2f2fa2e787c29705f563aab7b4a7916263"
 dependencies = [
  "unicode-ident",
 ]
@@ -7050,9 +7050,9 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stim"
-version = "0.4.5"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c2bb10313d1124650826574b6a4ba38b4e0e2a069ceaf396d71f84451bb8885"
+checksum = "dd0f966e12f9740bf42991c8573607003c5584d159fc121eee561a7f7420c6ec"
 dependencies = [
  "cxx",
  "ndarray 0.17.2",
@@ -7062,9 +7062,9 @@ dependencies = [
 
 [[package]]
 name = "stim-cxx"
-version = "0.4.5"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "957eb60a924d9e6060deb5952584adfa51ac5796225e6059e16176a4ae0967e7"
+checksum = "bc1128593447044c30cd66ba723806f4ac3e468ed53fca94e3a69b6508617a3b"
 dependencies = [
  "cxx",
  "cxx-build",

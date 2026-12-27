@@ -111,9 +111,9 @@ Windows PowerShell). Release binaries are unsigned.
 
 Building from `main` requires Rust 1.100.0 or newer (`rust-toolchain.toml`
 automatically selects the pinned toolchain under `rustup`). Routine Python wheel
-builds and Stim emission use pure Rust; only the optional `verify` Cargo feature
-(native C++ Stim flow verification) and TropiDist certificate regeneration
-require a C/C++ compiler.
+builds and Stim emission use pure Rust. The optional `verify` Cargo feature
+and tests using the native Stim bindings require a C++20 compiler.
+Regenerating TropiDist certificates requires a C compiler.
 
 On Debian/Ubuntu Linux, building or running the native desktop editor (`bevy`)
 requires system audio, input, and X11/Wayland headers:

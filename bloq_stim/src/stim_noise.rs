@@ -2,7 +2,7 @@
 
 use bloq_ir::{Bloq, BloqNodeId};
 use rustc_hash::{FxHashMap, FxHashSet};
-use stim::{Circuit, CircuitInstruction, CircuitItem, GateTarget, noise::NoiseModel};
+use stim::{Circuit, CircuitInstruction, CircuitItem, Gate, GateTarget, noise::NoiseModel};
 use thiserror::Error;
 
 use crate::bloq::emit_bloq_stim_segments;
@@ -52,8 +52,11 @@ pub enum StimNoiseError {
 /// within each chunk. A target touched only by feedback in that chunk never
 /// becomes active, even if it belongs to the Bloq circuit's idle footprint.
 ///
-/// A custom model can expand repeats and insert noise. In chunks containing
-/// feedback it must preserve the noiseless instruction stream, including the
+/// Stim's default [boundary handler](NoiseModel::noisy_circuit_skipping_mpp_boundaries)
+/// expands repeats and resolves coordinate shifts before calling
+/// [`NoiseModel::noisy_circuit`]. Custom models can override the handler to
+/// process compact repeats in chunks without feedback. For chunks with
+/// feedback, models must preserve the noiseless instruction stream, including the
 /// tagged empty observable annotations marking the feedback positions.
 ///
 /// Chunks are reassembled afterwards, so cross-chunk `rec[-k]` targets resolve
@@ -156,26 +159,13 @@ fn noisy_segment(
         hide_classical_controls(out, op, &mut saved)
     })
     .map_err(node_error)?;
-    // Stim scans only the top level for ideal boundaries. A repeat at
-    // either edge can hide a boundary MPP or TICK. Interior repeats can
-    // stay compact unless we need the expanded stream to verify feedback.
-    let mut window = (&physical)
-        .into_iter()
-        .filter(|op| !is_mpp_boundary_item(op));
-    let Some(first) = window.next() else {
+    // Stim requires a nonempty bulk. Keep ideal-only chunks verbatim,
+    // even when their boundaries are nested in repeat blocks.
+    if physical.iter().all(is_mpp_boundary_item) {
         return Ok(None);
-    };
-    if !saved.is_empty()
-        || matches!(first, CircuitItem::RepeatBlock(_))
-        || matches!(window.next_back(), Some(CircuitItem::RepeatBlock(_)))
-    {
-        physical = physical.flattened();
-        if (&physical)
-            .into_iter()
-            .all(|item| is_mpp_boundary_item(&item))
-        {
-            return Ok(None);
-        }
+    }
+    if !saved.is_empty() {
+        physical = physical.try_flattened().map_err(node_error)?;
     }
     let noisy = noise
         .noisy_circuit_skipping_mpp_boundaries(&physical)
@@ -184,13 +174,16 @@ fn noisy_segment(
         if ideal.is_empty() {
             return Ok(Some(noisy));
         }
-    } else if noisy.without_noise().flattened() != physical.without_noise() {
+    } else {
         // Compare expanded streams so repeated markers must reappear in the
         // same order and at the same positions relative to gates and records.
-        return Err(StimNoiseError::InvalidFeedback { node });
+        let restored = noisy.without_noise().try_flattened().map_err(node_error)?;
+        if restored != physical.without_noise() {
+            return Err(StimNoiseError::InvalidFeedback { node });
+        }
     }
     rewrite_instructions(&noisy, &mut |out, op| {
-        if op.name() == "OBSERVABLE_INCLUDE"
+        if op.gate() == Gate::OBSERVABLE_INCLUDE
             && op.targets().is_empty()
             && let Some(suffix) = op.tag().strip_prefix(CLASSICAL_CONTROL_TAG_PREFIX)
             && let Ok(index) = suffix.parse::<usize>()
@@ -246,7 +239,7 @@ fn hide_classical_controls(
             let tag = format!("{CLASSICAL_CONTROL_TAG_PREFIX}{}", saved.len());
             saved.push(instruction);
             out.append_operation(CircuitInstruction::new(
-                stim::Gate::OBSERVABLE_INCLUDE,
+                Gate::OBSERVABLE_INCLUDE,
                 std::iter::empty::<GateTarget>(),
                 [0.0],
                 tag,
@@ -276,7 +269,7 @@ fn append_clean_instruction(
         if touches_ideal && !measures {
             continue;
         }
-        if instruction.name() == "MPP" {
+        if instruction.gate() == Gate::MPP {
             group = intersperse_combiners(&group);
         }
         let args = if touches_ideal {
@@ -315,15 +308,19 @@ fn intersperse_combiners(group: &[GateTarget]) -> Vec<GateTarget> {
 /// Whether an item is one stim treats as an `MPP` boundary rather than bulk.
 /// Mirrors the private predicate behind
 /// `NoiseModel::noisy_circuit_skipping_mpp_boundaries`.
-fn is_mpp_boundary_item(item: &CircuitItem) -> bool {
-    let name = match item {
-        CircuitItem::Instruction(instruction) => instruction.name(),
-        CircuitItem::RepeatBlock(block) => block.name(),
-    };
-    matches!(
-        name,
-        "TICK" | "OBSERVABLE_INCLUDE" | "DETECTOR" | "MPP" | "QUBIT_COORDS" | "SHIFT_COORDS"
-    )
+fn is_mpp_boundary_item(item: CircuitItem) -> bool {
+    match item {
+        CircuitItem::Instruction(op) => matches!(
+            op.gate(),
+            Gate::TICK
+                | Gate::OBSERVABLE_INCLUDE
+                | Gate::DETECTOR
+                | Gate::MPP
+                | Gate::QUBIT_COORDS
+                | Gate::SHIFT_COORDS
+        ),
+        CircuitItem::RepeatBlock(block) => block.body().iter().all(is_mpp_boundary_item),
+    }
 }
 
 #[cfg(test)]
@@ -442,11 +439,18 @@ mod tests {
     }
 
     #[test]
-    fn custom_noise_receives_compact_interior_repeats() {
+    fn custom_boundary_handler_can_keep_repeats_compact() {
         struct Identity;
         impl NoiseModel for Identity {
             fn noisy_circuit(&self, circuit: &Circuit) -> stim::Result<Circuit> {
                 Ok(circuit.clone())
+            }
+
+            fn noisy_circuit_skipping_mpp_boundaries(
+                &self,
+                circuit: &Circuit,
+            ) -> stim::Result<Circuit> {
+                self.noisy_circuit(circuit)
             }
         }
         let circuit: Circuit = "R 0\nTICK\nREPEAT 1000 {\nH 0\nTICK\n}\nM 0"
@@ -456,6 +460,17 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(noisy, circuit);
+    }
+
+    #[test]
+    fn repeated_ideal_boundaries_need_no_noise_model() {
+        let circuit: Circuit = "REPEAT 2 {\nMPP Z0\nTICK\n}".parse().unwrap();
+        let noise = stim::noise::UniformDepolarizing::new(0.001).unwrap();
+        assert!(
+            noisy_segment(BloqNodeId(0), &circuit, &noise, &FxHashSet::default())
+                .unwrap()
+                .is_none()
+        );
     }
 
     fn trailing_mpp() -> Bloq {
