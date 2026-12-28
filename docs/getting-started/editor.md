@@ -14,10 +14,18 @@ state, and linked inspection panels:
 - **3D Viewport (`Edit` / `View` modes, toggled by `Space`):** Place blocks on
   integer `[x, y, z]` spacetime cells (`J`/`K` step the active time layer $z$)
   and join adjacent faces with ordinary (`->`) or Hadamard (`-H>`) pipes (`P`,
-  `W`/`A`/`S`/`D`, `Up`/`Down`). Extended blocks—planar rotations ($2\times 2$
-  footprint, $d$ rounds), axial rotations ($2d$ rounds), and walking blocks
-  ($2(d+1)$ rounds)—can be placed on empty cells or anchored onto an eligible
+  `W`/`A`/`S`/`D`, `Up`/`Down`). Planar rotations ($2\times 2$ footprint,
+  $d$ rounds), axial rotations ($2d$ rounds) and walking blocks ($2(d+1)$
+  rounds) take two clicks. Start on an empty cell or an eligible
   non-multiplex `Port` while retaining its incident pipe.
+- **[Gradual rotations](../circuit-constructions.md#gradual-rotation)** take
+  one click. Choose **Sequential rotation**, **Balanced rotation** or
+  **Extended rotation** in the dock. Press `R` to turn the growth direction
+  or axis and `Shift+R` to swap the input basis. The status bar shows the BLOG
+  spelling. A translucent preview appears wherever the whole footprint fits,
+  including a compatible half of a shared Balanced corridor. Click the center
+  cell, then use `P` to connect the lower and upper faces. Double-click a
+  placed rotation to edit its basis or growth.
 - **Live BLOG panel:** Edits in the 3D viewport immediately regenerate canonical
   BLOG text. Conversely, typing in the BLOG buffer triggers background parsing
   and module certification after a 250 ms pause (`BLOG …` while analyzing;

@@ -116,7 +116,15 @@ pub enum InvalidBlockGraphError {
         /// Number of attached pipes.
         count: usize,
     },
-    /// A pipe reaches a planar rotation through the wrong corner or time face.
+    /// A gradual rotation needs a pipe on each of its two temporal faces.
+    #[error("Gradual rotation at {pos} requires a pipe on its {direction} face")]
+    GradualRotationMissingPipe {
+        /// Rotation anchor.
+        pos: IVec3,
+        /// Missing outward direction.
+        direction: Direction,
+    },
+    /// A pipe reaches a rotation through a closed face.
     #[error("Patch rotation block at {pos} endpoint {endpoint} does not expose face {direction}")]
     PatchRotationInvalidFace {
         /// Rotation anchor.
@@ -136,7 +144,7 @@ pub enum InvalidBlockGraphError {
         /// Endpoint with the invalid pipe.
         endpoint: IVec3,
     },
-    /// A patch rotation has a Hadamard pipe at its start endpoint.
+    /// An axial patch rotation has a Hadamard pipe at its start endpoint.
     #[error("Patch rotation block at {pos} does not allow a Hadamard pipe at its start endpoint")]
     PatchRotationStartPipeHadamard {
         /// Patch-rotation anchor position.
@@ -603,6 +611,43 @@ fn collect_patch_rotation_errors(
     errors: &mut Vec<BlockGraphError>,
 ) {
     let end = kind.end_position(start);
+    if kind.gradual_rotation().is_some() {
+        // The two faces of a one-cell rotation have different frames. Count
+        // by direction, not by cell. The ordinary lattice-surgery checks
+        // compare the two frames across each seam, including Hadamards.
+        let mut connected = [false; 2];
+        for &(u_pos, v_pos, u, _, pipe) in incident {
+            let endpoint = if u.pos() == start { u_pos } else { v_pos };
+            let direction = pipe.direction_from(endpoint).expect("incident pipe");
+            match direction {
+                Direction::ZMINUS if endpoint == start => connected[0] = true,
+                Direction::ZPLUS if endpoint == end => connected[1] = true,
+                _ => errors.push(
+                    InvalidBlockGraphError::PatchRotationInvalidFace {
+                        pos: start,
+                        endpoint,
+                        direction,
+                    }
+                    .into(),
+                ),
+            }
+        }
+        for (direction, present) in [Direction::ZMINUS, Direction::ZPLUS]
+            .into_iter()
+            .zip(connected)
+        {
+            if !present {
+                errors.push(
+                    InvalidBlockGraphError::GradualRotationMissingPipe {
+                        pos: start,
+                        direction,
+                    }
+                    .into(),
+                );
+            }
+        }
+        return;
+    }
     for endpoint in [start, end] {
         let pipes = pipes_at_endpoint(incident, start, endpoint);
         if pipes.len() != 1 {
@@ -651,8 +696,11 @@ fn collect_patch_rotation_errors(
                 .push(InvalidBlockGraphError::PatchRotationStartPipeHadamard { pos: start }.into());
             continue;
         }
+        let direction = pipe
+            .direction_from(endpoint)
+            .expect("incident pipe endpoint");
         let expected_basis = kind
-            .pipe_face_bases_at_endpoint(start, endpoint)
+            .pipe_face_bases(start, endpoint, direction)
             .expect("patch rotation endpoint was checked above")[UDirection::X.index()];
         let actual_basis = pipe_neighbor_basis_at_endpoint(graph, pipe, endpoint);
         if actual_basis.is_some_and(|actual| (actual != expected_basis) ^ pipe.is_hadamard()) {

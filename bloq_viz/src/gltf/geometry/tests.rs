@@ -2,7 +2,7 @@ use super::surfaces::{
     add_patch_rotation_node_surface, correlation_surface_color, pipe_for_node_direction,
 };
 use super::*;
-use bloq_graph::{GalleryItem, WalkingBoundaryKind, parse_blog_to_graph};
+use bloq_graph::{GalleryItem, GradualRotation, WalkingBoundaryKind, parse_blog_to_graph};
 use bloq_graph::{Pauli, Stabilizer, StabilizerGenerator, StabilizerRowKind};
 use bloq_utils::PauliString;
 use glam::ivec2;
@@ -37,6 +37,18 @@ fn product_surface_keeps_cube_between_supported_pipes() {
 #[test]
 fn moving_prisms_face_outward_and_pop_the_geometric_top() {
     let mut kinds = Vec::new();
+    for rotation in [
+        GradualRotation::Sequential(XMINUS),
+        GradualRotation::Sequential(YPLUS),
+        GradualRotation::Balanced(UDirection::X),
+        GradualRotation::Extended(UDirection::Y),
+    ] {
+        for basis in [Basis::X, Basis::Z] {
+            kinds.push(BlockKind::PatchRotation(
+                PatchRotationKind::gradual(basis, rotation).unwrap(),
+            ));
+        }
+    }
     for x in -1..=1 {
         for y in -1..=1 {
             if x == 0 && y == 0 {
@@ -77,6 +89,84 @@ fn moving_prisms_face_outward_and_pop_the_geometric_top() {
         };
         assert_eq!(count_at(max.z), 0, "top of {kind:?}");
         assert_eq!(count_at(min.z), 2, "bottom of {kind:?}");
+    }
+}
+
+#[test]
+fn gradual_volume_and_logical_sheets_follow_the_growing_edges() {
+    use GradualRotation::*;
+    let stride = 2.0;
+    for (rotation, top, lo, hi) in [
+        (Sequential(YMINUS), 2.5, -2.5, 0.5),
+        (Balanced(UDirection::Y), 0.5, -1.95, 1.95),
+        (Extended(UDirection::Y), 0.5, -2.5, 2.5),
+    ] {
+        let kind = PatchRotationKind::gradual(Basis::X, rotation).unwrap();
+        let mesh = patch_rotation_as_gltf_data(kind, stride - 1.0);
+        assert_eq!(
+            triangle_bounds(&mesh),
+            (vec3(-0.5, lo, -0.5), vec3(0.5, hi, top))
+        );
+        // The wing is absent at the input. At the output only Extended
+        // retains a cap where the last readout removes the wing.
+        assert!(colors_at(&mesh, vec3(0.0, -1.0, -0.5)).is_empty());
+        assert_eq!(
+            !colors_at(&mesh, vec3(0.0, -1.0, top)).is_empty(),
+            matches!(rotation, Extended(_))
+        );
+        for (p, from, to) in [(Pauli::X, Vec3::X, Vec3::Y), (Pauli::Z, Vec3::Y, Vec3::X)] {
+            let mut sheet = GltfData::default();
+            add_patch_rotation_node_surface(IVec3::ZERO, kind, p, stride, &mut sheet);
+            let color = correlation_surface_color(p);
+            assert_patch_rotation_color_at(&sheet, 0.4 * from - 0.5 * Vec3::Z, color);
+            assert_patch_rotation_color_at(&sheet, 0.4 * to + top * Vec3::Z, color);
+            assert_patch_rotation_color_at(
+                &sheet,
+                0.3 * (from + if p == Pauli::X { -to } else { to }),
+                color,
+            );
+            assert!(colors_at(&sheet, 0.3 * from).is_empty());
+
+            // Both cap triangles on each face must oppose the central quad's
+            // diagonal edge direction so sheet winding stays manifold-consistent.
+            let tris = &sheet.triangles[&color];
+            let has_edge = |u: Vec3, v: Vec3| {
+                tris.iter().any(|&[a, b, c]| {
+                    [(a, b), (b, c), (c, a)]
+                        .into_iter()
+                        .any(|(s, t)| s.abs_diff_eq(u, EPS) && t.abs_diff_eq(v, EPS))
+                })
+            };
+            let [a0, a1, b1] = tris[0];
+            let b0 = tris[1][1];
+            let mid_a = (a0 + a1) * 0.5;
+            let mid_b = (b0 + b1) * 0.5;
+            assert!(has_edge(mid_a, a0) && has_edge(a1, mid_a));
+            assert!(has_edge(mid_b, b1) && has_edge(b0, mid_b));
+        }
+    }
+}
+
+#[test]
+fn balanced_meshes_leave_a_gap_between_opposite_wings() {
+    for axis in [UDirection::X, UDirection::Y] {
+        let offset = 2 * axis.to_ivec3();
+        let mut graph = BlockGraph::new();
+        for (pos, basis) in [(IVec3::ZERO, Basis::X), (offset, Basis::Z)] {
+            let kind = PatchRotationKind::gradual(basis, GradualRotation::Balanced(axis)).unwrap();
+            graph.add_block(Block::new(pos, BlockKind::PatchRotation(kind)));
+        }
+        for length in [0.0, 1.0, 3.0] {
+            let data = block_graph_as_gltf_data(&graph, length);
+            let stride = length + 1.0;
+            let i = axis.index();
+            for triangle in data.triangles.values().flatten() {
+                assert!(
+                    triangle.iter().all(|p| p[i] < stride)
+                        || triangle.iter().all(|p| p[i] > stride)
+                );
+            }
+        }
     }
 }
 

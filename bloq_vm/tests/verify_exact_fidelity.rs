@@ -270,6 +270,60 @@ fn signed_structural_projections_preserve_s_phase() {
 }
 
 #[test]
+fn gradual_rotations_preserve_bell_pairs_and_temporal_hadamards() {
+    // Include the d=3 coincident constructions, then both parities of
+    // (d-1)/2 with distinct growth and contraction schedules.
+    for (d, spec, z, input, output, flows) in [
+        (3, "X balanced Y", 2, "->", "->", IDENTITY),
+        (3, "Z extended X", 2, "-H>", "->", HADAMARD),
+        (5, "X sequential +X", 3, "->", "-H>", HADAMARD),
+        (5, "Z balanced X", 2, "-H>", "-H>", IDENTITY),
+        (7, "Z sequential -Y", 3, "->", "->", IDENTITY),
+        (7, "X extended Y", 2, "->", "-H>", HADAMARD),
+        (9, "X balanced X", 2, "->", "-H>", HADAMARD),
+    ] {
+        let graph = bloq_graph::BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0\n0: Port [0,0,0]\n1: rotate {spec} [0,0,1]\n\
+             2: Port [0,0,{z}]\n0 {input} 1\n1 {output} 2"
+        ))
+        .unwrap();
+        let program = bloq_compile::compile(&graph, d).unwrap();
+        let oracle = ExactChoi::flows(&[ivec3(0, 0, 0)], &[ivec3(0, 0, z)], flows);
+        oracle.run(&program, 2, SEEDS[0], |_, _| Ok(()));
+    }
+}
+
+#[test]
+fn balanced_neighbors_preserve_independent_logical_states() {
+    let graph = bloq_graph::BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Port [0,0,0]\n1: rotate X balanced Y [0,0,1]\n2: Port [0,0,2]\n\
+         3: Port [0,2,0]\n4: rotate Z balanced Y [0,2,1]\n5: Port [0,2,2]\n\
+         0 -> 1\n1 -> 2\n3 -> 4\n4 -H> 5",
+    )
+    .unwrap();
+    let program = bloq_compile::compile(&graph, 7).unwrap();
+    let oracle = ExactChoi::flows(
+        &[ivec3(0, 0, 0), ivec3(0, 2, 0)],
+        &[ivec3(0, 0, 2), ivec3(0, 2, 2)],
+        &[("XI", "XI"), ("ZI", "ZI"), ("IX", "IZ"), ("IZ", "IX")],
+    );
+    oracle.run(&program, 2, SEEDS[0], |_, _| Ok(()));
+
+    let sandwiched = bloq_graph::BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Port [0,0,0]\n1: XZZ [0,0,1]\n2: rotate X balanced Y [0,0,2]\n\
+         3: XZZ [0,0,3]\n4: Port [0,0,4]\n0 -> 1\n1 -> 2\n2 -H> 3\n3 -> 4",
+    )
+    .unwrap();
+    let program = bloq_compile::compile(&sandwiched, 5).unwrap();
+    ExactChoi::flows(&[ivec3(0, 0, 0)], &[ivec3(0, 0, 4)], HADAMARD).run(
+        &program,
+        2,
+        SEEDS[0],
+        |_, _| Ok(()),
+    );
+}
+
+#[test]
 fn planar_patch_rotation_transports_a_bell_input_between_spatial_faces() {
     let ctx = choi_context();
     for (input, output, flows) in [

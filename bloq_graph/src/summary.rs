@@ -835,23 +835,7 @@ fn source_expansion_size(
         )
     });
     for block in source.blocks().chain(authored) {
-        let cells = match block.kind() {
-            BlockKind::Walking(kind) => Some(kind.movement_3d()),
-            BlockKind::PatchRotation(kind) => Some(kind.movement_3d()),
-            _ => None,
-        }
-        .map_or_else(
-            || block.height_cells() as usize,
-            |movement| {
-                // Moving blocks reserve their axis-aligned start/end bounding box.
-                movement
-                    .to_array()
-                    .into_iter()
-                    .map(|delta| delta.unsigned_abs() as usize + 1)
-                    .product()
-            },
-        );
-        add_expansion_size(&mut size, [1, cells, 0], limits)?;
+        add_expansion_size(&mut size, [1, block.reserved_cell_count(), 0], limits)?;
     }
     Ok(size)
 }
@@ -1758,8 +1742,7 @@ fn validate_bind_faces(
         {
             return Err(invalid(&module.name, "bind reaches a closed block face"));
         }
-        if block.kind().is_patch_rotation()
-            && !block.kind().is_planar_rotation()
+        if matches!(block.kind(), BlockKind::PatchRotation(kind) if kind.is_axial())
             && bind.endpoint == bind.block
             && bind.signature.hadamard
         {

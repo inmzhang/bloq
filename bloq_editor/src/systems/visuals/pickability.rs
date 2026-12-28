@@ -337,7 +337,6 @@ pub(super) fn add_block_preview_system(
         && editor_state.hovered_element.is_none()
         && let Some(pos) = editor_state.hovered_grid_pos
     {
-        update_moving_preview(None);
         let can_place = if editor_state.is_moving_block_tool_active() {
             !graph_state.graph.has_block_at(pos)
                 && moving_block_start_has_candidate(editor_state, &graph_state.graph, pos)
@@ -347,7 +346,9 @@ pub(super) fn add_block_preview_system(
                 .can_place_block(&Block::new(pos, editor_state.block_kind))
                 .is_ok()
         };
-        if !can_place {
+        let gradual = editor_state.block_kind.gradual_rotation().is_some();
+        update_moving_preview((can_place && gradual).then_some((pos, editor_state.block_kind)));
+        if !can_place || gradual {
             set_visibility_if_changed(&mut vis, Visibility::Hidden);
             return;
         }

@@ -1094,6 +1094,54 @@ impl OccupancyPlan {
             }
         }
 
+        fn has_wing_transit(bloq: &Bloq, node: &BloqNode) -> bool {
+            if let Some(region) = node.try_region() {
+                return region
+                    .bodies()
+                    .any(|(_, body)| body.nodes().any(|(_, child)| has_wing_transit(bloq, child)));
+            }
+            let Some(quantum) = node.try_quantum() else {
+                return false;
+            };
+            // Multi-column merged components (such as SpatialY caps) own their
+            // member columns directly. A single-column pass-through node whose
+            // template touches qubits beyond its boundary-flow patch carries
+            // out-of-column transit (e.g. gradual rotation wings).
+            let members = node.block_members();
+            let Some(first_col) = members.first().map(|m| m.pos.truncate()) else {
+                return false;
+            };
+            if members.iter().any(|m| m.pos.truncate() != first_col) {
+                return false;
+            }
+            quantum.instances.iter().any(|instance| {
+                let Some(template) = bloq.templates().get(instance.template_id) else {
+                    return false;
+                };
+                let mut min = glam::IVec2::splat(i32::MAX);
+                let mut max = glam::IVec2::splat(i32::MIN);
+                let mut has_start = false;
+                let mut has_end = false;
+                for flow in &template.boundary_flows {
+                    has_start |= !flow.start.is_empty();
+                    has_end |= !flow.end.is_empty();
+                    for (&q, _) in flow.start.iter().chain(flow.end.iter()) {
+                        min = min.min(q);
+                        max = max.max(q);
+                    }
+                }
+                if !(has_start && has_end) {
+                    return false;
+                }
+                template.qubits().iter().any(|&q| {
+                    q.x < min.x.saturating_sub(2)
+                        || q.x > max.x.saturating_add(2)
+                        || q.y < min.y.saturating_sub(2)
+                        || q.y > max.y.saturating_add(2)
+                })
+            })
+        }
+
         let mut footprints = Vec::new();
         let mut positions = Vec::new();
         for (id, node) in bloq.nodes() {
@@ -1122,7 +1170,7 @@ impl OccupancyPlan {
             let endpoints: SmallVec<glam::IVec3, 4> = endpoints(Dir::Incoming)
                 .chain(endpoints(Dir::Outgoing))
                 .collect();
-            let moving = if positions.len() <= 4 {
+            let displaced = if positions.len() <= 4 {
                 endpoints
                     .iter()
                     .any(|p| positions.iter().all(|(q, _)| p.truncate() != q.truncate()))
@@ -1133,6 +1181,7 @@ impl OccupancyPlan {
                     .iter()
                     .any(|p| !member_columns.contains(&p.truncate()))
             };
+            let moving = displaced || has_wing_transit(bloq, node);
             // Both stationary and displaced output faces can outlive the origin.
             for endpoint in endpoints {
                 z_min = z_min.min(2 * i64::from(endpoint.z));
@@ -2915,5 +2964,140 @@ mod tests {
                 bloq.deterministic_emit_order().unwrap();
             }
         }
+    }
+
+    fn add_inplace_transit_patch(
+        bloq: &mut Bloq,
+        z: i32,
+        transit_qubit: glam::IVec2,
+    ) -> BloqNodeId {
+        let anchor = ivec2(0, 0);
+        let mut circuit = CoordCircuit::new();
+        circuit.do_gate(GateType::RZ, [transit_qubit]).unwrap();
+        circuit.measure(bloq_circuit::PauliBasis::Z, [transit_qubit]);
+        let face = PauliMap::from_unique_entries([(anchor, Pauli::Z)]);
+        let template = bloq.add_template(BloqTemplate::with_parts(
+            circuit,
+            Vec::new(),
+            Vec::new(),
+            vec![Flow::new(face.clone(), face)],
+            Vec::new(),
+        ));
+        let mut node = BloqNode::from_members(vec![SourceBlockRef {
+            pos: ivec3(0, 0, z),
+        }]);
+        node.expect_quantum_mut()
+            .instances
+            .push(TemplateInstance::new(
+                TemplateInstanceId(bloq.node_count() as u32),
+                template,
+                ivec2(0, 0),
+            ));
+        bloq.add_node(node)
+    }
+
+    #[test]
+    fn inplace_wing_transit_preserves_era_order_and_reset_shield() {
+        let wing = ivec2(4, 0);
+        // Reversing two live eras on `wing` across an in-place transit patch
+        // must still order Era 2 strictly before Era 1 (B1 -> A0).
+        let mut bloq = Bloq::new();
+        let a0 = add_live_node(&mut bloq, 0, false, true);
+        let a1 = add_live_node(&mut bloq, 2, true, false);
+        let b0 = add_live_node(&mut bloq, 6, false, true);
+        let b1 = add_live_node(&mut bloq, 8, true, false);
+        for id in [a0, a1, b0, b1] {
+            bloq.node_mut(id).unwrap().expect_quantum_mut().instances[0].offset = wing;
+        }
+        bloq.add_edge(a0, a1, BloqEdge::quantum(vec![]));
+        bloq.add_edge(b0, b1, BloqEdge::quantum(vec![]));
+        let transit = add_inplace_transit_patch(&mut bloq, 4, wing);
+        // Classical dependency forces Era 2 before Era 1.
+        bloq.add_edge(b1, a1, BloqEdge::Order);
+
+        induce_occupancy_order_edges(&mut bloq).unwrap();
+        bloq.deterministic_emit_order().unwrap();
+        assert!(
+            bloq.has_path(b1, a0),
+            "Era 2 must complete before Era 1 starts"
+        );
+        assert!(
+            bloq.has_path(transit, b0) || bloq.has_path(b1, transit),
+            "wing transit must stay outside Era 2"
+        );
+        assert!(
+            bloq.has_path(transit, a0) || bloq.has_path(a1, transit),
+            "wing transit must stay outside Era 1"
+        );
+
+        // An intervening stationary reset cannot shield a live era from an
+        // in-place transit pulse on the same wing qubit.
+        let mut shielded = Bloq::new();
+        let transit = add_inplace_transit_patch(&mut shielded, 1, wing);
+        add_block_node(&mut shielded, ivec3(2, 0, 3), wing);
+        let start = add_live_node(&mut shielded, 5, false, true);
+        let end = add_live_node(&mut shielded, 7, true, false);
+        for id in [start, end] {
+            shielded
+                .node_mut(id)
+                .unwrap()
+                .expect_quantum_mut()
+                .instances[0]
+                .offset = wing;
+        }
+        shielded.add_edge(start, end, BloqEdge::quantum(vec![]));
+        induce_occupancy_order_edges(&mut shielded).unwrap();
+        assert!(
+            shielded.has_path(transit, start),
+            "wing transit must precede the live era despite the intervening reset"
+        );
+    }
+
+    #[test]
+    fn gradual_rotation_wing_orders_reversed_neighbor_eras_end_to_end() {
+        let graph = bloq_graph::BlockGraph::from_blog_text(
+            "BLOG 1.0
+module main {
+  in q0: data = 0
+  in rot_in: data = 2
+  out rot_out: data = 4
+  0: Port [0, 1, 0] role=input
+  1: XZ [0, 1, 1]
+  2: Port [0, 0, 1] role=input
+  3: rotate X balanced Y [0, 0, 2]
+  4: Port [0, 0, 3] role=output
+  5: T [0, 1, 3]
+  6: Z [0, 1, 4]
+  0 -> 1
+  2 -> 3
+  3 -> 4
+  5 -> 6
+  m = measure 6
+  resolve 1 if m
+}",
+        )
+        .unwrap();
+        let compiled =
+            crate::CompileContext::new(crate::CompileConfig::new(3).with_prepare_t_with_mpps(true))
+                .compile(&graph)
+                .unwrap();
+        let bloq = &compiled.bloq;
+        let a0 = bloq.node_by_block(ivec3(0, 1, 0)).unwrap();
+        let a1 = bloq.node_by_block(ivec3(0, 1, 1)).unwrap();
+        let r = bloq.node_by_block(ivec3(0, 0, 2)).unwrap();
+        let b0 = bloq.node_by_block(ivec3(0, 1, 3)).unwrap();
+        let b1 = bloq.node_by_block(ivec3(0, 1, 4)).unwrap();
+        assert!(
+            bloq.has_path(b1, a0),
+            "Era 2 must precede Era 1 on shared wing qubits"
+        );
+        assert!(
+            bloq.has_path(r, b0) || bloq.has_path(b1, r),
+            "Balanced rotation wing must stay outside Era 2"
+        );
+        assert!(
+            bloq.has_path(r, a0) || bloq.has_path(a1, r),
+            "Balanced rotation wing must stay outside Era 1"
+        );
     }
 }

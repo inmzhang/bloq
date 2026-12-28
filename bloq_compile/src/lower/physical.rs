@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bloq_graph::{BlockGraph, BlockKind};
+use bloq_graph::{BlockGraph, BlockKind, GradualRotation};
 use bloq_ir::{
     Bloq, BloqEdge, BloqNode, BloqNodeId, NodeDetector, QuantumNode, QuantumTimeline, SubGraph,
     TemporalPipeRef,
@@ -399,7 +399,17 @@ fn block_component_timeline(
         .expect("lower-plan block members come from the source graph");
     let layer_round_ends = match block.kind() {
         BlockKind::Walking(_) => vec![distance + 1, 2 * (distance + 1)],
-        BlockKind::PatchRotation(kind) if !kind.is_planar() => vec![distance, 2 * distance],
+        BlockKind::PatchRotation(kind) if kind.is_axial() => vec![distance, 2 * distance],
+        // The exchange separates the two equal-length halves. Balanced
+        // and extended occupy a single layer and need no timeline cuts.
+        BlockKind::PatchRotation(kind)
+            if matches!(
+                kind.gradual_rotation(),
+                Some(GradualRotation::Sequential(_))
+            ) =>
+        {
+            vec![distance + 1, 2 * (distance + 1)]
+        }
         BlockKind::Cube(_) if block.height_cells() > 1 => {
             let rounds = crate::signature::cube_rounds(block, distance)?;
             let packs_from_low = plan.graph()[node].incoming_cut;

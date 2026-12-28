@@ -1435,6 +1435,19 @@ mod tests {
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::YPLUS));
         graph.add_pipe(Pipe::new(IVec3::NEG_Y, Direction::YPLUS));
         graph.add_pipe(Pipe::new(IVec3::ZERO, Direction::ZPLUS));
+        // The two temporal faces can share one anchor and have opposite
+        // bases. Exercise both source and destination render-cache paths.
+        let pos = 4 * IVec3::X;
+        let gradual = bloq_graph::PatchRotationKind::gradual(
+            bloq_graph::Basis::X,
+            bloq_graph::GradualRotation::Extended(bloq_graph::UDirection::Y),
+        )
+        .unwrap();
+        graph.add_block(Block::new(pos, BlockKind::PatchRotation(gradual)));
+        for z in [IVec3::NEG_Z, IVec3::Z] {
+            graph.add_block(Block::new(pos + z, BlockKind::Port));
+            graph.add_pipe(Pipe::new(pos + z, Direction::try_from(-z).unwrap()).with_hadamard());
+        }
 
         with_render_signature_context(&graph, |context| {
             for pipe in graph.pipes() {
@@ -1796,6 +1809,36 @@ mod tests {
             .collect();
         targets.sort_by_key(IVec3::to_array);
         targets
+    }
+
+    #[test]
+    fn balanced_previews_show_the_shared_half_and_hide_collisions() {
+        use bloq_graph::{Basis, GradualRotation, PatchRotationKind, UDirection};
+        let balanced = |axis| {
+            BlockKind::PatchRotation(
+                PatchRotationKind::gradual(Basis::X, GradualRotation::Balanced(axis)).unwrap(),
+            )
+        };
+        let (mut app, preview) = placement_preview_app(EditorState {
+            mode: EditorMode::Edit,
+            block_kind: balanced(UDirection::Y),
+            hovered_grid_pos: Some(2 * IVec3::Y),
+            ..Default::default()
+        });
+        let graph = &mut app.tab_mut().graph_state;
+        graph
+            .graph
+            .add_block(Block::new(IVec3::ZERO, balanced(UDirection::Y)));
+        graph.commit();
+        app.update();
+        let visibility = |app: &App| *app.world().get::<Visibility>(preview).unwrap();
+        assert_eq!(visibility(&app), Visibility::Inherited);
+        assert!(clickable_targets(&mut app).is_empty());
+        let editor = &mut app.tab_mut().editor_state;
+        editor.hovered_grid_pos = Some(IVec3::X + IVec3::Y);
+        editor.select_block_kind(balanced(UDirection::X));
+        app.update();
+        assert_eq!(visibility(&app), Visibility::Hidden);
     }
 
     #[test]

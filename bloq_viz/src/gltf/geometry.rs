@@ -7,6 +7,7 @@ use glam::{IVec3, Vec3, vec3};
 use super::{FaceStyle, GltfData, GltfFaceSelector, ModuleFaceRanges};
 use bloq_graph::{Block, BlockGraph, BlockKind, PatchRotationKind, Pipe, WalkingKind};
 
+mod gradual;
 mod surfaces;
 #[cfg(test)]
 mod tests;
@@ -101,6 +102,9 @@ fn walking_as_gltf_data(kind: WalkingKind, pipe_length: f32) -> GltfData {
 }
 
 fn patch_rotation_as_gltf_data(kind: PatchRotationKind, pipe_length: f32) -> GltfData {
+    if kind.gradual_rotation().is_some() {
+        return gradual::Geometry::new(kind, pipe_length + 1.0).mesh();
+    }
     if kind.is_planar() {
         // Tilt the canonical +Y rotation so its thin axis is time. The sign
         // on the new z axis preserves face winding in all four quadrants.

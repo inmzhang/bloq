@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use bloq_graph::{CellReservation, GradualRotation};
 use bloq_viz::{BlockGraphVizExt, GltfFaceSelector, VizError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyIterator, PyList};
@@ -311,6 +312,14 @@ impl From<bloq_graph::BlockKind> for PyBlockKind {
     }
 }
 
+impl PyBlockKind {
+    fn gradual(basis: BasisLike, rotation: GradualRotation) -> PyResult<Self> {
+        bloq_graph::PatchRotationKind::gradual(basis.try_into()?, rotation)
+            .map(|k| bloq_graph::BlockKind::PatchRotation(k).into())
+            .map_err(errors::invalid_argument)
+    }
+}
+
 #[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyBlockKind {
@@ -369,6 +378,48 @@ impl PyBlockKind {
             .map_err(errors::invalid_argument)
     }
 
+    /// Rotate a patch in place over two time cells, growing on one side.
+    /// The input and output are temporal. Use a Hadamard pipe for logical H.
+    ///
+    /// Args:
+    ///     basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+    ///     direction: Growth direction, `"+X"`, `"-X"`, `"+Y"` or `"-Y"`.
+    ///
+    /// Raises:
+    ///     InvalidArgumentError: If the basis or spatial direction is invalid.
+    #[staticmethod]
+    fn sequential_rotation(basis: BasisLike, direction: DirectionLike) -> PyResult<Self> {
+        Self::gradual(basis, GradualRotation::Sequential(direction.try_into()?))
+    }
+
+    /// Rotate in place in one time cell, using the near half of each
+    /// neighboring cell along the growth axis. Opposite halves can coexist.
+    ///
+    /// Args:
+    ///     basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+    ///     axis: Spatial growth axis, `"X"` or `"Y"`.
+    ///
+    /// Raises:
+    ///     InvalidArgumentError: If the basis or spatial axis is invalid.
+    #[staticmethod]
+    fn balanced_rotation(basis: BasisLike, axis: UDirectionLike) -> PyResult<Self> {
+        Self::gradual(basis, GradualRotation::Balanced(axis.try_into()?))
+    }
+
+    /// Rotate in place in one time cell, reserving both flanking cells
+    /// and measuring the two wings in the final round.
+    ///
+    /// Args:
+    ///     basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+    ///     axis: Spatial growth axis, `"X"` or `"Y"`.
+    ///
+    /// Raises:
+    ///     InvalidArgumentError: If the basis or spatial axis is invalid.
+    #[staticmethod]
+    fn extended_rotation(basis: BasisLike, axis: UDirectionLike) -> PyResult<Self> {
+        Self::gradual(basis, GradualRotation::Extended(axis.try_into()?))
+    }
+
     /// The Y-basis block.
     #[staticmethod]
     fn y() -> Self {
@@ -416,8 +467,8 @@ impl PyBlockKind {
     /// Parses a BLOG kind spelling (`"XZZ"`, `"X"`, `"Y"`, `"Z"`, `"PORT"`,
     /// `"T"`, `"XY"`, ...).
     ///
-    /// Walking and patch-rotation kinds carry movement data and cannot be
-    /// spelled as a single token; build them via `walking` / `patch_rotation`.
+    /// For parameterized kinds use `walking`, `patch_rotation`,
+    /// `sequential_rotation`, `balanced_rotation` or `extended_rotation`.
     ///
     /// Args:
     ///     text: A BLOG kind token, e.g. `"XZZ"`, `"X"`, `"Y"`, `"Z"`,
@@ -448,6 +499,58 @@ impl PyBlockKind {
     #[getter]
     fn is_patch_rotation(&self) -> bool {
         self.0.is_patch_rotation()
+    }
+
+    /// Whether this is an in-place gradual patch rotation.
+    #[getter]
+    fn is_gradual_rotation(&self) -> bool {
+        self.0.gradual_rotation().is_some()
+    }
+
+    /// The rotation variant (`"axial"`, `"planar"`, `"sequential"`,
+    /// `"balanced"` or `"extended"`), or `None` for other blocks.
+    #[getter]
+    fn rotation_variant(&self) -> Option<&'static str> {
+        let bloq_graph::BlockKind::PatchRotation(kind) = self.0 else {
+            return None;
+        };
+        Some(match kind.gradual_rotation() {
+            Some(GradualRotation::Sequential(_)) => "sequential",
+            Some(GradualRotation::Balanced(_)) => "balanced",
+            Some(GradualRotation::Extended(_)) => "extended",
+            None if kind.is_planar() => "planar",
+            None => "axial",
+        })
+    }
+
+    /// The basis supplied to the rotation constructor, or `None`.
+    #[getter]
+    fn rotation_basis(&self) -> Option<PyBasis> {
+        match self.0 {
+            bloq_graph::BlockKind::PatchRotation(kind) => Some(kind.basis().into()),
+            _ => None,
+        }
+    }
+
+    /// Signed growth direction of a sequential rotation, or `None`.
+    #[getter]
+    fn growth_direction(&self) -> Option<PyDirection> {
+        match self.0.gradual_rotation()? {
+            GradualRotation::Sequential(dir) => Some(dir.into()),
+            _ => None,
+        }
+    }
+
+    /// Spatial growth axis of a gradual rotation, or `None`.
+    #[getter]
+    fn growth_axis(&self) -> Option<PyUDirection> {
+        Some(
+            self.0
+                .gradual_rotation()?
+                .direction()
+                .as_udirection()
+                .into(),
+        )
     }
 
     /// `True` if this is the Y-basis block.
@@ -500,9 +603,8 @@ impl PyBlockKind {
             .map(|[x, y, z]| (x.into(), y.into(), z.into()))
     }
 
-    /// The `(x, y)` in-plane step of a walking or patch-rotation kind, as
-    /// passed to `walking` / `patch_rotation`; `None` for kinds that do not
-    /// move.
+    /// The `(x, y)` displacement of a walking or patch-rotation kind.
+    /// Gradual rotations return `(0, 0)`. Other kinds return `None`.
     ///
     /// Examples:
     ///     >>> from bloq import BlockKind
@@ -542,6 +644,11 @@ impl PyBlockKind {
     /// Rust `Debug` would instead leak `WalkingKind` and `IVec2` into a
     /// public repr; read the boundary bases back with `bases`.
     fn __repr__(&self) -> String {
+        if let bloq_graph::BlockKind::PatchRotation(kind) = self.0
+            && let Some(rotation) = kind.gradual_rotation()
+        {
+            return format!("<BlockKind rotate {} {rotation}>", kind.basis());
+        }
         match self.movement() {
             Some((x, y)) => format!("<BlockKind {} movement=({x}, {y})>", self.0),
             None => format!("<BlockKind {}>", self.0),
@@ -643,6 +750,29 @@ impl PyBlock {
     #[getter]
     fn kind(&self) -> PyBlockKind {
         self.0.kind().into()
+    }
+
+    /// Map each reserved lattice position to `"full"` or the occupied
+    /// half of the cell (`"north_half"`, `"south_half"`, `"east_half"`
+    /// or `"west_half"`). Positive Y points north and positive X east.
+    #[getter]
+    fn reservations(&self) -> PyResult<BTreeMap<PosTuple, &'static str>> {
+        self.0
+            .reserved_offsets()
+            .into_iter()
+            .map(|offset| {
+                let position = bloq_graph::checked_add_position(self.0.pos(), offset)
+                    .map_err(errors::invalid_argument)?;
+                let part = match self.0.kind().reservation(offset) {
+                    CellReservation::Full => "full",
+                    CellReservation::NorthHalf => "north_half",
+                    CellReservation::SouthHalf => "south_half",
+                    CellReservation::EastHalf => "east_half",
+                    CellReservation::WestHalf => "west_half",
+                };
+                Ok((position.into(), part))
+            })
+            .collect()
     }
 
     /// The block's height as a `k*d + n` expression of the code distance, in
@@ -2042,16 +2172,20 @@ impl PyBlockGraph {
         self.0.positions().map(Into::into).collect()
     }
 
-    /// Local lattice cells reserved by blocks (multi-cell blocks contribute
-    /// their full footprint).
+    /// Local lattice cells reserved by blocks. Shared cells occur once per
+    /// owner. Inspect `Block.reservations` for the occupied part of each cell.
     fn occupied_positions(&self) -> Vec<(i32, i32, i32)> {
         self.0.occupied_positions().map(Into::into).collect()
     }
 
-    /// All blocks directly connected to the block at `pos`.
+    /// All blocks directly connected to the block owning endpoint `pos`.
+    ///
+    /// For multi-endpoint blocks (such as walking, axial, planar, or sequential
+    /// rotations), passing any endpoint resolves the owning block and returns
+    /// neighbors attached across all of its endpoints.
     ///
     /// Args:
-    ///     pos: The `(x, y, z)` lattice position.
+    ///     pos: The `(x, y, z)` lattice position of any endpoint of the block.
     fn neighbors(&self, pos: (i32, i32, i32)) -> Vec<PyBlock> {
         self.0
             .neighbors(pos)
@@ -2061,10 +2195,13 @@ impl PyBlockGraph {
             .collect()
     }
 
-    /// The number of pipes attached to the block at `pos`.
+    /// The number of pipes attached to the specific physical endpoint `pos`.
+    ///
+    /// For multi-endpoint blocks this counts only pipes incident on `pos`, not
+    /// pipes attached to other endpoints of the same block.
     ///
     /// Args:
-    ///     pos: The `(x, y, z)` lattice position.
+    ///     pos: The `(x, y, z)` lattice position of the endpoint.
     fn degree(&self, pos: (i32, i32, i32)) -> usize {
         self.0.degree(pos)
     }

@@ -281,6 +281,41 @@ module main {
 }
 
 #[test]
+fn gradual_rotation_binds_both_temporal_faces_of_the_same_cell() {
+    // Both child ports land on the same anchor. The input Hadamard changes
+    // ZXZ to the input X frame, and the rotation restores the ZXZ frame.
+    let graph = bloq_graph::BlockGraph::from_text(
+        "BLOG 1.0
+module Source {
+  out q: data = 1
+  0: ZXZ [0,0,0]
+  1: Port [0,0,1] role=output
+  0 -> 1
+}
+module Sink {
+  in q: data = 0
+  0: Port [0,0,-1] role=input
+  1: ZXZ [0,0,0]
+  0 -> 1
+}
+module main {
+  0: rotate X balanced Y [0,0,0]
+  a: Source @ [0,0,-1]
+  b: Sink @ [0,0,1]
+  a.q -H> 0
+  0 -> b.q
+}",
+    )
+    .unwrap();
+    let linked = bloq_compile::compile(&graph, 3).unwrap();
+    let flat = bloq_compile::compile(&graph.flatten().unwrap(), 3).unwrap();
+    assert_eq!(
+        bloq_stim::emit_bloq_stim(&linked).unwrap(),
+        bloq_stim::emit_bloq_stim(&flat).unwrap()
+    );
+}
+
+#[test]
 fn linking_a_cap_through_a_module_port_matches_flat_compilation() {
     use bloq_compile::{CompileConfig, CompileContext, SharedCompileCache};
     use bloq_graph::BlockGraph;

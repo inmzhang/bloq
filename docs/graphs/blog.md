@@ -61,6 +61,8 @@ module main {
 | Standard block | `id: KIND [x, y, z] [attr=value ...] [<tag>]` |
 | Walking block | `id: walk BOUNDARY [x0, y0, z0] -> [x1, y1, z1] [<tag>]` |
 | Patch rotation | `id: rotate BASIS [x0, y0, z0] -> [x1, y1, z1] [<tag>]` |
+| One-sided gradual rotation | `id: rotate BASIS sequential DIR [x, y, z] [<tag>]` |
+| Two-sided gradual rotation | `id: rotate BASIS balanced AXIS [x, y, z] [<tag>]` or `id: rotate BASIS extended AXIS [x, y, z] [<tag>]` |
 | Pipe | `src -> dst [<tag>]` or `src -H> dst [<tag>]` |
 
 - **Identifiers and coordinates:** `id` is an unsigned integer scoped locally to
@@ -78,6 +80,12 @@ module main {
     selects $2d$-round axial rotation; unit diagonal step with $z_1 = z_0$
     selects $d$-round $2\times 2$ planar rotation, addressed at its two active
     corners via `id -> dir`).
+  - For [gradual rotations](../circuit-constructions.md#gradual-rotation),
+    `BASIS` names the input X-axis boundary. `DIR` is `+X`, `-X`, `+Y` or `-Y`.
+    `AXIS` is `X` or `Y`. All three forms keep the same spatial anchor.
+    `id -> -Z` leaves the input cell and `id -> +Z` leaves the output cell,
+    one layer higher for `sequential` and at the anchor for the other two.
+    Either pipe can carry a Hadamard.
 - **Attributes:**
   - `height=<expr>` (cubes only): `<expr>` has form `[k]d[/m][±n]` (such as
     `d`, `2d`, `d/2`, `3d/2 + 1`), yielding $\lceil (k/m)d \rceil \pm n$

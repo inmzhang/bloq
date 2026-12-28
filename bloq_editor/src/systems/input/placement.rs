@@ -1,6 +1,26 @@
 //! Block and pipe placement, and element deletion.
 use super::*;
 
+/// R turns the growth direction a quarter turn. Shift+R switches the
+/// input basis independently, without changing the chosen footprint.
+pub(super) fn rotate_gradual_tool(editor: &mut EditorState, flip_basis: bool) {
+    let BlockKind::PatchRotation(kind) = editor.block_kind else {
+        return;
+    };
+    let Some(rotation) = kind.gradual_rotation() else {
+        return;
+    };
+    let next = if flip_basis {
+        kind.with_basis(kind.basis().flip())
+    } else {
+        let turn = IVec3::Z.cross(rotation.direction().to_ivec3());
+        let dir = bloq_graph::Direction::try_from(turn).expect("cardinal quarter turn");
+        PatchRotationKind::gradual(kind.basis(), rotation.with_direction(dir))
+            .expect("growth stays spatial")
+    };
+    editor.select_block_kind(BlockKind::PatchRotation(next));
+}
+
 pub(super) fn place_single_block(
     pos: IVec3,
     editor_state: &mut EditorState,
@@ -270,7 +290,7 @@ pub(super) fn handle_pipe_keyboard_placement(
     let start = graph_state
         .graph
         .get_endpoint_block(start)
-        .filter(|block| block.kind().is_planar_rotation())
+        .filter(|block| block.kind().is_patch_rotation() || block.kind().is_walking())
         .and_then(|block| {
             bloq_graph::Direction::try_from(offset)
                 .ok()

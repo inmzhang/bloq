@@ -366,6 +366,13 @@ class Block:
         The block's kind.
         """
     @property
+    def reservations(self) -> builtins.dict[tuple[builtins.int, builtins.int, builtins.int], builtins.str]:
+        r"""
+        Map each reserved lattice position to `"full"` or the occupied
+        half of the cell (`"north_half"`, `"south_half"`, `"east_half"`
+        or `"west_half"`). Positive Y points north and positive X east.
+        """
+    @property
     def height(self) -> builtins.str:
         r"""
         The block's height as a `k*d + n` expression of the code distance, in
@@ -1028,22 +1035,29 @@ class BlockGraph:
         """
     def occupied_positions(self) -> builtins.list[tuple[builtins.int, builtins.int, builtins.int]]:
         r"""
-        Local lattice cells reserved by blocks (multi-cell blocks contribute
-        their full footprint).
+        Local lattice cells reserved by blocks. Shared cells occur once per
+        owner. Inspect `Block.reservations` for the occupied part of each cell.
         """
     def neighbors(self, pos: tuple[builtins.int, builtins.int, builtins.int]) -> builtins.list[Block]:
         r"""
-        All blocks directly connected to the block at `pos`.
+        All blocks directly connected to the block owning endpoint `pos`.
+
+        For multi-endpoint blocks (such as walking, axial, planar, or sequential
+        rotations), passing any endpoint resolves the owning block and returns
+        neighbors attached across all of its endpoints.
 
         Args:
-            pos: The `(x, y, z)` lattice position.
+            pos: The `(x, y, z)` lattice position of any endpoint of the block.
         """
     def degree(self, pos: tuple[builtins.int, builtins.int, builtins.int]) -> builtins.int:
         r"""
-        The number of pipes attached to the block at `pos`.
+        The number of pipes attached to the specific physical endpoint `pos`.
+
+        For multi-endpoint blocks this counts only pipes incident on `pos`, not
+        pipes attached to other endpoints of the same block.
 
         Args:
-            pos: The `(x, y, z)` lattice position.
+            pos: The `(x, y, z)` lattice position of the endpoint.
         """
     def shift_positions(self, offset: tuple[builtins.int, builtins.int, builtins.int]) -> BlockGraph:
         r"""
@@ -1268,6 +1282,32 @@ class BlockKind:
         `True` if this is a patch-rotation block.
         """
     @property
+    def is_gradual_rotation(self) -> builtins.bool:
+        r"""
+        Whether this is an in-place gradual patch rotation.
+        """
+    @property
+    def rotation_variant(self) -> typing.Optional[builtins.str]:
+        r"""
+        The rotation variant (`"axial"`, `"planar"`, `"sequential"`,
+        `"balanced"` or `"extended"`), or `None` for other blocks.
+        """
+    @property
+    def rotation_basis(self) -> typing.Optional[Basis]:
+        r"""
+        The basis supplied to the rotation constructor, or `None`.
+        """
+    @property
+    def growth_direction(self) -> typing.Optional[Direction]:
+        r"""
+        Signed growth direction of a sequential rotation, or `None`.
+        """
+    @property
+    def growth_axis(self) -> typing.Optional[UDirection]:
+        r"""
+        Spatial growth axis of a gradual rotation, or `None`.
+        """
+    @property
     def is_y(self) -> builtins.bool:
         r"""
         `True` if this is the Y-basis block.
@@ -1310,9 +1350,8 @@ class BlockKind:
     @property
     def movement(self) -> typing.Optional[tuple[builtins.int, builtins.int]]:
         r"""
-        The `(x, y)` in-plane step of a walking or patch-rotation kind, as
-        passed to `walking` / `patch_rotation`; `None` for kinds that do not
-        move.
+        The `(x, y)` displacement of a walking or patch-rotation kind.
+        Gradual rotations return `(0, 0)`. Other kinds return `None`.
 
         Examples:
             >>> from bloq import BlockKind
@@ -1373,6 +1412,45 @@ class BlockKind:
             InvalidArgumentError: If `basis` or `movement` is invalid.
         """
     @staticmethod
+    def sequential_rotation(basis: Basis  |  builtins.str, direction: Direction  |  builtins.str) -> BlockKind:
+        r"""
+        Rotate a patch in place over two time cells, growing on one side.
+        The input and output are temporal. Use a Hadamard pipe for logical H.
+
+        Args:
+            basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+            direction: Growth direction, `"+X"`, `"-X"`, `"+Y"` or `"-Y"`.
+
+        Raises:
+            InvalidArgumentError: If the basis or spatial direction is invalid.
+        """
+    @staticmethod
+    def balanced_rotation(basis: Basis  |  builtins.str, axis: UDirection  |  builtins.str) -> BlockKind:
+        r"""
+        Rotate in place in one time cell, using the near half of each
+        neighboring cell along the growth axis. Opposite halves can coexist.
+
+        Args:
+            basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+            axis: Spatial growth axis, `"X"` or `"Y"`.
+
+        Raises:
+            InvalidArgumentError: If the basis or spatial axis is invalid.
+        """
+    @staticmethod
+    def extended_rotation(basis: Basis  |  builtins.str, axis: UDirection  |  builtins.str) -> BlockKind:
+        r"""
+        Rotate in place in one time cell, reserving both flanking cells
+        and measuring the two wings in the final round.
+
+        Args:
+            basis: Input X-axis boundary basis, `"X"` or `"Z"`.
+            axis: Spatial growth axis, `"X"` or `"Y"`.
+
+        Raises:
+            InvalidArgumentError: If the basis or spatial axis is invalid.
+        """
+    @staticmethod
     def y() -> BlockKind:
         r"""
         The Y-basis block.
@@ -1415,8 +1493,8 @@ class BlockKind:
         Parses a BLOG kind spelling (`"XZZ"`, `"X"`, `"Y"`, `"Z"`, `"PORT"`,
         `"T"`, `"XY"`, ...).
 
-        Walking and patch-rotation kinds carry movement data and cannot be
-        spelled as a single token; build them via `walking` / `patch_rotation`.
+        For parameterized kinds use `walking`, `patch_rotation`,
+        `sequential_rotation`, `balanced_rotation` or `extended_rotation`.
 
         Args:
             text: A BLOG kind token, e.g. `"XZZ"`, `"X"`, `"Y"`, `"Z"`,

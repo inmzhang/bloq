@@ -102,6 +102,7 @@ fn tokens(line: &str, p: &ThemePalette, mut emit: impl FnMut(usize, usize, Color
         .filter(|_| first.len() != after_id.len())
         .map(|tail| tail.trim_start().len());
     let mut block = false;
+    let mut rotation = false;
     let mut modifier = "";
     let mut rest = first;
     while let Some(c) = rest.chars().next() {
@@ -137,6 +138,10 @@ fn tokens(line: &str, p: &ThemePalette, mut emit: impl FnMut(usize, usize, Color
             '=' if rest.starts_with("=>") => {
                 len = 2;
                 Some(p.accent_warn)
+            }
+            '[' => {
+                rotation = false;
+                None
             }
             '@' | '!' | '&' | '|' | '^' | '=' => Some(p.accent_warn),
             _ if c.is_whitespace() => None,
@@ -175,14 +180,24 @@ fn tokens(line: &str, p: &ThemePalette, mut emit: impl FnMut(usize, usize, Color
                 }
                 len = token.len();
                 let tail = &rest[len..];
-                if one_of(
+                if Some(rest.len()) == kind
+                    && token.eq_ignore_ascii_case("rotate")
+                    && tail.starts_with(char::is_whitespace)
+                {
+                    rotation = true;
+                    Some(p.accent_primary)
+                } else if rotation && one_of(token, &["sequential", "balanced", "extended"]) {
+                    Some(p.accent_primary)
+                } else if rotation && one_of(token, &["X", "Z", "Y"]) {
+                    Some(p.accent_secondary)
+                } else if one_of(
                     token,
                     &[
                         "BLOG", "branch", "false", "true", "measure", "resolve", "feedback", "if",
                     ],
                 ) || (rest.len() == first.len() && statement(token, tail))
                     || (Some(rest.len()) == kind
-                        && one_of(token, &["walk", "rotate"])
+                        && token.eq_ignore_ascii_case("walk")
                         && tail.starts_with(char::is_whitespace))
                 {
                     Some(p.accent_primary)
@@ -277,7 +292,7 @@ mod tests {
 
     #[test]
     fn tokens_are_contextual_and_keep_utf8_offsets() {
-        let source = "BLOG 1.0\r\nimport \"λ#1.blog\" as B\nmodule A {\n in b\n out q\n discard if b\n 0: walk XZZ\n 1: rotate Z\n 2: Port [0,-2,3] color=eAb123 <名#1> # 👋\na.out->b.in\nx-H>y\n!a&b|c^d\n}";
+        let source = "BLOG 1.0\r\nimport \"λ#1.blog\" as B\nmodule A {\n in b\n out q\n discard if b\n 0: walk XZZ\n 1: rotate Z balanced Y [0,0,1]\n 2: Port [0,-2,3] color=eAb123 <名#1> # 👋\na.out->b.in\nx-H>y\n!a&b|c^d\n}";
         for preset in [ThemePreset::Light, ThemePreset::GruvboxMaterial] {
             let p = palette(preset);
             let job = highlight(source, FontId::monospace(13.0), p);
@@ -295,7 +310,7 @@ mod tests {
                 (
                     &[
                         "BLOG", "import", "module", "in", "out", "discard", "if", "walk", "rotate",
-                        "color",
+                        "balanced", "color",
                     ][..],
                     p.accent_primary,
                 ),

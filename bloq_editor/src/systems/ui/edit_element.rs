@@ -4,10 +4,13 @@
 use super::intents::{ElementEditIntent, UiIntent, UiIntentBuffer};
 use super::{activated, field_owns_shortcuts};
 use crate::components::GraphElement;
-use crate::resources::{placement_block_kinds, placement_block_label};
+use crate::resources::{placement_block_kinds, placement_block_label, same_rotation_tool};
 use crate::theme::{self, ThemePreset};
 use bevy_egui::egui;
-use bloq_graph::{Basis, BlockKind, CubeKind, PortRole, RGBA, WalkingBoundaryKind};
+use bloq_graph::{
+    Basis, BlockKind, CubeKind, Direction, GradualRotation, PatchRotationKind, PortRole, RGBA,
+    WalkingBoundaryKind,
+};
 
 pub(crate) const DEFAULT_PORT_RGB: [u8; 3] =
     [RGBA::PORT_GRAY.r, RGBA::PORT_GRAY.g, RGBA::PORT_GRAY.b];
@@ -84,13 +87,21 @@ pub(crate) fn draw_edit_element_window(
                                     (
                                         BlockKind::PatchRotation(option),
                                         BlockKind::PatchRotation(active),
-                                    ) if active.is_planar() == option.is_planar() => current,
+                                    ) if same_rotation_tool(option, active) => current,
                                     (
                                         BlockKind::PatchRotation(option),
                                         BlockKind::PatchRotation(active),
-                                    ) => {
-                                        BlockKind::PatchRotation(option.with_basis(active.basis()))
-                                    }
+                                    ) => BlockKind::PatchRotation(
+                                        match (option.gradual_rotation(), active.gradual_rotation())
+                                        {
+                                            (Some(opt), Some(act)) => PatchRotationKind::gradual(
+                                                active.basis(),
+                                                opt.with_direction(act.direction()),
+                                            )
+                                            .expect("active gradual direction is spatial"),
+                                            _ => option.with_basis(active.basis()),
+                                        },
+                                    ),
                                     (BlockKind::Walking(_), BlockKind::Walking(_)) => current,
                                     _ => kind,
                                 };
@@ -134,8 +145,47 @@ pub(crate) fn draw_edit_element_window(
                                     );
                                 }
                             });
+                            if let Some(rotation) = kind.gradual_rotation() {
+                                let sequential = matches!(rotation, GradualRotation::Sequential(_));
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(if sequential {
+                                        "Growth direction"
+                                    } else {
+                                        "Growth axis"
+                                    });
+                                    for dir in [
+                                        Direction::XPLUS,
+                                        Direction::YPLUS,
+                                        Direction::XMINUS,
+                                        Direction::YMINUS,
+                                    ]
+                                    .into_iter()
+                                    .take(if sequential { 4 } else { 2 })
+                                    {
+                                        let candidate = PatchRotationKind::gradual(
+                                            kind.basis(),
+                                            rotation.with_direction(dir),
+                                        )
+                                        .expect("spatial growth");
+                                        let label = if sequential {
+                                            dir.to_string()
+                                        } else {
+                                            dir.as_udirection().to_string()
+                                        };
+                                        ui.radio_value(
+                                            &mut target_state.block_kind_buffer,
+                                            BlockKind::PatchRotation(candidate),
+                                            label,
+                                        );
+                                    }
+                                });
+                            }
                             if let Ok(end) = kind.try_end_position(pos) {
-                                ui.label(format!("Start {pos}  →  End {end}"));
+                                if end == pos {
+                                    ui.label(format!("In-place at {pos}"));
+                                } else {
+                                    ui.label(format!("Start {pos}  →  End {end}"));
+                                }
                             }
                         });
                     }
