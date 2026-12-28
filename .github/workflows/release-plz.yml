@@ -39,6 +39,13 @@ jobs:
           else
             echo 'stable=true' >> "$GITHUB_OUTPUT"
           fi
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.version.outputs.stable == 'true'
+      - name: Generate release credits with git-cliff
+        if: steps.version.outputs.stable == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/release_contributors.py --config "$RUNNER_TEMP/release-plz.toml"
       - name: Install system dependencies
         if: steps.version.outputs.stable == 'true'
         run: |
@@ -56,6 +63,7 @@ jobs:
         if: steps.version.outputs.stable == 'true'
         with:
           command: release
+          config: ${{ runner.temp }}/release-plz.toml
         env:
           # A PAT is required here: its tags/releases trigger PyPI and binaries.
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}

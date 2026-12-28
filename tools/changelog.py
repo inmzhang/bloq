@@ -29,14 +29,20 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True)
 
 
+def stable_release_commits(root: Path = Path(".")) -> set[str]:
+    tags = git("-C", str(root), "tag", "--merged", "HEAD", "--list", "v*").splitlines()
+    return {
+        git("-C", str(root), "rev-parse", f"refs/tags/{tag}^{{commit}}").strip()
+        for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
+    }
+
+
 def release_range() -> str:
     # The first mainline commit introducing this checker starts enforcement.
     # A subsequent stable release becomes the next reviewed boundary.
     adoption = git("log", "--first-parent", "--diff-filter=A", "--format=%H",
                    "--", "tools/changelog.py").splitlines()[-1]
-    stable_tags = set(git("tag", "--merged", "HEAD", "--list", "v*").splitlines())
-    stable_tags = {tag for tag in stable_tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)}
-    releases = {git("rev-parse", tag + "^{commit}").strip() for tag in stable_tags}
+    releases = stable_release_commits()
     for sha in git("rev-list", "--first-parent", "HEAD").splitlines():
         if sha in releases:
             return sha + "..HEAD"
