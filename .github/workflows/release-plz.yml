@@ -39,6 +39,11 @@ jobs:
           else
             echo 'stable=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Collect contributors before publishing
+        if: steps.version.outputs.stable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release_contributors.py --config "$RUNNER_TEMP/release-plz.toml"
       - name: Install system dependencies
         if: steps.version.outputs.stable == 'true'
         run: |
@@ -56,6 +61,7 @@ jobs:
         if: steps.version.outputs.stable == 'true'
         with:
           command: release
+          config: ${{ runner.temp }}/release-plz.toml
         env:
           # A PAT is required here: its tags/releases trigger PyPI and binaries.
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}

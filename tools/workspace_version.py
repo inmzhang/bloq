@@ -16,6 +16,17 @@ def current_version(root=ROOT):
     return tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 
 
+def release_baseline(root=ROOT):
+    # A rerun on an already tagged release still needs the preceding tag.
+    tag = subprocess.check_output(["git", "describe", "--tags", "--abbrev=0",
+                                   "--match", "v[0-9]*", "--exclude", "*-*",
+                                   "--exclude", "*+*", "--exclude", f"v{current_version(root)}"],
+                                  cwd=root, text=True).strip()
+    if not re.fullmatch("v" + STABLE_VERSION, tag):
+        raise ValueError("Release baseline must be a stable version tag")
+    return tag
+
+
 def version_manifest(source, version):
     if not VERSION.fullmatch(version):
         raise ValueError("Use a stable Cargo version or MAJOR.MINOR.PATCH-dev")
@@ -92,12 +103,7 @@ def main():
         else:
             if re.fullmatch(STABLE_VERSION, current):
                 return
-            tag = subprocess.check_output(["git", "describe", "--tags", "--abbrev=0",
-                                           "--match", "v[0-9]*", "--exclude", "*-*",
-                                           "--exclude", "*+*"], cwd=ROOT, text=True).strip()
-            target = tag.removeprefix("v")
-            if not re.fullmatch(STABLE_VERSION, target):
-                raise ValueError("Release baseline must be a stable version tag")
+            target = release_baseline().removeprefix("v")
         set_version(target)
         print(f"Workspace version: {current} -> {target}")
     except (ValueError, subprocess.CalledProcessError) as error:
