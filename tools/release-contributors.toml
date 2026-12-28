@@ -1,0 +1,14 @@
+# Include every commit, even when cliff.toml omits it from the changelog.
+[git]
+conventional_commits = false
+commit_parsers = [{ message = ".*", group = "Changes" }]
+tag_pattern = '^v[0-9]+[.][0-9]+[.][0-9]+$'
+
+[changelog]
+body = '''
+{% for user in github.contributors | filter(attribute="username") | map(attribute="username") | sort -%}
+{% if not user is ending_with("[bot]") -%}
+- @{{ user }}
+{% endif -%}
+{% endfor -%}
+'''

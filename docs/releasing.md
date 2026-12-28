@@ -127,15 +127,10 @@ GitHub Release (`git_release_type = "auto"`, `git_release_latest = true`),
 automatically triggering PyPI wheel/sdist publication and CLI/editor binary
 uploads.
 
-Before publishing, the workflow runs `python3 tools/release_contributors.py`
-to collect commit authors since the previous stable tag. It checks GitHub's
-paginated comparison against the local commit range and stops if they differ.
-For commits with `Co-authored-by:` trailers, the script also looks up the
-co-authors on GitHub. Each linked human author gets one GitHub mention.
-Unlinked authors appear by Git name. Bot-only releases omit the section.
-The workflow adds these credits to a temporary release-plz config,
-so editing PR links in the changelog cannot remove a contributor. Run the
-command above on the release commit to preview the credits.
+At publication, git-cliff lists GitHub accounts linked to primary commit
+authors since the previous stable tag, excluding `[bot]` accounts. Credits
+are independent of the PR links kept during curation. Contributors listed
+only in `Co-authored-by:` trailers are outside this list.
 
 (manual-cargo-publication)=
 ### Route B1: Manual Cargo publication
@@ -201,7 +196,7 @@ GitHub Release:
 ```sh
 mkdir -p target
 # Write only the 0.3.0 release notes section to target/release-notes.md, then:
-python3 tools/release_contributors.py >> target/release-notes.md
+GITHUB_TOKEN="$(gh auth token)" python3 tools/release_contributors.py >> target/release-notes.md
 git tag -a v0.3.0 -m "Bloq 0.3.0"
 git push origin refs/tags/v0.3.0
 gh release create v0.3.0 --repo inmzhang/bloq --verify-tag --latest --title "v0.3.0" --notes-file target/release-notes.md
