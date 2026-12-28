@@ -3135,6 +3135,11 @@ publishes the Rust crates in dependency order and creates the <code class="docut
 GitHub Release (<code class="docutils literal notranslate"><span class="pre">git_release_type</span> <span class="pre">=</span> <span class="pre">&quot;auto&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">git_release_latest</span> <span class="pre">=</span> <span class="pre">true</span></code>),
 automatically triggering PyPI wheel/sdist publication and CLI/editor binary
 uploads.</p>
+<p>At publication, git-cliff uses the exact release commit and the nearest
+previous stable tag on its first-parent history. It lists GitHub accounts
+linked to primary commit authors, excluding <code class="docutils literal notranslate"><span class="pre">[bot]</span></code> accounts. Credits
+are independent of the PR links kept during curation. Contributors listed
+only in <code class="docutils literal notranslate"><span class="pre">Co-authored-by:</span></code> trailers are outside this list.</p>
 <h3 id="manual-cargo-publication"><span id="route-b1-manual-cargo-publication"></span>Route B1: Manual Cargo publication<a class="headerlink" href="#manual-cargo-publication" title="Link to this heading">¶</a></h3>
 <p>Keep <code class="docutils literal notranslate"><span class="pre">RELEASE_PUBLISH_ENABLED=false</span></code>. Authenticate locally (<code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">login</span></code> or
 <code class="docutils literal notranslate"><span class="pre">CARGO_REGISTRY_TOKEN</span></code>) and publish crates in strict topological order—running
@@ -3181,12 +3186,15 @@ uv<span class="w"> </span>publish<span class="w"> </span>--trusted-publishing<sp
 <span class="nb">unset</span><span class="w"> </span>UV_PUBLISH_TOKEN
 </code></pre></div>
 </div>
-<p>Once both crates.io and PyPI artifacts are live, extract <strong>only the candidate
+<p>Run the following from the candidate commit already pushed to GitHub, with
+full history and tags available so git-cliff can resolve contributor accounts.
+Once both crates.io and PyPI artifacts are live, extract <strong>only the candidate
 version’s section</strong> from <code class="docutils literal notranslate"><span class="pre">CHANGELOG.md</span></code> into <code class="docutils literal notranslate"><span class="pre">target/release-notes.md</span></code> (do not
 pass the entire multi-release changelog), push the annotated tag, and create the
 GitHub Release:</p>
 <div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>target
 <span class="c1"># Write only the 0.3.0 release notes section to target/release-notes.md, then:</span>
+<span class="nv">GITHUB_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>gh<span class="w"> </span>auth<span class="w"> </span>token<span class="k">)</span><span class="s2">"</span><span class="w"> </span>python3<span class="w"> </span>tools/release_contributors.py<span class="w"> </span>&gt;&gt;<span class="w"> </span>target/release-notes.md
 git<span class="w"> </span>tag<span class="w"> </span>-a<span class="w"> </span>v0.3.0<span class="w"> </span>-m<span class="w"> </span><span class="s2">"Bloq 0.3.0"</span>
 git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </span>refs/tags/v0.3.0
 gh<span class="w"> </span>release<span class="w"> </span>create<span class="w"> </span>v0.3.0<span class="w"> </span>--repo<span class="w"> </span>inmzhang/bloq<span class="w"> </span>--verify-tag<span class="w"> </span>--latest<span class="w"> </span>--title<span class="w"> </span><span class="s2">"v0.3.0"</span><span class="w"> </span>--notes-file<span class="w"> </span>target/release-notes.md
