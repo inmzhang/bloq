@@ -1,0 +1,15 @@
+# Include every commit, even when cliff.toml omits it from the changelog.
+[git]
+conventional_commits = false
+commit_parsers = [{ message = ".*", group = "Changes" }]
+# The caller supplies one explicit range. Don't split it at merged branch tags.
+tag_pattern = '^$'
+
+[changelog]
+body = '''
+{% for user in github.contributors | filter(attribute="username") | map(attribute="username") | sort -%}
+{% if not user is ending_with("[bot]") -%}
+- @{{ user }}
+{% endif -%}
+{% endfor -%}
+'''

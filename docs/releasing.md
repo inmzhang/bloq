@@ -127,6 +127,12 @@ GitHub Release (`git_release_type = "auto"`, `git_release_latest = true`),
 automatically triggering PyPI wheel/sdist publication and CLI/editor binary
 uploads.
 
+At publication, git-cliff uses the exact release commit and the nearest
+previous stable tag on its first-parent history. It lists GitHub accounts
+linked to primary commit authors, excluding `[bot]` accounts. Credits
+are independent of the PR links kept during curation. Contributors listed
+only in `Co-authored-by:` trailers are outside this list.
+
 (manual-cargo-publication)=
 ### Route B1: Manual Cargo publication
 
@@ -183,6 +189,8 @@ uv publish --trusted-publishing never --publish-url https://upload.pypi.org/lega
 unset UV_PUBLISH_TOKEN
 ```
 
+Run the following from the candidate commit already pushed to GitHub, with
+full history and tags available so git-cliff can resolve contributor accounts.
 Once both crates.io and PyPI artifacts are live, extract **only the candidate
 version's section** from `CHANGELOG.md` into `target/release-notes.md` (do not
 pass the entire multi-release changelog), push the annotated tag, and create the
@@ -191,6 +199,7 @@ GitHub Release:
 ```sh
 mkdir -p target
 # Write only the 0.3.0 release notes section to target/release-notes.md, then:
+GITHUB_TOKEN="$(gh auth token)" python3 tools/release_contributors.py >> target/release-notes.md
 git tag -a v0.3.0 -m "Bloq 0.3.0"
 git push origin refs/tags/v0.3.0
 gh release create v0.3.0 --repo inmzhang/bloq --verify-tag --latest --title "v0.3.0" --notes-file target/release-notes.md
