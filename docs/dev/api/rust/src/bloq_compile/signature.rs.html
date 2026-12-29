@@ -256,7 +256,7 @@
 <a href=#256 id=256 data-nosnippet>256</a>
 <a href=#257 id=257 data-nosnippet>257</a>    <span class="kw">fn </span>connectivity(block: <span class="kw-2">&amp;</span>Block, graph: <span class="kw-2">&amp;</span>BlockGraph, preserve_hadamard: bool) -&gt; Connectivity {
 <a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">if let </span>BlockKind::Walking(kind) = block.kind() {
-<a href=#259 id=259 data-nosnippet>259</a>            <span class="kw">return </span><span class="self">Self</span>::two_layer_endpoint_connectivity(
+<a href=#259 id=259 data-nosnippet>259</a>            <span class="kw">return </span><span class="self">Self</span>::temporal_endpoint_connectivity(
 <a href=#260 id=260 data-nosnippet>260</a>                block.pos(),
 <a href=#261 id=261 data-nosnippet>261</a>                kind.end_position(block.pos()),
 <a href=#262 id=262 data-nosnippet>262</a>                graph,
@@ -266,7 +266,7 @@
 <a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">if let </span>BlockKind::PatchRotation(kind) = block.kind()
 <a href=#267 id=267 data-nosnippet>267</a>            &amp;&amp; !kind.is_planar()
 <a href=#268 id=268 data-nosnippet>268</a>        {
-<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">return </span><span class="self">Self</span>::two_layer_endpoint_connectivity(
+<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">return </span><span class="self">Self</span>::temporal_endpoint_connectivity(
 <a href=#270 id=270 data-nosnippet>270</a>                block.pos(),
 <a href=#271 id=271 data-nosnippet>271</a>                kind.end_position(block.pos()),
 <a href=#272 id=272 data-nosnippet>272</a>                graph,
@@ -295,7 +295,7 @@
 <a href=#295 id=295 data-nosnippet>295</a>        connectivity
 <a href=#296 id=296 data-nosnippet>296</a>    }
 <a href=#297 id=297 data-nosnippet>297</a>
-<a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">fn </span>two_layer_endpoint_connectivity(
+<a href=#298 id=298 data-nosnippet>298</a>    <span class="kw">fn </span>temporal_endpoint_connectivity(
 <a href=#299 id=299 data-nosnippet>299</a>        start: IVec3,
 <a href=#300 id=300 data-nosnippet>300</a>        end: IVec3,
 <a href=#301 id=301 data-nosnippet>301</a>        graph: <span class="kw-2">&amp;</span>BlockGraph,

@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="index.html">
 <meta name="bloq-page" content="circuit-constructions.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -1312,6 +1312,16 @@
     
     <span class="md-ellipsis">
       <span>Representative detector slices</span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gradual-rotation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span title="gradual-rotation (reference label)"><span>In-<wbr>place gradual rotations</span></span>
     </span>
   </a>
   
@@ -3249,6 +3259,16 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#gradual-rotation" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span title="gradual-rotation (reference label)"><span>In-<wbr>place gradual rotations</span></span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3807,6 +3827,109 @@ Axial · rotate Z south</label></div>
 <div class="tabbed-block docutils">
 <iframe class="bloq-block-view" src="_static/block-graphs/rotation-z-south.html" title="Interactive rotation-z-south block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="rotation z south detector slices"><img loading="lazy" src="_static/constructions/rotation-z-south.svg" alt="rotation z south: representative detector-slice moments" /></div><p><a href="_static/constructions/rotation-z-south.blog">BLOG source</a> · <a href="_static/constructions/rotation-z-south.stim">Complete Stim circuit</a></p></div>
 </div>
+</div><h3 id="gradual-rotation"><span id="in-place-gradual-rotations"></span>In-place gradual rotations<a class="headerlink" href="#gradual-rotation" title="Link to this heading">¶</a></h3>
+<p>The three <a class="reference external" href="https://arxiv.org/abs/2612.18734">gradual rotations of Orozco-Ruiz and Crawford</a>
+grow a patch, exchange its spatial boundaries and return to its original
+data square. Each takes a temporal input below the anchor and emits a
+temporal output above its last cell. The BLOG basis is the input boundary
+on the X axis. A plain rotation transports <span class="math notranslate nohighlight">\(\overline X\)</span> and <span class="math notranslate nohighlight">\(\overline Z\)</span>
+unchanged. For a logical Hadamard, put <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> on either temporal pipe.</p>
+<p>For odd <span class="math notranslate nohighlight">\(d\ge3\)</span>, write <span class="math notranslate nohighlight">\(n=(d-1)/2\)</span>. Rows are counted along the growth axis.
+The table gives rotation rounds alone, excluding any <a class="reference internal" href="#temporal-hadamard">temporal Hadamard</a>.</p>
+<table class="docutils data align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Construction</p></th>
+<th class="head"><p>Example BLOG kind</p></th>
+<th class="head"><p>Extra rows per growing side</p></th>
+<th class="head"><p>Rounds</p></th>
+<th class="head"><p>Reserved cells</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Sequential <span class="math notranslate nohighlight">\(R_{n,0}\)</span></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">sequential</span> <span class="pre">-Y</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(d-1\)</span> on one side</p></td>
+<td><p><span class="math notranslate nohighlight">\(2d+2\)</span></p></td>
+<td><p>Anchor and its southern neighbor at <span class="math notranslate nohighlight">\(z\)</span> and <span class="math notranslate nohighlight">\(z+1\)</span></p></td>
+</tr>
+<tr class="row-odd"><td><p>Balanced <span class="math notranslate nohighlight">\(R_{\lceil n/2\rceil,\lceil n/2\rceil}\)</span></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">balanced</span> <span class="pre">Y</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(2\lceil n/2\rceil\)</span> on both sides</p></td>
+<td><p><span class="math notranslate nohighlight">\(4\)</span> at <span class="math notranslate nohighlight">\(d=3\)</span>, then <span class="math notranslate nohighlight">\(d+3\)</span></p></td>
+<td><p>Anchor and the near half of each flanking cell at <span class="math notranslate nohighlight">\(z\)</span></p></td>
+</tr>
+<tr class="row-even"><td><p>Extended <span class="math notranslate nohighlight">\(R_{n,n}\)</span></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">extended</span> <span class="pre">Y</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(d-1\)</span> on both sides</p></td>
+<td><p><span class="math notranslate nohighlight">\(d+1\)</span></p></td>
+<td><p>Three full cells at <span class="math notranslate nohighlight">\(z\)</span></p></td>
+</tr>
+</tbody>
+</table>
+<p>Sequential moves the two logical corners in turn. Its timeline splits after
+<span class="math notranslate nohighlight">\(d+1\)</span> rounds. Balanced moves both corners together. For odd <span class="math notranslate nohighlight">\(n&gt;1\)</span> the
+corners pass each other by two rows, and both wings shorten by two rows
+at the exchange. Extended measures both wings transversally at the exchange.
+At <span class="math notranslate nohighlight">\(d=3\)</span> Balanced uses that same circuit. Its <a class="reference internal" href="patch-alignment.html#balanced-corridor"><span class="std std-ref">half-cell reservations</span></a>
+still allow two Balanced patches to occupy opposite sides of one corridor.</p>
+<p><strong>Syndrome schedule.</strong> Each intermediate rectangle lasts two rounds. A round
+resets ancillas, applies six nearest-neighbor CNOT layers, then measures
+ancillas. A horizontal and a diagonal segment connect the moving corners.
+The hook order changes across this dividing path and at checks touching it.
+Reflecting the construction into the requested direction keeps every check
+on the global checkerboard. New data enter in the original growth-edge basis
+and departing data are measured in its dual. The compiler matches collapsed
+checks at every transition. Moment alignment fits concurrent four-layer
+memory rounds into the six-layer schedule.</p>
+<p><strong>Logical operators.</strong> Both diagonals of the original square remain valid
+representatives throughout the deformation. Products of checks in the two
+triangles between each diagonal and its central line convert the input and
+output representatives. The observable includes the corresponding ancilla
+records and any measured wing data in the final checks.</p>
+<p><strong>Distance checks.</strong> For the examples below, with and without an outgoing
+Hadamard on each patch, pinned <a class="reference external" href="https://github.com/Fanerst/tropidist/tree/b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58">TropiDist</a>
+certifies exact distance <span class="math notranslate nohighlight">\(d\)</span> at <span class="math notranslate nohighlight">\(d=3,5,7,9\)</span> under uniform depolarizing
+noise (<span class="math notranslate nohighlight">\(p=10^{-3}\)</span>). The search uses the undecomposed detector error model.
+At <span class="math notranslate nohighlight">\(d=9\)</span> it checks that each fault’s two CSS projections are zero or actual
+unit-cost faults before restricting the search to single-sector mechanisms.
+The tests replay a minimum witness in the original circuit in every case.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="9:4">
+<input checked type="radio" id="__tabbed_9_1" name="__tabbed_9"><input type="radio" id="__tabbed_9_2" name="__tabbed_9"><input type="radio" id="__tabbed_9_3" name="__tabbed_9"><input type="radio" id="__tabbed_9_4" name="__tabbed_9"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_9_1">
+Sequential</label><label class="tabbed-label" for="__tabbed_9_2">
+Balanced</label><label class="tabbed-label" for="__tabbed_9_3">
+Extended</label><label class="tabbed-label" for="__tabbed_9_4">
+Shared corridor</label></div>
+<div class="tabbed-content docutils">
+<div class="tabbed-block docutils">
+<iframe class="bloq-block-view" src="_static/block-graphs/gradual-sequential-XX.html" title="Interactive gradual-sequential correlation surface XX" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="gradual sequential detector slices"><img loading="lazy" src="_static/constructions/gradual-sequential.svg" alt="gradual sequential: representative detector-slice moments" /></div><p><a href="_static/constructions/gradual-sequential.blog">BLOG source</a> · <a href="_static/constructions/gradual-sequential.stim">Complete Stim circuit</a></p></div>
+<div class="tabbed-block docutils">
+<iframe class="bloq-block-view" src="_static/block-graphs/gradual-balanced-ZZ.html" title="Interactive gradual-balanced correlation surface ZZ" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="gradual balanced detector slices"><img loading="lazy" src="_static/constructions/gradual-balanced.svg" alt="gradual balanced: representative detector-slice moments" /></div><p><a href="_static/constructions/gradual-balanced.blog">BLOG source</a> · <a href="_static/constructions/gradual-balanced.stim">Complete Stim circuit</a></p></div>
+<div class="tabbed-block docutils">
+<iframe class="bloq-block-view" src="_static/block-graphs/gradual-extended-XX.html" title="Interactive gradual-extended correlation surface XX" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="gradual extended detector slices"><img loading="lazy" src="_static/constructions/gradual-extended.svg" alt="gradual extended: representative detector-slice moments" /></div><p><a href="_static/constructions/gradual-extended.blog">BLOG source</a> · <a href="_static/constructions/gradual-extended.stim">Complete Stim circuit</a></p></div>
+<div class="tabbed-block docutils">
+<div class="highlight-blog notranslate"><div class="highlight"><pre><span></span><code><span class="k">BLOG</span> <span class="m">1.0</span>
+
+<span class="k">module</span> <span class="n">main</span> <span class="p">{</span>
+  <span class="k">in</span> <span class="n">a_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">0</span>
+  <span class="k">out</span> <span class="n">a_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">2</span>
+  <span class="k">in</span> <span class="n">b_in</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">3</span>
+  <span class="k">out</span> <span class="n">b_out</span><span class="p">:</span> <span class="n">data</span> <span class="o">=</span> <span class="m">5</span>
+  <span class="m">0</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">0</span><span class="p">,</span><span class="m">0</span><span class="p">]</span>
+  <span class="m">1</span><span class="p">:</span> <span class="k">rotate</span> <span class="kt">X</span> <span class="k">balanced</span> <span class="kt">Y</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">0</span><span class="p">,</span><span class="m">1</span><span class="p">]</span>
+  <span class="m">2</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">0</span><span class="p">,</span><span class="m">2</span><span class="p">]</span>
+  <span class="m">3</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">2</span><span class="p">,</span><span class="m">0</span><span class="p">]</span>
+  <span class="m">4</span><span class="p">:</span> <span class="k">rotate</span> <span class="kt">Z</span> <span class="k">balanced</span> <span class="kt">Y</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">2</span><span class="p">,</span><span class="m">1</span><span class="p">]</span>
+  <span class="m">5</span><span class="p">:</span> <span class="kt">Port</span> <span class="p">[</span><span class="m">0</span><span class="p">,</span><span class="m">2</span><span class="p">,</span><span class="m">2</span><span class="p">]</span>
+  <span class="m">0</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">1</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">3</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+  <span class="m">4</span> <span class="o">-&gt;</span> <span class="no">+Z</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<iframe class="bloq-block-view" src="_static/block-graphs/gradual-balanced-pair.html" title="Interactive gradual-balanced-pair block graph" loading="lazy" allowfullscreen></iframe><div class="bloq-ir-graph" role="region" aria-label="gradual balanced pair detector slices"><img loading="lazy" src="_static/constructions/gradual-balanced-pair.svg" alt="gradual balanced pair: representative detector-slice moments" /></div><p><a href="_static/constructions/gradual-balanced-pair.blog">BLOG source</a> · <a href="_static/constructions/gradual-balanced-pair.stim">Complete Stim circuit</a></p></div>
+</div>
 </div><h2 id="walking">Walking<a class="headerlink" href="#walking" title="Link to this heading">¶</a></h2>
 <p>A <code class="docutils literal notranslate"><span class="pre">walk</span></code> block translates a patch across one <span class="math notranslate nohighlight">\(z\)</span> step in <span class="math notranslate nohighlight">\(2(d+1)\)</span> four-CNOT-layer
 elementary rounds while preserving boundary orientation: <strong>gliding</strong> repeats one
@@ -3814,12 +3937,12 @@ diagonal sub-step, whereas <strong>sliding</strong> alternates two orthogonal di
 sub-steps to advance along a cardinal axis. Each sub-step resets leading-edge
 data and measures trailing-edge data, accumulating logical parities along the
 moving midline.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="9:4">
-<input checked type="radio" id="__tabbed_9_1" name="__tabbed_9"><input type="radio" id="__tabbed_9_2" name="__tabbed_9"><input type="radio" id="__tabbed_9_3" name="__tabbed_9"><input type="radio" id="__tabbed_9_4" name="__tabbed_9"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_9_1">
-ZXZ slide</label><label class="tabbed-label" for="__tabbed_9_2">
-ZXZ glide</label><label class="tabbed-label" for="__tabbed_9_3">
-XZX slide</label><label class="tabbed-label" for="__tabbed_9_4">
+<div class="tabbed-set tabbed-alternate" data-tabs="10:4">
+<input checked type="radio" id="__tabbed_10_1" name="__tabbed_10"><input type="radio" id="__tabbed_10_2" name="__tabbed_10"><input type="radio" id="__tabbed_10_3" name="__tabbed_10"><input type="radio" id="__tabbed_10_4" name="__tabbed_10"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_10_1">
+ZXZ slide</label><label class="tabbed-label" for="__tabbed_10_2">
+ZXZ glide</label><label class="tabbed-label" for="__tabbed_10_3">
+XZX slide</label><label class="tabbed-label" for="__tabbed_10_4">
 XZX glide</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
@@ -3837,10 +3960,10 @@ XZX glide</label></div>
 followed by transversal <span class="math notranslate nohighlight">\(H\)</span> on all data qubits, restoring the fixed-bulk
 checkerboard while folding at most one boundary ancilla record into each logical
 axis.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="10:2">
-<input checked type="radio" id="__tabbed_10_1" name="__tabbed_10"><input type="radio" id="__tabbed_10_2" name="__tabbed_10"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_10_1">
-ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_10_2">
+<div class="tabbed-set tabbed-alternate" data-tabs="11:2">
+<input checked type="radio" id="__tabbed_11_1" name="__tabbed_11"><input type="radio" id="__tabbed_11_2" name="__tabbed_11"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_11_1">
+ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_11_2">
 XZX → ZXZ</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">
@@ -3903,14 +4026,14 @@ below, pinned <a class="reference external" href="https://github.com/Fanerst/tro
 exact searches on the full undecomposed DEM confirm circuit fault distance <span class="math notranslate nohighlight">\(d\)</span>
 at <span class="math notranslate nohighlight">\(d \in \{3, 5, 7\}\)</span> under uniform depolarizing noise (<span class="math notranslate nohighlight">\(p = 10^{-3}\)</span>), with
 verified <span class="math notranslate nohighlight">\(d\)</span>-fault Stim witnesses:</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="11:6">
-<input checked type="radio" id="__tabbed_11_1" name="__tabbed_11"><input type="radio" id="__tabbed_11_2" name="__tabbed_11"><input type="radio" id="__tabbed_11_3" name="__tabbed_11"><input type="radio" id="__tabbed_11_4" name="__tabbed_11"><input type="radio" id="__tabbed_11_5" name="__tabbed_11"><input type="radio" id="__tabbed_11_6" name="__tabbed_11"><div class="tabbed-labels docutils">
-<label class="tabbed-label" for="__tabbed_11_1">
-+X · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_11_2">
-+Y · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_11_3">
-+X · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_11_4">
-+Y · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_11_5">
-X/Y elbow · ZZX hub</label><label class="tabbed-label" for="__tabbed_11_6">
+<div class="tabbed-set tabbed-alternate" data-tabs="12:6">
+<input checked type="radio" id="__tabbed_12_1" name="__tabbed_12"><input type="radio" id="__tabbed_12_2" name="__tabbed_12"><input type="radio" id="__tabbed_12_3" name="__tabbed_12"><input type="radio" id="__tabbed_12_4" name="__tabbed_12"><input type="radio" id="__tabbed_12_5" name="__tabbed_12"><input type="radio" id="__tabbed_12_6" name="__tabbed_12"><div class="tabbed-labels docutils">
+<label class="tabbed-label" for="__tabbed_12_1">
++X · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_12_2">
++Y · ZXZ → XZX</label><label class="tabbed-label" for="__tabbed_12_3">
++X · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_12_4">
++Y · XZX → ZXZ</label><label class="tabbed-label" for="__tabbed_12_5">
+X/Y elbow · ZZX hub</label><label class="tabbed-label" for="__tabbed_12_6">
 X/Y elbow · XXZ hub</label></div>
 <div class="tabbed-content docutils">
 <div class="tabbed-block docutils">

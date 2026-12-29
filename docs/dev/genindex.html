@@ -50,8 +50,8 @@
 
 <meta name="bloq-doc-root" content="index.html">
 <meta name="bloq-page" content="genindex.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -2735,6 +2735,8 @@
 <h2 id="B">B</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/python.html#bloq.BlockKind.balanced_rotation">balanced_rotation() (BlockKind static method)</a>
+</li>
       <li><a href="api/python.html#bloq.BlockKind.bases">bases (BlockKind attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.CircuitOp.Measure.basis">basis (CircuitOp.Measure attribute)</a>
@@ -2796,10 +2798,10 @@
 </li>
       <li><a href="api/python.html#bloq.ir.BloqEdge.Value">BloqEdge.Value (class in bloq.ir)</a>
 </li>
-      <li><a href="api/python.html#bloq.ir.BloqEdgeRef">BloqEdgeRef (class in bloq.ir)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/python.html#bloq.ir.BloqEdgeRef">BloqEdgeRef (class in bloq.ir)</a>
+</li>
       <li><a href="api/python.html#bloq.BloqError">BloqError (class in bloq)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.BloqNode">BloqNode (class in bloq.ir)</a>
@@ -3138,10 +3140,10 @@
       </ul></li>
       <li><a href="api/python.html#bloq.Bloq.emission_plan">emission_plan() (Bloq method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.ir.EmissionPlan">EmissionPlan (class in bloq.ir)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.emit_isolated_t_attempts">emit_isolated_t_attempts() (in module bloq)</a>
 </li>
       <li><a href="api/python.html#bloq.emit_plan_stim">emit_plan_stim() (in module bloq)</a>
@@ -3171,6 +3173,8 @@
       <li><a href="api/python.html#bloq.Expr">Expr (class in bloq)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.ClassicalNode.Compute.expr">expr (ClassicalNode.Compute attribute)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.extended_rotation">extended_rotation() (BlockKind static method)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -3266,15 +3270,19 @@
 </li>
       <li><a href="api/python.html#bloq.BlockGraph.get_block_id">get_block_id() (BlockGraph method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.BlockGraph.get_pipe">get_pipe() (BlockGraph method)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.GalleryItem.GHZ">GHZ (GalleryItem attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.GalleryItem.GHZ_PATCH_ROTATIONS">GHZ_PATCH_ROTATIONS (GalleryItem attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.GalleryItem.GHZ_SLIDE_THEN_GLIDE">GHZ_SLIDE_THEN_GLIDE (GalleryItem attribute)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.growth_axis">growth_axis (BlockKind attribute)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.growth_direction">growth_direction (BlockKind attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.BloqEdge.Quantum.guard">guard (BloqEdge.Quantum attribute)</a>
 </li>
@@ -3402,10 +3410,10 @@
 </li>
       <li><a href="api/python.html#bloq.ActionDag.is_analyzed">is_analyzed (ActionDag attribute)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.ZXNode.is_boundary">is_boundary (ZXNode attribute)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.ir.BloqNode.is_classical">is_classical() (BloqNode method)</a>
 </li>
       <li><a href="api/python.html#bloq.BlockGraph.is_clifford">is_clifford (BlockGraph attribute)</a>
@@ -3427,6 +3435,8 @@
       <li><a href="api/python.html#bloq.BlockGraph.is_empty">is_empty (BlockGraph attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.NodeParity.is_empty">is_empty() (NodeParity method)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.is_gradual_rotation">is_gradual_rotation (BlockKind attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.ClassicalExpr.is_linear">is_linear() (ClassicalExpr method)</a>
 </li>
@@ -4119,16 +4129,18 @@
 </li>
       <li><a href="api/python.html#bloq.ir.CircuitOp.Repeat.repetitions">repetitions (CircuitOp.Repeat attribute)</a>
 </li>
+      <li><a href="api/python.html#bloq.Block.reservations">reservations (Block attribute)</a>
+</li>
       <li><a href="api/python.html#bloq.Action.resolve">resolve() (Action static method)</a>
 
       <ul>
         <li><a href="api/python.html#bloq.ir.RegionRef.resolve">(RegionRef method)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.Bloq.resolve_classical">resolve_classical() (Bloq method)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/python.html#bloq.Action.resolve_target">resolve_target (Action attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.ir.RegionNode.RepeatUntilSuccess.restart_condition">restart_condition (RegionNode.RepeatUntilSuccess attribute)</a>
@@ -4163,6 +4175,10 @@
       </ul></li>
       <li><a href="api/python.html#bloq.BlockGraph.rotate_about_origin">rotate_about_origin() (BlockGraph method)</a>
 </li>
+      <li><a href="api/python.html#bloq.BlockKind.rotation_basis">rotation_basis (BlockKind attribute)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.rotation_variant">rotation_variant (BlockKind attribute)</a>
+</li>
       <li><a href="api/python.html#bloq.ir.NodeProvenance.MemoryPadding.rounds">rounds (NodeProvenance.MemoryPadding attribute)</a>
 </li>
       <li><a href="api/python.html#bloq.VmProgram.run">run() (VmProgram method)</a>
@@ -4194,6 +4210,8 @@
       <li><a href="api/python.html#bloq.BlockKind.selective">selective() (BlockKind static method)</a>
 </li>
       <li><a href="api/python.html#bloq.BlockGraph.selective_count">selective_count (BlockGraph attribute)</a>
+</li>
+      <li><a href="api/python.html#bloq.BlockKind.sequential_rotation">sequential_rotation() (BlockKind static method)</a>
 </li>
       <li><a href="api/python.html#bloq.BlockGraph.set_actions">set_actions() (BlockGraph method)</a>
 </li>

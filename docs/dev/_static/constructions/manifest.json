@@ -4161,6 +4161,106 @@
       "limitations": [
         "Detector propagation uses the S/Clifford companion of one cultivation attempt; it does not propagate Pauli detectors through honest T gates or model repeat-until-success retries."
       ]
+    },
+    {
+      "name": "gradual-sequential",
+      "family": "gradual-rotation",
+      "source": "gradual-sequential.blog",
+      "stim": "gradual-sequential.stim",
+      "svg": "gradual-sequential.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [0,0,0]\n  1: rotate X sequential -Y [0,0,1]\n  2: Port [0,0,3]\n  0 -> +Z\n  1 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "7cea591905431821241f00f709f7f83a6a02fa4ada36c9c720ca1515586b76ef",
+      "ticks": 98,
+      "measurements": 556,
+      "detectors": 504,
+      "stages": [
+        {
+          "label": "Round 6, at maximum extent",
+          "tick_start": 41,
+          "tick_stop": 49,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [],
+      "bloq_version": "0.3.0"
+    },
+    {
+      "name": "gradual-balanced",
+      "family": "gradual-rotation",
+      "source": "gradual-balanced.blog",
+      "stim": "gradual-balanced.stim",
+      "svg": "gradual-balanced.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [0,0,0]\n  1: rotate X balanced Y [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "fabc574ad4302857180e73e9a2919dc2a21a42eae27001114e50acb3f8d69033",
+      "ticks": 66,
+      "measurements": 420,
+      "detectors": 368,
+      "stages": [
+        {
+          "label": "Round 4, at maximum extent",
+          "tick_start": 25,
+          "tick_stop": 33,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [],
+      "bloq_version": "0.3.0"
+    },
+    {
+      "name": "gradual-extended",
+      "family": "gradual-rotation",
+      "source": "gradual-extended.blog",
+      "stim": "gradual-extended.stim",
+      "svg": "gradual-extended.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in q_in: data = 0\n  out q_out: data = 2\n  0: Port [0,0,0]\n  1: rotate X extended Y [0,0,1]\n  2: Port [0,0,2]\n  0 -> +Z\n  1 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "156a2fd38607106ef994110527e8f45eda24e4e6ca0e953abf9fa86ce2836c52",
+      "ticks": 50,
+      "measurements": 432,
+      "detectors": 360,
+      "stages": [
+        {
+          "label": "Round 6, at maximum extent",
+          "tick_start": 41,
+          "tick_stop": 49,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [],
+      "bloq_version": "0.3.0"
+    },
+    {
+      "name": "gradual-balanced-pair",
+      "family": "gradual-rotation",
+      "source": "gradual-balanced-pair.blog",
+      "stim": "gradual-balanced-pair.stim",
+      "svg": "gradual-balanced-pair.svg",
+      "source_blog": "BLOG 1.0\n\nmodule main {\n  in a_in: data = 0\n  out a_out: data = 2\n  in b_in: data = 3\n  out b_out: data = 5\n  0: Port [0,0,0]\n  1: rotate X balanced Y [0,0,1]\n  2: Port [0,0,2]\n  3: Port [0,2,0]\n  4: rotate Z balanced Y [0,2,1]\n  5: Port [0,2,2]\n  0 -> +Z\n  1 -> +Z\n  3 -> +Z\n  4 -> +Z\n}\n",
+      "ir_edits": {},
+      "distance": 5,
+      "circuit_sha256": "a2ef64feb953095d4e1628e8803ee40bc39a4bfb3c035ca9a6b7a59f8ce4de78",
+      "ticks": 66,
+      "measurements": 840,
+      "detectors": 736,
+      "stages": [
+        {
+          "label": "Round 4, at maximum extent",
+          "tick_start": 25,
+          "tick_stop": 33,
+          "repetitions": 1,
+          "repeat_meaning": ""
+        }
+      ],
+      "limitations": [],
+      "bloq_version": "0.3.0"
     }
   ],
   "errors": []

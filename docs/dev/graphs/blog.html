@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="../index.html">
 <meta name="bloq-page" content="graphs/blog.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -2960,6 +2960,12 @@ string without whitespace, control characters, <code class="docutils literal not
 <tr class="row-even"><td><p>Patch rotation</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">id:</span> <span class="pre">rotate</span> <span class="pre">BASIS</span> <span class="pre">[x0,</span> <span class="pre">y0,</span> <span class="pre">z0]</span> <span class="pre">-&gt;</span> <span class="pre">[x1,</span> <span class="pre">y1,</span> <span class="pre">z1]</span> <span class="pre">[&lt;tag&gt;]</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p>One-sided gradual rotation</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id:</span> <span class="pre">rotate</span> <span class="pre">BASIS</span> <span class="pre">sequential</span> <span class="pre">DIR</span> <span class="pre">[x,</span> <span class="pre">y,</span> <span class="pre">z]</span> <span class="pre">[&lt;tag&gt;]</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Two-sided gradual rotation</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id:</span> <span class="pre">rotate</span> <span class="pre">BASIS</span> <span class="pre">balanced</span> <span class="pre">AXIS</span> <span class="pre">[x,</span> <span class="pre">y,</span> <span class="pre">z]</span> <span class="pre">[&lt;tag&gt;]</span></code> or <code class="docutils literal notranslate"><span class="pre">id:</span> <span class="pre">rotate</span> <span class="pre">BASIS</span> <span class="pre">extended</span> <span class="pre">AXIS</span> <span class="pre">[x,</span> <span class="pre">y,</span> <span class="pre">z]</span> <span class="pre">[&lt;tag&gt;]</span></code></p></td>
+</tr>
 <tr class="row-odd"><td><p>Pipe</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">src</span> <span class="pre">-&gt;</span> <span class="pre">dst</span> <span class="pre">[&lt;tag&gt;]</span></code> or <code class="docutils literal notranslate"><span class="pre">src</span> <span class="pre">-H&gt;</span> <span class="pre">dst</span> <span class="pre">[&lt;tag&gt;]</span></code></p></td>
 </tr>
@@ -2982,6 +2988,12 @@ cardinal slide or unit diagonal glide in <span class="math notranslate nohighlig
 selects <span class="math notranslate nohighlight">\(2d\)</span>-round axial rotation; unit diagonal step with <span class="math notranslate nohighlight">\(z_1 = z_0\)</span>
 selects <span class="math notranslate nohighlight">\(d\)</span>-round <span class="math notranslate nohighlight">\(2\times 2\)</span> planar rotation, addressed at its two active
 corners via <code class="docutils literal notranslate"><span class="pre">id</span> <span class="pre">-&gt;</span> <span class="pre">dir</span></code>).</p></li>
+<li><p>For <a class="reference internal" href="../circuit-constructions.html#gradual-rotation"><span class="std std-ref">gradual rotations</span></a>,
+<code class="docutils literal notranslate"><span class="pre">BASIS</span></code> names the input X-axis boundary. <code class="docutils literal notranslate"><span class="pre">DIR</span></code> is <code class="docutils literal notranslate"><span class="pre">+X</span></code>, <code class="docutils literal notranslate"><span class="pre">-X</span></code>, <code class="docutils literal notranslate"><span class="pre">+Y</span></code> or <code class="docutils literal notranslate"><span class="pre">-Y</span></code>.
+<code class="docutils literal notranslate"><span class="pre">AXIS</span></code> is <code class="docutils literal notranslate"><span class="pre">X</span></code> or <code class="docutils literal notranslate"><span class="pre">Y</span></code>. All three forms keep the same spatial anchor.
+<code class="docutils literal notranslate"><span class="pre">id</span> <span class="pre">-&gt;</span> <span class="pre">-Z</span></code> leaves the input cell and <code class="docutils literal notranslate"><span class="pre">id</span> <span class="pre">-&gt;</span> <span class="pre">+Z</span></code> leaves the output cell,
+one layer higher for <code class="docutils literal notranslate"><span class="pre">sequential</span></code> and at the anchor for the other two.
+Either pipe can carry a Hadamard.</p></li>
 </ul>
 </li>
 <li><p><strong>Attributes:</strong></p>

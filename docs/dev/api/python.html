@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="../index.html">
 <meta name="bloq-page" content="api/python.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -2877,7 +2877,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.degree (Python method) — The number of pipes attached to the block at pos."><span>degree</span></span>
+      <span title="bloq.BlockGraph.degree (Python method) — The number of pipes attached to the specific physical endpoint pos."><span>degree</span></span>
     </span>
   </a>
   
@@ -3045,7 +3045,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.neighbors (Python method) — All blocks directly connected to the block at pos."><span>neighbors</span></span>
+      <span title="bloq.BlockGraph.neighbors (Python method) — All blocks directly connected to the block owning endpoint pos."><span>neighbors</span></span>
     </span>
   </a>
   
@@ -3057,7 +3057,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.occupied_positions (Python method) — Local lattice cells reserved by blocks (multi-cell blocks contribute their full footprint)."><span>occupied_<wbr>positions</span></span>
+      <span title="bloq.BlockGraph.occupied_positions (Python method) — Local lattice cells reserved by blocks. Shared cells occur once per owner. Inspect Block.reservations for the occupied part of each cell."><span>occupied_<wbr>positions</span></span>
     </span>
   </a>
   
@@ -3562,6 +3562,18 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.Block.reservations" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.Block.reservations (Python attribute) — Map each reserved lattice position to &#34;full&#34; or the occupied half of the cell (&#34;north_half&#34;, &#34;south_half&#34;, &#34;east_half&#34; or &#34;west_half&#34;). Positive Y points north and positive X east."><span>reservations</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.Block.role" class="md-nav__link">
     
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
@@ -3604,12 +3616,36 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.balanced_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.balanced_rotation (Python method) — Rotate in place in one time cell, using the near half of each neighboring cell along the growth axis. Opposite halves can coexist."><span>balanced_<wbr>rotation</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.cube" class="md-nav__link">
     
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
       <span title="bloq.BlockKind.cube (Python method) — A cube block from its face-basis spelling, e.g. &#34;XZZ&#34;."><span>cube</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.extended_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.extended_rotation (Python method) — Rotate in place in one time cell, reserving both flanking cells and measuring the two wings in the final round."><span>extended_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -3676,6 +3712,18 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.sequential_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.sequential_rotation (Python method) — Rotate a patch in place over two time cells, growing on one side. The input and output are temporal. Use a Hadamard pipe for logical H."><span>sequential_<wbr>rotation</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.t" class="md-nav__link">
     
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
@@ -3736,6 +3784,30 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.growth_axis" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.growth_axis (Python attribute) — Spatial growth axis of a gradual rotation, or None."><span>growth_<wbr>axis</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.growth_direction" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.growth_direction (Python attribute) — Signed growth direction of a sequential rotation, or None."><span>growth_<wbr>direction</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.is_clifford" class="md-nav__link">
     
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
@@ -3766,6 +3838,18 @@
     
     <span class="md-ellipsis">
       <span title="bloq.BlockKind.is_dynamic (Python attribute) — True for kinds whose behavior is resolved at runtime (T, selective)."><span>is_<wbr>dynamic</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.is_gradual_rotation" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.is_gradual_rotation (Python attribute) — Whether this is an in-place gradual patch rotation."><span>is_<wbr>gradual_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -3873,7 +3957,31 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockKind.movement (Python attribute) — The (x, y) in-plane step of a walking or patch-rotation kind, as passed to walking / patch_rotation; None for kinds that do not move."><span>movement</span></span>
+      <span title="bloq.BlockKind.movement (Python attribute) — The (x, y) displacement of a walking or patch-rotation kind. Gradual rotations return (0, 0). Other kinds return None."><span>movement</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.rotation_basis" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.rotation_basis (Python attribute) — The basis supplied to the rotation constructor, or None."><span>rotation_<wbr>basis</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.rotation_variant" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.rotation_variant (Python attribute) — The rotation variant (&#34;axial&#34;, &#34;planar&#34;, &#34;sequential&#34;, &#34;balanced&#34; or &#34;extended&#34;), or None for other blocks."><span>rotation_<wbr>variant</span></span>
     </span>
   </a>
   
@@ -13206,7 +13314,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.degree (Python method) — The number of pipes attached to the block at pos."><span>degree</span></span>
+      <span title="bloq.BlockGraph.degree (Python method) — The number of pipes attached to the specific physical endpoint pos."><span>degree</span></span>
     </span>
   </a>
   
@@ -13374,7 +13482,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.neighbors (Python method) — All blocks directly connected to the block at pos."><span>neighbors</span></span>
+      <span title="bloq.BlockGraph.neighbors (Python method) — All blocks directly connected to the block owning endpoint pos."><span>neighbors</span></span>
     </span>
   </a>
   
@@ -13386,7 +13494,7 @@
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockGraph.occupied_positions (Python method) — Local lattice cells reserved by blocks (multi-cell blocks contribute their full footprint)."><span>occupied_<wbr>positions</span></span>
+      <span title="bloq.BlockGraph.occupied_positions (Python method) — Local lattice cells reserved by blocks. Shared cells occur once per owner. Inspect Block.reservations for the occupied part of each cell."><span>occupied_<wbr>positions</span></span>
     </span>
   </a>
   
@@ -13891,6 +13999,18 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.Block.reservations" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.Block.reservations (Python attribute) — Map each reserved lattice position to &#34;full&#34; or the occupied half of the cell (&#34;north_half&#34;, &#34;south_half&#34;, &#34;east_half&#34; or &#34;west_half&#34;). Positive Y points north and positive X east."><span>reservations</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.Block.role" class="md-nav__link">
     
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
@@ -13933,12 +14053,36 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.balanced_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.balanced_rotation (Python method) — Rotate in place in one time cell, using the near half of each neighboring cell along the growth axis. Opposite halves can coexist."><span>balanced_<wbr>rotation</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.cube" class="md-nav__link">
     
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
     
     <span class="md-ellipsis">
       <span title="bloq.BlockKind.cube (Python method) — A cube block from its face-basis spelling, e.g. &#34;XZZ&#34;."><span>cube</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.extended_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.extended_rotation (Python method) — Rotate in place in one time cell, reserving both flanking cells and measuring the two wings in the final round."><span>extended_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -14005,6 +14149,18 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.sequential_rotation" class="md-nav__link">
+    
+      <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.sequential_rotation (Python method) — Rotate a patch in place over two time cells, growing on one side. The input and output are temporal. Use a Hadamard pipe for logical H."><span>sequential_<wbr>rotation</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.t" class="md-nav__link">
     
       <span aria-label="Python method" class="objinfo-icon objinfo-icon__procedure" title="Python method">meth</span>
@@ -14065,6 +14221,30 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#bloq.BlockKind.growth_axis" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.growth_axis (Python attribute) — Spatial growth axis of a gradual rotation, or None."><span>growth_<wbr>axis</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.growth_direction" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.growth_direction (Python attribute) — Signed growth direction of a sequential rotation, or None."><span>growth_<wbr>direction</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bloq.BlockKind.is_clifford" class="md-nav__link">
     
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
@@ -14095,6 +14275,18 @@
     
     <span class="md-ellipsis">
       <span title="bloq.BlockKind.is_dynamic (Python attribute) — True for kinds whose behavior is resolved at runtime (T, selective)."><span>is_<wbr>dynamic</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.is_gradual_rotation" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.is_gradual_rotation (Python attribute) — Whether this is an in-place gradual patch rotation."><span>is_<wbr>gradual_<wbr>rotation</span></span>
     </span>
   </a>
   
@@ -14202,7 +14394,31 @@
       <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
     
     <span class="md-ellipsis">
-      <span title="bloq.BlockKind.movement (Python attribute) — The (x, y) in-plane step of a walking or patch-rotation kind, as passed to walking / patch_rotation; None for kinds that do not move."><span>movement</span></span>
+      <span title="bloq.BlockKind.movement (Python attribute) — The (x, y) displacement of a walking or patch-rotation kind. Gradual rotations return (0, 0). Other kinds return None."><span>movement</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.rotation_basis" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.rotation_basis (Python attribute) — The basis supplied to the rotation constructor, or None."><span>rotation_<wbr>basis</span></span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bloq.BlockKind.rotation_variant" class="md-nav__link">
+    
+      <span aria-label="Python attribute" class="objinfo-icon objinfo-icon__alias" title="Python attribute">attr</span>
+    
+    <span class="md-ellipsis">
+      <span title="bloq.BlockKind.rotation_variant (Python attribute) — The rotation variant (&#34;axial&#34;, &#34;planar&#34;, &#34;sequential&#34;, &#34;balanced&#34; or &#34;extended&#34;), or None for other blocks."><span>rotation_<wbr>variant</span></span>
     </span>
   </a>
   
@@ -23629,12 +23845,14 @@ are preserved; obstructed compaction retains connection cubes.</p>
 <dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockGraph.degree</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockGraph.degree">
-<span class="sig-name descname"><span class="pre">degree</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.degree.pos" title="bloq.BlockGraph.degree.pos (Python parameter) — The (x, y, z) lattice position."><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">int</span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.degree" title="Link to this definition">¶</a></dt>
-<dd><p>The number of pipes attached to the block at <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<span class="sig-name descname"><span class="pre">degree</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.degree.pos" title="bloq.BlockGraph.degree.pos (Python parameter) — The (x, y, z) lattice position of the endpoint."><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">int</span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.degree" title="Link to this definition">¶</a></dt>
+<dd><p>The number of pipes attached to the specific physical endpoint <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<p>For multi-endpoint blocks this counts only pipes incident on <code class="code docutils literal notranslate"><span class="pre">pos</span></code>, not
+pipes attached to other endpoints of the same block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
-<dt id="bloq.BlockGraph.degree.pos"><span class="n sig-name">pos</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockGraph.degree.pos" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> lattice position.</p>
+<dt id="bloq.BlockGraph.degree.pos"><span class="n sig-name">pos</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockGraph.degree.pos" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> lattice position of the endpoint.</p>
 </dd>
 </dl>
 </dd>
@@ -23903,12 +24121,15 @@ The copy can be edited, saved, pickled, and compiled independently.</p>
 <dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockGraph.neighbors</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockGraph.neighbors">
-<span class="sig-name descname"><span class="pre">neighbors</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.neighbors.pos" title="bloq.BlockGraph.neighbors.pos (Python parameter) — The (x, y, z) lattice position."><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.Block" title="bloq.Block (Python class) — A block placed at a 3D lattice position."><span class="pre">Block</span></a><span class="p"><span class="pre">]</span></span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.neighbors" title="Link to this definition">¶</a></dt>
-<dd><p>All blocks directly connected to the block at <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<span class="sig-name descname"><span class="pre">neighbors</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockGraph.neighbors.pos" title="bloq.BlockGraph.neighbors.pos (Python parameter) — The (x, y, z) lattice position of any endpoint of the block."><span class="n"><span class="pre">pos</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#bloq.Block" title="bloq.Block (Python class) — A block placed at a 3D lattice position."><span class="pre">Block</span></a><span class="p"><span class="pre">]</span></span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.neighbors" title="Link to this definition">¶</a></dt>
+<dd><p>All blocks directly connected to the block owning endpoint <code class="code docutils literal notranslate"><span class="pre">pos</span></code>.</p>
+<p>For multi-endpoint blocks (such as walking, axial, planar, or sequential
+rotations), passing any endpoint resolves the owning block and returns
+neighbors attached across all of its endpoints.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
-<dt id="bloq.BlockGraph.neighbors.pos"><span class="n sig-name">pos</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockGraph.neighbors.pos" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> lattice position.</p>
+<dt id="bloq.BlockGraph.neighbors.pos"><span class="n sig-name">pos</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype">tuple<span class="p">[</span>int<span class="p">,</span><span class="w"> </span>int<span class="p">,</span><span class="w"> </span>int<span class="p">]</span></span></span><a class="headerlink" href="#bloq.BlockGraph.neighbors.pos" title="Permalink to this definition">¶</a></dt><dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> lattice position of any endpoint of the block.</p>
 </dd>
 </dl>
 </dd>
@@ -23919,8 +24140,8 @@ The copy can be edited, saved, pickled, and compiled independently.</p>
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockGraph.occupied_positions</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockGraph.occupied_positions">
 <span class="sig-name descname"><span class="pre">occupied_positions</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span></span><a class="headerlink" href="#bloq.BlockGraph.occupied_positions" title="Link to this definition">¶</a></dt>
-<dd><p>Local lattice cells reserved by blocks (multi-cell blocks contribute
-their full footprint).</p>
+<dd><p>Local lattice cells reserved by blocks. Shared cells occur once per
+owner. Inspect <code class="code docutils literal notranslate"><span class="pre">Block.reservations</span></code> for the occupied part of each cell.</p>
 </dd></dl>
 
 <dl class="py method objdesc">
@@ -24476,6 +24697,15 @@ the canonical BLOG spelling (<code class="code docutils literal notranslate"><sp
 </dd></dl>
 
 <dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.Block.reservations</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.Block.reservations">
+<span class="sig-name descname"><span class="pre">reservations</span></span><a class="headerlink" href="#bloq.Block.reservations" title="Link to this definition">¶</a></dt>
+<dd><p>Map each reserved lattice position to <code class="code docutils literal notranslate"><span class="pre">&quot;full&quot;</span></code> or the occupied
+half of the cell (<code class="code docutils literal notranslate"><span class="pre">&quot;north_half&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;south_half&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;east_half&quot;</span></code>
+or <code class="code docutils literal notranslate"><span class="pre">&quot;west_half&quot;</span></code>). Positive Y points north and positive X east.</p>
+</dd></dl>
+
+<dl class="py attribute objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.Block.role</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.Block.role">
 <span class="sig-name descname"><span class="pre">role</span></span><a class="headerlink" href="#bloq.Block.role" title="Link to this definition">¶</a></dt>
@@ -24511,6 +24741,27 @@ static constructors.</p>
 </code></pre></div>
 </div>
 <dl class="py method objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.balanced_rotation</span></code></p>
+<dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.BlockKind.balanced_rotation">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">balanced_rotation</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.balanced_rotation.basis" title="bloq.BlockKind.balanced_rotation.basis (Python parameter) — Input X-axis boundary basis, &quot;X&quot; or &quot;Z&quot;."><span class="n"><span class="pre">basis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis."><span class="pre">Basis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.balanced_rotation.axis" title="bloq.BlockKind.balanced_rotation.axis (Python parameter) — Spatial growth axis, &quot;X&quot; or &quot;Y&quot;."><span class="n"><span class="pre">axis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.UDirection" title="bloq.UDirection (Python class) — An unsigned axis (X, Y, or Z)."><span class="pre">UDirection</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.balanced_rotation" title="Link to this definition">¶</a></dt>
+<dd><p>Rotate in place in one time cell, using the near half of each
+neighboring cell along the growth axis. Opposite halves can coexist.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><dl class="simple api-field highlight">
+<dt id="bloq.BlockKind.balanced_rotation.basis"><span class="n sig-name">basis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis.">Basis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.balanced_rotation.basis" title="Permalink to this definition">¶</a></dt><dd><p>Input X-axis boundary basis, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code>.</p>
+</dd>
+<dt id="bloq.BlockKind.balanced_rotation.axis"><span class="n sig-name">axis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.UDirection" title="bloq.UDirection (Python class) — An unsigned axis (X, Y, or Z).">UDirection</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.balanced_rotation.axis" title="Permalink to this definition">¶</a></dt><dd><p>Spatial growth axis, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;Y&quot;</span></code>.</p>
+</dd>
+</dl>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#bloq.InvalidArgumentError" title="bloq.InvalidArgumentError (Python class) — An argument failed validation, or a lookup key (id, name, position, basis/kind spelling) was not found."><strong>InvalidArgumentError</strong></a> – If the basis or spatial axis is invalid.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.cube</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.cube">
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">cube</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.cube.spec" title="bloq.BlockKind.cube.spec (Python parameter) — The three face bases as an X/Z string, e.g."><span class="n"><span class="pre">spec</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.cube" title="Link to this definition">¶</a></dt>
@@ -24525,6 +24776,27 @@ static constructors.</p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference internal" href="#bloq.InvalidArgumentError" title="bloq.InvalidArgumentError (Python class) — An argument failed validation, or a lookup key (id, name, position, basis/kind spelling) was not found."><strong>InvalidArgumentError</strong></a> – If <code class="code docutils literal notranslate"><span class="pre">spec</span></code> is not a valid cube spelling.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.extended_rotation</span></code></p>
+<dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.BlockKind.extended_rotation">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">extended_rotation</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.extended_rotation.basis" title="bloq.BlockKind.extended_rotation.basis (Python parameter) — Input X-axis boundary basis, &quot;X&quot; or &quot;Z&quot;."><span class="n"><span class="pre">basis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis."><span class="pre">Basis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.extended_rotation.axis" title="bloq.BlockKind.extended_rotation.axis (Python parameter) — Spatial growth axis, &quot;X&quot; or &quot;Y&quot;."><span class="n"><span class="pre">axis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.UDirection" title="bloq.UDirection (Python class) — An unsigned axis (X, Y, or Z)."><span class="pre">UDirection</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.extended_rotation" title="Link to this definition">¶</a></dt>
+<dd><p>Rotate in place in one time cell, reserving both flanking cells
+and measuring the two wings in the final round.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><dl class="simple api-field highlight">
+<dt id="bloq.BlockKind.extended_rotation.basis"><span class="n sig-name">basis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis.">Basis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.extended_rotation.basis" title="Permalink to this definition">¶</a></dt><dd><p>Input X-axis boundary basis, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code>.</p>
+</dd>
+<dt id="bloq.BlockKind.extended_rotation.axis"><span class="n sig-name">axis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.UDirection" title="bloq.UDirection (Python class) — An unsigned axis (X, Y, or Z).">UDirection</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.extended_rotation.axis" title="Permalink to this definition">¶</a></dt><dd><p>Spatial growth axis, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;Y&quot;</span></code>.</p>
+</dd>
+</dl>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#bloq.InvalidArgumentError" title="bloq.InvalidArgumentError (Python class) — An argument failed validation, or a lookup key (id, name, position, basis/kind spelling) was not found."><strong>InvalidArgumentError</strong></a> – If the basis or spatial axis is invalid.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -24553,8 +24825,8 @@ static constructors.</p>
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">parse</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.parse.text" title="bloq.BlockKind.parse.text (Python parameter) — A BLOG kind token, e.g."><span class="n"><span class="pre">text</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.parse" title="Link to this definition">¶</a></dt>
 <dd><p>Parses a BLOG kind spelling (<code class="code docutils literal notranslate"><span class="pre">&quot;XZZ&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;Y&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;PORT&quot;</span></code>,
 <code class="code docutils literal notranslate"><span class="pre">&quot;T&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;XY&quot;</span></code>, …).</p>
-<p>Walking and patch-rotation kinds carry movement data and cannot be
-spelled as a single token; build them via <code class="code docutils literal notranslate"><span class="pre">walking</span></code> / <code class="code docutils literal notranslate"><span class="pre">patch_rotation</span></code>.</p>
+<p>For parameterized kinds use <code class="code docutils literal notranslate"><span class="pre">walking</span></code>, <code class="code docutils literal notranslate"><span class="pre">patch_rotation</span></code>,
+<code class="code docutils literal notranslate"><span class="pre">sequential_rotation</span></code>, <code class="code docutils literal notranslate"><span class="pre">balanced_rotation</span></code> or <code class="code docutils literal notranslate"><span class="pre">extended_rotation</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><dl class="simple api-field highlight">
@@ -24620,6 +24892,27 @@ Both spatial axes carry its opposite. All three bases flip at the end.</p>
 </dd></dl>
 
 <dl class="py method objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.sequential_rotation</span></code></p>
+<dt class="sig sig-object highlight sig-wrap py bloq-api-signature" id="bloq.BlockKind.sequential_rotation">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">sequential_rotation</span></span><span class="sig-paren">(</span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.sequential_rotation.basis" title="bloq.BlockKind.sequential_rotation.basis (Python parameter) — Input X-axis boundary basis, &quot;X&quot; or &quot;Z&quot;."><span class="n"><span class="pre">basis</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis."><span class="pre">Basis</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em>, </span><span class="sig-param-decl"><em class="sig-param"><a class="n reference internal" href="#bloq.BlockKind.sequential_rotation.direction" title="bloq.BlockKind.sequential_rotation.direction (Python parameter) — Growth direction, &quot;+X&quot;, &quot;-X&quot;, &quot;+Y&quot; or &quot;-Y&quot;."><span class="n"><span class="pre">direction</span></span></a><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z)."><span class="pre">Direction</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></span></em></span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.sequential_rotation" title="Link to this definition">¶</a></dt>
+<dd><p>Rotate a patch in place over two time cells, growing on one side.
+The input and output are temporal. Use a Hadamard pipe for logical H.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><dl class="simple api-field highlight">
+<dt id="bloq.BlockKind.sequential_rotation.basis"><span class="n sig-name">basis</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Basis" title="bloq.Basis (Python class) — A measurement basis: the Pauli X or Z axis.">Basis</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.sequential_rotation.basis" title="Permalink to this definition">¶</a></dt><dd><p>Input X-axis boundary basis, <code class="code docutils literal notranslate"><span class="pre">&quot;X&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;Z&quot;</span></code>.</p>
+</dd>
+<dt id="bloq.BlockKind.sequential_rotation.direction"><span class="n sig-name">direction</span><span class="p">:</span><span class="w"> </span><span class="n"><span class="desctype"><a class="reference internal" href="#bloq.Direction" title="bloq.Direction (Python class) — A signed axis direction in the block-graph lattice (+X, -X, ..., -Z).">Direction</a><span class="w"> </span><span class="p">|</span><span class="w"> </span>str</span></span><a class="headerlink" href="#bloq.BlockKind.sequential_rotation.direction" title="Permalink to this definition">¶</a></dt><dd><p>Growth direction, <code class="code docutils literal notranslate"><span class="pre">&quot;+X&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;-X&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;+Y&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;-Y&quot;</span></code>.</p>
+</dd>
+</dl>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#bloq.InvalidArgumentError" title="bloq.InvalidArgumentError (Python class) — An argument failed validation, or a lookup key (id, name, position, basis/kind spelling) was not found."><strong>InvalidArgumentError</strong></a> – If the basis or spatial direction is invalid.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind meth">meth</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.t</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.t">
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">t</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="desctype"><a class="reference internal" href="#bloq.BlockKind" title="bloq.BlockKind (Python class) — The kind of a block: a cube, a moving block, Y, a fixed measurement, Port, T, or a selective block. Data-carrying kinds are built via the static constructors."><span class="pre">BlockKind</span></a></span></span></span><a class="headerlink" href="#bloq.BlockKind.t" title="Link to this definition">¶</a></dt>
@@ -24671,6 +24964,20 @@ Both spatial axes carry its opposite. All three bases flip at the end.</p>
 </dd></dl>
 
 <dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.growth_axis</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.growth_axis">
+<span class="sig-name descname"><span class="pre">growth_axis</span></span><a class="headerlink" href="#bloq.BlockKind.growth_axis" title="Link to this definition">¶</a></dt>
+<dd><p>Spatial growth axis of a gradual rotation, or <code class="code docutils literal notranslate"><span class="pre">None</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.growth_direction</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.growth_direction">
+<span class="sig-name descname"><span class="pre">growth_direction</span></span><a class="headerlink" href="#bloq.BlockKind.growth_direction" title="Link to this definition">¶</a></dt>
+<dd><p>Signed growth direction of a sequential rotation, or <code class="code docutils literal notranslate"><span class="pre">None</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.is_clifford</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.is_clifford">
 <span class="sig-name descname"><span class="pre">is_clifford</span></span><a class="headerlink" href="#bloq.BlockKind.is_clifford" title="Link to this definition">¶</a></dt>
@@ -24689,6 +24996,13 @@ Both spatial axes carry its opposite. All three bases flip at the end.</p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.is_dynamic">
 <span class="sig-name descname"><span class="pre">is_dynamic</span></span><a class="headerlink" href="#bloq.BlockKind.is_dynamic" title="Link to this definition">¶</a></dt>
 <dd><p><code class="code docutils literal notranslate"><span class="pre">True</span></code> for kinds whose behavior is resolved at runtime (T, selective).</p>
+</dd></dl>
+
+<dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.is_gradual_rotation</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.is_gradual_rotation">
+<span class="sig-name descname"><span class="pre">is_gradual_rotation</span></span><a class="headerlink" href="#bloq.BlockKind.is_gradual_rotation" title="Link to this definition">¶</a></dt>
+<dd><p>Whether this is an in-place gradual patch rotation.</p>
 </dd></dl>
 
 <dl class="py attribute objdesc">
@@ -24751,9 +25065,8 @@ Both spatial axes carry its opposite. All three bases flip at the end.</p>
 <p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.movement</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.movement">
 <span class="sig-name descname"><span class="pre">movement</span></span><a class="headerlink" href="#bloq.BlockKind.movement" title="Link to this definition">¶</a></dt>
-<dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> in-plane step of a walking or patch-rotation kind, as
-passed to <code class="code docutils literal notranslate"><span class="pre">walking</span></code> / <code class="code docutils literal notranslate"><span class="pre">patch_rotation</span></code>; <code class="code docutils literal notranslate"><span class="pre">None</span></code> for kinds that do not
-move.</p>
+<dd><p>The <code class="code docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> displacement of a walking or patch-rotation kind.
+Gradual rotations return <code class="code docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">0)</span></code>. Other kinds return <code class="code docutils literal notranslate"><span class="pre">None</span></code>.</p>
 <p class="example rubric">Examples</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bloq</span><span class="w"> </span><span class="kn">import</span> <span class="n">BlockKind</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">BlockKind</span><span class="o">.</span><span class="n">walking</span><span class="p">(</span><span class="s2">"ZXZ"</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span><span class="o">.</span><span class="n">movement</span>
@@ -24762,6 +25075,21 @@ move.</p>
 <span class="go">True</span>
 </code></pre></div>
 </div>
+</dd></dl>
+
+<dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.rotation_basis</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.rotation_basis">
+<span class="sig-name descname"><span class="pre">rotation_basis</span></span><a class="headerlink" href="#bloq.BlockKind.rotation_basis" title="Link to this definition">¶</a></dt>
+<dd><p>The basis supplied to the rotation constructor, or <code class="code docutils literal notranslate"><span class="pre">None</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute objdesc">
+<p class="bloq-api-title rubric"><span class="bloq-api-kind attr">attr</span> <code class="docutils literal notranslate"><span class="pre">bloq.BlockKind.rotation_variant</span></code></p>
+<dt class="sig sig-object highlight py bloq-api-signature" id="bloq.BlockKind.rotation_variant">
+<span class="sig-name descname"><span class="pre">rotation_variant</span></span><a class="headerlink" href="#bloq.BlockKind.rotation_variant" title="Link to this definition">¶</a></dt>
+<dd><p>The rotation variant (<code class="code docutils literal notranslate"><span class="pre">&quot;axial&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;planar&quot;</span></code>, <code class="code docutils literal notranslate"><span class="pre">&quot;sequential&quot;</span></code>,
+<code class="code docutils literal notranslate"><span class="pre">&quot;balanced&quot;</span></code> or <code class="code docutils literal notranslate"><span class="pre">&quot;extended&quot;</span></code>), or <code class="code docutils literal notranslate"><span class="pre">None</span></code> for other blocks.</p>
 </dd></dl>
 
 </dd></dl>
@@ -31338,7 +31666,7 @@ keys, and package version string.</p>
 <dl class="py data objdesc">
 <p class="bloq-api-title rubric"><span class="bloq-api-kind data">data</span> <code class="docutils literal notranslate"><span class="pre">bloq.__version__</span></code></p>
 <dt class="sig sig-object highlight py bloq-api-signature" id="bloq.__version__">
-<span class="sig-name descname"><span class="pre">__version__</span></span><span class="p"> <span class="pre">=</span> </span><code class="code python docutils literal highlight highlight-python"><span class="s1">'0.3.0'</span></code><a class="headerlink" href="#bloq.__version__" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">__version__</span></span><span class="p"> <span class="pre">=</span> </span><code class="code python docutils literal highlight highlight-python"><span class="s1">'0.3.1-dev'</span></code><a class="headerlink" href="#bloq.__version__" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 

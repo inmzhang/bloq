@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="../index.html">
 <meta name="bloq-page" content="getting-started/editor.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -2787,10 +2787,18 @@ state, and linked inspection panels:</p>
 <li><p><strong>3D Viewport (<code class="docutils literal notranslate"><span class="pre">Edit</span></code> / <code class="docutils literal notranslate"><span class="pre">View</span></code> modes, toggled by <code class="docutils literal notranslate"><span class="pre">Space</span></code>):</strong> Place blocks on
 integer <code class="docutils literal notranslate"><span class="pre">[x,</span> <span class="pre">y,</span> <span class="pre">z]</span></code> spacetime cells (<code class="docutils literal notranslate"><span class="pre">J</span></code>/<code class="docutils literal notranslate"><span class="pre">K</span></code> step the active time layer <span class="math notranslate nohighlight">\(z\)</span>)
 and join adjacent faces with ordinary (<code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>) or Hadamard (<code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code>) pipes (<code class="docutils literal notranslate"><span class="pre">P</span></code>,
-<code class="docutils literal notranslate"><span class="pre">W</span></code>/<code class="docutils literal notranslate"><span class="pre">A</span></code>/<code class="docutils literal notranslate"><span class="pre">S</span></code>/<code class="docutils literal notranslate"><span class="pre">D</span></code>, <code class="docutils literal notranslate"><span class="pre">Up</span></code>/<code class="docutils literal notranslate"><span class="pre">Down</span></code>). Extended blocks—planar rotations (<span class="math notranslate nohighlight">\(2\times 2\)</span>
-footprint, <span class="math notranslate nohighlight">\(d\)</span> rounds), axial rotations (<span class="math notranslate nohighlight">\(2d\)</span> rounds), and walking blocks
-(<span class="math notranslate nohighlight">\(2(d+1)\)</span> rounds)—can be placed on empty cells or anchored onto an eligible
+<code class="docutils literal notranslate"><span class="pre">W</span></code>/<code class="docutils literal notranslate"><span class="pre">A</span></code>/<code class="docutils literal notranslate"><span class="pre">S</span></code>/<code class="docutils literal notranslate"><span class="pre">D</span></code>, <code class="docutils literal notranslate"><span class="pre">Up</span></code>/<code class="docutils literal notranslate"><span class="pre">Down</span></code>). Planar rotations (<span class="math notranslate nohighlight">\(2\times 2\)</span> footprint,
+<span class="math notranslate nohighlight">\(d\)</span> rounds), axial rotations (<span class="math notranslate nohighlight">\(2d\)</span> rounds) and walking blocks (<span class="math notranslate nohighlight">\(2(d+1)\)</span>
+rounds) take two clicks. Start on an empty cell or an eligible
 non-multiplex <code class="docutils literal notranslate"><span class="pre">Port</span></code> while retaining its incident pipe.</p></li>
+<li><p><strong><a class="reference internal" href="../circuit-constructions.html#gradual-rotation"><span class="std std-ref">Gradual rotations</span></a></strong> take
+one click. Choose <strong>Sequential rotation</strong>, <strong>Balanced rotation</strong> or
+<strong>Extended rotation</strong> in the dock. Press <code class="docutils literal notranslate"><span class="pre">R</span></code> to turn the growth direction
+or axis and <code class="docutils literal notranslate"><span class="pre">Shift+R</span></code> to swap the input basis. The status bar shows the BLOG
+spelling. A translucent preview appears wherever the whole footprint fits,
+including a compatible half of a shared Balanced corridor. Click the center
+cell, then use <code class="docutils literal notranslate"><span class="pre">P</span></code> to connect the lower and upper faces. Double-click a
+placed rotation to edit its basis or growth.</p></li>
 <li><p><strong>Live BLOG panel:</strong> Edits in the 3D viewport immediately regenerate canonical
 BLOG text. Conversely, typing in the BLOG buffer triggers background parsing
 and module certification after a 250 ms pause (<code class="docutils literal notranslate"><span class="pre">BLOG</span> <span class="pre">…</span></code> while analyzing;
@@ -2848,7 +2856,7 @@ and Stim text export run locally in WebAssembly; native C++ Stim flow
 verification (<code class="docutils literal notranslate"><span class="pre">verify</span></code>) and VM simulation (<code class="docutils literal notranslate"><span class="pre">bloq_vm</span></code>) belong to the native Rust
 and Python toolchains.</p>
 <p>For the complete keyboard and mouse reference, open <strong>Help</strong> inside the editor
-or consult the <a class="reference external" href="https://github.com/inmzhang/bloq/blob/6518561a170fc7742a33cd4f7d5f4545846acedc/bloq_editor/README.md">bloq_editor README</a>.</p>
+or consult the <a class="reference external" href="https://github.com/inmzhang/bloq/blob/4a434e3ee8fb3ffeb7b69fdead8f17e682069b52/bloq_editor/README.md">bloq_editor README</a>.</p>
 
 
 

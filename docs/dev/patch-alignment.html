@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="index.html">
 <meta name="bloq-page" content="patch-alignment.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -1077,6 +1077,16 @@
     
     <span class="md-ellipsis">
       <span title="one-global-checkerboard (reference label)"><span>Doubled-<wbr>lattice coordinates and global checkerboard</span></span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#balanced-corridor" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span title="balanced-corridor (reference label)"><span>Sharing a corridor between Balanced rotations</span></span>
     </span>
   </a>
   
@@ -2746,6 +2756,16 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#balanced-corridor" class="md-nav__link">
+    
+    <span class="md-ellipsis">
+      <span title="balanced-corridor (reference label)"><span>Sharing a corridor between Balanced rotations</span></span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2860,6 +2880,27 @@ Z, &amp; (x + y)/2 \equiv 1 \pmod 2.
 all block cells. (Note that the schematic figure above uses a translated,
 vertically reflected illustration frame, whereas <span class="math notranslate nohighlight">\(P(x, y)\)</span> defines the exact
 <code class="docutils literal notranslate"><span class="pre">QUBIT_COORDS</span></code> emitted by the compiler.)</p>
+<h2 id="balanced-corridor"><span id="sharing-a-corridor-between-balanced-rotations"></span>Sharing a corridor between Balanced rotations<a class="headerlink" href="#balanced-corridor" title="Link to this heading">¶</a></h2>
+<p>Consider two <a class="reference internal" href="circuit-constructions.html#gradual-rotation"><span class="std std-ref">Balanced rotations</span></a>
+along Y, anchored at <span class="math notranslate nohighlight">\([0,0,z]\)</span> and <span class="math notranslate nohighlight">\([0,2,z]\)</span>. The supports start two pitches
+apart. Between their nearest original data rows, <span class="math notranslate nohighlight">\(2d-1\)</span> and <span class="math notranslate nohighlight">\(2s+1\)</span>, there
+are <span class="math notranslate nohighlight">\(d+2\)</span> unused odd rows. Each wing adds at most
+<span class="math notranslate nohighlight">\(w=2\lceil n/2\rceil\)</span> data rows, with <span class="math notranslate nohighlight">\(n=(d-1)/2\)</span>.</p>
+<p>Include the outermost possible boundary ancillas. The lower patch reaches
+at most <span class="math notranslate nohighlight">\(2d+2w\)</span>, and the upper patch starts at or above <span class="math notranslate nohighlight">\(2s-2w\)</span>. Their
+separation in doubled coordinates is at least</p>
+<div class="math notranslate nohighlight">
+\[\begin{split}g = 2s - 2d - 4w =
+\begin{cases}
+6, &amp; d \equiv 1 \pmod 4,\\
+2, &amp; d \equiv 3 \pmod 4.
+\end{cases}\end{split}\]</div>
+<p>Both bounds are even. There are <span class="math notranslate nohighlight">\(g/2\)</span> unused <strong>data</strong> rows between them,
+three or one respectively. Even at <span class="math notranslate nohighlight">\(d=3,7,11,\ldots\)</span>, the two sets of data
+and ancilla sites are disjoint throughout growth, exchange and contraction.
+The same argument applies along X and is independent of the boundary basis.
+The graph records the occupied half of the middle cell for each owner.
+The compiler also checks live physical qubits across later operations.</p>
 
 
 

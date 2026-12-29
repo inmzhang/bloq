@@ -1,0 +1,18 @@
+BLOG 1.0
+
+module main {
+  in a_in: data = 0
+  out a_out: data = 2
+  in b_in: data = 3
+  out b_out: data = 5
+  0: Port [0,0,0]
+  1: rotate X balanced Y [0,0,1]
+  2: Port [0,0,2]
+  3: Port [0,2,0]
+  4: rotate Z balanced Y [0,2,1]
+  5: Port [0,2,2]
+  0 -> +Z
+  1 -> +Z
+  3 -> +Z
+  4 -> +Z
+}

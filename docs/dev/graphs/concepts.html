@@ -54,8 +54,8 @@
 
 <meta name="bloq-doc-root" content="../index.html">
 <meta name="bloq-page" content="graphs/concepts.html">
-<meta name="bloq-doc-version" content="Development (0.3.0)">
-<meta name="bloq-package-version" content="0.3.0">
+<meta name="bloq-doc-version" content="Development (0.3.1-dev)">
+<meta name="bloq-package-version" content="0.3.1-dev">
 
   </head>
   
@@ -2979,13 +2979,31 @@ rounds (<code class="docutils literal notranslate"><span class="pre">/</span></c
 <td><p><span class="math notranslate nohighlight">\(2d\)</span> (axial);<br><span class="math notranslate nohighlight">\(d\)</span> (planar)</p></td>
 <td><p><span class="math notranslate nohighlight">\(90^\circ\)</span> patch boundary rotation (temporal axial step or single-layer <span class="math notranslate nohighlight">\(2\times 2\)</span> planar corner-to-corner).</p></td>
 </tr>
-<tr class="row-even"><td><p>Pipe (<code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code><br><code class="docutils literal notranslate"><span class="pre">sequential</span></code></p></td>
+<td><p><img alt="One-sided sloped growth and contraction" src="../_images/sequential.svg" /></p></td>
+<td><p><span class="math notranslate nohighlight">\(2s^2\)</span></p></td>
+<td><p><span class="math notranslate nohighlight">\(2d+2\)</span></p></td>
+<td><p>In-place rotation using one full neighboring cell across two time layers.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code><br><code class="docutils literal notranslate"><span class="pre">balanced</span></code></p></td>
+<td><p><img alt="Two-sided growth and contraction" src="../_images/balanced.svg" /></p></td>
+<td><p><span class="math notranslate nohighlight">\(2s^2\)</span></p></td>
+<td><p><span class="math notranslate nohighlight">\(4\)</span> at <span class="math notranslate nohighlight">\(d=3\)</span>,<br><span class="math notranslate nohighlight">\(d+3\)</span> otherwise</p></td>
+<td><p>In-place rotation using half of each flanking cell in one time layer.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code><br><code class="docutils literal notranslate"><span class="pre">extended</span></code></p></td>
+<td><p><img alt="Two-sided growth with a flat final readout" src="../_images/extended.svg" /></p></td>
+<td><p><span class="math notranslate nohighlight">\(3s^2\)</span></p></td>
+<td><p><span class="math notranslate nohighlight">\(d+1\)</span></p></td>
+<td><p>In-place rotation using two full flanking cells in one time layer.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Pipe (<code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>)</p></td>
 <td><p><img alt="Pipe between two hidden virtual Ports" src="../_images/pipe.svg" /></p></td>
 <td><p>/</p></td>
 <td><p>/</p></td>
 <td><p>Basis-preserving temporal continuation or spatial lattice-surgery seam.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Hadamard pipe (<code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code>)</p></td>
+<tr class="row-even"><td><p>Hadamard pipe (<code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code>)</p></td>
 <td><p><img alt="Hadamard pipe with hidden endpoints" src="../_images/temporal-hadamard.svg" /></p></td>
 <td><p><span class="math notranslate nohighlight">\(s^2\)</span> temporal;<br>/ spatial</p></td>
 <td><p><span class="math notranslate nohighlight">\(1\)</span> temporal;<br>/ spatial</p></td>
@@ -3096,7 +3114,24 @@ cardinal displacement to <span class="math notranslate nohighlight">\(z+1\)</spa
 temporal endpoints; a diagonal displacement in the same <span class="math notranslate nohighlight">\(z\)</span> layer selects the
 <span class="math notranslate nohighlight">\(d\)</span>-round, <span class="math notranslate nohighlight">\(2\times 2\)</span>-cell <strong>planar rotation</strong>, accepting one independent
 outward spatial pipe at each opposite corner.</p></li>
+<li><p><strong><a class="reference internal" href="../circuit-constructions.html#gradual-rotation"><span class="std std-ref">Gradual rotation</span></a></strong> keeps the
+patch at the same <span class="math notranslate nohighlight">\((x,y)\)</span>, exchanges its spatial boundary bases and preserves
+both logical Paulis. Choose <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">sequential</span> <span class="pre">-Y</span></code> to grow south,
+<code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">balanced</span> <span class="pre">Y</span></code> to share a corridor, or <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">X</span> <span class="pre">extended</span> <span class="pre">Y</span></code> for the
+fewest rounds. The first letter is the input X-axis boundary basis. Connect
+the lower and upper temporal faces, using <code class="docutils literal notranslate"><span class="pre">-H&gt;</span></code> on one for a logical Hadamard.
+Module turns about Z rotate the growth direction or axis with the footprint.</p></li>
 </ul>
+<p>Two Balanced rotations at <code class="docutils literal notranslate"><span class="pre">[0,0,0]</span></code> and <code class="docutils literal notranslate"><span class="pre">[0,2,0]</span></code> along Y can run together.
+The first uses the south half of <code class="docutils literal notranslate"><span class="pre">[0,1,0]</span></code>, the second its north half. Along X,
+the compatible pair is west and east. A full reservation, a second use of the
+same half, or a perpendicular half conflicts. Only the central cells host
+pipes. See the <a class="reference internal" href="../patch-alignment.html#balanced-corridor"><span class="std std-ref">physical separation proof</span></a>.</p>
+<p>In Python, construct these kinds with <code class="docutils literal notranslate"><span class="pre">BlockKind.sequential_rotation(&quot;X&quot;,</span> <span class="pre">&quot;-Y&quot;)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">BlockKind.balanced_rotation(&quot;X&quot;,</span> <span class="pre">&quot;Y&quot;)</span></code> or <code class="docutils literal notranslate"><span class="pre">BlockKind.extended_rotation(&quot;X&quot;,</span> <span class="pre">&quot;Y&quot;)</span></code>.
+<code class="docutils literal notranslate"><span class="pre">Block.reservations</span></code> maps absolute coordinates to the occupied part of each
+cell. In Rust, pass a <code class="docutils literal notranslate"><span class="pre">GradualRotation</span></code> to <code class="docutils literal notranslate"><span class="pre">PatchRotationKind::gradual</span></code> and
+query <code class="docutils literal notranslate"><span class="pre">BlockKind::reservation</span></code> with each offset from <code class="docutils literal notranslate"><span class="pre">Block::reserved_offsets</span></code>.</p>
 <h2 id="programmatic-construction-example">Programmatic construction example<a class="headerlink" href="#programmatic-construction-example" title="Link to this heading">¶</a></h2>
 <p>Logical semantics emerge from block types together with pipe connectivity. The
 five-block graph below implements an open logical <span class="math notranslate nohighlight">\(S\)</span> gate: data traverses
