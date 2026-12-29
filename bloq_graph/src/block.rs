@@ -33,6 +33,9 @@ pub enum BlockError {
         "invalid PatchRotation movement vector {0}; expected one of (+/-1,0), (0,+/-1), or (+/-1,+/-1)"
     )]
     InvalidPatchRotationMovement(IVec2),
+    /// A gradual rotation must expand in the spatial plane.
+    #[error("gradual rotation growth must be along X or Y, got {0}")]
+    InvalidGradualRotation(GradualRotation),
     /// Text does not name a supported block kind.
     #[error("invalid BlockKind: {0}")]
     InvalidBlockKind(String),
@@ -382,21 +385,103 @@ impl Ord for WalkingKind {
     }
 }
 
-/// Rotates a patch by 90 degrees. An axial step spans two time cells.
-/// A diagonal step crosses a 2-by-2 footprint in one time cell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// An in-place gradual patch rotation. The direction or axis describes the
+/// temporary growth of the patch. The output has no spatial displacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Display)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum GradualRotation {
+    /// Grow on one side, then contract over a second time cell.
+    #[strum(to_string = "sequential {0}")]
+    Sequential(Direction),
+    /// Grow into half of each flanking cell along the given axis.
+    #[strum(to_string = "balanced {0}")]
+    Balanced(UDirection),
+    /// Grow into both flanking cells and measure both wings at once.
+    #[strum(to_string = "extended {0}")]
+    Extended(UDirection),
+}
+
+impl GradualRotation {
+    /// Growth direction, using the positive direction for two-sided growth.
+    pub const fn direction(self) -> Direction {
+        match self {
+            Self::Sequential(dir) => dir,
+            Self::Balanced(axis) | Self::Extended(axis) => match axis {
+                UDirection::X => Direction::XPLUS,
+                UDirection::Y => Direction::YPLUS,
+                UDirection::Z => Direction::ZPLUS,
+            },
+        }
+    }
+
+    /// Return the same construction with a new growth direction or axis.
+    pub const fn with_direction(self, dir: Direction) -> Self {
+        match self {
+            Self::Sequential(_) => Self::Sequential(dir),
+            Self::Balanced(_) => Self::Balanced(dir.as_udirection()),
+            Self::Extended(_) => Self::Extended(dir.as_udirection()),
+        }
+    }
+
+    fn sort_key(self) -> (u8, usize) {
+        match self {
+            Self::Sequential(dir) => (0, dir.index()),
+            Self::Balanced(axis) => (1, axis.index()),
+            Self::Extended(axis) => (2, axis.index()),
+        }
+    }
+}
+
+/// The portion of a reserved cell used by a block. Directions refer to the
+/// occupied half of the cell, e.g. a patch growing north uses its neighbor's
+/// south half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CellReservation {
+    /// Exclusive use of the cell (subject to the walking rules).
+    Full,
+    /// The positive Y half.
+    NorthHalf,
+    /// The negative Y half.
+    SouthHalf,
+    /// The negative X half.
+    WestHalf,
+    /// The positive X half.
+    EastHalf,
+}
+
+impl CellReservation {
+    /// Whether two reservations occupy complementary halves of one cell.
+    pub const fn complements(self, other: Self) -> bool {
+        use CellReservation::*;
+        matches!(
+            (self, other),
+            (NorthHalf, SouthHalf)
+                | (SouthHalf, NorthHalf)
+                | (WestHalf, EastHalf)
+                | (EastHalf, WestHalf)
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RotationPath {
+    Displaced(IVec2),
+    Gradual(GradualRotation),
+}
+
+/// Rotates a patch by 90 degrees, either moving to a neighboring patch
+/// (axial or planar), or returning to its original support (gradual).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PatchRotationKind {
     basis: Basis,
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "checked_step"))]
-    movement: IVec2,
+    path: RotationPath,
 }
 
 impl PatchRotationKind {
     /// The default `X`-basis rotation moving one cell in `+x`.
     pub const DEFAULT: Self = Self {
         basis: Basis::X,
-        movement: IVec2::new(1, 0),
+        path: RotationPath::Displaced(IVec2::X),
     };
 
     /// Constructs a patch-rotation kind, validating the movement vector.
@@ -409,17 +494,87 @@ impl PatchRotationKind {
         if !is_neighboring_step(movement) {
             return Err(BlockError::InvalidPatchRotationMovement(movement));
         }
-        Ok(Self { basis, movement })
+        Ok(Self {
+            basis,
+            path: RotationPath::Displaced(movement),
+        })
     }
 
-    /// Returns the construction basis, the start corner's time-face basis for a planar rotation.
+    /// Construct a gradual rotation with `basis` on the input's X boundaries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BlockError::InvalidGradualRotation`] for growth along time.
+    pub fn gradual(basis: Basis, rotation: GradualRotation) -> Result<Self, BlockError> {
+        if !rotation.direction().is_spatial() {
+            return Err(BlockError::InvalidGradualRotation(rotation));
+        }
+        Ok(Self {
+            basis,
+            path: RotationPath::Gradual(rotation),
+        })
+    }
+
+    /// Returns the in-place construction, if this is a gradual rotation.
+    pub const fn gradual_rotation(self) -> Option<GradualRotation> {
+        match self.path {
+            RotationPath::Gradual(rotation) => Some(rotation),
+            RotationPath::Displaced(_) => None,
+        }
+    }
+
+    /// Local spatial frame `([right, up], side_basis)` of a validated gradual
+    /// rotation, or `None` for displaced rotations.
+    ///
+    /// Growth proceeds along `-up`, with the moving corners starting at upper
+    /// right and lower left. Changing the input X-axis boundary reflects
+    /// `right` to preserve the global checkerboard, and `side_basis` is the
+    /// initial boundary basis along the `±right` edges.
+    pub fn gradual_frame(self) -> Option<([IVec2; 2], Basis)> {
+        let rotation = self.gradual_rotation()?;
+        let up = -rotation.direction().to_ivec3().truncate();
+        let right = IVec2::new(up.y, -up.x);
+        let right = if self.basis == Basis::X {
+            right
+        } else {
+            -right
+        };
+        let side = if right.x == 0 {
+            self.basis.flip()
+        } else {
+            self.basis
+        };
+        Some(([right, up], side))
+    }
+
+    /// Whether a pipe may leave `endpoint` in outward direction `dir`.
+    pub fn accepts_pipe_face(self, start: IVec3, endpoint: IVec3, dir: Direction) -> bool {
+        if self.is_planar() {
+            return self.planar_exposes_face(start, endpoint, dir);
+        }
+        match dir {
+            Direction::ZMINUS => endpoint == start,
+            Direction::ZPLUS => self
+                .try_end_position(start)
+                .is_ok_and(|end| endpoint == end),
+            _ => false,
+        }
+    }
+
+    /// Whether this is a displaced cardinal rotation.
+    pub const fn is_axial(self) -> bool {
+        matches!(self.path, RotationPath::Displaced(_)) && !self.is_planar()
+    }
+
+    /// Returns the construction basis. This is the input X-axis boundary for
+    /// gradual rotations and the start corner's time-face basis for planar ones.
     pub const fn basis(self) -> Basis {
         self.basis
     }
 
     /// Returns the boundary basis on the `x` axis at the start corner.
     pub const fn x_axis_boundary_basis(self) -> Basis {
-        if self.movement.x != 0 {
+        if self.movement().x != 0 {
             self.basis.flip()
         } else {
             self.basis
@@ -428,12 +583,15 @@ impl PatchRotationKind {
 
     /// Returns the in-plane displacement from input to output.
     pub const fn movement(self) -> IVec2 {
-        self.movement
+        match self.path {
+            RotationPath::Displaced(movement) => movement,
+            RotationPath::Gradual(_) => IVec2::ZERO,
+        }
     }
 
     /// Returns whether the rotation crosses opposite corners in a single time cell.
     pub const fn is_planar(self) -> bool {
-        self.movement.x != 0 && self.movement.y != 0
+        self.movement().x != 0 && self.movement().y != 0
     }
 
     /// Returns the axis along which the readout basis changes on the top
@@ -442,7 +600,7 @@ impl PatchRotationKind {
         if !self.is_planar() {
             return None;
         }
-        let same_sign = self.movement.x == self.movement.y;
+        let same_sign = self.movement().x == self.movement().y;
         Some(if (self.basis == Basis::Z) == same_sign {
             UDirection::X
         } else {
@@ -473,15 +631,17 @@ impl PatchRotationKind {
 
     /// Returns the displacement between the input and output cells.
     pub const fn movement_3d(self) -> IVec3 {
-        self.movement.extend(if self.is_planar() { 0 } else { 1 })
+        let two_cells = self.is_axial()
+            || matches!(
+                self.gradual_rotation(),
+                Some(GradualRotation::Sequential(_))
+            );
+        self.movement().extend(two_cells as i32)
     }
 
     /// Returns a copy with a different basis.
     pub const fn with_basis(self, basis: Basis) -> Self {
-        Self {
-            basis,
-            movement: self.movement,
-        }
+        Self { basis, ..self }
     }
 
     /// Returns the end cell reached from `start`.
@@ -506,17 +666,26 @@ impl PatchRotationKind {
     }
 
     /// Returns the two exposed connection endpoints (start and end) as offsets.
+    /// They coincide for one-cell gradual rotations.
     pub fn connectable_offsets(self) -> [IVec3; 2] {
         [IVec3::ZERO, self.movement_3d()]
     }
 
     /// Returns every cell the block reserves, as offsets from its position.
     pub fn reserved_offsets(self) -> Vec<IVec3> {
-        movement_footprint(self.movement_3d())
+        match self.gradual_rotation() {
+            Some(GradualRotation::Sequential(dir)) => movement_footprint(dir.to_ivec3() + IVec3::Z),
+            Some(GradualRotation::Balanced(axis) | GradualRotation::Extended(axis)) => {
+                vec![-axis.to_ivec3(), IVec3::ZERO, axis.to_ivec3()]
+            }
+            None => movement_footprint(self.movement_3d()),
+        }
     }
 
     /// Returns the boundary bases exposed at `endpoint`, or `None` if `endpoint`
     /// is neither the start nor end cell. The bases flip between the two ends.
+    /// If both ends coincide this reports the input. Use [`Self::pipe_face_bases`]
+    /// to distinguish their pipe faces.
     pub fn bases_at_endpoint(self, start: IVec3, endpoint: IVec3) -> Option<[Basis; 3]> {
         let basis = self.x_axis_boundary_basis();
         let x_basis = if endpoint == start {
@@ -541,6 +710,8 @@ impl PatchRotationKind {
     ///
     /// Axial rotations expose the construction basis in the pipe's frame.
     /// A planar rotation exposes its local spatial and time-face bases.
+    /// For coincident gradual endpoints this returns the input frame. Use
+    /// [`Self::pipe_face_bases`] for a specific pipe direction.
     pub fn pipe_face_bases_at_endpoint(self, start: IVec3, endpoint: IVec3) -> Option<[Basis; 3]> {
         if self.is_planar() {
             return self.bases_at_endpoint(start, endpoint);
@@ -556,6 +727,21 @@ impl PatchRotationKind {
         } else {
             None
         }
+    }
+
+    /// Pipe frame viewed from the block, distinguishing the two temporal
+    /// faces even when the input and output occupy the same cell.
+    pub fn pipe_face_bases(
+        self,
+        start: IVec3,
+        endpoint: IVec3,
+        dir: Direction,
+    ) -> Option<[Basis; 3]> {
+        if self.movement_3d() == IVec3::ZERO && dir == Direction::ZPLUS && endpoint == start {
+            let basis = self.basis.flip();
+            return Some([basis, basis.flip(), basis]);
+        }
+        self.pipe_face_bases_at_endpoint(start, endpoint)
     }
 }
 
@@ -575,7 +761,12 @@ impl Ord for PatchRotationKind {
     fn cmp(&self, other: &Self) -> Ordering {
         self.basis
             .cmp(&other.basis)
-            .then_with(|| cmp_movement(self.movement, other.movement))
+            .then_with(|| cmp_movement(self.movement(), other.movement()))
+            .then_with(|| {
+                self.gradual_rotation()
+                    .map(GradualRotation::sort_key)
+                    .cmp(&other.gradual_rotation().map(GradualRotation::sort_key))
+            })
     }
 }
 
@@ -635,7 +826,7 @@ pub enum BlockKind {
     /// A patch that walks diagonally by one cell over one time layer.
     #[strum(to_string = "Walking")]
     Walking(WalkingKind),
-    /// A 90-degree axial or planar patch rotation.
+    /// A 90-degree axial, planar or gradual patch rotation.
     #[strum(to_string = "PatchRotation")]
     PatchRotation(PatchRotationKind),
     /// A Y-basis preparation, readout or spatial cap.
@@ -667,6 +858,14 @@ impl BlockKind {
     /// Returns whether this is a patch-rotation block.
     pub const fn is_patch_rotation(&self) -> bool {
         matches!(self, BlockKind::PatchRotation(_))
+    }
+
+    /// Returns the in-place rotation construction, if this block has one.
+    pub const fn gradual_rotation(self) -> Option<GradualRotation> {
+        match self {
+            Self::PatchRotation(kind) => kind.gradual_rotation(),
+            _ => None,
+        }
     }
 
     /// Returns whether this block rotates a patch within one spatial layer.
@@ -771,10 +970,30 @@ impl BlockKind {
         }
     }
 
+    /// Portion of a cell used at one of [`Self::reserved_offsets`].
+    ///
+    /// Callers should pass an offset belonging to [`Self::reserved_offsets`];
+    /// offsets outside a Balanced rotation's flanking wings default to
+    /// [`CellReservation::Full`].
+    pub fn reservation(self, offset: IVec3) -> CellReservation {
+        if let Some(GradualRotation::Balanced(axis)) = self.gradual_rotation()
+            && (offset == axis.to_ivec3() || offset == -axis.to_ivec3())
+        {
+            return match offset.to_array() {
+                [1, 0, 0] => CellReservation::WestHalf,
+                [-1, 0, 0] => CellReservation::EastHalf,
+                [0, 1, 0] => CellReservation::SouthHalf,
+                [0, -1, 0] => CellReservation::NorthHalf,
+                _ => unreachable!("balanced axes are spatial"),
+            };
+        }
+        CellReservation::Full
+    }
+
     /// Returns whether two blocks may both reserve `overlap_pos`.
     ///
-    /// Only walking blocks permit shared reserved cells, and never at a hard
-    /// endpoint of either block.
+    /// Complementary halves of a corridor can coexist. Walking blocks also
+    /// permit specific overlaps away from hard endpoints.
     pub fn allows_reserved_overlap(
         self,
         self_pos: IVec3,
@@ -783,6 +1002,15 @@ impl BlockKind {
         overlap_pos: IVec3,
     ) -> bool {
         match (self, other) {
+            (BlockKind::PatchRotation(_), BlockKind::PatchRotation(_)) => {
+                let Some(a) = overlap_pos.checked_sub(self_pos) else {
+                    return false;
+                };
+                let Some(b) = overlap_pos.checked_sub(other_pos) else {
+                    return false;
+                };
+                self.reservation(a).complements(other.reservation(b))
+            }
             (BlockKind::Walking(kind), BlockKind::Walking(other_kind)) => {
                 walking_walking_overlap_allowed(kind, self_pos, other_kind, other_pos, overlap_pos)
             }
@@ -801,7 +1029,9 @@ impl BlockKind {
     pub fn connectable_offsets(self) -> Offsets {
         match self {
             BlockKind::Walking(kind) => kind.connectable_offsets().into(),
-            BlockKind::PatchRotation(kind) => kind.connectable_offsets().into(),
+            BlockKind::PatchRotation(kind) if kind.movement_3d() != IVec3::ZERO => {
+                kind.connectable_offsets().into()
+            }
             _ => SmallVec::inline([IVec3::ZERO]),
         }
     }
@@ -845,6 +1075,7 @@ impl BlockKind {
     ///
     /// Matches [`bases_at_endpoint`](Self::bases_at_endpoint) except for axial
     /// rotations, whose pipe faces use the construction basis directly.
+    /// Use [`Self::pipe_face_bases`] for the output of a one-cell rotation.
     pub fn pipe_face_bases_at_endpoint(
         self,
         block_pos: IVec3,
@@ -853,6 +1084,20 @@ impl BlockKind {
         match self {
             BlockKind::PatchRotation(kind) => kind.pipe_face_bases_at_endpoint(block_pos, endpoint),
             kind => kind.bases_at_endpoint(block_pos, endpoint),
+        }
+    }
+
+    /// Returns the bases seen by a pipe facing out of this block. Supply
+    /// the direction to distinguish the two faces of an in-place rotation.
+    pub fn pipe_face_bases(
+        self,
+        block_pos: IVec3,
+        endpoint: IVec3,
+        dir: Direction,
+    ) -> Option<[Basis; 3]> {
+        match self {
+            Self::PatchRotation(kind) => kind.pipe_face_bases(block_pos, endpoint, dir),
+            _ => self.bases_at_endpoint(block_pos, endpoint),
         }
     }
 }
@@ -970,6 +1215,9 @@ impl std::fmt::Display for Block {
                     Ok(end) => write!(f, " {end}")?,
                     Err(_) => write!(f, " [endpoint overflows i32]")?,
                 }
+            }
+            BlockKind::PatchRotation(kind) if let Some(rotation) = kind.gradual_rotation() => {
+                write!(f, "rotate {} {} {}", kind.basis(), rotation, self.pos)?;
             }
             BlockKind::PatchRotation(kind) => {
                 write!(f, "rotate {} {} ->", kind.basis(), self.pos)?;
@@ -1169,6 +1417,15 @@ impl Block {
                 .map(|z| IVec3::new(0, 0, z))
                 .collect(),
             kind => kind.reserved_offsets(),
+        }
+    }
+
+    /// Count entries in the spatial index without expanding tall cubes.
+    /// Each owner of a shared corridor contributes one entry.
+    pub(crate) fn reserved_cell_count(&self) -> usize {
+        match self.kind {
+            BlockKind::Cube(_) => self.height_cells() as usize,
+            kind => kind.reserved_offsets().len(),
         }
     }
 

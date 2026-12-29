@@ -256,7 +256,7 @@ impl BlockSignature {
 
     fn connectivity(block: &Block, graph: &BlockGraph, preserve_hadamard: bool) -> Connectivity {
         if let BlockKind::Walking(kind) = block.kind() {
-            return Self::two_layer_endpoint_connectivity(
+            return Self::temporal_endpoint_connectivity(
                 block.pos(),
                 kind.end_position(block.pos()),
                 graph,
@@ -266,7 +266,7 @@ impl BlockSignature {
         if let BlockKind::PatchRotation(kind) = block.kind()
             && !kind.is_planar()
         {
-            return Self::two_layer_endpoint_connectivity(
+            return Self::temporal_endpoint_connectivity(
                 block.pos(),
                 kind.end_position(block.pos()),
                 graph,
@@ -295,7 +295,7 @@ impl BlockSignature {
         connectivity
     }
 
-    fn two_layer_endpoint_connectivity(
+    fn temporal_endpoint_connectivity(
         start: IVec3,
         end: IVec3,
         graph: &BlockGraph,

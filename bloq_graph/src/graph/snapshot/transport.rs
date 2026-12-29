@@ -1,17 +1,81 @@
 //! Only source fields cross the wire. Keep graph-wide validation in the
 //! checked restore methods and use constructors for constrained value types.
 
-use glam::IVec3;
+use glam::{IVec2, IVec3};
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::buffer::RawMapValue;
 use super::{DefinitionSnapshot, SOURCE_SNAPSHOT_VERSION, SourceSnapshot};
 use crate::{
-    Block, BlockKind, BranchArm, CubeHeight, Direction, ModuleRotation, Pipe, PortRole, UDirection,
+    Basis, Block, BlockKind, BranchArm, CubeHeight, Direction, GradualRotation, ModuleRotation,
+    PatchRotationKind, Pipe, PortRole, UDirection,
 };
 
 mod buffer;
+
+// Preserve both version-1 representations for displaced rotations. The first
+// two binary tags are the old Basis discriminants followed by the movement.
+#[derive(Serialize, Deserialize)]
+enum BinaryRotation {
+    X(IVec2),
+    Z(IVec2),
+    Gradual(Basis, GradualRotation),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RotationFields {
+    basis: Basis,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    movement: Option<IVec2>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gradual: Option<GradualRotation>,
+}
+
+impl Serialize for PatchRotationKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let gradual = self.gradual_rotation();
+        if serializer.is_human_readable() {
+            return RotationFields {
+                basis: self.basis(),
+                movement: gradual.is_none().then(|| self.movement()),
+                gradual,
+            }
+            .serialize(serializer);
+        }
+        match (self.basis(), gradual) {
+            (basis, Some(rotation)) => BinaryRotation::Gradual(basis, rotation),
+            (Basis::X, None) => BinaryRotation::X(self.movement()),
+            (Basis::Z, None) => BinaryRotation::Z(self.movement()),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PatchRotationKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if deserializer.is_human_readable() {
+            let fields = RotationFields::deserialize(deserializer)?;
+            match (fields.movement, fields.gradual) {
+                (Some(movement), None) => Self::new(fields.basis, movement),
+                (None, Some(rotation)) => Self::gradual(fields.basis, rotation),
+                _ => {
+                    return Err(D::Error::custom(
+                        "expected exactly one of movement and gradual",
+                    ));
+                }
+            }
+        } else {
+            match BinaryRotation::deserialize(deserializer)? {
+                BinaryRotation::X(movement) => Self::new(Basis::X, movement),
+                BinaryRotation::Z(movement) => Self::new(Basis::Z, movement),
+                BinaryRotation::Gradual(basis, rotation) => Self::gradual(basis, rotation),
+            }
+        }
+        .map_err(D::Error::custom)
+    }
+}
 
 // The version belongs to the transport, not to Rust snapshot literals.
 #[derive(Serialize)]

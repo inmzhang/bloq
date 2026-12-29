@@ -8,7 +8,7 @@ use super::intents::{UiIntent, UiIntentBuffer};
 use super::thumbnail::paint_texture_thumbnail;
 use crate::resources::{
     EditorMode, EditorState, PlacementPreviewKind, PlacementTool, ThumbnailTextures,
-    placement_block_kinds, placement_block_label,
+    placement_block_kinds, placement_block_label, same_rotation_tool,
 };
 use crate::systems::thumbnails::ThumbnailKey;
 use crate::theme::{ThemePalette, with_alpha};
@@ -167,7 +167,7 @@ fn draw_dock_item(
             editor_state.placement_tool == PlacementTool::Block
                 && match (editor_state.block_kind, kind) {
                     (BlockKind::PatchRotation(a), BlockKind::PatchRotation(b)) => {
-                        a.is_planar() == b.is_planar()
+                        same_rotation_tool(a, b)
                     }
                     (current, _) => current == kind,
                 }
@@ -288,6 +288,9 @@ fn dock_item_hint(item: DockItem) -> &'static str {
         }
         DockItem::Block(kind) if kind.is_planar_rotation() => {
             "Start on an empty cell or a spatial Port. Choose a highlighted diagonal corner on the same layer. The 2 × 2 rotation keeps the existing pipe."
+        }
+        DockItem::Block(kind) if kind.gradual_rotation().is_some() => {
+            "Click an empty cell to rotate in place. R turns the growth direction or axis. Shift+R swaps the input basis. Attach pipes below and above."
         }
         DockItem::Block(kind) if kind.is_patch_rotation() => {
             "Start on an empty cell or a Port with a non-Hadamard pipe from below. Choose a highlighted cardinal neighbor on the next layer."

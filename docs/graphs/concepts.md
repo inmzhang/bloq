@@ -71,6 +71,21 @@ rounds (`/` denotes zero physical extent).
   - $2s^2$ (axial);<br>$4s^2$ (planar)
   - $2d$ (axial);<br>$d$ (planar)
   - $90^\circ$ patch boundary rotation (temporal axial step or single-layer $2\times 2$ planar corner-to-corner).
+* - `rotate`<br>`sequential`
+  - ![One-sided sloped growth and contraction](../assets/blocks/sequential.svg)
+  - $2s^2$
+  - $2d+2$
+  - In-place rotation using one full neighboring cell across two time layers.
+* - `rotate`<br>`balanced`
+  - ![Two-sided growth and contraction](../assets/blocks/balanced.svg)
+  - $2s^2$
+  - $4$ at $d=3$,<br>$d+3$ otherwise
+  - In-place rotation using half of each flanking cell in one time layer.
+* - `rotate`<br>`extended`
+  - ![Two-sided growth with a flat final readout](../assets/blocks/extended.svg)
+  - $3s^2$
+  - $d+1$
+  - In-place rotation using two full flanking cells in one time layer.
 * - Pipe (`->`)
   - ![Pipe between two hidden virtual Ports](../assets/blocks/pipe.svg)
   - /
@@ -161,6 +176,25 @@ $180^\circ$ coordinate half-turns.
   temporal endpoints; a diagonal displacement in the same $z$ layer selects the
   $d$-round, $2\times 2$-cell **planar rotation**, accepting one independent
   outward spatial pipe at each opposite corner.
+- **[Gradual rotation](../circuit-constructions.md#gradual-rotation)** keeps the
+  patch at the same $(x,y)$, exchanges its spatial boundary bases and preserves
+  both logical Paulis. Choose `rotate X sequential -Y` to grow south,
+  `rotate X balanced Y` to share a corridor, or `rotate X extended Y` for the
+  fewest rounds. The first letter is the input X-axis boundary basis. Connect
+  the lower and upper temporal faces, using `-H>` on one for a logical Hadamard.
+  Module turns about Z rotate the growth direction or axis with the footprint.
+
+Two Balanced rotations at `[0,0,0]` and `[0,2,0]` along Y can run together.
+The first uses the south half of `[0,1,0]`, the second its north half. Along X,
+the compatible pair is west and east. A full reservation, a second use of the
+same half, or a perpendicular half conflicts. Only the central cells host
+pipes. See the [physical separation proof](../patch-alignment.md#balanced-corridor).
+
+In Python, construct these kinds with `BlockKind.sequential_rotation("X", "-Y")`,
+`BlockKind.balanced_rotation("X", "Y")` or `BlockKind.extended_rotation("X", "Y")`.
+`Block.reservations` maps absolute coordinates to the occupied part of each
+cell. In Rust, pass a `GradualRotation` to `PatchRotationKind::gradual` and
+query `BlockKind::reservation` with each offset from `Block::reserved_offsets`.
 
 ## Programmatic construction example
 

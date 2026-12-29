@@ -183,9 +183,8 @@ fn is_hidden_tall_cube_spatial_hint_with_snapshot(
     !target_block.kind.is_cube() || target_block.height_cells != start_block.height_cells
 }
 
-/// Hint targets for a block spanning two time layers: index 0 exits the bottom
-/// endpoint downward, index 1 exits the top endpoint upward. Shared by walking
-/// and patch-rotation blocks, which differ only in how their span is derived.
+/// Index 0 exits the bottom face downward and index 1 the top face upward.
+/// Both faces belong to the same cell for Balanced and Extended.
 fn axial_pipe_hint_target(
     graph: &BlockGraph,
     span_start: IVec3,
@@ -351,6 +350,7 @@ pub(super) fn preferred_pipe_endpoint(
 fn moving_block_movements(kind: BlockKind) -> &'static [IVec3] {
     match kind {
         BlockKind::Walking(_) => &WALKING_MOVEMENTS,
+        BlockKind::PatchRotation(rotation) if rotation.gradual_rotation().is_some() => &[],
         BlockKind::PatchRotation(rotation) if rotation.is_planar() => &PLANAR_ROTATION_MOVEMENTS,
         BlockKind::PatchRotation(_) => &AXIAL_ROTATION_MOVEMENTS,
         _ => &[],

@@ -524,6 +524,98 @@ opposite corners:
 :::
 ::::
 
+(gradual-rotation)=
+### In-place gradual rotations
+
+The three [gradual rotations of Orozco-Ruiz and Crawford](https://arxiv.org/abs/2612.18734)
+grow a patch, exchange its spatial boundaries and return to its original
+data square. Each takes a temporal input below the anchor and emits a
+temporal output above its last cell. The BLOG basis is the input boundary
+on the X axis. A plain rotation transports $\overline X$ and $\overline Z$
+unchanged. For a logical Hadamard, put `-H>` on either temporal pipe.
+
+For odd $d\ge3$, write $n=(d-1)/2$. Rows are counted along the growth axis.
+The table gives rotation rounds alone, excluding any [temporal Hadamard](#temporal-hadamard).
+
+| Construction | Example BLOG kind | Extra rows per growing side | Rounds | Reserved cells |
+| --- | --- | --- | --- | --- |
+| Sequential $R_{n,0}$ | `rotate X sequential -Y` | $d-1$ on one side | $2d+2$ | Anchor and its southern neighbor at $z$ and $z+1$ |
+| Balanced $R_{\lceil n/2\rceil,\lceil n/2\rceil}$ | `rotate X balanced Y` | $2\lceil n/2\rceil$ on both sides | $4$ at $d=3$, then $d+3$ | Anchor and the near half of each flanking cell at $z$ |
+| Extended $R_{n,n}$ | `rotate X extended Y` | $d-1$ on both sides | $d+1$ | Three full cells at $z$ |
+
+Sequential moves the two logical corners in turn. Its timeline splits after
+$d+1$ rounds. Balanced moves both corners together. For odd $n>1$ the
+corners pass each other by two rows, and both wings shorten by two rows
+at the exchange. Extended measures both wings transversally at the exchange.
+At $d=3$ Balanced uses that same circuit. Its [half-cell reservations](patch-alignment.md#balanced-corridor)
+still allow two Balanced patches to occupy opposite sides of one corridor.
+
+**Syndrome schedule.** Each intermediate rectangle lasts two rounds. A round
+resets ancillas, applies six nearest-neighbor CNOT layers, then measures
+ancillas. A horizontal and a diagonal segment connect the moving corners.
+The hook order changes across this dividing path and at checks touching it.
+Reflecting the construction into the requested direction keeps every check
+on the global checkerboard. New data enter in the original growth-edge basis
+and departing data are measured in its dual. The compiler matches collapsed
+checks at every transition. Moment alignment fits concurrent four-layer
+memory rounds into the six-layer schedule.
+
+**Logical operators.** Both diagonals of the original square remain valid
+representatives throughout the deformation. Products of checks in the two
+triangles between each diagonal and its central line convert the input and
+output representatives. The observable includes the corresponding ancilla
+records and any measured wing data in the final checks.
+
+**Distance checks.** For the examples below, with and without an outgoing
+Hadamard on each patch, pinned [TropiDist](https://github.com/Fanerst/tropidist/tree/b03ec2d4077f287f89f97b5c2c16ce5ce17c2c58)
+certifies exact distance $d$ at $d=3,5,7,9$ under uniform depolarizing
+noise ($p=10^{-3}$). The search uses the undecomposed detector error model.
+At $d=9$ it checks that each fault's two CSS projections are zero or actual
+unit-cost faults before restricting the search to single-sector mechanisms.
+The tests replay a minimum witness in the original circuit in every case.
+
+::::{md-tab-set}
+:::{md-tab-item} Sequential
+```{bloq-view} gradual-sequential
+:source: _static/constructions/gradual-sequential.blog
+:surface: XX
+```
+
+```{detector-slices} gradual-sequential
+```
+:::
+:::{md-tab-item} Balanced
+```{bloq-view} gradual-balanced
+:source: _static/constructions/gradual-balanced.blog
+:surface: ZZ
+```
+
+```{detector-slices} gradual-balanced
+```
+:::
+:::{md-tab-item} Extended
+```{bloq-view} gradual-extended
+:source: _static/constructions/gradual-extended.blog
+:surface: XX
+```
+
+```{detector-slices} gradual-extended
+```
+:::
+:::{md-tab-item} Shared corridor
+```{literalinclude} _static/constructions/gradual-balanced-pair.blog
+:language: blog
+```
+
+```{bloq-view} gradual-balanced-pair
+:source: _static/constructions/gradual-balanced-pair.blog
+```
+
+```{detector-slices} gradual-balanced-pair
+```
+:::
+::::
+
 ## Walking
 
 A `walk` block translates a patch across one $z$ step in $2(d+1)$ four-CNOT-layer

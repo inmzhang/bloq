@@ -12,7 +12,9 @@ use crate::parser::ast::{
     PipeDef, PipeDst, PortDirectionAst, QuantumPortDef, Ref, ResolveDef, ResolveTargetDef,
     SourceFile, Span, Spanned,
 };
-use crate::{Basis, BlockKind, WalkingBoundaryKind};
+use crate::{
+    Basis, BlockKind, GradualRotation, PatchRotationKind, UDirection, WalkingBoundaryKind,
+};
 use bloq_utils::PauliBasis;
 use glam::IVec3;
 
@@ -378,17 +380,46 @@ fn block_kind<'src>()
             false,
         ))
     })));
-    let rotation = ci_keyword("rotate").ignore_then(lexeme(token.try_map(|s: &str, span| {
-        let basis = match s.to_ascii_uppercase().as_str() {
-            "X" => Basis::X,
-            "Z" => Basis::Z,
-            _ => return Err(Rich::custom(span, "rotation basis must be X or Z")),
-        };
-        Ok((
-            Spanned::new(BlockKindAst::PatchRotationBasis(basis), to_span(span)),
-            false,
-        ))
-    })));
+    let axis = lexeme(
+        token.try_map(|s: &str, span| match s.to_ascii_uppercase().as_str() {
+            "X" => Ok(UDirection::X),
+            "Y" => Ok(UDirection::Y),
+            "Z" => Ok(UDirection::Z),
+            _ => Err(Rich::custom(span, "gradual rotation axis must be X or Y")),
+        }),
+    );
+    let gradual = choice((
+        ci_keyword("sequential")
+            .ignore_then(direction())
+            .map(|dir| GradualRotation::Sequential(dir.node)),
+        ci_keyword("balanced")
+            .ignore_then(axis.clone())
+            .map(GradualRotation::Balanced),
+        ci_keyword("extended")
+            .ignore_then(axis)
+            .map(GradualRotation::Extended),
+    ));
+    let rotation = ci_keyword("rotate").ignore_then(
+        lexeme(
+            token.try_map(|s: &str, span| match s.to_ascii_uppercase().as_str() {
+                "X" => Ok(Basis::X),
+                "Z" => Ok(Basis::Z),
+                _ => Err(Rich::custom(span, "rotation basis must be X or Z")),
+            }),
+        )
+        .then(gradual.or_not())
+        .try_map(|(basis, gradual), span| {
+            let kind = match gradual {
+                None => BlockKindAst::PatchRotationBasis(basis),
+                Some(rotation) => {
+                    let kind = PatchRotationKind::gradual(basis, rotation)
+                        .map_err(|err| Rich::custom(span, err.to_string()))?;
+                    BlockKindAst::Concrete(BlockKind::PatchRotation(kind))
+                }
+            };
+            Ok((Spanned::new(kind, to_span(span)), false))
+        }),
+    );
     let concrete = lexeme(token.try_map(|s: &str, span| {
         if let Some((kind, reversed)) = selective_block_kind_token(s) {
             return Ok((

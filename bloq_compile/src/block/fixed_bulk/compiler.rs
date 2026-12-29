@@ -43,7 +43,7 @@ pub(crate) fn validate_fixed_bulk(signature: BlockSignature) -> Result<(), Compi
             }
             return Ok(());
         }
-        // Axial rotations use temporal pipes; realignment owns any Hadamard flip.
+        // Axial and gradual rotations use temporal pipes. Realignment owns Hadamards.
         BlockKind::PatchRotation(_) => true,
         // Leaves inherit the patch orientation from their single temporal neighbour.
         BlockKind::Y | BlockKind::Port | BlockKind::Selective(_) => past ^ future,

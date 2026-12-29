@@ -17,6 +17,29 @@ use quizx::tensor::{CompareTensors, Tensor4, ToTensor};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 
 #[test]
+fn gradual_rotations_transport_the_qubit_with_independent_temporal_hadamards() {
+    let identity = circuit_graph(1, &[]);
+    let h = circuit_graph(1, &[("h", vec![0])]);
+    for (spec, end, incoming, outgoing, expected) in [
+        ("sequential +X", 2, "->", "->", &identity),
+        ("balanced Y", 1, "->", "-H>", &h),
+        ("extended X", 1, "-H>", "->", &h),
+        ("sequential -Y", 2, "-H>", "-H>", &identity),
+    ] {
+        let graph = BlockGraph::from_blog_text(&format!(
+            "BLOG 1.0\n0: Port [0,0,-1]\n1: rotate Z {spec} [0,0,0]\n\
+             2: Port [0,0,{end}]\n0 {incoming} 1\n1 {outgoing} 2"
+        ))
+        .unwrap();
+        assert_eq!(graph.fill_ports_auto().unwrap().len(), 2);
+        LogicalVerifier::new(&graph)
+            .unwrap()
+            .verify(expected, 1, 0)
+            .unwrap();
+    }
+}
+
+#[test]
 fn planar_rotation_transports_the_qubit_and_far_wire_feedback() {
     let identity = circuit_graph(1, &[]);
     let x = circuit_graph(1, &[("x", vec![0])]);

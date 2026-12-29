@@ -1089,13 +1089,22 @@ mod tests {
 
     #[test]
     fn placement_kinds_preserve_parameters() {
-        use bloq_graph::{Basis, PatchRotationKind, WalkingBoundaryKind, WalkingKind};
+        use bloq_graph::{
+            Basis, GradualRotation, PatchRotationKind, WalkingBoundaryKind, WalkingKind,
+        };
 
         let kinds = [
             BlockKind::Walking(
                 WalkingKind::new(WalkingBoundaryKind::XZX, IVec2::new(-1, 1)).unwrap(),
             ),
             BlockKind::PatchRotation(PatchRotationKind::new(Basis::Z, IVec2::X).unwrap()),
+            BlockKind::PatchRotation(
+                PatchRotationKind::gradual(
+                    Basis::Z,
+                    GradualRotation::Balanced(bloq_graph::UDirection::X),
+                )
+                .unwrap(),
+            ),
         ];
         let mut json: Value = serde_json::from_str(SAVED_SESSION).unwrap();
         for kind in kinds {

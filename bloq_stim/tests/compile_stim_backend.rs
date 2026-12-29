@@ -304,6 +304,107 @@ fn check_planar_rotation(ctx: &CompileContext, source: &str, layers: u64, observ
 }
 
 #[test]
+fn gradual_rotations_align_with_four_layer_memory_and_shared_corridors() {
+    for (d, spec, z, rounds) in [
+        (3, "Z balanced X", 2, 4),
+        (5, "X sequential -Y", 3, 12),
+        (5, "Z extended X", 2, 6),
+        (7, "X balanced Y", 2, 10),
+    ] {
+        let mut source = format!(
+            "BLOG 1.0\n0: Port [0,0,0]\n1: rotate {spec} [0,0,1]\n2: Port [0,0,{z}]\n\
+             0 -> 1\n1 -> 2\n3: Port [4,0,0]\n4: ZXZ [4,0,1] height={}d\n\
+             5: Port [4,0,{z}]\n3 -> 4\n4 -> 5\n",
+            z - 1
+        );
+        let shared = spec.contains("balanced");
+        if shared {
+            let (x, y) = if spec.ends_with('X') { (2, 0) } else { (0, 2) };
+            source.push_str(&format!(
+                "6: Port [{x},{y},0]\n7: rotate {spec} [{x},{y},1]\n8: Port [{x},{y},2]\n\
+                 6 -> 7\n7 -> 8\n"
+            ));
+        }
+        let graph = BlockGraph::from_blog_text(&source).unwrap();
+        let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+        validate_bloq_qubit_layout_for_source(&program, &graph).unwrap();
+        let rotation = program.node_by_block(IVec3::Z).unwrap();
+        let timeline = program[rotation].expect_quantum().timeline.as_ref();
+        if z == 3 {
+            assert_eq!(timeline.unwrap().layer_round_ends, [d + 1, 2 * d + 2]);
+        } else {
+            assert!(timeline.is_none());
+        }
+        // The shorter memory rounds must fit inside the six-layer clock,
+        // including on both sides of the sequential timeline cut.
+        let aligned = aligned_circuit(&program);
+        assert_eq!(aligned.num_ticks(), 2 + 8 * rounds, "{source}");
+        assert_eq!(aligned.num_observables(), if shared { 6 } else { 4 });
+        assert_eq!(common::noisy_graphlike_distance(&program), d as usize);
+    }
+}
+
+#[test]
+fn gradual_rotations_compose_with_temporal_realignments() {
+    use bloq_circuit::Chunk;
+    use bloq_stim::StimFlowVerifier;
+
+    for (d, spec, z, input, output) in [
+        (3, "X sequential -X", 3, "->", "-H>"),
+        (5, "Z balanced Y", 2, "-H>", "->"),
+        (7, "X extended X", 2, "-H>", "-H>"),
+    ] {
+        let mut source = format!(
+            "BLOG 1.0\n0: Port [0,0,0]\n1: rotate {spec} [0,0,1]\n\
+             2: Port [0,0,{z}]\n0 {input} 1\n1 {output} 2"
+        );
+        if spec.contains("balanced") {
+            source.push_str(
+                "\n3: Port [0,2,0]\n4: rotate X balanced Y [0,2,1]\n\
+                             5: Port [0,2,2]\n3 -> 4\n4 -H> 5",
+            );
+        }
+        let graph = BlockGraph::from_blog_text(&source).unwrap();
+        let program = make_context(d).compile_and_validate(&graph).unwrap().bloq;
+        // Verify the original signed boundary checks of the rotation, the
+        // temporal realignment and both MPP projections before stitching.
+        for (_, template) in program.templates().iter() {
+            Chunk {
+                circuit: template.circuit.clone(),
+                flows: template.boundary_flows.clone(),
+            }
+            .verify_flows(None, None)
+            .unwrap();
+        }
+        assert_eq!(
+            aligned_circuit(&program).num_observables(),
+            if spec.contains("balanced") { 4 } else { 2 }
+        );
+        common::assert_graphlike_distance(&checked_noisy_circuit(&program).unwrap(), d);
+    }
+
+    // Also compose a gradual rotation directly between regular cubes.
+    let sandwiched = BlockGraph::from_blog_text(
+        "BLOG 1.0\n0: Port [0,0,0]\n1: XZZ [0,0,1]\n2: rotate X balanced Y [0,0,2]\n\
+         3: XZZ [0,0,3]\n4: Port [0,0,4]\n0 -> 1\n1 -> 2\n2 -H> 3\n3 -> 4",
+    )
+    .unwrap();
+    let program = make_context(5)
+        .compile_and_validate(&sandwiched)
+        .unwrap()
+        .bloq;
+    for (_, template) in program.templates().iter() {
+        Chunk {
+            circuit: template.circuit.clone(),
+            flows: template.boundary_flows.clone(),
+        }
+        .verify_flows(None, None)
+        .unwrap();
+    }
+    common::assert_graphlike_distance(&checked_noisy_circuit(&program).unwrap(), 5);
+}
+
+#[test]
 fn planar_rotation_distance_and_schedule_across_spatial_faces() {
     let (x, y) = (IVec3::X, IVec3::Y);
     for (d, input, output, layers) in [

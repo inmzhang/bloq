@@ -142,12 +142,8 @@ impl DefinitionSnapshot {
             blocks = blocks
                 .checked_add(1)
                 .ok_or(SnapshotError::Representation("block count overflow"))?;
-            let footprint = match block.kind() {
-                BlockKind::Cube(_) => block.height_cells() as usize,
-                kind => kind.reserved_offsets().len(),
-            };
             cells = cells
-                .checked_add(footprint)
+                .checked_add(block.reserved_cell_count())
                 .ok_or(SnapshotError::Representation("footprint count overflow"))?;
             if blocks > limits.max_expanded_blocks || cells > limits.max_occupied_cells {
                 return Err(SnapshotError::Representation(

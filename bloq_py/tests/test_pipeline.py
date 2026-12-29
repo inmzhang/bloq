@@ -879,6 +879,38 @@ def test_planar_rotation_uses_the_attached_corner():
     assert zx.is_output_port(zx.node_at((1, 2, 0)).id)
 
 
+def test_gradual_rotation_parameters_and_shared_corridor():
+    kinds = bloq.BlockKind
+    sequential = kinds.sequential_rotation(bloq.Basis.Z, "-y")
+    assert sequential.rotation_variant == "sequential"
+    assert sequential.growth_direction == bloq.Direction.Y_MINUS
+    assert sequential.rotation_basis == bloq.Basis.Z
+    assert sequential.movement == (0, 0)
+    assert bloq.Block((1, 2, 3), sequential).reservations == {
+        (1, y, z): "full" for y in (1, 2) for z in (3, 4)
+    }
+
+    graph = bloq.BlockGraph()
+    kind = kinds.balanced_rotation("X", bloq.UDirection.Y)
+    assert kind.is_patch_rotation and kind.is_gradual_rotation
+    assert kind.growth_axis == bloq.UDirection.Y and kind.growth_direction is None
+    for y, part in [(0, "south_half"), (2, "north_half")]:
+        block = bloq.Block((0, y, 0), kind)
+        assert block.reservations[0, 1, 0] == part
+        graph.add_block(block)
+        for z, direction in [(-1, "-Z"), (1, "+Z")]:
+            graph.add_block(bloq.Block((0, y, z), "Port"))
+            graph.add_pipe(bloq.Pipe(block.pos, direction))
+    assert graph.rotate_about_origin("Z", 1).get_block((-2, 0, 0)).kind == kinds.balanced_rotation("Z", "X")
+    assert bloq.BlockGraph.from_text(graph.to_text()).get_block((0, 0, 0)).kind == kind
+    with pytest.raises(bloq.BlockGraphError):
+        graph.add_block(bloq.Block((1, 1, 0), kinds.extended_rotation("Z", "X")))
+    with pytest.raises(bloq.InvalidArgumentError):
+        kinds.sequential_rotation("X", "+Z")
+    with pytest.raises(bloq.InvalidArgumentError):
+        kinds.extended_rotation("Z", "Z")
+
+
 def test_zx_validate_and_measurement_columns():
     g = bloq.BlockGraph.from_text(
         "BLOG 1.0\n0: ZXZ [0,0,0]\n1: Z [0,0,1]\n0 -> +Z\nm = measure 1\n"

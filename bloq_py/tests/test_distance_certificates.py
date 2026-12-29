@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,20 +26,34 @@ FLOWS = {
     "y-measurement-zxz": ["YI"],
     "y-measurement-xzx": ["YI"],
 }
+for variant in ("sequential", "balanced", "extended", "balanced-pair"):
+    count = 2 if variant == "balanced-pair" else 1
+    FLOWS[f"gradual-{variant}"] = sorted(["XX", "ZZ"] * count)
+    FLOWS[f"gradual-{variant}-h"] = sorted(["XZ", "ZX"] * count)
+
 # Map patch distance to exact circuit distance. Graphlike distance remains d.
 Y_DISTANCES = {3: 3, 5: 5, 7: 6, 9: 7}
 FULL_DISTANCES = {3: 3, 5: 5, 7: 7}
+GRADUAL_DISTANCES = {**FULL_DISTANCES, 9: 9}
 CASES = [
     (name, d, exact)
     for name in FLOWS
-    for d, exact in (Y_DISTANCES if name.startswith("y-") else FULL_DISTANCES).items()
+    for d, exact in (
+        Y_DISTANCES if name.startswith("y-") else
+        GRADUAL_DISTANCES if name.startswith("gradual-") else FULL_DISTANCES
+    ).items()
 ]
 
 
 def compile_example(name, d):
-    source = (EXAMPLES / f"{name}.blog").read_text()
+    example = name.removesuffix("-h")
+    source = (EXAMPLES / f"{example}.blog").read_text()
+    if name != example:
+        rewritten = source.replace("1 -> +Z", "1 -H> +Z").replace("4 -> +Z", "4 -H> +Z")
+        assert rewritten != source, f"expected outgoing pipe rewrite for {name}"
+        source = rewritten
     program = bloq.compile(bloq.BlockGraph.from_text(source), distance=d)
-    return bloq.emit_stim(program, noise=1e-3, validate=True).flattened()
+    return bloq.emit_stim(program, noise=1e-3, validate=True, align_moments=example.endswith("-pair")).flattened()
 
 
 def check_logical_flows(circuit, expected):
@@ -58,7 +73,9 @@ def check_logical_flows(circuit, expected):
         else:
             (axis,) = set(axes)
         k = int(op.gate_args_copy()[0])
-        side = int(circuit[:i].num_measurements > 0)
+        # Parallel inputs can each include logical Paulis just before their
+        # own MPP. All such projections share the initial tick.
+        side = int(circuit[:i].num_ticks > 0)
         assert faces[k][side] == "I"
         faces[k][side] = axis
     assert sorted("".join(pair) for pair in faces) == expected
@@ -109,6 +126,76 @@ def digest(dem):
     return hashlib.sha256(str(dem.rounded(0)).encode()).hexdigest()
 
 
+def gradual_css_problem(full, d, hadamard):
+    """Restrict the d=9 search to pure CSS faults only after proving exactness.
+
+    Each undetected logical fault has a nontrivial projection in at least
+    one sector. Check that *every* undecomposed mechanism projects to zero
+    or an actual single mechanism in the original DEM. Thus projecting never
+    increases weight, and all retained columns (including hyperedges) lift
+    unchanged, with their original replay indices.
+
+    Note: assumes ``hadamard`` applies uniformly to every patch in ``full``
+    (matching the uniform ``-h`` certificate suite); any mismatched partition
+    fails the explicit unit-cost lifting check.
+    """
+    # An outgoing H changes the checkerboard phase in the final port checks.
+    cut = full.nrows - (d * d - 1) * (full.nobs // 2) if hadamard else full.nrows
+    rows = sum(1 << i for i, xy in enumerate(full.row_meta) if (sum(xy) % 4 == 2) ^ (i >= cut))
+    labels = sum(1 << i for i in range(full.nobs) if (i % 2 == 1) ^ hadamard)
+    columns = set(zip(full.h, full.l, strict=True))
+    columns.add((0, 0))
+    keep = []
+    for i, (h, logical) in enumerate(zip(full.h, full.l, strict=True)):
+        a = h & rows, logical & labels
+        b = h & ~rows, logical & ~labels
+        if a not in columns or b not in columns:
+            raise ValueError(f"CSS projection of column {i} does not lift at unit cost")
+        if (0, 0) in (a, b):
+            keep.append(i)
+    return replace(full, h=[full.h[i] for i in keep], l=[full.l[i] for i in keep],
+                   col_meta=[full.col_meta[i] for i in keep])
+
+
+def test_gradual_css_problem_lifts_and_rejects_mixed_columns():
+    from dataclasses import dataclass
+
+    @dataclass
+    class FakeProblem:
+        nrows: int
+        nobs: int
+        row_meta: list[tuple[int, int]]
+        h: list[int]
+        l: list[int]  # noqa: E741 - matches TropiDist DemProblem field name
+        col_meta: list[tuple[int]]
+
+    # Sector A: detector 0 (0+2=2 mod 4), logical 1; Sector B: detector 1 (0+0=0 mod 4), logical 0.
+    base = FakeProblem(
+        nrows=2,
+        nobs=2,
+        row_meta=[(0, 2), (0, 0)],
+        h=[0b01, 0b10, 0b11],
+        l=[0b10, 0b01, 0b11],
+        col_meta=[(10,), (20,), (30,)],
+    )
+    reduced = gradual_css_problem(base, d=3, hadamard=False)
+    assert reduced.h == [0b01, 0b10]
+    assert reduced.l == [0b10, 0b01]
+    assert reduced.col_meta == [(10,), (20,)]
+
+    # Removing sector B's single mechanism makes column 2 unliftable at unit cost.
+    unliftable = FakeProblem(
+        nrows=2,
+        nobs=2,
+        row_meta=[(0, 2), (0, 0)],
+        h=[0b01, 0b11],
+        l=[0b10, 0b11],
+        col_meta=[(10,), (30,)],
+    )
+    with pytest.raises(ValueError, match="does not lift at unit cost"):
+        gradual_css_problem(unliftable, d=3, hadamard=False)
+
+
 @pytest.mark.parametrize("name,d,exact", CASES)
 def test_distance_certificate(name, d, exact):
     circuit = compile_example(name, d)
@@ -134,10 +221,11 @@ if __name__ == "__main__":
             circuit = compile_example(name, d)
             circuit.to_file(path)
             full = problem.load_dem_problem(str(path))
-            result = search.distance(full, k_table=1, kmax=d)
+            model = gradual_css_problem(full, d, name.endswith("-h")) if d == 9 and name.startswith("gradual-") else full
+            result = search.distance(model, k_table=1, kmax=d)
             if result["distance"] != exact or result["lower_bound"] != exact:
                 raise ValueError(f"{name} d={d}: {result['runs']}")
-            witness = [full.col_meta[j][0] for j in result["solutions"][0]]
+            witness = [model.col_meta[j][0] for j in result["solutions"][0]]
             dem = circuit.detector_error_model()
             replay(circuit, dem, witness)
             records.append(dict(name=name, d=d, lower_bound=exact, dem_sha256=digest(dem), witness=witness))

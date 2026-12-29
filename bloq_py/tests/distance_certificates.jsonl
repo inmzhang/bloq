@@ -35,3 +35,35 @@
 {"name": "y-measurement-xzx", "d": 5, "lower_bound": 5, "dem_sha256": "525cd32cfe3bc16ac9be34a1454126faf88951ab96f9a6751367c5f3cde8c4bd", "witness": [0, 3, 56, 146, 147]}
 {"name": "y-measurement-xzx", "d": 7, "lower_bound": 6, "dem_sha256": "2825ddc7d7a2a56d1af1635fae4835c4cc06fe0cb7fde6d68411e5fdcc152091", "witness": [6614, 6632, 7342, 7947, 8733, 9497]}
 {"name": "y-measurement-xzx", "d": 9, "lower_bound": 7, "dem_sha256": "013256efa36aeabe8d48457933cd4112c39bac9102386052b3256ab9c67cccbc", "witness": [14745, 14763, 16030, 17054, 18448, 19969, 21353]}
+{"name": "gradual-sequential", "d": 3, "lower_bound": 3, "dem_sha256": "c49e64580d86f201240f366f23b60a6f61ebfa09569e47843ed9d34965c96ddd", "witness": [18, 37, 168]}
+{"name": "gradual-sequential", "d": 5, "lower_bound": 5, "dem_sha256": "3b83db9ee0f4e290a8a6722d0a95a045660d9a8a71c28a4f3baaf8d35467565e", "witness": [12, 18, 52, 66, 297]}
+{"name": "gradual-sequential", "d": 7, "lower_bound": 7, "dem_sha256": "a736cf32e577e07e6eca679ecf6add3d17b1ccfaa178da91c824e00c3770275b", "witness": [12, 18, 28, 34, 68, 114, 426]}
+{"name": "gradual-sequential", "d": 9, "lower_bound": 9, "dem_sha256": "63a0742606e220efad1b3681cf93fdde6fb05f42555473173476492a109d8546", "witness": [12, 18, 28, 34, 44, 50, 84, 162, 555]}
+{"name": "gradual-sequential-h", "d": 3, "lower_bound": 3, "dem_sha256": "e934323a17d6d9477de4f42d4a6e5f14e59990f5f3818d1e82a3e20cf42fb15a", "witness": [18, 37, 168]}
+{"name": "gradual-sequential-h", "d": 5, "lower_bound": 5, "dem_sha256": "a03e49c04042c81c0abe4eb39bf2933e15377a878cde458d4934365f70319297", "witness": [12, 18, 52, 66, 297]}
+{"name": "gradual-sequential-h", "d": 7, "lower_bound": 7, "dem_sha256": "10ce38f3f00e884139572417c3d6d373bace237c9bd165b33be46e826034cf88", "witness": [12, 18, 28, 34, 68, 114, 426]}
+{"name": "gradual-sequential-h", "d": 9, "lower_bound": 9, "dem_sha256": "cfac518262a22c76406089b5822f8d506443a55e07af0303b50ad6b644079814", "witness": [12, 18, 28, 34, 44, 50, 84, 162, 555]}
+{"name": "gradual-balanced", "d": 3, "lower_bound": 3, "dem_sha256": "0fae89671a9ebff0d16d18248ffa249dc941f769b3fcc142437ca1d5bb91c532", "witness": [10, 12, 176]}
+{"name": "gradual-balanced", "d": 5, "lower_bound": 5, "dem_sha256": "952344711b4289de0822e3428393c8477608307be6708e2cfc71e76dd497694b", "witness": [5, 6, 16, 22, 314]}
+{"name": "gradual-balanced", "d": 7, "lower_bound": 7, "dem_sha256": "e7ef3cd9701a5766684b4276b321d7f8a22d6879aa0bbfe9de54ca2387720d7c", "witness": [5, 6, 10, 11, 21, 34, 452]}
+{"name": "gradual-balanced", "d": 9, "lower_bound": 9, "dem_sha256": "495e04f34be60130cc6242164f13aae78c85aa3b63175a1e6d51beabc346746f", "witness": [5, 6, 10, 11, 15, 16, 26, 46, 590]}
+{"name": "gradual-balanced-h", "d": 3, "lower_bound": 3, "dem_sha256": "852d0b0e56d8bf45befdc426a56fbbbda99867528659863547f40d5825128da3", "witness": [10, 12, 176]}
+{"name": "gradual-balanced-h", "d": 5, "lower_bound": 5, "dem_sha256": "aa7f12c1e747196c4cf6af21ace8b8fbdf47f13b040f5c8b21165de371907b3c", "witness": [5, 6, 16, 22, 314]}
+{"name": "gradual-balanced-h", "d": 7, "lower_bound": 7, "dem_sha256": "26e170a8f00e288aeb0d595f9f8941491a6581f0462a17cbf883455a29969c20", "witness": [5, 6, 10, 11, 21, 34, 452]}
+{"name": "gradual-balanced-h", "d": 9, "lower_bound": 9, "dem_sha256": "85812d94a373deec438d1ebfb94b58ee9aa08c7fa7d14b0c913779dadc71733f", "witness": [5, 6, 10, 11, 15, 16, 26, 46, 590]}
+{"name": "gradual-extended", "d": 3, "lower_bound": 3, "dem_sha256": "0fae89671a9ebff0d16d18248ffa249dc941f769b3fcc142437ca1d5bb91c532", "witness": [10, 12, 176]}
+{"name": "gradual-extended", "d": 5, "lower_bound": 5, "dem_sha256": "c3541db8477d7895e11bff8697053d4cb506182380764fc2e6d05072c1c56f49", "witness": [5, 6, 16, 22, 314]}
+{"name": "gradual-extended", "d": 7, "lower_bound": 7, "dem_sha256": "dbd43b5cebc20da2d6d70c68846ac77bce97ad75b069b74b26dcdd9c09406444", "witness": [5, 6, 10, 11, 21, 34, 452]}
+{"name": "gradual-extended", "d": 9, "lower_bound": 9, "dem_sha256": "eb21471abd259d6e23bf7813ac79a4bde549724e8eab8e774f71e07d67737438", "witness": [5, 6, 10, 11, 15, 16, 26, 46, 590]}
+{"name": "gradual-extended-h", "d": 3, "lower_bound": 3, "dem_sha256": "852d0b0e56d8bf45befdc426a56fbbbda99867528659863547f40d5825128da3", "witness": [10, 12, 176]}
+{"name": "gradual-extended-h", "d": 5, "lower_bound": 5, "dem_sha256": "c3ba06522d30589e693953ea74dcb59a3b89eb6f025ba32cfc12db81375b6597", "witness": [5, 6, 16, 22, 314]}
+{"name": "gradual-extended-h", "d": 7, "lower_bound": 7, "dem_sha256": "ad7b78f55f0a4c04ddbfaa7ff19346cb05d5af70a9e80a5d3105c3a6e6c010de", "witness": [5, 6, 10, 11, 21, 34, 452]}
+{"name": "gradual-extended-h", "d": 9, "lower_bound": 9, "dem_sha256": "9596b71e9eb3c6cab27b7df8e9157615b6c56c901dc795741dce51c94fa995af", "witness": [5, 6, 10, 11, 15, 16, 26, 46, 590]}
+{"name": "gradual-balanced-pair", "d": 3, "lower_bound": 3, "dem_sha256": "f1609a05861b0cb00187a381d91fdf2be546dcd75ba9e79c0a8078303716a46c", "witness": [5, 7, 208]}
+{"name": "gradual-balanced-pair", "d": 5, "lower_bound": 5, "dem_sha256": "39438ede853ab61ef8a217b1090d5aa380c711a0b7dbac382a12c70b9655987e", "witness": [0, 1, 10, 17, 412]}
+{"name": "gradual-balanced-pair", "d": 7, "lower_bound": 7, "dem_sha256": "5631aa09909087bc5980ddbcd5ad68db906b47a393a9518777547792b4c45c04", "witness": [0, 1, 5, 6, 15, 29, 616]}
+{"name": "gradual-balanced-pair", "d": 9, "lower_bound": 9, "dem_sha256": "1027d4847f5b2a639dc47c324e47717233aaf00478093c72bb67c4368a3c1828", "witness": [0, 1, 5, 6, 10, 11, 20, 41, 820]}
+{"name": "gradual-balanced-pair-h", "d": 3, "lower_bound": 3, "dem_sha256": "8bdf0222138d0ab4e5c9c637b3a5e9ab27b6de98294a745088f516a26722c49a", "witness": [5, 7, 208]}
+{"name": "gradual-balanced-pair-h", "d": 5, "lower_bound": 5, "dem_sha256": "50764790f44622ec27b42dd458cdb09d2729de5775b40968f94ec64de50a4a46", "witness": [0, 1, 10, 17, 412]}
+{"name": "gradual-balanced-pair-h", "d": 7, "lower_bound": 7, "dem_sha256": "5e6ff4ac5f5e6832f4353748d2b09724d0ba88eb1e5340a75a3c51e2403009a0", "witness": [0, 1, 5, 6, 15, 29, 616]}
+{"name": "gradual-balanced-pair-h", "d": 9, "lower_bound": 9, "dem_sha256": "94e10001c0f923bfda26a61575a08ca53218a112dd6a6c51e42a7feb33f755a6", "witness": [0, 1, 5, 6, 10, 11, 20, 41, 820]}

@@ -209,11 +209,13 @@ pub(super) fn infer_pipe_basis_from_render_context(
         if dir == pipe.dir().as_udirection() {
             continue;
         }
-        if let Some(kind_bases) = src.kind.pipe_face_bases_at_endpoint(src.pos, pipe.src())
+        if let Some(kind_bases) = src.kind.pipe_face_bases(src.pos, pipe.src(), pipe.dir())
             && pipe_endpoint_is_unshadowed(pipe.src(), dir, context)
         {
             bases[index] = Some(kind_bases[index]);
-        } else if let Some(kind_bases) = dst.kind.pipe_face_bases_at_endpoint(dst.pos, pipe.dst())
+        } else if let Some(kind_bases) =
+            dst.kind
+                .pipe_face_bases(dst.pos, pipe.dst(), pipe.dir().negate())
             && pipe_endpoint_is_unshadowed(pipe.dst(), dir, context)
         {
             let basis = kind_bases[index];

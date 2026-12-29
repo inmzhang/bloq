@@ -75,3 +75,31 @@ $(x + y)/2$ by $d + 1 \equiv 0 \pmod 2$, preserving checkerboard parity across
 all block cells. (Note that the schematic figure above uses a translated,
 vertically reflected illustration frame, whereas $P(x, y)$ defines the exact
 `QUBIT_COORDS` emitted by the compiler.)
+
+(balanced-corridor)=
+## Sharing a corridor between Balanced rotations
+
+Consider two [Balanced rotations](circuit-constructions.md#gradual-rotation)
+along Y, anchored at $[0,0,z]$ and $[0,2,z]$. The supports start two pitches
+apart. Between their nearest original data rows, $2d-1$ and $2s+1$, there
+are $d+2$ unused odd rows. Each wing adds at most
+$w=2\lceil n/2\rceil$ data rows, with $n=(d-1)/2$.
+
+Include the outermost possible boundary ancillas. The lower patch reaches
+at most $2d+2w$, and the upper patch starts at or above $2s-2w$. Their
+separation in doubled coordinates is at least
+
+$$
+g = 2s - 2d - 4w =
+\begin{cases}
+6, & d \equiv 1 \pmod 4,\\
+2, & d \equiv 3 \pmod 4.
+\end{cases}
+$$
+
+Both bounds are even. There are $g/2$ unused **data** rows between them,
+three or one respectively. Even at $d=3,7,11,\ldots$, the two sets of data
+and ancilla sites are disjoint throughout growth, exchange and contraction.
+The same argument applies along X and is independent of the boundary basis.
+The graph records the occupied half of the middle cell for each owner.
+The compiler also checks live physical qubits across later operations.

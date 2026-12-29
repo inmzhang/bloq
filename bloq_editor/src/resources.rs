@@ -13,7 +13,8 @@ use bevy::prelude::*;
 use bevy_egui::egui;
 use bloq_editor_worker::session::GraphDocument;
 use bloq_graph::{
-    BlockGraph, BlockKind, CubeKind, GalleryCategory, StabilizerGenerator, UDirection,
+    Basis, BlockGraph, BlockKind, CubeKind, Direction, GalleryCategory, GradualRotation,
+    PatchRotationKind, StabilizerGenerator, UDirection,
 };
 use color_eyre::eyre::Report;
 
@@ -719,26 +720,45 @@ impl UiInputState {
 
 pub(crate) use bloq_editor_worker::{EditorMode, PlacementTool};
 
-/// The dock exposes both spacetime footprints of the rotation family.
+/// The dock has one thumbnail for each distinct rotation footprint.
 pub(crate) fn placement_block_kinds() -> impl Iterator<Item = BlockKind> {
-    BlockKind::all_kinds().into_iter().flat_map(|kind| {
-        let planar = kind.is_patch_rotation().then(|| {
-            BlockKind::PatchRotation(
-                bloq_graph::PatchRotationKind::new(bloq_graph::Basis::X, IVec2::ONE)
-                    .expect("one diagonal step is a planar rotation"),
-            )
-        });
-        std::iter::once(kind).chain(planar)
+    let gradual =
+        |rotation| PatchRotationKind::gradual(Basis::X, rotation).expect("spatial growth");
+    let rotations = [
+        PatchRotationKind::new(Basis::X, IVec2::ONE).expect("planar step"),
+        gradual(GradualRotation::Sequential(Direction::YMINUS)),
+        gradual(GradualRotation::Balanced(UDirection::Y)),
+        gradual(GradualRotation::Extended(UDirection::Y)),
+    ]
+    .map(BlockKind::PatchRotation);
+    BlockKind::all_kinds().into_iter().flat_map(move |kind| {
+        std::iter::once(kind).chain(
+            kind.is_patch_rotation()
+                .then_some(rotations)
+                .into_iter()
+                .flatten(),
+        )
     })
+}
+
+pub(crate) fn same_rotation_tool(a: PatchRotationKind, b: PatchRotationKind) -> bool {
+    match (a.gradual_rotation(), b.gradual_rotation()) {
+        (Some(a), Some(b)) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        (None, None) => a.is_planar() == b.is_planar(),
+        _ => false,
+    }
 }
 
 pub(crate) fn placement_block_label(kind: BlockKind) -> Cow<'static, str> {
     match kind {
         BlockKind::Walking(_) => Cow::Borrowed("Walking"),
-        BlockKind::PatchRotation(rotation) if rotation.is_planar() => {
-            Cow::Borrowed("Planar rotation")
-        }
-        BlockKind::PatchRotation(_) => Cow::Borrowed("Axial rotation"),
+        BlockKind::PatchRotation(rotation) => Cow::Borrowed(match rotation.gradual_rotation() {
+            Some(GradualRotation::Sequential(_)) => "Sequential rotation",
+            Some(GradualRotation::Balanced(_)) => "Balanced rotation",
+            Some(GradualRotation::Extended(_)) => "Extended rotation",
+            None if rotation.is_planar() => "Planar rotation",
+            None => "Axial rotation",
+        }),
         _ => Cow::Owned(kind.to_string()),
     }
 }
@@ -966,7 +986,9 @@ impl EditorState {
 
     pub(crate) fn is_moving_block_tool_active(&self) -> bool {
         self.is_block_tool_active()
-            && (self.block_kind.is_walking() || self.block_kind.is_patch_rotation())
+            && (self.block_kind.is_walking()
+                || (self.block_kind.is_patch_rotation()
+                    && self.block_kind.gradual_rotation().is_none()))
     }
 
     pub(crate) fn select_block_kind(&mut self, kind: BlockKind) {

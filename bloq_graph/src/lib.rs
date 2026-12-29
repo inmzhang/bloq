@@ -45,8 +45,8 @@ pub use action_dag::{
     ResolveDomainError, ResolveValueDomain,
 };
 pub use block::{
-    Block, BlockError, BlockKind, CubeKind, PatchRotationKind, Pipe, SelectiveKind,
-    WalkingBoundaryKind, WalkingKind, is_valid_tag,
+    Block, BlockError, BlockKind, CellReservation, CubeKind, GradualRotation, PatchRotationKind,
+    Pipe, SelectiveKind, WalkingBoundaryKind, WalkingKind, is_valid_tag,
 };
 // Deliberate facade: re-export the shared `bloq_utils` primitives so downstream
 // code can import them from `bloq_graph` rather than depending on `bloq_utils`
@@ -102,8 +102,9 @@ pub use zx::{
 pub mod prelude {
     #[doc(no_inline)]
     pub use crate::{
-        Block, BlockGraph, BlockGraphError, BlockKind, Branch, BranchArm, CubeHeight, CubeKind,
-        GalleryItem, Pipe, parse_blog_to_graph,
+        Block, BlockGraph, BlockGraphError, BlockKind, Branch, BranchArm, CellReservation,
+        CubeHeight, CubeKind, GalleryItem, GradualRotation, PatchRotationKind, Pipe,
+        parse_blog_to_graph,
     };
     #[doc(no_inline)]
     pub use bloq_utils::{

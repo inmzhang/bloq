@@ -371,12 +371,10 @@ fn boolean_image_component(
 
 fn block_footprint_size<'a>(blocks: impl Iterator<Item = &'a crate::Block>) -> [usize; 2] {
     blocks.fold([0usize; 2], |[count, cells], block| {
-        let footprint = if block.kind().is_cube() {
-            block.height_cells() as usize
-        } else {
-            block.kind().reserved_offsets().len()
-        };
-        [count.saturating_add(1), cells.saturating_add(footprint)]
+        [
+            count.saturating_add(1),
+            cells.saturating_add(block.reserved_cell_count()),
+        ]
     })
 }
 

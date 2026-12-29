@@ -168,13 +168,31 @@ pub(crate) fn can_place_pipe(
     }
 
     let mut promotion_positions = Vec::new();
-    for pos in [request.src, request.dst] {
+    for (pos, outward) in [(request.src, direction), (request.dst, direction.negate())] {
         let block = scratch
             .get_endpoint_block(pos)
             .ok_or(PipePlanError::EndpointMissing(pos))?;
         let degree_before = graph.degree(pos);
         match block.kind() {
-            BlockKind::Cube(_) | BlockKind::Walking(_) | BlockKind::PatchRotation(_) => {}
+            BlockKind::PatchRotation(kind) => {
+                if !kind.accepts_pipe_face(block.pos(), pos, outward) {
+                    return Err(BlockGraphError::from(
+                        InvalidBlockGraphError::PatchRotationInvalidFace {
+                            pos: block.pos(),
+                            endpoint: pos,
+                            direction: outward,
+                        },
+                    )
+                    .into());
+                }
+                if kind.is_axial() && pos == block.pos() && pipe.is_hadamard() {
+                    return Err(BlockGraphError::from(
+                        InvalidBlockGraphError::PatchRotationStartPipeHadamard { pos: block.pos() },
+                    )
+                    .into());
+                }
+            }
+            BlockKind::Cube(_) | BlockKind::Walking(_) => {}
             BlockKind::Y | BlockKind::Measurement(_) | BlockKind::T | BlockKind::Port
                 if degree_before == 0 => {}
             BlockKind::Port if degree_before == 1 && block.pos() == pos => {
@@ -1160,5 +1178,52 @@ mod tests {
             );
         }
         assert!(graph.validate().is_ok(), "{:?}", graph.validate());
+    }
+
+    #[test]
+    fn orientation_errors_do_not_hide_closed_rotation_faces() {
+        let mut graph = BlockGraph::from_blog_text(
+            "BLOG 1.0
+0: XZZ [0,0,0]
+1: rotate Z balanced X [0,0,1]
+2: ZXZ [0,0,2]
+0 -> 1
+1 -> 2",
+        )
+        .unwrap();
+        // Existing basis mismatches stop validate() before rotation face checks.
+        assert!(graph.validate().is_err());
+        let err = can_place_pipe(
+            &graph,
+            PipePlacementRequest {
+                src: IVec3::Z,
+                dst: IVec3::new(0, 1, 1),
+                hadamard: false,
+            },
+        )
+        .expect_err("spatial pipe on closed gradual rotation face must be rejected");
+        assert!(matches!(
+            err,
+            PipePlanError::Graph(BlockGraphError::Invalid(
+                InvalidBlockGraphError::PatchRotationInvalidFace {
+                    pos,
+                    endpoint,
+                    direction: Direction::YPLUS,
+                }
+            )) if pos == IVec3::Z && endpoint == IVec3::Z
+        ));
+        graph
+            .set_block_kind(
+                IVec3::Z,
+                BlockKind::PatchRotation(
+                    PatchRotationKind::gradual(
+                        Basis::X,
+                        bloq_graph::GradualRotation::Balanced(bloq_graph::UDirection::X),
+                    )
+                    .unwrap(),
+                ),
+            )
+            .unwrap();
+        graph.validate().unwrap();
     }
 }

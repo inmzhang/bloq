@@ -218,6 +218,14 @@ pub(super) fn add_patch_rotation_node_surface(
     stride: f32,
     data: &mut GltfData,
 ) {
+    if kind.gradual_rotation().is_some() {
+        super::gradual::Geometry::new(kind, stride).add_surface(
+            block_pos.as_vec3() * stride,
+            pauli,
+            data,
+        );
+        return;
+    }
     let Some(shape) = patch_rotation_stabilizer_shape(kind, pauli) else {
         return;
     };

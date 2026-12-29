@@ -126,6 +126,16 @@ def examples() -> list[Example]:
         "2: rotate Z [1,1,1] -> [0,0,1]\n3: XZX [-1,0,1]\n"
         "4: Port [-1,0,2] role=output\n"
         "0 -> +Z\n1 -> [1,1,1]\n[0,0,1] -> 3\n3 -> +Z"))
+    for variant, growth, z in (("sequential", "-Y", 3), ("balanced", "Y", 2), ("extended", "Y", 2)):
+        cases.append(Example(f"gradual-{variant}", "gradual-rotation",
+            "in q_in: data = 0\nout q_out: data = 2\n0: Port [0,0,0]\n"
+            f"1: rotate X {variant} {growth} [0,0,1]\n2: Port [0,0,{z}]\n"
+            "0 -> +Z\n1 -> +Z", (0, 0, 1)))
+    cases.append(Example("gradual-balanced-pair", "gradual-rotation",
+        "in a_in: data = 0\nout a_out: data = 2\nin b_in: data = 3\nout b_out: data = 5\n"
+        "0: Port [0,0,0]\n1: rotate X balanced Y [0,0,1]\n2: Port [0,0,2]\n"
+        "3: Port [0,2,0]\n4: rotate Z balanced Y [0,2,1]\n5: Port [0,2,2]\n"
+        "0 -> +Z\n1 -> +Z\n3 -> +Z\n4 -> +Z", (0, 0, 1)))
     for kind in ("ZXZ", "XZX", "XZZ", "ZXX"):
         other = kind.translate(str.maketrans("XZ", "ZX"))
         cases.append(Example("temporal-hadamard-" + kind.lower(), "temporal-h",
@@ -175,6 +185,22 @@ def stage(label: str, start: int, stop: int, repetitions: int = 1, meaning: str 
 def compiled_stages(case: Example, distance: int):
     program = bloq.compile(bloq.BlockGraph.from_text(case.source), distance=distance)
     limitations = []
+    if case.family == "gradual-rotation":
+        circuit = bloq.emit_stim(program, align_moments=True)
+        n = (distance - 1) // 2
+        balanced = case.name.startswith("gradual-balanced")
+        steps = (n + 1) // 2 if balanced else n
+        if case.name == "gradual-sequential":
+            rounds = 2 * distance + 2
+        else:
+            # At d=3 the Balanced and Extended schedules coincide.
+            rounds = distance + (3 if balanced and distance > 3 else 1)
+        assert circuit.num_ticks == 8 * rounds + 2
+        # The final pair before the boundary exchange has both wings at
+        # maximum extent. Show its second round, including any wing readout.
+        last = 2 * (steps + 1)
+        start = 1 + 8 * (last - 1)
+        return circuit, [stage(f"Round {last}, at maximum extent", start, start + 8)], [], {}
     if case.family == "planar-rotation":
         # Align the enlarged patch and its neighbors on their shared clock.
         circuit = bloq.emit_stim(program, align_moments=True)

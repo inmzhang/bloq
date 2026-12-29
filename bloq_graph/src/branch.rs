@@ -6,7 +6,8 @@ use bloq_utils::boolean::BooleanLimits;
 use glam::IVec3;
 
 use crate::{
-    Action, Block, BlockGraph, BlockGraphError, Expr, InvalidActionError, MeasureTarget, Pipe,
+    Action, Block, BlockGraph, BlockGraphError, CellReservation, Expr, InvalidActionError,
+    MeasureTarget, Pipe,
 };
 
 /// Validate supplied identities before callers apply their own omission policy.
@@ -110,6 +111,25 @@ impl BranchArm {
                 occupied.extend(block.checked_reserved_positions()?);
                 Ok(occupied)
             })
+    }
+
+    /// Independent regions must be disjoint for *every* pair of arms. A cell
+    /// is shareable only when all uses by this region occupy the same half.
+    fn region_reservations(
+        &self,
+        other: &Self,
+    ) -> Result<HashMap<IVec3, CellReservation>, BlockGraphError> {
+        let mut cells = HashMap::new();
+        for block in self.blocks().chain(other.blocks()) {
+            for pos in block.checked_reserved_positions()? {
+                let part = block.kind().reservation(pos - block.pos());
+                let cell = cells.entry(pos).or_insert(part);
+                if *cell != part {
+                    *cell = CellReservation::Full;
+                }
+            }
+        }
+        Ok(cells)
     }
 
     /// Translate an unmaterialized arm, including its external cut endpoints.
@@ -1173,8 +1193,7 @@ impl BlockGraph {
             .branches
             .iter()
             .map(|region| {
-                let mut positions = region.on_false.reserved_positions()?;
-                positions.extend(region.on_true.reserved_positions()?);
+                let positions = region.on_false.region_reservations(&region.on_true)?;
                 Ok((region.target, positions))
             })
             .collect::<Result<Vec<_>, BlockGraphError>>()?;
@@ -1193,10 +1212,13 @@ impl BlockGraph {
                 return Err(invalid_interface(&name, "an arm has no blocks"));
             }
             let target = first.pos();
-            let mut positions = on_false.reserved_positions()?;
-            positions.extend(on_true.reserved_positions()?);
+            let positions = on_false.region_reservations(&on_true)?;
             for (other, other_positions) in &occupied {
-                if let Some(&block) = positions.intersection(other_positions).next() {
+                if let Some((&block, _)) = positions.iter().find(|(pos, part)| {
+                    other_positions
+                        .get(*pos)
+                        .is_some_and(|other| !part.complements(*other))
+                }) {
                     return Err(InvalidActionError::OverlappingBranchRegions {
                         first: *other,
                         second: target,

@@ -6,6 +6,8 @@
 //! always assigned by the fixed-bulk checkerboard, whose top-left bulk tile is
 //! Z.
 
+mod gradual;
+
 use std::sync::Arc;
 
 use bloq_circuit::{Chunk, ChunkOrLoop, Flow, FlowMeasurements, PauliMap};
@@ -90,6 +92,9 @@ pub(super) fn compile_patch_rotation(
     connectivity: Connectivity,
     distance: u32,
 ) -> Result<CompiledTemplate, CompileError> {
+    if kind.gradual_rotation().is_some() {
+        return gradual::compile(kind, connectivity, distance);
+    }
     let layout = RotationLayout::new(kind, distance);
     // The spatial offset depends only on the layout, so resolve it once rather than
     // per gateway key (the closure below runs once per observable key).

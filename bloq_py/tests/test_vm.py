@@ -77,6 +77,31 @@ def test_lower_once_run_and_inspect(vm):
     assert shot.logical_bloch() == pytest.approx((math.sqrt(0.5), 0.5, 0.5))
 
 
+@pytest.mark.parametrize(("prepare", "expected_z"), [("", 1), ("feedback X 1 -> +Z", -1)])
+def test_shared_balanced_rotation_waits_for_neighbor_readout(prepare, expected_z):
+    # The first patch's named Z result controls the surviving patch. They
+    # share a corridor during growth, then only the survivor needs to wait.
+    graph = bloq.BlockGraph.from_text(f"""BLOG 1.0
+        0: Port [0,0,0]
+        1: rotate X balanced Y [0,0,1]
+        2: Z [0,0,2]
+        3: Port [0,2,0]
+        4: rotate Z balanced Y [0,2,1]
+        5: Port [0,2,2]
+        0 -> 1
+        1 -> 2
+        3 -> 4
+        4 -> 5
+        {prepare}
+        m = measure 2
+        feedback X 4 -> +Z if m
+    """)
+    vm = bloq.lower_vm(bloq.compile(graph, distance=3), noise=0, decoder_latency_rounds=4)
+    shot = vm.run(input_state="zero", decoder_acceptance=1, accepted_accuracy=1)
+    assert shot.logical_bloch() == pytest.approx((0, 0, expected_z))
+    assert any(event.get("memory_kind") == "dynamic_wait" for event in shot.trace["events"])
+
+
 def test_input_release_and_idle_rate_units():
     ir = bloq.compile(bloq.GalleryItem.THTH.load(), distance=3, prepare_t_with_mpps=True)
     timed = bloq.lower_vm(

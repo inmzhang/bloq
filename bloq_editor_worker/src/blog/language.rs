@@ -372,6 +372,9 @@ enum CompletionKind {
     Block,
     Walk,
     Basis,
+    Rotation,
+    GrowthDirection,
+    GrowthAxis,
     Axis,
     Modifier,
     Role,
@@ -432,6 +435,29 @@ fn completion_kind(before: &str) -> CompletionKind {
         } else {
             CompletionKind::Basis
         };
+    }
+    if is_block_statement(trimmed)
+        && let Some((_, spec)) = trimmed.split_once(':')
+        && first_word_is(spec, "rotate")
+    {
+        let mut words = spec.split_ascii_whitespace().skip(1);
+        if let Some(basis) = words.next()
+            && (basis.eq_ignore_ascii_case("X") || basis.eq_ignore_ascii_case("Z"))
+        {
+            match (words.next(), words.next()) {
+                (None, _) => return CompletionKind::Rotation,
+                (Some(name), None) if name.eq_ignore_ascii_case("sequential") => {
+                    return CompletionKind::GrowthDirection;
+                }
+                (Some(name), None)
+                    if name.eq_ignore_ascii_case("balanced")
+                        || name.eq_ignore_ascii_case("extended") =>
+                {
+                    return CompletionKind::GrowthAxis;
+                }
+                _ => {}
+            }
+        }
     }
     if let Some(left) = trimmed.strip_suffix(':') {
         return if is_block_statement(trimmed) {
@@ -541,6 +567,9 @@ fn collect_completions(
         CompletionKind::Branch => (&[], &words.branches),
         CompletionKind::Reference | CompletionKind::Direction => (&[], &words.references),
         CompletionKind::Basis => (&["X", "Z"], &[]),
+        CompletionKind::Rotation => (&["sequential ", "balanced ", "extended "], &[]),
+        CompletionKind::GrowthDirection => (&["+X", "-X", "+Y", "-Y"], &[]),
+        CompletionKind::GrowthAxis => (&["X", "Y"], &[]),
         CompletionKind::Axis | CompletionKind::Pauli => (&["X", "Y", "Z"], &[]),
         CompletionKind::Modifier => (&["height=", "color=", "role="], &[]),
         CompletionKind::Height => (&["d", "2d", "d/2", "3d/2"], &[]),
@@ -1338,6 +1367,15 @@ mod tests {
         assert_eq!(feedback.items, ["X", "Y", "Z"]);
         let rotation = complete("  child: Child @ [0, 0, 0] rotate ").unwrap();
         assert_eq!(rotation.items, ["X", "Y", "Z"]);
+        assert_eq!(complete("  0: rotate X b").unwrap().items, ["balanced "]);
+        assert_eq!(
+            complete("  0: rotate X sequential -").unwrap().items,
+            ["-X", "-Y"]
+        );
+        assert_eq!(
+            complete("  0: rotate Z extended ").unwrap().items,
+            ["X", "Y"]
+        );
         let bit_target = complete("  enabled => ").unwrap();
         assert!(!bit_target.items.iter().any(|item| item == "+X"));
     }
@@ -1364,6 +1402,11 @@ module main {
         assert_eq!(
             elements_at_blog_cursor(blog, cursor_on_line(blog, "measure")),
             expected
+        );
+        let gradual = "BLOG 1.0\n0: rotate Z sequential +X [0,0,0]\n1: Port [0,0,2]\n0 -> +Z\n";
+        assert_eq!(
+            elements_at_blog_cursor(gradual, cursor_on_line(gradual, "0 -> +Z")),
+            HashSet::from([GraphElement::Pipe(ivec3(0, 0, 1), ivec3(0, 0, 2)).canonical()])
         );
     }
 

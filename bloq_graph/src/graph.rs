@@ -376,9 +376,11 @@ impl BlockGraph {
             return [None; 3];
         };
         let endpoint_bases = match block.kind() {
-            BlockKind::PatchRotation(kind) => {
-                kind.pipe_face_bases_at_endpoint(block.pos(), endpoint)
-            }
+            BlockKind::PatchRotation(kind) => kind.pipe_face_bases(
+                block.pos(),
+                endpoint,
+                pipe.direction_from(endpoint).expect("checked endpoint"),
+            ),
             _ => block.bases_at_endpoint(endpoint),
         };
         let Some(kind_bases) = endpoint_bases else {
@@ -1760,6 +1762,10 @@ impl BlockGraph {
     }
 
     /// Iterates over every lattice cell reserved by some block.
+    ///
+    /// Shared corridor cells (for example, between complementary `Balanced`
+    /// rotations) are yielded once per owning block; inspect
+    /// [`BlockKind::reservation`] for the occupied portion of each cell.
     pub fn occupied_positions(&self) -> impl Iterator<Item = IVec3> + '_ {
         self.blocks().flat_map(|block| {
             block
@@ -1800,16 +1806,23 @@ impl BlockGraph {
                         .reserved_offsets()
                         .into_iter()
                         .any(|offset| existing.pos() + offset == occupied);
-                    if overlaps
-                        && (edited_region.is_some()
-                            || !block.kind.allows_reserved_overlap(
+                    if overlaps {
+                        let allowed = if edited_region.is_some() {
+                            block
+                                .kind
+                                .reservation(occupied - block.pos)
+                                .complements(existing.kind().reservation(occupied - existing.pos()))
+                        } else {
+                            block.kind.allows_reserved_overlap(
                                 block.pos,
                                 existing.kind(),
                                 existing.pos(),
                                 occupied,
-                            ))
-                    {
-                        return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                            )
+                        };
+                        if !allowed {
+                            return Err(BlockGraphError::BlockPositionOccupied(occupied));
+                        }
                     }
                 }
             }
@@ -3050,9 +3063,6 @@ fn oriented_block_kind(kind: BlockKind, orientation: crate::ModuleOrientation) -
             )
         }
         BlockKind::PatchRotation(kind) => {
-            let movement = orientation
-                .try_rotate_position(kind.movement_3d())
-                .expect("small patch rotation movement remains representable");
             let basis = if kind.is_planar()
                 || orientation
                     .rotate_direction(Direction::XPLUS)
@@ -3063,9 +3073,20 @@ fn oriented_block_kind(kind: BlockKind, orientation: crate::ModuleOrientation) -
             } else {
                 kind.basis().flip()
             };
+            let rotated = match kind.gradual_rotation() {
+                Some(rotation) => PatchRotationKind::gradual(
+                    basis,
+                    rotation.with_direction(orientation.rotate_direction(rotation.direction())),
+                ),
+                None => {
+                    let movement = orientation
+                        .try_rotate_position(kind.movement_3d())
+                        .expect("small patch rotation movement remains representable");
+                    PatchRotationKind::new(basis, movement.truncate())
+                }
+            };
             BlockKind::PatchRotation(
-                PatchRotationKind::new(basis, movement.truncate())
-                    .expect("a time-preserving orientation keeps patch movement valid"),
+                rotated.expect("a time-preserving orientation keeps patch geometry valid"),
             )
         }
         _ => kind,

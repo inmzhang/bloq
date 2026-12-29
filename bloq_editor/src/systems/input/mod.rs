@@ -401,6 +401,9 @@ fn edit_system(
     if plain_key && keys.just_pressed(KeyCode::KeyP) {
         intents.push(UiIntent::SelectPlacementTool(PlacementTool::Pipe));
     }
+    if plain_key && keys.just_pressed(KeyCode::KeyR) && editor_state.is_block_tool_active() {
+        rotate_gradual_tool(editor_state, shortcut_shift(&keys));
+    }
     if plain_key
         && handle_pipe_keyboard_placement(&keys, editor_state, graph_state, &mut notifications)
     {
@@ -2380,9 +2383,117 @@ mod ergonomics_tests {
     }
 
     #[test]
+    fn gradual_tools_turn_growth_independently_and_share_only_opposite_halves() {
+        use bloq_graph::GradualRotation::{Balanced, Sequential};
+        let mut graph = GraphState::default();
+        let mut notices = Notifications::default();
+        let mut editor = EditorState {
+            mode: EditorMode::Edit,
+            ..Default::default()
+        };
+        let tool = |rotation| {
+            BlockKind::PatchRotation(PatchRotationKind::gradual(Basis::X, rotation).unwrap())
+        };
+        editor.select_block_kind(tool(Sequential(Direction::YMINUS)));
+        super::rotate_gradual_tool(&mut editor, false);
+        assert_eq!(editor.block_kind, tool(Sequential(Direction::XPLUS)));
+        super::rotate_gradual_tool(&mut editor, true);
+        assert_eq!(
+            editor.block_kind,
+            tool(Sequential(Direction::XPLUS)).flip_xz_basis()
+        );
+        editor.select_block_kind(tool(Balanced(UDirection::X)));
+        super::rotate_gradual_tool(&mut editor, false);
+        assert_eq!(editor.block_kind, tool(Balanced(UDirection::Y)));
+        assert!(!editor.is_moving_block_tool_active());
+        for pos in [IVec3::ZERO, 2 * IVec3::Y] {
+            super::place_single_block(pos, &mut editor, &mut graph, &mut notices);
+            for (index, step) in [IVec3::NEG_Z, IVec3::Z].into_iter().enumerate() {
+                assert_eq!(
+                    patch_rotation_pipe_hint_target(&graph.graph, pos, index, true),
+                    Some((pos, pos + step))
+                );
+                assert!(place_pipe(pos, pos + step, true, &mut graph, &mut notices));
+            }
+        }
+        graph.graph.validate().unwrap();
+        assert_eq!(graph.graph.patch_rotation_count(), 2);
+        assert!(pipe_hint_target(&graph.graph, IVec3::ZERO, 0, false).is_none());
+        assert!(pipe_hint_target(&graph.graph, IVec3::ZERO, 2, false).is_none());
+    }
+
+    #[test]
+    fn keyboard_pipe_placement_traverses_sequential_rotation_both_ways() {
+        let mut graph = GraphState::default();
+        let mut notices = Notifications::default();
+        let mut editor = EditorState {
+            mode: EditorMode::Edit,
+            placement_tool: PlacementTool::Pipe,
+            ..Default::default()
+        };
+        let sequential = PatchRotationKind::gradual(
+            Basis::X,
+            bloq_graph::GradualRotation::Sequential(Direction::YMINUS),
+        )
+        .unwrap();
+        graph
+            .graph
+            .add_block(Block::new(IVec3::ZERO, BlockKind::Port));
+        graph
+            .graph
+            .add_block(Block::new(IVec3::Z, BlockKind::PatchRotation(sequential)));
+        graph.commit();
+
+        // Step upward from [0,0,0] into the Sequential anchor, then press Up
+        // again: it must exit from the upper endpoint [0,0,2] -> [0,0,3].
+        editor.pipe_start = Some(IVec3::ZERO);
+        let mut up = ButtonInput::<KeyCode>::default();
+        up.press(KeyCode::ArrowUp);
+        assert!(super::handle_pipe_keyboard_placement(
+            &up,
+            &mut editor,
+            &mut graph,
+            &mut notices
+        ));
+        assert!(graph.graph.has_pipe_between(IVec3::ZERO, IVec3::Z));
+        assert_eq!(editor.pipe_start, Some(IVec3::Z));
+        assert!(super::handle_pipe_keyboard_placement(
+            &up,
+            &mut editor,
+            &mut graph,
+            &mut notices
+        ));
+        assert!(graph.graph.has_pipe_between(2 * IVec3::Z, 3 * IVec3::Z));
+        assert!(!graph.graph.has_pipe_between(IVec3::Z, 2 * IVec3::Z));
+        graph.graph.validate().unwrap();
+
+        // Traverse back downward from [0,0,3] through [0,0,2] and out [0,0,1] -> [0,0,0].
+        let mut down = ButtonInput::<KeyCode>::default();
+        down.press(KeyCode::ArrowDown);
+        assert!(super::handle_pipe_keyboard_placement(
+            &down,
+            &mut editor,
+            &mut graph,
+            &mut notices
+        ));
+        assert_eq!(editor.pipe_start, Some(2 * IVec3::Z));
+        assert!(super::handle_pipe_keyboard_placement(
+            &down,
+            &mut editor,
+            &mut graph,
+            &mut notices
+        ));
+        assert_eq!(editor.pipe_start, Some(IVec3::ZERO));
+        assert!(!graph.graph.has_pipe_between(IVec3::Z, 2 * IVec3::Z));
+    }
+
+    #[test]
     fn only_two_click_tools_can_extend_a_port() {
         for kind in crate::resources::placement_block_kinds() {
             let (dir, end) = match kind {
+                BlockKind::PatchRotation(r) if r.gradual_rotation().is_some() => {
+                    (Direction::ZMINUS, IVec3::ZERO)
+                }
                 BlockKind::PatchRotation(r) if r.is_planar() => {
                     (Direction::XMINUS, IVec3::X + IVec3::Y)
                 }

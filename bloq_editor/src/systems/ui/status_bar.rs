@@ -225,7 +225,15 @@ fn mode_shortcut_hints(editor_state: &EditorState) -> ShortcutHints {
         EditorMode::Edit => {
             let mut hints = match editor_state.placement_tool {
                 PlacementTool::Block => {
-                    if editor_state.is_moving_block_tool_active() {
+                    if editor_state.block_kind.gradual_rotation().is_some() {
+                        vec![
+                            ("Click", "Place rotation"),
+                            ("R", "Turn growth"),
+                            ("Shift+R", "Swap basis"),
+                            ("P", "Pipe"),
+                            ("J/K", "Plane"),
+                        ]
+                    } else if editor_state.is_moving_block_tool_active() {
                         vec![
                             if editor_state.walking_start.is_none() {
                                 ("Click", "Start on grid or Port")
@@ -321,7 +329,14 @@ fn draw_status_chips(
             PlacementTool::Block => theme::status_chip(
                 ui,
                 "\u{f1b2}",
-                placement_block_label(editor_state.block_kind),
+                match editor_state.block_kind {
+                    bloq_graph::BlockKind::PatchRotation(kind)
+                        if let Some(rotation) = kind.gradual_rotation() =>
+                    {
+                        std::borrow::Cow::Owned(format!("rotate {} {rotation}", kind.basis()))
+                    }
+                    kind => placement_block_label(kind),
+                },
                 palette.accent_secondary,
             ),
             PlacementTool::Pipe => {

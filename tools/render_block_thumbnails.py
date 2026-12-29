@@ -100,7 +100,10 @@ def main():
     kinds = {"regular-cube": "ZXZ", "port": "Port",
              "y": "Y", "measurement": "X", "t": "T", "selective": "XY",
              "walking": bloq.BlockKind.walking("ZXZ", (1, 0)),
-             "rotation": bloq.BlockKind.patch_rotation("Z", (0, 1))}
+             "rotation": bloq.BlockKind.patch_rotation("Z", (0, 1)),
+             "sequential": bloq.BlockKind.sequential_rotation("X", "-Y"),
+             "balanced": bloq.BlockKind.balanced_rotation("X", "Y"),
+             "extended": bloq.BlockKind.extended_rotation("X", "Y")}
     for name, kind in kinds.items():
         graph = bloq.BlockGraph()
         graph.add_block(bloq.Block((0, 0, 0), kind))
