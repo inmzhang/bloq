@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.1] - 2027-01-02
+
+### General
+
+#### Changed
+
+- Start development after v0.3.0 ([#101](https://github.com/inmzhang/bloq/pull/101)) ([5e42f53](https://github.com/inmzhang/bloq/commit/5e42f5387cb52ceb750a76da21f551a14d1a1545))
+
+### Rust API and compiler
+
+#### Added
+
+- Add in-place gradual patch rotation blocks ([#102](https://github.com/inmzhang/bloq/pull/102)) ([4a434e3](https://github.com/inmzhang/bloq/commit/4a434e3ee8fb3ffeb7b69fdead8f17e682069b52))
+
+### Workflows and packaging
+
+#### Fixed
+
+- Generate release credits with git-cliff ([#103](https://github.com/inmzhang/bloq/pull/103)) ([6518561](https://github.com/inmzhang/bloq/commit/6518561a170fc7742a33cd4f7d5f4545846acedc))
+
+
 ## [0.3.0] - 2026-12-27
 
 Bloq 0.3.0 adds single-layer patch rotations, spatial Y-basis blocks and a
